@@ -6,6 +6,8 @@ import java.util.List;
 
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.Property;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.PathSensitive;
@@ -41,11 +43,21 @@ public abstract class JavacPluginArguments implements CommandLineArgumentProvide
   @PathSensitive(PathSensitivity.NONE)
   public abstract ConfigurableFileCollection getAccessFiles();
 
+  /**
+   * Which code the task compiles: {@code main} or {@code test}. Main code must not use the test API
+   * (GB0212).
+   *
+   * @return the scope
+   */
+  @Input
+  public abstract Property<String> getScope();
+
   @Override
   public Iterable<String> asArguments() {
     StringBuilder argument =
         new StringBuilder("-Xplugin:GlassBox policy=")
             .append(getPolicyFile().get().getAsFile().toURI());
+    argument.append(" scope=").append(getScope().get());
     for (File access : getAccessFiles().getFiles()) {
       argument.append(" access=").append(access.toURI());
     }

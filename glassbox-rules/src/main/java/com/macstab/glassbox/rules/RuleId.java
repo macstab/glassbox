@@ -50,6 +50,8 @@ public enum RuleId {
   GB0208(Severity.ERROR, "ambiguous type name"),
   /** {@code mutable} is used on a static or constant field. */
   GB0209(Severity.ERROR, "invalid mutable field"),
+  /** The test API ({@code com.macstab.glassbox.api}) is used by main code or ships with it. */
+  GB0212(Severity.ERROR, "test API outside test code"),
   /** Opening a method changes virtual dispatch. */
   GB0301(Severity.ERROR, "dispatch conflict"),
   /** The element or its class carries a framework annotation. */

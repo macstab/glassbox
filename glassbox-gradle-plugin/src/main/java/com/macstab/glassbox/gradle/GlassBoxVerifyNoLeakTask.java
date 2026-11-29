@@ -31,6 +31,7 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 
 import com.macstab.glassbox.core.LeakVerifier;
+import com.macstab.glassbox.core.TestApiVerifier;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Json;
 import com.macstab.glassbox.rules.PolicyJson;
@@ -77,6 +78,14 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
   @IgnoreEmptyDirectories
   @PathSensitive(PathSensitivity.RELATIVE)
   public abstract ConfigurableFileCollection getLibraryClasses();
+
+  /**
+   * The runtime classpath of the main code, which must not contain the test API (GB0212).
+   *
+   * @return the classpath
+   */
+  @org.gradle.api.tasks.Classpath
+  public abstract ConfigurableFileCollection getMainRuntimeClasspath();
 
   /**
    * All archives the project produces.
@@ -142,6 +151,15 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
               artifacts,
               main,
               PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())));
+      List<Diagnostic> testApi =
+          TestApiVerifier.verify(
+              paths(getMainRuntimeClasspath()),
+              artifacts,
+              PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())));
+      if (!testApi.isEmpty()) {
+        leaks = new ArrayList<>(leaks);
+        leaks.addAll(testApi);
+      }
       writeReport(artifacts, leaks);
       boolean fail = getFailOnLeak().get();
       if (!fail) {

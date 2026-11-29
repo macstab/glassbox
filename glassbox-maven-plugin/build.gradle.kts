@@ -48,6 +48,9 @@ val eaJdk = providers.gradleProperty("glassbox.jdkEa").orElse(providers.environm
 val itJdks = providers.gradleProperty("glassbox.mavenJdks").orElse("17,21,25,27").get()
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
 val localRepo = rootProject.layout.buildDirectory.dir("local-repo").get().asFile.absolutePath
+// Maven's own local repository for this build: it caches a release version once and never again,
+// so the GlassBox artifacts are removed from it before every Maven run.
+val mavenRepository = rootProject.layout.buildDirectory.dir("m2-repo").get().asFile.absolutePath
 // gradle.properties holds the one version of every artifact; the POM takes it as ${revision}.
 val glassboxVersion = project.version.toString()
 
@@ -85,12 +88,14 @@ val integrationTests = buildList {
                 // Locals only: the argument provider must not capture the build script.
                 val repository = localRepo
                 val revision = glassboxVersion
+                val m2 = mavenRepository
+                doFirst { File(m2, "com/macstab/glassbox").deleteRecursively() }
                 workingDir = projectDir
                 executable = mvnw
                 environment("JAVA_HOME", buildJdk.get())
                 argumentProviders.add(CommandLineArgumentProvider {
                     buildList {
-                        addAll(listOf("-B", "-ntp", "verify", "-Dglassbox.localRepo=$repository", "-Drevision=$revision"))
+                        addAll(listOf("-B", "-ntp", "verify", "-Dglassbox.localRepo=$repository", "-Drevision=$revision", "-Dmaven.repo.local=$m2"))
                         add("-Dglassbox.itJavaHome=${itJavaHome.get()}")
                         add("-Dinvoker.reportsDirectory=${reports.get().asFile.absolutePath}")
                         if (itMavenHome.get().isNotEmpty()) {

@@ -79,6 +79,9 @@ final class OutputDirectorySwitch implements ExecutionListener {
     if (project == null || execution == null || !isSwitched(execution)) {
       return;
     }
+    if (execution.getGoal().equals("testCompile")) {
+      markTestScope(execution);
+    }
     Switched switched = new Switched();
     Object opened = project.getContextValue(GlassBoxExtension.OPENED_CLASSES);
     if (opened instanceof String path && new File(path).isDirectory()) {
@@ -117,6 +120,22 @@ final class OutputDirectorySwitch implements ExecutionListener {
       event.getProject().getBuild().setOutputDirectory(switched.outputDirectory);
     }
     switched.artifacts.forEach(Artifact::setFile);
+  }
+
+  /** The GlassBox javac plugin argument of the test compilation says scope=test (GB0212). */
+  private static void markTestScope(MojoExecution execution) {
+    org.codehaus.plexus.util.xml.Xpp3Dom configuration = execution.getConfiguration();
+    org.codehaus.plexus.util.xml.Xpp3Dom arguments =
+        configuration == null ? null : configuration.getChild("compilerArgs");
+    if (arguments == null) {
+      return;
+    }
+    for (org.codehaus.plexus.util.xml.Xpp3Dom argument : arguments.getChildren()) {
+      String value = argument.getValue();
+      if (value != null && value.startsWith("-Xplugin:GlassBox") && value.endsWith(" scope=main")) {
+        argument.setValue(value.substring(0, value.length() - "main".length()) + "test");
+      }
+    }
   }
 
   /** What one mojo execution sees instead of the originals. */

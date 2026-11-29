@@ -2,6 +2,7 @@
 package com.macstab.glassbox.maven;
 
 import com.macstab.glassbox.core.LeakVerifier;
+import com.macstab.glassbox.core.TestApiVerifier;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
@@ -15,6 +16,7 @@ import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
+import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.apache.maven.plugins.annotations.Parameter;
 
 /**
@@ -22,7 +24,11 @@ import org.apache.maven.plugins.annotations.Parameter;
  * {@code test-jar}. Fails the build unless {@code failOnLeak} is set to {@code false}, which logs a
  * warning on every build.
  */
-@Mojo(name = "verify", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true)
+@Mojo(
+    name = "verify",
+    defaultPhase = LifecyclePhase.VERIFY,
+    requiresDependencyResolution = ResolutionScope.RUNTIME,
+    threadSafe = true)
 public class VerifyMojo extends AbstractGlassBoxMojo {
 
   /** Whether a leak fails the build. */
@@ -73,6 +79,19 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
             artifacts,
             main,
             policy());
+    List<Path> mainRuntime = new ArrayList<>();
+    for (Artifact dependency : project.getArtifacts()) {
+      String scope = dependency.getScope();
+      if (dependency.getFile() != null
+          && ("compile".equals(scope) || "runtime".equals(scope) || "system".equals(scope))) {
+        mainRuntime.add(dependency.getFile().toPath());
+      }
+    }
+    List<Diagnostic> testApi = TestApiVerifier.verify(mainRuntime, artifacts, policy());
+    if (!testApi.isEmpty()) {
+      leaks = new ArrayList<>(leaks);
+      leaks.addAll(testApi);
+    }
     getLog().info("GlassBox: verified " + artifacts.size() + " archive(s)");
     if (leaks.isEmpty()) {
       return;

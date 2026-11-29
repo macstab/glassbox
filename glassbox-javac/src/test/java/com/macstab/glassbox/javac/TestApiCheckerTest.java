@@ -1,0 +1,57 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.javac;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+import java.nio.file.Path;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class TestApiCheckerTest {
+
+  private static final Map<String, String> SOURCES =
+      Map.of(
+          "com/acme/Shop.java",
+          """
+          package com.acme;
+
+          import com.macstab.glassbox.api.GlassBoxFor;
+          import com.macstab.glassbox.api.Visibility;
+
+          class Shop {
+            @GlassBoxFor Object misplaced;
+            Visibility level = Visibility.PUBLIC;
+          }
+          """);
+
+  @TempDir Path dir;
+
+  @Test
+  void mainCodeMustNotUseTheTestApi() {
+    PluginCompiler.Result result =
+        PluginCompiler.compile(dir.resolve("main"), 17, SOURCES, true, "scope=main");
+
+    assertThat(result.success()).isFalse();
+    assertThat(result.glassBox())
+        .filteredOn(f -> f.message().startsWith("[GB0212]"))
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 50))
+        .containsExactly(
+            tuple(7L, "[GB0212] com.macstab.glassbox.api.GlassBoxFor: is "),
+            tuple(8L, "[GB0212] com.macstab.glassbox.api.Visibility: is G"),
+            tuple(8L, "[GB0212] com.macstab.glassbox.api.Visibility: is G"));
+  }
+
+  @Test
+  void testCodeAndUnknownScopesMayUseIt() {
+    assertThat(
+            PluginCompiler.compile(dir.resolve("test"), 17, SOURCES, true, "scope=test").glassBox())
+        .extracting(PluginCompiler.Finding::message)
+        .noneMatch(message -> message.startsWith("[GB0212]"));
+    assertThat(PluginCompiler.compile(dir.resolve("none"), 17, SOURCES, true).glassBox())
+        .extracting(PluginCompiler.Finding::message)
+        .noneMatch(message -> message.startsWith("[GB0212]"));
+  }
+}

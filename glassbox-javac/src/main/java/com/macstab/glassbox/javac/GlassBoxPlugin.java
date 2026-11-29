@@ -30,7 +30,9 @@ import com.sun.source.util.TaskListener;
  *       it the default policy applies,
  *   <li>{@code access=<path or file URI>}, repeatable, points to the elements opened for this
  *       compilation ({@link OpenedElements}); every access to them is checked. Missing files are
- *       skipped.
+ *       skipped,
+ *   <li>{@code scope=main} or {@code scope=test} tells which code is compiled; main code must not
+ *       use the test API (GB0212).
  * </ul>
  *
  * <p>Build plugins pass {@code file:} URIs so that paths with spaces survive javac's argument
@@ -62,6 +64,8 @@ public final class GlassBoxPlugin implements Plugin {
             ? null
             : new AccessChecker(task, arguments.policy(), arguments.opened());
     TestCodeChecker testCode = new TestCodeChecker(task, arguments.policy(), arguments.opened());
+    TestApiChecker testApi =
+        arguments.scope() == Scope.MAIN ? new TestApiChecker(task, arguments.policy()) : null;
     task.addTaskListener(
         new TaskListener() {
           @Override
@@ -72,6 +76,9 @@ public final class GlassBoxPlugin implements Plugin {
                 && event.getCompilationUnit() != null) {
               declarations.check(event.getCompilationUnit(), type);
               testCode.check(event.getCompilationUnit(), type);
+              if (testApi != null) {
+                testApi.check(event.getCompilationUnit(), type);
+              }
               if (accesses != null) {
                 accesses.check(event.getCompilationUnit(), type);
               }
@@ -84,12 +91,20 @@ public final class GlassBoxPlugin implements Plugin {
     return Arguments.parse(args).policy();
   }
 
+  /** Which code a compilation compiles; {@code UNKNOWN} without the {@code scope=} argument. */
+  enum Scope {
+    MAIN,
+    TEST,
+    UNKNOWN
+  }
+
   /** The parsed plugin arguments. */
-  record Arguments(Policy policy, OpenedElements opened) {
+  record Arguments(Policy policy, OpenedElements opened, Scope scope) {
 
     static Arguments parse(String... args) {
       Policy policy = Policy.defaults();
       List<OpenedElements> opened = new ArrayList<>();
+      Scope scope = Scope.UNKNOWN;
       for (String arg : args) {
         if (arg.startsWith("policy=")) {
           Path file = path(arg.substring("policy=".length()));
@@ -100,14 +115,17 @@ public final class GlassBoxPlugin implements Plugin {
           if (Files.isRegularFile(file)) {
             opened.add(OpenedElements.read(read(file, "list of opened elements")));
           }
+        } else if (arg.startsWith("scope=")) {
+          scope =
+              Scope.valueOf(arg.substring("scope=".length()).toUpperCase(java.util.Locale.ROOT));
         } else if (!arg.isBlank()) {
           throw new IllegalArgumentException(
               "GlassBox: unknown plugin argument \""
                   + arg
-                  + "\"; supported: policy=<path>, access=<path>");
+                  + "\"; supported: policy=<path>, access=<path>, scope=main|test");
         }
       }
-      return new Arguments(policy, OpenedElements.merge(opened));
+      return new Arguments(policy, OpenedElements.merge(opened), scope);
     }
 
     private static Path path(String value) {

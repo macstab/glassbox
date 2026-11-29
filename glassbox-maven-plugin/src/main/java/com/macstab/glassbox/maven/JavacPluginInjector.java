@@ -40,7 +40,9 @@ final class JavacPluginInjector {
             + " access="
             + new File(work, "access/opened-main.json").toURI()
             + " access="
-            + new File(work, "access/opened-test.json").toURI();
+            + new File(work, "access/opened-test.json").toURI()
+            // The build extension switches it to scope=test for testCompile.
+            + " scope=main";
     // Maven has already merged the plugin-level configuration into every execution while building
     // the model, so the executions are changed; the plugin level only if there are none. Changing
     // both would pass the argument twice.

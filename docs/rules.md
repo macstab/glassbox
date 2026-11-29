@@ -39,6 +39,7 @@ by `glassboxLibraries<Suite>` (Gradle) or the `transform` goal (Maven), naming t
 | <a id="gb0207"></a>GB0207 | error | A pattern only matches members of a superclass. | Add `inherited = true`. |
 | <a id="gb0208"></a>GB0208 | error | Reserved: ambiguous type names. javac reports them itself today. | Use a single-type import. |
 | <a id="gb0209"></a>GB0209 | error | Reserved for `mutable`, which is not supported yet. | – |
+| <a id="gb0212"></a>GB0212 | error | The test API (`glassbox-api`, `@GlassBoxFor`) is used by main code, is on the runtime classpath of the main code, or is in a produced archive. GlassBox is for tests only. | Declare `glassbox-api` with `testImplementation` / `<scope>test</scope>` and use it in test sources only. |
 
 ## Transformation (`GB03xx`)
 

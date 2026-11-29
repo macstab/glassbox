@@ -180,6 +180,42 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void theTestApiStaysInTestCode() {
+    FixtureProject misused =
+        project()
+            .file(
+                "src/main/java/com/acme/shop/Shop.java",
+                """
+                package com.acme.shop;
+
+                public class Shop {
+                  @com.macstab.glassbox.api.GlassBoxFor Object misplaced;
+                }
+                """)
+            .build("dependencies { implementation(\"com.macstab.glassbox:glassbox-api:0.1.0\") }")
+            .write();
+
+    BuildResult compile = misused.runner(CURRENT_GRADLE, "compileJava").buildAndFail();
+
+    assertThat(compile.getOutput())
+        .contains("Shop.java:4: error: [GB0212] com.macstab.glassbox.api.GlassBoxFor");
+  }
+
+  @Test
+  void theTestApiOnTheMainRuntimeClasspathFailsTheVerification() {
+    FixtureProject misused =
+        project()
+            .build("dependencies { implementation(\"com.macstab.glassbox:glassbox-api:0.1.0\") }")
+            .write();
+
+    BuildResult verify = misused.runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak").buildAndFail();
+
+    assertThat(verify.getOutput())
+        .contains("[GB0212]")
+        .contains("glassbox-api is on the runtime classpath of the main code");
+  }
+
+  @Test
   void reusesTheConfigurationCache() {
     FixtureProject project = project().write();
 

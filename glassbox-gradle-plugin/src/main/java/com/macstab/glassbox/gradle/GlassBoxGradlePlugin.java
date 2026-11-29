@@ -176,6 +176,8 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
                     }
                   }
                   task.getArtifacts().from(project.getTasks().withType(Jar.class));
+                  task.getMainRuntimeClasspath()
+                      .from(project.files((Callable<FileCollection>) main::getRuntimeClasspath));
                   task.getMainArtifact().set(mainJar);
                   task.getPolicyFile().set(policyFile);
                   task.getFailOnLeak().set(extension.getFailOnLeak());
@@ -220,7 +222,8 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
                 project.files(mainAccess, libraries.flatMap(GlassBoxLibrariesTask::getAccessFile));
           }
           if ((isMain || isSuite) && extension.getJavacPlugin().get()) {
-            addJavacPlugin(project, task, javacPluginPath, policyFile, access);
+            addJavacPlugin(
+                project, task, javacPluginPath, policyFile, access, isMain ? "main" : "test");
           }
         });
     project
@@ -365,7 +368,8 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
       JavaCompile task,
       FileCollection javacPluginPath,
       Provider<RegularFile> policyFile,
-      FileCollection accessFiles) {
+      FileCollection accessFiles,
+      String scope) {
     FileCollection processorPath = task.getOptions().getAnnotationProcessorPath();
     task.getOptions()
         .setAnnotationProcessorPath(
@@ -373,6 +377,7 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
     JavacPluginArguments arguments = project.getObjects().newInstance(JavacPluginArguments.class);
     arguments.getPolicyFile().set(policyFile);
     arguments.getAccessFiles().from(accessFiles);
+    arguments.getScope().set(scope);
     task.getOptions().getCompilerArgumentProviders().add(arguments);
   }
 
