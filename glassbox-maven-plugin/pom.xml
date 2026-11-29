@@ -86,7 +86,13 @@
         <plugin><artifactId>maven-resources-plugin</artifactId><version>3.5.0</version></plugin>
         <plugin><artifactId>maven-compiler-plugin</artifactId><version>3.16.0</version></plugin>
         <plugin><artifactId>maven-surefire-plugin</artifactId><version>3.6.1</version></plugin>
-        <plugin><artifactId>maven-jar-plugin</artifactId><version>3.5.1</version></plugin>
+        <plugin>
+          <artifactId>maven-jar-plugin</artifactId>
+          <version>3.5.1</version>
+          <!-- Gradle runs this build once per Maven version and JDK in the same target/. Without a fresh
+               jar, shade would merge the already shaded jar with its dependencies again. -->
+          <configuration><forceCreation>true</forceCreation></configuration>
+        </plugin>
         <plugin><artifactId>maven-install-plugin</artifactId><version>3.2.0</version></plugin>
         <plugin><artifactId>maven-deploy-plugin</artifactId><version>3.2.0</version></plugin>
       </plugins>
@@ -120,6 +126,24 @@
             <goals><goal>shade</goal></goals>
             <configuration>
               <createDependencyReducedPom>true</createDependencyReducedPom>
+              <filters>
+                <!-- Maven plugins run on the class path; the ASM module descriptor and manifest do not apply. -->
+                <filter>
+                  <artifact>org.ow2.asm:asm</artifact>
+                  <excludes>
+                    <exclude>module-info.class</exclude>
+                    <exclude>META-INF/MANIFEST.MF</exclude>
+                  </excludes>
+                </filter>
+                <filter>
+                  <artifact>com.macstab.glassbox:glassbox-core</artifact>
+                  <excludes><exclude>META-INF/MANIFEST.MF</exclude></excludes>
+                </filter>
+                <filter>
+                  <artifact>com.macstab.glassbox:glassbox-rules</artifact>
+                  <excludes><exclude>META-INF/MANIFEST.MF</exclude></excludes>
+                </filter>
+              </filters>
               <relocations>
                 <relocation>
                   <pattern>org.objectweb.asm</pattern>
