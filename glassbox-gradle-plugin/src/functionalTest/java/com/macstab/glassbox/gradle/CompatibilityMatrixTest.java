@@ -18,15 +18,17 @@ import org.junit.jupiter.params.provider.MethodSource;
  * Builds the fixture with every supported Gradle version, every consumer toolchain and with the
  * configuration cache on and off.
  *
- * <p>The Gradle daemon runs on the toolchain JDK where the Gradle version supports it; Gradle 8.x
- * cannot run on Java 25, so its daemon uses Java 21.
+ * <p>Toolchains: the LTS releases, the latest GA release and the newest early-access JDK. The
+ * Gradle daemon runs on the toolchain JDK up to the newest LTS that the Gradle version supports
+ * (Java 21 for Gradle 8.x, Java 25 for Gradle 9.x); newer toolchains only compile and run the
+ * consumer's code.
  */
 class CompatibilityMatrixTest {
 
   static List<Arguments> matrix() {
     List<Arguments> cells = new ArrayList<>();
     for (String gradle : FixtureProject.gradleVersions()) {
-      for (int toolchain : new int[] {17, 21, 25}) {
+      for (int toolchain : FixtureProject.toolchains()) {
         for (boolean configurationCache : new boolean[] {false, true}) {
           cells.add(Arguments.of(gradle, toolchain, configurationCache));
         }
@@ -39,7 +41,7 @@ class CompatibilityMatrixTest {
   @MethodSource("matrix")
   void buildsTestsAndVerifiesTheArtifacts(
       String gradle, int toolchain, boolean configurationCache, @TempDir Path dir) {
-    int daemon = gradle.startsWith("8.") ? Math.min(toolchain, 21) : toolchain;
+    int daemon = gradle.startsWith("8.") ? Math.min(toolchain, 21) : Math.min(toolchain, 25);
     FixtureProject project = FixtureProject.in(dir).toolchain(toolchain).daemonJdk(daemon).write();
     String cacheFlag = configurationCache ? "--configuration-cache" : "--no-configuration-cache";
 

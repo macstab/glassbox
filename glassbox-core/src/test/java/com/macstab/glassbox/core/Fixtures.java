@@ -29,11 +29,12 @@ final class Fixtures {
 
   /**
    * Returns the {@code --release} values the running JDK can compile and run: 17, 21 and 25 where
-   * available.
+   * available, plus the running JDK's own release when it is newer (latest GA or early access).
    */
   static IntStream releases() {
     int feature = Runtime.version().feature();
-    return IntStream.of(17, 21, 25).filter(release -> release <= feature);
+    IntStream lts = IntStream.of(17, 21, 25).filter(release -> release <= feature);
+    return feature > 25 ? IntStream.concat(lts, IntStream.of(feature)) : lts;
   }
 
   /** Compiles sources, failing the test with javac's output on errors. */

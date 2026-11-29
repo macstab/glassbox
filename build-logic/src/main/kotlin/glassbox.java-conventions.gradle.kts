@@ -7,8 +7,18 @@ plugins {
 
 val libs = the<VersionCatalogsExtension>().named("libs")
 
-/** JDKs every module's tests run on. The first one is the default `test` task. */
-val testJdks = listOf(25, 17, 21)
+/**
+ * JDKs every module's tests run on: the LTS releases plus the latest GA release. The first one is
+ * the default `test` task; all of them are provisioned through toolchains.
+ */
+val testJdks = providers.gradleProperty("glassbox.testJdks").get().split(",").map { it.trim().toInt() }
+
+/**
+ * The newest early-access JDK, from `-Pglassbox.jdkEa=<JAVA_HOME>` or `GLASSBOX_JDK_EA`
+ * (see `scripts/fetch-ea-jdk.sh`). Toolchains cannot provision early-access builds.
+ */
+val eaJdkHome = providers.gradleProperty("glassbox.jdkEa").orElse(providers.environmentVariable("GLASSBOX_JDK_EA"))
+val requireEaJdk = providers.gradleProperty("glassbox.requireEaJdk").map { it.toBoolean() }.orElse(false)
 
 java {
     toolchain {
@@ -76,8 +86,35 @@ val jdkTests = testJdks.drop(1).map { jdk ->
     }
 }
 
+val eaTest = if (eaJdkHome.isPresent) {
+    tasks.register<Test>("testJdkEa") {
+        description = "Runs the unit tests on the early-access JDK at ${eaJdkHome.get()}."
+        group = LifecycleBasePlugin.VERIFICATION_GROUP
+        testClassesDirs = testSourceSet.get().output.classesDirs
+        classpath = testSourceSet.get().runtimeClasspath
+        useJUnitPlatform()
+        val windows = System.getProperty("os.name").lowercase().contains("windows")
+        executable = eaJdkHome.get() + "/bin/java" + if (windows) ".exe" else ""
+        systemProperty("glassbox.test.jdk", "ea")
+        testLogging {
+            events("failed", "skipped")
+            exceptionFormat = TestExceptionFormat.FULL
+        }
+    }
+} else {
+    if (requireEaJdk.get()) {
+        throw GradleException(
+            "glassbox.requireEaJdk is set, but no early-access JDK is configured. " +
+                "Run: export GLASSBOX_JDK_EA=\"\$(scripts/fetch-ea-jdk.sh)\"")
+    }
+    null
+}
+
 tasks.named("check") {
     dependsOn(jdkTests)
+    if (eaTest != null) {
+        dependsOn(eaTest)
+    }
 }
 
 spotless {

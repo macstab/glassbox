@@ -61,7 +61,7 @@ testing {
                 testTask.configure {
                     shouldRunAfter(tasks.test)
                     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-                    val jdks = listOf(17, 21, 25).associateWith { jdk ->
+                    val jdks = listOf(17, 21, 25, 27).associateWith { jdk ->
                         javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(jdk) }
                             .map { it.metadata.installationPath.asFile.absolutePath }
                     }
@@ -71,11 +71,16 @@ testing {
                     inputs.property("gradleVersions", gradleVersions)
                     val testKitDir = layout.buildDirectory.dir("testkit")
                     val annotationJarFiles: FileCollection = annotationJar
+                    val eaJdk = providers.gradleProperty("glassbox.jdkEa")
+                        .orElse(providers.environmentVariable("GLASSBOX_JDK_EA"))
+                        .orElse("")
+                    inputs.property("eaJdk", eaJdk)
                     jvmArgumentProviders.add(CommandLineArgumentProvider {
                         listOf(
                             "-Dglassbox.annotationJar=" + annotationJarFiles.singleFile.absolutePath,
                             "-Dglassbox.gradleVersions=" + gradleVersions.get(),
                             "-Dglassbox.testKitDir=" + testKitDir.get().asFile.absolutePath,
+                            "-Dglassbox.jdkEa=" + eaJdk.get(),
                         ) + jdks.map { (jdk, home) -> "-Dglassbox.jdk$jdk=" + home.get() }
                     })
                     maxParallelForks = 1

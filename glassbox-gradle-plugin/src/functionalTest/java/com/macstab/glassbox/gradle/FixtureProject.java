@@ -185,18 +185,45 @@ final class FixtureProject {
   }
 
   static String jdkHome(int jdk) {
+    if (jdk == eaJdk()) {
+      return System.getProperty("glassbox.jdkEa").replace('\\', '/');
+    }
     return System.getProperty("glassbox.jdk" + jdk).replace('\\', '/');
+  }
+
+  /** Consumer toolchains under test: the LTS releases, the latest GA and the early-access JDK. */
+  static List<Integer> toolchains() {
+    List<Integer> result = new java.util.ArrayList<>(List.of(17, 21, 25, 27));
+    if (eaJdk() > 0) {
+      result.add(eaJdk());
+    }
+    return result;
+  }
+
+  /** The feature version of the early-access JDK, or 0 if none is configured. */
+  static int eaJdk() {
+    String home = System.getProperty("glassbox.jdkEa", "");
+    if (home.isBlank()) {
+      return 0;
+    }
+    try {
+      for (String line : Files.readAllLines(Path.of(home, "release"))) {
+        if (line.startsWith("JAVA_VERSION=")) {
+          String version = line.substring("JAVA_VERSION=".length()).replace("\"", "");
+          return Integer.parseInt(version.split("[.\\-+]")[0]);
+        }
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException("Cannot read the release file of " + home, e);
+    }
+    throw new IllegalStateException("No JAVA_VERSION in " + home + "/release");
   }
 
   private String gradleProperties() {
     return "org.gradle.java.home="
         + jdkHome(daemonJdk)
         + "\norg.gradle.java.installations.paths="
-        + jdkHome(17)
-        + ","
-        + jdkHome(21)
-        + ","
-        + jdkHome(25)
+        + String.join(",", toolchains().stream().map(FixtureProject::jdkHome).toList())
         + "\norg.gradle.java.installations.auto-detect=false"
         + "\norg.gradle.java.installations.auto-download=false"
         + "\norg.gradle.jvmargs=-Xmx512m\n";

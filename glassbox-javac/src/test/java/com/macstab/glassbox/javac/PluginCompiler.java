@@ -27,7 +27,8 @@ final class PluginCompiler {
 
   static IntStream releases() {
     int feature = Runtime.version().feature();
-    return IntStream.of(17, 21, 25).filter(release -> release <= feature);
+    IntStream lts = IntStream.of(17, 21, 25).filter(release -> release <= feature);
+    return feature > 25 ? IntStream.concat(lts, IntStream.of(feature)) : lts;
   }
 
   /** A reported diagnostic in a comparable form. */
