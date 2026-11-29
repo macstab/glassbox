@@ -26,5 +26,17 @@
         displayName="Reflection that GlassBox can replace" groupName="GlassBox"
         enabledByDefault="true" level="WEAK WARNING"
         implementationClass="com.macstab.glassbox.intellij.ReflectionInspection"/>
+    <localInspection language="JAVA" shortName="GlassBoxDeclaration"
+        displayName="GlassBox declaration problems" groupName="GlassBox"
+        enabledByDefault="true" level="ERROR"
+        implementationClass="com.macstab.glassbox.intellij.DeclarationInspection"/>
+    <localInspection language="JAVA" shortName="GlassBoxTestApiInMain"
+        displayName="GlassBox test API in main code" groupName="GlassBox"
+        enabledByDefault="true" level="ERROR"
+        implementationClass="com.macstab.glassbox.intellij.TestApiInMainInspection"/>
+    <completion.contributor language="JAVA" order="first"
+        implementationClass="com.macstab.glassbox.intellij.OpenedMemberCompletion"/>
+    <codeInsight.lineMarkerProvider language="JAVA"
+        implementationClass="com.macstab.glassbox.intellij.GlassBoxLineMarkers"/>
   </extensions>
 </idea-plugin>

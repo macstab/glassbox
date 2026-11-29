@@ -356,7 +356,7 @@ final class OpenedMembers {
     return kinds;
   }
 
-  private static @Nullable ElementInfo describe(PsiMember target) {
+  static @Nullable ElementInfo describe(PsiMember target) {
     PsiClass owner = target instanceof PsiClass type ? type : target.getContainingClass();
     String ownerName = owner == null ? null : ClassUtil.getJVMClassName(owner);
     if (ownerName == null) {
@@ -364,12 +364,15 @@ final class OpenedMembers {
     }
     ElementKind kind;
     String name;
+    String descriptor = "";
     if (target instanceof PsiField field) {
       kind = ElementKind.FIELD;
       name = field.getName();
+      descriptor = ClassUtil.getBinaryPresentation(field.getType());
     } else if (target instanceof PsiMethod method) {
       kind = method.isConstructor() ? ElementKind.CONSTRUCTOR : ElementKind.METHOD;
       name = method.isConstructor() ? "<init>" : method.getName();
+      descriptor = ClassUtil.getAsmMethodSignature(method);
     } else {
       PsiClass type = (PsiClass) target;
       kind = type.isEnum() ? ElementKind.ENUM : type.isRecord() ? ElementKind.RECORD : ElementKind.CLASS;
@@ -382,7 +385,20 @@ final class OpenedMembers {
     if (target.hasModifierProperty(PsiModifier.FINAL)) {
       flags.add(ElementInfo.Flag.FINAL);
     }
-    return new ElementInfo(kind, ownerName, name, "", visibility(target), ElementKind.CLASS, flags);
+    ElementKind ownerKind =
+        owner.isInterface() ? ElementKind.INTERFACE : owner.isEnum() ? ElementKind.ENUM : owner.isRecord() ? ElementKind.RECORD : ElementKind.CLASS;
+    if (owner.isAnnotationType()) {
+      ownerKind = ElementKind.ANNOTATION_TYPE;
+    }
+    if (target instanceof PsiClass type) {
+      kind = type.isAnnotationType() ? ElementKind.ANNOTATION_TYPE : type.isInterface() ? ElementKind.INTERFACE : kind;
+      PsiClass enclosing = type.getContainingClass();
+      ownerKind = enclosing == null ? null : ElementKind.CLASS;
+      if (PsiUtil.isLocalOrAnonymousClass(type)) {
+        flags.add(ElementInfo.Flag.LOCAL_OR_ANONYMOUS);
+      }
+    }
+    return new ElementInfo(kind, ownerName, name, descriptor, visibility(target), ownerKind, flags);
   }
 
   private static Visibility visibility(PsiMember member) {
@@ -403,7 +419,7 @@ final class OpenedMembers {
    * Reads annotation values as the rule engine expects them: strings, booleans, lists of strings;
    * enum constants by name, {@code X.class} as the class. {@code null} if a value is not constant.
    */
-  private static @Nullable Map<String, Object> values(@Nullable PsiAnnotation annotation) {
+  static @Nullable Map<String, Object> values(@Nullable PsiAnnotation annotation) {
     if (annotation == null) {
       return null;
     }
@@ -450,7 +466,7 @@ final class OpenedMembers {
   }
 
   /** The policy the build wrote, or the defaults before the first build. */
-  private static Policy policy(PsiElement place) {
+  static Policy policy(PsiElement place) {
     Module module = ModuleUtilCore.findModuleForPsiElement(place);
     if (module == null) {
       return Policy.defaults();
