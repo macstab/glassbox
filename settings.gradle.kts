@@ -25,4 +25,5 @@ include(
     "glassbox-rules",
     "glassbox-core",
     "glassbox-javac",
+    "glassbox-gradle-plugin",
 )

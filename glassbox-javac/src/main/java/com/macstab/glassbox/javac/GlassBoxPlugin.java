@@ -3,6 +3,7 @@ package com.macstab.glassbox.javac;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,8 +20,9 @@ import com.sun.source.util.TaskListener;
 /**
  * The GlassBox javac plugin, registered under the name {@code GlassBox}.
  *
- * <p>Arguments, separated by spaces: {@code policy=<path>} points to a policy written by {@link
- * PolicyJson}; without it the default policy applies.
+ * <p>Arguments, separated by spaces: {@code policy=<path or file URI>} points to a policy written
+ * by {@link PolicyJson}; without it the default policy applies. Build plugins pass a {@code file:}
+ * URI so that paths with spaces survive javac's argument splitting.
  *
  * <pre>
  * javac -processorpath glassbox-javac.jar:glassbox-rules.jar -Xplugin:"GlassBox policy=build/glassbox/policy.json" ...
@@ -61,7 +63,8 @@ public final class GlassBoxPlugin implements Plugin {
     Policy policy = Policy.defaults();
     for (String arg : args) {
       if (arg.startsWith("policy=")) {
-        Path file = Path.of(arg.substring("policy=".length()));
+        String value = arg.substring("policy=".length());
+        Path file = value.startsWith("file:") ? Path.of(URI.create(value)) : Path.of(value);
         try {
           policy = PolicyJson.read(Files.readString(file, StandardCharsets.UTF_8));
         } catch (IOException e) {

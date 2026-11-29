@@ -1,0 +1,149 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+
+import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
+
+class LeakVerifierTest {
+
+  private static final Map<String, String> SOURCES =
+      Map.of(
+          "com/acme/Calc.java",
+          """
+          package com.acme;
+          import com.macstab.glassbox.GlassBox;
+          public class Calc {
+            @GlassBox private int discount(int price) { return price - 1; }
+          }
+          """,
+          "com/acme/Plain.java",
+          "package com.acme; public class Plain {}");
+
+  @TempDir Path dir;
+  private Path classes;
+  private Path transformed;
+  private byte[] originalCalc;
+  private byte[] openedCalc;
+  private byte[] plain;
+
+  @BeforeEach
+  void transform() throws IOException {
+    classes = Fixtures.compile(dir.resolve("main"), 17, SOURCES);
+    transformed = dir.resolve("transformed");
+    GlassBoxTransformer.transform(classes, transformed, Options.defaults());
+    originalCalc = Files.readAllBytes(classes.resolve("com/acme/Calc.class"));
+    openedCalc = Files.readAllBytes(transformed.resolve("com/acme/Calc.class"));
+    plain = Files.readAllBytes(classes.resolve("com/acme/Plain.class"));
+  }
+
+  @Test
+  void acceptsArtifactsWithTheCompilerOutput() throws IOException {
+    Path main =
+        jar("main.jar", Map.of("com/acme/Calc.class", originalCalc, "com/acme/Plain.class", plain));
+    Path sources = jar("main-sources.jar", Map.of("com/acme/Calc.java", "x".getBytes()));
+
+    assertThat(verify(List.of(main, sources), main)).isEmpty();
+  }
+
+  @Test
+  void detectsTheOpenedClassInAnyArtifact() throws IOException {
+    Path testJar = jar("main-tests.jar", Map.of("com/acme/Calc.class", openedCalc));
+    Path boot = jar("app.jar", Map.of("BOOT-INF/classes/com/acme/Calc.class", openedCalc));
+
+    List<Diagnostic> leaks = verify(List.of(testJar, boot), null);
+
+    assertThat(leaks)
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0601, "app.jar!/BOOT-INF/classes/com/acme/Calc.class"),
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0601, "main-tests.jar!/com/acme/Calc.class"));
+    assertThat(leaks.get(0).message()).contains("GlassBox-opened version of com/acme/Calc.class");
+  }
+
+  @Test
+  void detectsWidenedFlagsInARepackagedCopy() throws IOException {
+    byte[] repackaged = withSourceAttribute(openedCalc);
+    Path shaded = jar("shaded.jar", Map.of("com/acme/Calc.class", repackaged));
+
+    assertThat(verify(List.of(shaded), null))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("access flags wider than the compiler output");
+  }
+
+  @Test
+  void theMainArtifactMustBeByteIdentical() throws IOException {
+    Path main = jar("main.jar", Map.of("com/acme/Plain.class", withSourceAttribute(plain)));
+
+    assertThat(verify(List.of(main), main))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("must contain the compiler output unchanged");
+  }
+
+  @Test
+  void severityFollowsThePolicy() throws IOException {
+    Path testJar = jar("main-tests.jar", Map.of("com/acme/Calc.class", openedCalc));
+    Policy warn = Policy.builder().severity(RuleId.GB0601, Severity.WARN).build();
+
+    assertThat(LeakVerifier.verify(List.of(classes), transformed, List.of(testJar), null, warn))
+        .singleElement()
+        .extracting(Diagnostic::severity)
+        .isEqualTo(Severity.WARN);
+  }
+
+  private List<Diagnostic> verify(List<Path> artifacts, Path main) {
+    return LeakVerifier.verify(List.of(classes), transformed, artifacts, main, Policy.defaults());
+  }
+
+  private Path jar(String name, Map<String, byte[]> entries) throws IOException {
+    Path jar = dir.resolve(name);
+    try (OutputStream out = Files.newOutputStream(jar);
+        ZipOutputStream zip = new ZipOutputStream(out)) {
+      for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+        zip.putNextEntry(new ZipEntry(entry.getKey()));
+        zip.write(entry.getValue());
+        zip.closeEntry();
+      }
+    }
+    return jar;
+  }
+
+  private static byte[] withSourceAttribute(byte[] bytes) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(0);
+    reader.accept(
+        new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) {
+          @Override
+          public void visitSource(String source, String debug) {
+            super.visitSource("Repackaged.java", debug);
+          }
+        },
+        0);
+    return writer.toByteArray();
+  }
+}

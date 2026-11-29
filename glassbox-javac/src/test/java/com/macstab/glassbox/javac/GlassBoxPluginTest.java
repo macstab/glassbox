@@ -209,7 +209,7 @@ class GlassBoxPluginTest {
             .denyMemberNames(PatternList.of(List.of("(?i).*token.*")))
             .severity(RuleId.GB0102, Severity.ERROR)
             .build();
-    Path policyFile = dir.resolve("policy.json");
+    Path policyFile = Files.createDirectories(dir.resolve("with space")).resolve("policy.json");
     Files.writeString(policyFile, PolicyJson.write(policy));
 
     PluginCompiler.Result result =
@@ -233,7 +233,7 @@ class GlassBoxPluginTest {
                 }
                 """),
             true,
-            "policy=" + policyFile);
+            "policy=" + policyFile.toUri());
 
     assertThat(result.glassBox())
         .extracting(f -> f.message().substring(1, 7), PluginCompiler.Finding::kind)

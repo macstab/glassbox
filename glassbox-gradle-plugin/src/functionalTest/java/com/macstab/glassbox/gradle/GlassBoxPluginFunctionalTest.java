@@ -1,0 +1,296 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.gradle;
+
+import static com.macstab.glassbox.gradle.FixtureProject.CURRENT_GRADLE;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Enumeration;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+import org.gradle.testkit.runner.BuildResult;
+import org.gradle.testkit.runner.TaskOutcome;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** End-to-end behaviour of the Gradle plugin on the current Gradle version. */
+class GlassBoxPluginFunctionalTest {
+
+  @TempDir Path dir;
+
+  @Test
+  void testsUseOpenedClassesWhileTheJarKeepsTheCompilerOutput() throws IOException {
+    FixtureProject project = FixtureProject.in(dir).write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").build();
+
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    Path jar = dir.resolve("build/libs/shop-1.0.0.jar");
+    Path classes = dir.resolve("build/classes/java/main");
+    int compared = 0;
+    try (ZipFile zip = new ZipFile(jar.toFile())) {
+      Enumeration<? extends ZipEntry> entries = zip.entries();
+      while (entries.hasMoreElements()) {
+        ZipEntry entry = entries.nextElement();
+        if (entry.getName().endsWith(".class")) {
+          try (InputStream in = zip.getInputStream(entry)) {
+            assertThat(in.readAllBytes())
+                .as(entry.getName())
+                .isEqualTo(Files.readAllBytes(classes.resolve(entry.getName())));
+            compared++;
+          }
+        }
+      }
+    }
+    assertThat(compared).isGreaterThanOrEqualTo(2);
+    assertThat(Files.readString(dir.resolve("build/glassbox/reports/main.json")))
+        .contains("com.acme.shop.PriceCalculator.applyDiscount(java.math.BigDecimal)")
+        .contains("cache is reset per scenario")
+        .doesNotContain(dir.toString());
+    assertThat(Files.readString(dir.resolve("build/glassbox/reports/leaks.json")))
+        .contains("\"leaks\": []");
+  }
+
+  @Test
+  void withoutThePluginTheTestsDoNotCompile() {
+    FixtureProject project = FixtureProject.in(dir).withoutGlassBox().write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "compileTestJava").buildAndFail();
+
+    assertThat(result.getOutput()).contains("private access");
+  }
+
+  @Test
+  void tasksAreUpToDateAndReactToTheRightChanges() throws IOException {
+    FixtureProject project = FixtureProject.in(dir).write();
+    project.runner(CURRENT_GRADLE, "test").build();
+
+    BuildResult again = project.runner(CURRENT_GRADLE, "test").build();
+    assertThat(again.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+    assertThat(again.task(":test").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+
+    Path test = dir.resolve("src/test/java/com/acme/shop/pricing/PriceCalculatorTest.java");
+    Files.writeString(
+        test,
+        Files.readString(test)
+            .replace("class PriceCalculatorTest", "final class PriceCalculatorTest"));
+    BuildResult testChanged = project.runner(CURRENT_GRADLE, "test").build();
+    assertThat(testChanged.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+    assertThat(testChanged.task(":compileTestJava").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+
+    Path main = dir.resolve("src/main/java/com/acme/shop/PriceCalculator.java");
+    Files.writeString(main, Files.readString(main).replace("0.9", "0.8"));
+    BuildResult mainChanged = project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+    assertThat(mainChanged.task(":compileJava").getOutcome())
+        .as(mainChanged.getOutput())
+        .isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(mainChanged.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void reusesTheConfigurationCache() {
+    FixtureProject project = FixtureProject.in(dir).write();
+
+    BuildResult first = project.runner(CURRENT_GRADLE, "check", "--configuration-cache").build();
+    BuildResult second = project.runner(CURRENT_GRADLE, "check", "--configuration-cache").build();
+
+    assertThat(first.getOutput()).contains("Configuration cache entry stored");
+    assertThat(second.getOutput()).contains("Configuration cache entry reused");
+    assertThat(second.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+  }
+
+  @Test
+  void buildCacheEntriesAreRelocatable() {
+    Path cache = dir.resolve("shared-cache");
+    String settings =
+        "buildCache { local { directory = file(\""
+            + cache.toString().replace('\\', '/')
+            + "\") } }";
+    FixtureProject first = FixtureProject.in(dir.resolve("first")).settings(settings).write();
+    FixtureProject second = FixtureProject.in(dir.resolve("second")).settings(settings).write();
+
+    first.runner(CURRENT_GRADLE, "test", "--build-cache").build();
+    BuildResult relocated = second.runner(CURRENT_GRADLE, "test", "--build-cache").build();
+
+    assertThat(relocated.task(":glassboxPolicy").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
+    assertThat(relocated.task(":compileJava").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
+    assertThat(relocated.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
+    assertThat(relocated.task(":compileTestJava").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
+  }
+
+  @Test
+  void failsWhenAnOpenedClassLeaksIntoAnArtifact() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Jar>("leakyJar") {
+                    archiveClassifier = "leaky"
+                    from(tasks.named("glassboxClasses"))
+                }
+                tasks.assemble { dependsOn("leakyJar") }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("[GB0601] shop-1.0.0-leaky.jar!/com/acme/shop/PriceCalculator.class")
+        .contains("GlassBox-opened version");
+  }
+
+  @Test
+  void leakVerificationCanOnlyBeDisabledExplicitlyAndThenWarns() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                glassbox { failOnLeak = false }
+                tasks.register<Jar>("leakyJar") {
+                    archiveClassifier = "leaky"
+                    from(tasks.named("glassboxClasses"))
+                }
+                tasks.assemble { dependsOn("leakyJar") }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check").build();
+
+    assertThat(result.getOutput())
+        .contains("[GB0602] leak verification is disabled")
+        .contains("GB0601");
+  }
+
+  @Test
+  void theJavacPluginReportsInvalidDeclarationsAtTheSourceLine() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .file(
+                "src/main/java/com/acme/shop/Port.java",
+                """
+                package com.acme.shop;
+                import com.macstab.glassbox.GlassBox;
+                @GlassBox
+                interface Port {}
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "compileJava").buildAndFail();
+
+    assertThat(result.getOutput()).contains("Port.java:3: error: [GB0101]");
+  }
+
+  @Test
+  void aDispatchConflictFailsTheBuild() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .file(
+                "src/main/java/com/acme/shop/SpecialCalculator.java",
+                """
+                package com.acme.shop;
+                import java.math.BigDecimal;
+                public class SpecialCalculator extends PriceCalculator {
+                  public BigDecimal applyDiscount(BigDecimal price) { return price; }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "glassboxClasses").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("[GB0301] com.acme.shop.PriceCalculator.applyDiscount(java.math.BigDecimal)")
+        .contains("com.acme.shop.SpecialCalculator declares the same method");
+  }
+
+  @Test
+  void onlyConfiguredSuitesSeeTheOpenedClasses() {
+    String suite =
+        """
+        testing {
+            suites {
+                register<JvmTestSuite>("integrationTest") {
+                    useJUnitJupiter("6.1.3")
+                    dependencies { implementation(project()) }
+                }
+            }
+        }
+        """;
+    String integrationTest =
+        """
+        package com.acme.shop.it;
+        import static org.junit.jupiter.api.Assertions.assertEquals;
+        import com.acme.shop.PriceCalculator;
+        import java.math.BigDecimal;
+        import org.junit.jupiter.api.Test;
+        class PriceCalculatorIT {
+          @Test void opened() {
+            assertEquals(new BigDecimal("9.0"), new PriceCalculator().applyDiscount(BigDecimal.TEN));
+          }
+        }
+        """;
+    FixtureProject configured =
+        FixtureProject.in(dir.resolve("configured"))
+            .build(suite + "\nglassbox { suites = listOf(\"test\", \"integrationTest\") }")
+            .file(
+                "src/integrationTest/java/com/acme/shop/it/PriceCalculatorIT.java", integrationTest)
+            .write();
+    FixtureProject notConfigured =
+        FixtureProject.in(dir.resolve("not-configured"))
+            .build(suite)
+            .file(
+                "src/integrationTest/java/com/acme/shop/it/PriceCalculatorIT.java", integrationTest)
+            .write();
+
+    BuildResult ok = configured.runner(CURRENT_GRADLE, "integrationTest").build();
+    BuildResult failed = notConfigured.runner(CURRENT_GRADLE, "integrationTest").buildAndFail();
+
+    assertThat(ok.task(":integrationTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(failed.getOutput()).contains("private access");
+  }
+
+  @Test
+  void everyPublishTaskRunsTheLeakVerificationFirst() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("`maven-publish`")
+            .build(
+                """
+                publishing {
+                    publications { create<MavenPublication>("maven") { from(components["java"]) } }
+                    repositories { maven { url = uri(layout.buildDirectory.dir("repo")) } }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "publish", "--dry-run").build();
+
+    assertThat(result.getOutput()).contains(":verifyGlassBoxNoLeak SKIPPED");
+  }
+
+  @Test
+  void rejectsAnInvalidConfiguration() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                glassbox {
+                    severity("GB9999", "warn")
+                    targets { deny("(broken") }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "glassboxPolicy").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("Invalid glassbox configuration")
+        .contains("unknown rule id \"GB9999\"")
+        .contains("targets.deny: \"(broken\" is not a valid regular expression");
+  }
+}
