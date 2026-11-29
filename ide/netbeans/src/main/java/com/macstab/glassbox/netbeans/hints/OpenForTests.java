@@ -1,0 +1,110 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.netbeans.hints;
+
+import java.util.List;
+
+import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.netbeans.api.java.source.CompilationInfo;
+import org.netbeans.spi.editor.hints.ErrorDescription;
+import org.netbeans.spi.editor.hints.Fix;
+import org.netbeans.spi.java.hints.ErrorDescriptionFactory;
+import org.netbeans.spi.java.hints.Hint;
+import org.netbeans.spi.java.hints.HintContext;
+import org.netbeans.spi.java.hints.TriggerTreeKind;
+import org.openide.filesystems.FileObject;
+
+import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.util.TreePath;
+
+/**
+ * Offers to open a private member or type for tests: {@code @GlassBox} on its declaration when it
+ * is in the project's main sources, {@code @GlassBoxFor} on the test class when it is a library
+ * class. Only in test code, and only where javac already reports the access as an error (the exact
+ * condition under which a real quick fix on the error would apply) — the fix itself comes from
+ * {@code glassbox-jdt-fixes}, the same engine as the Eclipse and VS Code plugins.
+ */
+@Hint(
+    displayName = "Open for tests with GlassBox",
+    description = "Open for tests with GlassBox",
+    category = "glassbox")
+public final class OpenForTests {
+
+  private OpenForTests() {}
+
+  @TriggerTreeKind({
+    Tree.Kind.IDENTIFIER,
+    Tree.Kind.MEMBER_SELECT,
+    Tree.Kind.NEW_CLASS,
+  })
+  public static ErrorDescription run(HintContext ctx) {
+    HintResult result = compute(ctx.getInfo(), ctx.getPath());
+    if (result == null) {
+      return null;
+    }
+    Fix editorFix =
+        new ApplyFileEditsFix(ctx.getInfo(), ctx.getPath(), result.newTexts(), result.label())
+            .toEditorFix();
+    return ErrorDescriptionFactory.forTree(ctx, ctx.getPath(), result.label(), editorFix);
+  }
+
+  /**
+   * The detection and the fix computation, without anything that needs a {@link HintContext}: a
+   * test can call this directly, with a {@link CompilationInfo} and {@link TreePath} from a real
+   * {@code JavaSource}, to then run the resulting fix for real.
+   *
+   * @param info the parsed test file
+   * @param path the identifier, member select or {@code new} expression to check
+   * @return the fix, or {@code null} if nothing applies here
+   */
+  static HintResult compute(CompilationInfo info, TreePath path) {
+    if (!TestCode.isTestFile(info)) {
+      return null;
+    }
+    Tree leaf = path.getLeaf();
+    if (isInsideNewClassType(path)) {
+      // The NEW_CLASS trigger on the enclosing "new X(...)" already covers this span.
+      return null;
+    }
+    var positions = info.getTrees().getSourcePositions();
+    var compilationUnit = info.getCompilationUnit();
+    long start = positions.getStartPosition(compilationUnit, leaf);
+    long end = positions.getEndPosition(compilationUnit, leaf);
+    if (start < 0 || end < 0 || !AccessErrors.at(info, start, end)) {
+      return null;
+    }
+    // GlassBoxFixes.forAccessError expects a point inside the member's (or type's) own name, not
+    // the whole qualified expression; for "new X(...)" that is inside the type name specifically.
+    int pointOffset;
+    if (leaf instanceof NewClassTree newClass) {
+      Tree identifier = newClass.getIdentifier();
+      long idStart = positions.getStartPosition(compilationUnit, identifier);
+      long idEnd = positions.getEndPosition(compilationUnit, identifier);
+      pointOffset = (int) (idEnd > idStart ? idEnd - 1 : idStart);
+    } else {
+      pointOffset = (int) (end > start ? end - 1 : start);
+    }
+
+    FileObject file = info.getFileObject();
+    String source = info.getText();
+    StandaloneProject project = new StandaloneProject(file);
+    CompilationUnit unit = project.parseAnchor(file, source);
+    List<GlassBoxFixes.Fix> fixes =
+        GlassBoxFixes.forAccessError(unit, source, pointOffset, 0, project);
+    if (fixes.isEmpty()) {
+      return null;
+    }
+    GlassBoxFixes.Fix fix = fixes.get(0);
+    var newTexts = project.apply(fix);
+    return newTexts.isEmpty() ? null : new HintResult(fix.label(), newTexts);
+  }
+
+  /** Whether this node is the type name of a {@code new X(...)}, already handled by NEW_CLASS. */
+  private static boolean isInsideNewClassType(TreePath path) {
+    TreePath parentPath = path.getParentPath();
+    return parentPath != null
+        && parentPath.getLeaf() instanceof NewClassTree newClass
+        && newClass.getIdentifier() == path.getLeaf();
+  }
+}

@@ -1,0 +1,265 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.netbeans.hints;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.dom.AST;
+import org.eclipse.jdt.core.dom.ASTParser;
+import org.eclipse.jdt.core.dom.ASTVisitor;
+import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.ITypeBinding;
+import org.eclipse.jdt.core.dom.TypeLiteral;
+import org.eclipse.jface.text.Document;
+import org.jspecify.annotations.Nullable;
+import org.netbeans.api.java.classpath.ClassPath;
+import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
+
+import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.jdt.fixes.Openers;
+import com.macstab.glassbox.jdt.fixes.Session;
+
+/**
+ * Runs the Eclipse compiler ({@code glassbox-jdt-fixes}, the same engine as the Eclipse and VS Code
+ * plugins) outside Eclipse: the classpath and sourcepath come from the NetBeans {@link ClassPath}
+ * of the file the hint fires on, instead of an {@code IJavaProject}.
+ */
+final class StandaloneProject implements GlassBoxFixes.Project {
+
+  private final ClassPath sourcePath;
+  private final String[] classpathEntries;
+  private final String[] sourcepathEntries;
+  private final Map<String, Session> sessions = new HashMap<>();
+  private final Map<CompilationUnit, FileObject> unitFiles = new IdentityHashMap<>();
+  private final Map<CompilationUnit, String> unitSources = new IdentityHashMap<>();
+
+  /**
+   * Builds the environment (classpath, sourcepath) from the classpath of a file in the project.
+   *
+   * @param anchor a file of the project, usually the one the hint fires on
+   */
+  StandaloneProject(FileObject anchor) {
+    this(
+        ClassPath.getClassPath(anchor, ClassPath.SOURCE),
+        ClassPath.getClassPath(anchor, ClassPath.COMPILE));
+  }
+
+  /**
+   * Builds the environment from explicit classpaths, without needing a registered {@code
+   * ClassPathProvider} (used directly by tests, with {@code ClassPathSupport.createClassPath}).
+   *
+   * @param sourcePath the source roots
+   * @param compilePath the compile (library) roots
+   */
+  StandaloneProject(@Nullable ClassPath sourcePath, @Nullable ClassPath compilePath) {
+    this.sourcePath = sourcePath;
+    this.classpathEntries = toFilePaths(compilePath);
+    this.sourcepathEntries = toSourcepathEntries(sourcePath);
+  }
+
+  private static String[] toFilePaths(@Nullable ClassPath classPath) {
+    if (classPath == null) {
+      return new String[0];
+    }
+    List<String> paths = new ArrayList<>();
+    for (FileObject root : classPath.getRoots()) {
+      File file = FileUtil.toFile(root);
+      if (file == null) {
+        FileObject archive = FileUtil.getArchiveFile(root);
+        file = archive == null ? null : FileUtil.toFile(archive);
+      }
+      if (file != null) {
+        paths.add(file.getAbsolutePath());
+      }
+    }
+    return paths.toArray(new String[0]);
+  }
+
+  /**
+   * ECJ's sourcepath entries must each be a package root; a real project registers one root per
+   * source set ({@code src/main/java}, {@code src/test/java}, …), but a test harness that keeps
+   * every file under one physical root does not. So each root that itself contains conventional
+   * {@code src/main(/java)} or {@code src/test(/java)} subdirectories contributes those too.
+   */
+  private static String[] toSourcepathEntries(@Nullable ClassPath classPath) {
+    List<String> paths = new ArrayList<>(List.of(toFilePaths(classPath)));
+    for (String path : List.copyOf(paths)) {
+      for (String conventional :
+          List.of("src/main", "src/main/java", "src/test", "src/test/java")) {
+        File sub = new File(path, conventional);
+        if (sub.isDirectory()) {
+          paths.add(sub.getAbsolutePath());
+        }
+      }
+    }
+    return paths.toArray(new String[0]);
+  }
+
+  /**
+   * Parses source text standalone, with bindings resolved against this project's environment (the
+   * running JVM supplies the boot classpath, as {@code Workspace} does for the tests of {@code
+   * glassbox-jdt-fixes}).
+   *
+   * @param source the source text
+   * @param unitName a name ending in {@code .java}, for diagnostics
+   * @return the parsed unit
+   */
+  CompilationUnit parse(String source, String unitName) {
+    ASTParser parser = ASTParser.newParser(AST.getJLSLatest());
+    Map<String, String> options = JavaCore.getOptions();
+    JavaCore.setComplianceOptions("17", options);
+    parser.setCompilerOptions(options);
+    parser.setKind(ASTParser.K_COMPILATION_UNIT);
+    parser.setResolveBindings(true);
+    parser.setBindingsRecovery(true);
+    parser.setEnvironment(classpathEntries, sourcepathEntries, null, true);
+    parser.setUnitName(unitName);
+    parser.setSource(source.toCharArray());
+    return (CompilationUnit) parser.createAST(null);
+  }
+
+  /**
+   * Parses the file the hint fires on and remembers it, so that a {@code Change} for it (from
+   * {@link #apply}) can be written back.
+   *
+   * @param file the file
+   * @param source its current text
+   * @return the parsed unit
+   */
+  CompilationUnit parseAnchor(FileObject file, String source) {
+    CompilationUnit unit = parse(source, file.getNameExt());
+    unitFiles.put(unit, file);
+    unitSources.put(unit, source);
+    return unit;
+  }
+
+  /**
+   * Applies a fix's changes to the current text of every file it touches.
+   *
+   * @param fix the fix, computed from a unit {@link #parseAnchor} or {@link #sessionFor} returned
+   * @return the new text by file
+   */
+  Map<FileObject, String> apply(GlassBoxFixes.Fix fix) {
+    Map<FileObject, String> result = new LinkedHashMap<>();
+    for (GlassBoxFixes.Change change : fix.changes()) {
+      FileObject file = unitFiles.get(change.unit());
+      String source = unitSources.get(change.unit());
+      if (file == null || source == null) {
+        continue;
+      }
+      Document document = new Document(source);
+      try {
+        change.edit().apply(document);
+      } catch (Exception e) {
+        continue;
+      }
+      result.put(file, document.get());
+    }
+    return result;
+  }
+
+  @Override
+  public Openers.Origin originOf(ITypeBinding type) {
+    if (!type.isFromSource()) {
+      return Openers.Origin.LIBRARY;
+    }
+    FileObject file = declaringFile(topLevel(type).getQualifiedName());
+    if (file == null) {
+      return Openers.Origin.LIBRARY;
+    }
+    return TestCode.isTestFile(file) ? Openers.Origin.TEST_SOURCE : Openers.Origin.MAIN_SOURCE;
+  }
+
+  @Override
+  public @Nullable Session sessionFor(ITypeBinding type) {
+    FileObject file = declaringFile(topLevel(type).getQualifiedName());
+    if (file == null) {
+      return null;
+    }
+    return sessions.computeIfAbsent(
+        file.getPath(),
+        path -> {
+          try {
+            String text = file.asText("UTF-8");
+            CompilationUnit unit = parse(text, file.getNameExt());
+            unitFiles.put(unit, file);
+            unitSources.put(unit, text);
+            return new Session(unit, text);
+          } catch (IOException e) {
+            return null;
+          }
+        });
+  }
+
+  @Override
+  public @Nullable ITypeBinding find(String binaryName) {
+    String sourceName = binaryName.replace('$', '.');
+    String probe = "class __GlassBoxProbe__ { Class<?> t = " + sourceName + ".class; }";
+    CompilationUnit unit = parse(probe, "__GlassBoxProbe__.java");
+    ITypeBinding[] found = {null};
+    unit.accept(
+        new ASTVisitor() {
+          @Override
+          public boolean visit(TypeLiteral node) {
+            ITypeBinding binding = node.getType().resolveBinding();
+            if (binding != null) {
+              found[0] = binding;
+            }
+            return false;
+          }
+        });
+    return found[0];
+  }
+
+  /** The file that declares a type, by its expected location on the source path. */
+  private @Nullable FileObject declaringFile(String qualifiedName) {
+    if (sourcePath == null) {
+      return null;
+    }
+    String relative = qualifiedName.replace('.', '/') + ".java";
+    FileObject found = sourcePath.findResource(relative);
+    if (found != null) {
+      return found;
+    }
+    // A source root that is not itself the package root (for example a test harness that keeps
+    // every file under one root): fall back to a search by file name.
+    String fileName = qualifiedName.substring(qualifiedName.lastIndexOf('.') + 1) + ".java";
+    for (FileObject root : sourcePath.getRoots()) {
+      FileObject byName = findByName(root, fileName);
+      if (byName != null) {
+        return byName;
+      }
+    }
+    return null;
+  }
+
+  private static @Nullable FileObject findByName(FileObject dir, String fileName) {
+    for (FileObject child : dir.getChildren()) {
+      if (child.isFolder()) {
+        FileObject found = findByName(child, fileName);
+        if (found != null) {
+          return found;
+        }
+      } else if (child.getNameExt().equals(fileName)) {
+        return child;
+      }
+    }
+    return null;
+  }
+
+  private static ITypeBinding topLevel(ITypeBinding type) {
+    ITypeBinding current = type.getErasure();
+    while (current.getDeclaringClass() != null) {
+      current = current.getDeclaringClass();
+    }
+    return current;
+  }
+}

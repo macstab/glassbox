@@ -32,6 +32,7 @@ include(
     "glassbox-eclipse",
     "glassbox-jdtls",
     "glassbox-javac-agent",
+    "glassbox-netbeans",
 )
 
 // The Eclipse JDT agent lives next to the IntelliJ plugin.
@@ -44,3 +45,5 @@ project(":glassbox-eclipse").projectDir = file("ide/eclipse")
 project(":glassbox-jdtls").projectDir = file("ide/jdtls")
 // The javac agent for NetBeans (nb-javac) and other javac based editors.
 project(":glassbox-javac-agent").projectDir = file("ide/javac-agent")
+// The NetBeans plugin: quick fixes, the reflection rewrite and the agent setup.
+project(":glassbox-netbeans").projectDir = file("ide/netbeans")

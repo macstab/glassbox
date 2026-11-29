@@ -1,0 +1,221 @@
+plugins {
+    id("glassbox.java-conventions")
+}
+
+description = "NetBeans module: quick fixes, the reflection rewrite and the agent setup for GlassBox."
+
+// The public NetBeans Platform APIs, provided by the IDE at runtime; RELEASE320 = NetBeans 32.
+val netbeansVersion = "RELEASE320"
+fun netbeans(artifact: String) = "org.netbeans.api:$artifact:$netbeansVersion"
+
+// Bundled into the NBM as netbeans/modules/ext/*.jar, referenced from the module jar's
+// Class-Path (glassbox-rules, org.eclipse.jdt.core and its runtime deps) or just copied in for
+// InstalledFileLocator (the javac agent).
+val bundled: Configuration = configurations.create("bundled") {
+    isTransitive = false
+}
+// org.eclipse.jdt.core needs its own runtime dependencies (ecj, core.resources, core.runtime,
+// core.filesystem, text, team.core, …) to run ASTParser with bindings standalone, the same way
+// glassbox-jdt-fixes' own tests run it with nothing more than compileOnly(libs.jdt.core) plus
+// whatever Gradle resolves transitively; so this configuration stays transitive.
+val jdtBundled: Configuration = configurations.create("jdtBundled")
+
+dependencies {
+    implementation(project(":glassbox-rules"))
+    implementation(project(":glassbox-jdt-fixes"))
+    implementation(libs.jdt.core)
+    bundled(project(":glassbox-rules"))
+    bundled(project(path = ":glassbox-javac-agent", configuration = "shadowRuntimeElements"))
+    jdtBundled(libs.jdt.core)
+    annotationProcessor(netbeans("org-netbeans-spi-java-hints"))
+    annotationProcessor(netbeans("org-openide-modules"))
+    compileOnly(netbeans("org-netbeans-spi-java-hints"))
+    compileOnly(netbeans("org-netbeans-libs-javacapi"))
+    compileOnly(netbeans("org-netbeans-modules-java-source-base"))
+    compileOnly(netbeans("org-netbeans-api-java-classpath"))
+    compileOnly(netbeans("org-netbeans-modules-projectapi"))
+    compileOnly(netbeans("org-netbeans-modules-queries"))
+    compileOnly(netbeans("org-openide-filesystems"))
+    compileOnly(netbeans("org-openide-util"))
+    compileOnly(netbeans("org-openide-util-lookup"))
+    compileOnly(netbeans("org-openide-modules"))
+    compileOnly(netbeans("org-openide-awt"))
+    compileOnly(netbeans("org-openide-text"))
+
+    testImplementation(netbeans("org-netbeans-modules-java-hints-test"))
+    testImplementation(netbeans("org-netbeans-modules-nbjunit"))
+    testImplementation(netbeans("org-netbeans-libs-junit4"))
+    testImplementation("junit:junit:4.13.2")
+    testImplementation(netbeans("org-netbeans-modules-java-j2seplatform"))
+    testAnnotationProcessor(netbeans("org-netbeans-modules-editor-mimelookup"))
+    testRuntimeOnly("org.junit.vintage:junit-vintage-engine")
+    testRuntimeOnly("org.netbeans.modules:org-netbeans-core-startup:$netbeansVersion")
+    testRuntimeOnly("org.netbeans.modules:org-netbeans-modules-parsing-nb:$netbeansVersion")
+    testRuntimeOnly("org.netbeans.modules:org-netbeans-modules-projectapi-nb:$netbeansVersion")
+}
+
+// NetBeans 32 (RELEASE320) runs on Java 21 and newer; so does this module.
+tasks.withType<JavaCompile>().configureEach {
+    options.release = 21
+}
+
+// The javac packages NetBeans' java.source bridges into, opened the same way netbeans.conf does.
+val javacExports = listOf(
+    "api", "code", "comp", "file", "jvm", "main", "model", "parser", "processing", "tree", "util",
+).map { "--add-exports=jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" }
+val javacOpens = listOf("code", "comp", "file", "main", "model", "processing", "tree", "util")
+    .map { "--add-opens=jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" }
+
+// org-netbeans-modules-java-source-base of RELEASE320 only works on the exact javac it was built
+// against (NoJavacHelper checks for SourceVersion.RELEASE_27); the hint tests need that JDK.
+tasks.named<Test>("test") {
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(27) }
+    jvmArgs(javacExports)
+    jvmArgs(javacOpens)
+}
+tasks.matching { it.name in setOf("testJdk17", "testJdk21", "testJdk27") }.configureEach {
+    enabled = false
+}
+
+// ------------------------------------------------------------------ NBM packaging
+// glassbox-rules is not shaded; it is bundled next to the module jar and reached through
+// Class-Path, like the Eclipse plugin bundles glassbox-jdt-fixes and glassbox-rules as libs.
+
+val codeNameBase = "com.macstab.glassbox.netbeans"
+val moduleDependencies = listOf(
+    "org.netbeans.spi.java.hints > 1.68.0.13.4.3.32.6.8",
+    "org.netbeans.libs.javacapi > 8.58.0.3",
+    "org.netbeans.modules.java.source.base > 2.85.0.6.4.3.8.1",
+    "org.netbeans.api.java.classpath/1 > 1.88",
+    "org.netbeans.modules.projectapi/1 > 1.106",
+    "org.netbeans.modules.queries/1 > 1.77",
+    "org.openide.filesystems > 9.47",
+    "org.openide.util > 9.42",
+    "org.openide.util.lookup > 8.68",
+    "org.openide.modules > 7.82",
+    "org.openide.awt > 7.102",
+    "org.openide.text > 6.80",
+)
+
+tasks.jar {
+    archiveBaseName = "com-macstab-glassbox-netbeans"
+    val version = project.version.toString()
+    val codeNameBaseForJar = codeNameBase
+    val dependenciesForJar = moduleDependencies.joinToString(", ")
+    // "ext/glassbox-rules.jar" is a fixed name (the nbm task renames it), matched by
+    // AgentCheck.AGENT_JAR too; the JDT jars keep their resolved (versioned) names since nothing
+    // else needs to name them.
+    val classPath =
+        (listOf("ext/glassbox-rules.jar") + jdtBundled.files.map { "ext/" + it.name })
+            .joinToString(" ")
+    manifest {
+        attributes(
+            "OpenIDE-Module" to codeNameBaseForJar,
+            "OpenIDE-Module-Specification-Version" to version,
+            "OpenIDE-Module-Implementation-Version" to version,
+            "OpenIDE-Module-Localizing-Bundle" to "com/macstab/glassbox/netbeans/Bundle.properties",
+            "OpenIDE-Module-Module-Dependencies" to dependenciesForJar,
+            "OpenIDE-Module-Java-Dependencies" to "Java > 17",
+            "Class-Path" to classPath,
+        )
+    }
+}
+
+// ModuleJarTest checks the manifest and the generated hint registration in the actual jar, and
+// the ext jars and Class-Path consistency in the actual NBM.
+tasks.named<Test>("test") {
+    dependsOn(tasks.jar, tasks.named("nbm"))
+    val moduleJar = tasks.jar.flatMap { it.archiveFile }
+    val nbmFile = tasks.named<Zip>("nbm").flatMap { it.archiveFile }
+    inputs.file(moduleJar).withPropertyName("moduleJar").withNormalizer(ClasspathNormalizer::class)
+    inputs.file(nbmFile).withPropertyName("nbmFile").withNormalizer(ClasspathNormalizer::class)
+    jvmArgumentProviders.add(
+        CommandLineArgumentProvider {
+            listOf(
+                "-Dglassbox.netbeans.moduleJar=" + moduleJar.get().asFile.absolutePath,
+                "-Dglassbox.netbeans.nbmFile=" + nbmFile.get().asFile.absolutePath,
+            )
+        },
+    )
+}
+
+val infoXml = tasks.register("nbmInfoXml") {
+    group = "build"
+    description = "Generates the NBM descriptor (Info/info.xml)."
+    val version = project.version.toString()
+    val codeNameBaseForXml = codeNameBase
+    val dependenciesForXml = moduleDependencies.joinToString(", ")
+    val outputFile = layout.buildDirectory.file("nbm-info/Info/info.xml")
+    outputs.file(outputFile)
+    doLast {
+        outputFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE module PUBLIC "-//NetBeans//DTD Module Info 2.0//EN" "http://www.netbeans.org/dtds/module-info-2_0.dtd">
+                <module codenamebase="$codeNameBaseForXml" distribution="com-macstab-glassbox-netbeans.nbm" downloadsize="0" homepage="https://github.com/macstab/glassbox" moduleauthor="" needsrestart="false" targetcluster="extra">
+                    <manifest AutoUpdate-Show-In-Client="true" OpenIDE-Module="$codeNameBaseForXml" OpenIDE-Module-Implementation-Version="$version" OpenIDE-Module-Java-Dependencies="Java &gt; 17" OpenIDE-Module-Long-Description="Quick fixes, the reflection rewrite and the agent setup for GlassBox." OpenIDE-Module-Module-Dependencies="$dependenciesForXml" OpenIDE-Module-Name="GlassBox" OpenIDE-Module-Short-Description="GlassBox lets tests access private members." OpenIDE-Module-Specification-Version="$version"/>
+                    <license name="Apache-2.0">
+                Licensed under the Apache License, Version 2.0 (the "License");
+                you may not use this file except in compliance with the License.
+                You may obtain a copy of the License at
+
+                    http://www.apache.org/licenses/LICENSE-2.0
+                    </license>
+                </module>
+                """.trimIndent(),
+            )
+        }
+    }
+}
+
+val moduleConfig = tasks.register("nbmModuleConfig") {
+    group = "build"
+    description = "Generates the module config (netbeans/config/Modules/*.xml)."
+    val version = project.version.toString()
+    val codeNameBaseForConfig = codeNameBase
+    val outputFile = layout.buildDirectory.file("nbm-config/com-macstab-glassbox-netbeans.xml")
+    outputs.file(outputFile)
+    doLast {
+        outputFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE module PUBLIC "-//NetBeans//DTD Module Status 1.0//EN" "http://www.netbeans.org/dtds/module-status-1_0.dtd">
+                <module name="$codeNameBaseForConfig">
+                    <param name="autoload">false</param>
+                    <param name="eager">false</param>
+                    <param name="enabled">true</param>
+                    <param name="jar">modules/com-macstab-glassbox-netbeans.jar</param>
+                    <param name="reloadable">false</param>
+                    <param name="specversion">$version</param>
+                </module>
+                """.trimIndent(),
+            )
+        }
+    }
+}
+
+val nbm = tasks.register<Zip>("nbm") {
+    group = "build"
+    description = "Builds the NBM: the installable GlassBox NetBeans module."
+    archiveFileName = "com-macstab-glassbox-netbeans-${project.version}.nbm"
+    destinationDirectory = layout.buildDirectory.dir("nbm")
+    val moduleJar = tasks.jar.flatMap { it.archiveFile }
+    val extJars = bundled
+    from(infoXml) { into("Info") }
+    from(moduleJar) {
+        into("netbeans/modules")
+        rename { "com-macstab-glassbox-netbeans.jar" }
+    }
+    from(extJars) {
+        into("netbeans/modules/ext")
+        rename("glassbox-rules-.*\\.jar", "glassbox-rules.jar")
+        rename("glassbox-javac-agent-.*\\.jar", "glassbox-javac-agent.jar")
+    }
+    from(jdtBundled) { into("netbeans/modules/ext") }
+    from(moduleConfig) { into("netbeans/config/Modules") }
+}
+tasks.named("assemble") { dependsOn(nbm) }
