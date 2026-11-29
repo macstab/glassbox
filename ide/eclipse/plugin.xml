@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <extension point="org.eclipse.jdt.ui.quickFixProcessors">
+      <quickFixProcessor
+            id="com.macstab.glassbox.eclipse.quickFix"
+            name="GlassBox"
+            class="com.macstab.glassbox.eclipse.GlassBoxQuickFixProcessor">
+         <handledMarkerTypes>
+            <markerType id="org.eclipse.jdt.core.problem"/>
+         </handledMarkerTypes>
+      </quickFixProcessor>
+   </extension>
+   <extension point="org.eclipse.jdt.ui.quickAssistProcessors">
+      <quickAssistProcessor
+            id="com.macstab.glassbox.eclipse.quickAssist"
+            name="GlassBox"
+            class="com.macstab.glassbox.eclipse.GlassBoxQuickAssistProcessor"/>
+   </extension>
+   <extension point="org.eclipse.ui.startup">
+      <startup class="com.macstab.glassbox.eclipse.AgentSetup"/>
+   </extension>
+</plugin>

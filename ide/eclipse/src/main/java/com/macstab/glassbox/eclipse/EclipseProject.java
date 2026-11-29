@@ -1,0 +1,101 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.eclipse;
+
+import org.eclipse.jdt.core.IClasspathEntry;
+import org.eclipse.jdt.core.ICompilationUnit;
+import org.eclipse.jdt.core.IJavaElement;
+import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.IPackageFragmentRoot;
+import org.eclipse.jdt.core.IType;
+import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.core.dom.AST;
+import org.eclipse.jdt.core.dom.ASTParser;
+import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.IBinding;
+import org.eclipse.jdt.core.dom.ITypeBinding;
+import org.jspecify.annotations.Nullable;
+
+import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.jdt.fixes.Openers;
+import com.macstab.glassbox.jdt.fixes.Session;
+
+/**
+ * The project as Eclipse knows it: test sources are the source folders marked as test ({@code
+ * test="true"} in {@code .classpath}, set by Buildship and m2e); types of jars and of other
+ * projects are libraries.
+ */
+final class EclipseProject implements GlassBoxFixes.Project {
+
+  private final IJavaProject project;
+
+  EclipseProject(IJavaProject project) {
+    this.project = project;
+  }
+
+  /** Tells whether a unit is test code. */
+  static boolean isTest(@Nullable ICompilationUnit unit) {
+    if (unit == null) {
+      return false;
+    }
+    try {
+      IPackageFragmentRoot root =
+          (IPackageFragmentRoot) unit.getAncestor(IJavaElement.PACKAGE_FRAGMENT_ROOT);
+      IClasspathEntry entry = root == null ? null : root.getResolvedClasspathEntry();
+      return entry != null && entry.isTest();
+    } catch (JavaModelException e) {
+      return false;
+    }
+  }
+
+  @Override
+  public Openers.Origin originOf(ITypeBinding type) {
+    IJavaElement element = type.getJavaElement();
+    if (!(element instanceof IType javaType)
+        || javaType.isBinary()
+        || !project.equals(javaType.getJavaProject())) {
+      return Openers.Origin.LIBRARY;
+    }
+    return isTest(javaType.getCompilationUnit())
+        ? Openers.Origin.TEST_SOURCE
+        : Openers.Origin.MAIN_SOURCE;
+  }
+
+  @Override
+  public @Nullable Session sessionFor(ITypeBinding type) {
+    if (!(type.getJavaElement() instanceof IType javaType)
+        || javaType.getCompilationUnit() == null) {
+      return null;
+    }
+    ICompilationUnit unit = javaType.getCompilationUnit();
+    try {
+      return new Session(parse(unit), unit.getSource());
+    } catch (JavaModelException e) {
+      return null;
+    }
+  }
+
+  @Override
+  public @Nullable ITypeBinding find(String binaryName) {
+    try {
+      IType type = project.findType(binaryName.replace('$', '.'));
+      if (type == null) {
+        return null;
+      }
+      ASTParser parser = ASTParser.newParser(AST.getJLSLatest());
+      parser.setProject(project);
+      parser.setResolveBindings(true);
+      IBinding[] bindings = parser.createBindings(new IJavaElement[] {type}, null);
+      return bindings.length == 1 && bindings[0] instanceof ITypeBinding binding ? binding : null;
+    } catch (JavaModelException e) {
+      return null;
+    }
+  }
+
+  static CompilationUnit parse(ICompilationUnit unit) {
+    ASTParser parser = ASTParser.newParser(AST.getJLSLatest());
+    parser.setSource(unit);
+    parser.setResolveBindings(true);
+    parser.setBindingsRecovery(true);
+    return (CompilationUnit) parser.createAST(null);
+  }
+}

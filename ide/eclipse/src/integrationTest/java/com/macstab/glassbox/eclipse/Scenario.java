@@ -1,0 +1,385 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.eclipse;
+
+import java.io.ByteArrayInputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.eclipse.core.resources.IContainer;
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IFolder;
+import org.eclipse.core.resources.IMarker;
+import org.eclipse.core.resources.IProject;
+import org.eclipse.core.resources.IProjectDescription;
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.IWorkspace;
+import org.eclipse.core.resources.IWorkspaceDescription;
+import org.eclipse.core.resources.IncrementalProjectBuilder;
+import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.equinox.app.IApplication;
+import org.eclipse.equinox.app.IApplicationContext;
+import org.eclipse.jdt.core.IClasspathAttribute;
+import org.eclipse.jdt.core.IClasspathEntry;
+import org.eclipse.jdt.core.ICompilationUnit;
+import org.eclipse.jdt.core.IJavaModelMarker;
+import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.compiler.IProblem;
+import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.NodeFinder;
+import org.eclipse.jdt.ui.text.java.IInvocationContext;
+import org.eclipse.jdt.ui.text.java.IJavaCompletionProposal;
+import org.eclipse.jdt.ui.text.java.IProblemLocation;
+import org.eclipse.jdt.ui.text.java.correction.ChangeCorrectionProposal;
+import org.eclipse.ltk.core.refactoring.Change;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.FrameworkUtil;
+
+/**
+ * The plugin in a running Eclipse: a workspace with a Java project of main and test sources and a
+ * library, built by the Eclipse compiler with the GlassBox agent; the quick fixes and the quick
+ * assist are applied as Eclipse applies them, and the project builds without errors afterwards.
+ *
+ * <p>Writes {@code OK} or the failure to the file named by {@code glassbox.it.result}.
+ */
+public final class Scenario implements IApplication {
+
+  private static final NullProgressMonitor MONITOR = new NullProgressMonitor();
+
+  /** Creates the application; Eclipse instantiates it. */
+  public Scenario() {}
+
+  @Override
+  public Object start(IApplicationContext context) throws Exception {
+    Path result = Path.of(System.getProperty("glassbox.it.result"));
+    try {
+      run();
+      Files.writeString(result, "OK");
+    } catch (Throwable e) {
+      StringWriter trace = new StringWriter();
+      e.printStackTrace(new PrintWriter(trace));
+      Files.writeString(result, trace.toString());
+    }
+    stopFrameworkAfterwards();
+    return IApplication.EXIT_OK;
+  }
+
+  @Override
+  public void stop() {}
+
+  /**
+   * Started without a launcher, Equinox keeps running after the application; stopping the system
+   * bundle once the application returned ends the JVM.
+   */
+  private static void stopFrameworkAfterwards() {
+    Bundle system = FrameworkUtil.getBundle(Scenario.class).getBundleContext().getBundle(0);
+    Thread stopper =
+        new Thread(
+            () -> {
+              try {
+                Thread.sleep(1000);
+                system.stop();
+              } catch (Exception e) {
+                Runtime.getRuntime().halt(1);
+              }
+            },
+            "glassbox-it-stop");
+    stopper.setDaemon(true);
+    stopper.start();
+  }
+
+  private void run() throws Exception {
+    check(AgentSetup.agentRuns(), "the agent runs");
+
+    IWorkspace workspace = ResourcesPlugin.getWorkspace();
+    IWorkspaceDescription description = workspace.getDescription();
+    description.setAutoBuilding(false);
+    workspace.setDescription(description);
+
+    IProject project = workspace.getRoot().getProject("demo");
+    project.create(MONITOR);
+    project.open(MONITOR);
+    IProjectDescription natures = project.getDescription();
+    natures.setNatureIds(new String[] {JavaCore.NATURE_ID});
+    project.setDescription(natures, MONITOR);
+    IJavaProject java = JavaCore.create(project);
+    java.setOptions(compliance());
+    java.setRawClasspath(classpath(project), project.getFullPath().append("bin"), MONITOR);
+
+    IFile calc =
+        write(
+            project,
+            "src/main/java/com/acme/Calc.java",
+            """
+            package com.acme;
+
+            public class Calc {
+              private int state;
+
+              public int state() {
+                return state;
+              }
+            }
+            """);
+    IFile main =
+        write(
+            project,
+            "src/main/java/com/acme/Main.java",
+            """
+            package com.acme;
+
+            class Main {
+              int peek(com.acme.sdk.Client client) {
+                return 0;
+              }
+            }
+            """);
+    IFile calcTest =
+        write(
+            project,
+            "src/test/java/com/acme/other/CalcTest.java",
+            """
+            package com.acme.other;
+
+            import com.acme.Calc;
+
+            class CalcTest {
+              int read(Calc calc) {
+                return calc.state;
+              }
+            }
+            """);
+    IFile clientTest =
+        write(
+            project,
+            "src/test/java/com/acme/ClientTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class ClientTest {
+              Client client = new Client();
+
+              void use() {
+                client.reset();
+              }
+            }
+            """);
+    IFile reflectionTest =
+        write(
+            project,
+            "src/test/java/com/acme/ReflectionTest.java",
+            """
+            package com.acme;
+
+            import java.lang.reflect.Field;
+
+            class ReflectionTest {
+              int read(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+            }
+            """);
+
+    build(project);
+    check(problems(main).isEmpty(), "the main code compiles: " + problems(main));
+    check(
+        problems(calcTest).contains(IProblem.NotVisibleField),
+        "the private field is not visible yet: " + problems(calcTest));
+    check(
+        problems(clientTest).contains(IProblem.NotVisibleMethod),
+        "the private library method is not visible yet: " + problems(clientTest));
+
+    // The main code gets no GlassBox fixes.
+    check(
+        !new GlassBoxQuickFixProcessor()
+            .hasCorrections(JavaCore.createCompilationUnitFrom(main), IProblem.NotVisibleField),
+        "no fixes outside test sources");
+
+    // Quick fix on main code: @GlassBox on the field.
+    apply(fixFor(calcTest, IProblem.NotVisibleField), "Open 'Calc.state' for tests with @GlassBox");
+    check(
+        read(calc).contains("import com.macstab.glassbox.GlassBox;")
+            && read(calc).contains("@GlassBox private int state;"),
+        "Calc is annotated:\n" + read(calc));
+
+    // Quick fix on a library: @GlassBoxFor on the field the member is reached through.
+    apply(
+        fixFor(clientTest, IProblem.NotVisibleMethod),
+        "Open 'Client.reset()' for this test class with @GlassBoxFor");
+    check(
+        read(clientTest).contains("@GlassBoxFor(methods = \"reset\") Client client"),
+        "ClientTest declares the access:\n" + read(clientTest));
+
+    // Quick assist: reflection becomes plain Java.
+    ICompilationUnit unit = JavaCore.createCompilationUnitFrom(reflectionTest);
+    int offset = unit.getSource().indexOf("getInt");
+    IJavaCompletionProposal[] assists =
+        new GlassBoxQuickAssistProcessor()
+            .getAssists(context(unit, offset, 0), new IProblemLocation[0]);
+    check(assists.length == 1, "one assist on the reflective read: " + assists.length);
+    apply(assists, null);
+    String rewritten = read(reflectionTest);
+    check(
+        rewritten.contains("return calc.state;") && !rewritten.contains("getDeclaredField"),
+        "the reflection is rewritten:\n" + rewritten);
+
+    // With the agent the opened members compile in the tests.
+    build(project);
+    for (IFile file : List.of(calc, main, calcTest, clientTest, reflectionTest)) {
+      check(problems(file).isEmpty(), file.getName() + " compiles: " + messages(file));
+    }
+    workspace.save(true, MONITOR);
+  }
+
+  private static java.util.Map<String, String> compliance() {
+    java.util.Map<String, String> options = JavaCore.getOptions();
+    JavaCore.setComplianceOptions("21", options);
+    return options;
+  }
+
+  private static IClasspathEntry[] classpath(IProject project) {
+    IPath root = project.getFullPath();
+    IClasspathAttribute test = JavaCore.newClasspathAttribute(IClasspathAttribute.TEST, "true");
+    List<IClasspathEntry> entries = new ArrayList<>();
+    entries.add(JavaCore.newSourceEntry(root.append("src/main/java")));
+    entries.add(
+        JavaCore.newSourceEntry(
+            root.append("src/test/java"),
+            new IPath[0],
+            new IPath[0],
+            root.append("bin-test"),
+            new IClasspathAttribute[] {test}));
+    entries.add(
+        JavaCore.newLibraryEntry(
+            IPath.fromOSString(System.getProperty("java.home") + "/lib/jrt-fs.jar"), null, null));
+    for (String jar :
+        System.getProperty("glassbox.it.libraries").split(java.io.File.pathSeparator)) {
+      entries.add(JavaCore.newLibraryEntry(IPath.fromOSString(jar), null, null));
+    }
+    return entries.toArray(IClasspathEntry[]::new);
+  }
+
+  private static IFile write(IProject project, String path, String text) throws Exception {
+    IFile file = project.getFile(path);
+    create(file.getParent());
+    file.create(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)), true, MONITOR);
+    return file;
+  }
+
+  private static void create(IContainer container) throws Exception {
+    if (container instanceof IFolder folder && !folder.exists()) {
+      create(folder.getParent());
+      folder.create(true, true, MONITOR);
+    }
+  }
+
+  private static String read(IFile file) throws Exception {
+    file.refreshLocal(IResource.DEPTH_ZERO, MONITOR);
+    return Files.readString(file.getLocation().toPath());
+  }
+
+  private static void build(IProject project) throws Exception {
+    project.build(IncrementalProjectBuilder.FULL_BUILD, MONITOR);
+  }
+
+  private static IMarker[] markers(IFile file) throws Exception {
+    return file.findMarkers(IJavaModelMarker.JAVA_MODEL_PROBLEM_MARKER, true, IResource.DEPTH_ZERO);
+  }
+
+  private static List<Integer> problems(IFile file) throws Exception {
+    List<Integer> ids = new ArrayList<>();
+    for (IMarker marker : markers(file)) {
+      if (marker.getAttribute(IMarker.SEVERITY, 0) == IMarker.SEVERITY_ERROR) {
+        ids.add(marker.getAttribute(IJavaModelMarker.ID, 0));
+      }
+    }
+    return ids;
+  }
+
+  private static List<String> messages(IFile file) throws Exception {
+    List<String> messages = new ArrayList<>();
+    for (IMarker marker : markers(file)) {
+      messages.add(marker.getAttribute(IMarker.MESSAGE, ""));
+    }
+    return messages;
+  }
+
+  private static IJavaCompletionProposal[] fixFor(IFile file, int problem) throws Exception {
+    ICompilationUnit unit = JavaCore.createCompilationUnitFrom(file);
+    for (IMarker marker : markers(file)) {
+      if (marker.getAttribute(IJavaModelMarker.ID, 0) == problem) {
+        int start = marker.getAttribute(IMarker.CHAR_START, 0);
+        int length = marker.getAttribute(IMarker.CHAR_END, 0) - start;
+        GlassBoxQuickFixProcessor processor = new GlassBoxQuickFixProcessor();
+        check(processor.hasCorrections(unit, problem), "the processor handles " + problem);
+        return processor.getCorrections(
+            context(unit, start, length),
+            new IProblemLocation[] {location(problem, start, length)});
+      }
+    }
+    throw new AssertionError("no problem " + problem + " in " + file.getName());
+  }
+
+  private static void apply(IJavaCompletionProposal[] proposals, String label) throws Exception {
+    check(proposals.length == 1, "one proposal: " + proposals.length);
+    ChangeCorrectionProposal proposal = (ChangeCorrectionProposal) proposals[0];
+    check(label == null || label.equals(proposal.getName()), "label: " + proposal.getName());
+    Change change = proposal.getChange();
+    change.initializeValidationData(MONITOR);
+    check(change.isValid(MONITOR).isOK(), "the change is valid");
+    change.perform(MONITOR);
+  }
+
+  private static IInvocationContext context(ICompilationUnit unit, int offset, int length) {
+    CompilationUnit ast = EclipseProject.parse(unit);
+    return (IInvocationContext)
+        Proxy.newProxyInstance(
+            Scenario.class.getClassLoader(),
+            new Class<?>[] {IInvocationContext.class},
+            (proxy, method, args) ->
+                switch (method.getName()) {
+                  case "getCompilationUnit" -> unit;
+                  case "getSelectionOffset" -> offset;
+                  case "getSelectionLength" -> length;
+                  case "getASTRoot" -> ast;
+                  case "getCoveringNode" -> NodeFinder.perform(ast, offset, length);
+                  case "getCoveredNode" -> new NodeFinder(ast, offset, length).getCoveredNode();
+                  default -> throw new UnsupportedOperationException(method.getName());
+                });
+  }
+
+  private static IProblemLocation location(int problem, int offset, int length) {
+    return (IProblemLocation)
+        Proxy.newProxyInstance(
+            Scenario.class.getClassLoader(),
+            new Class<?>[] {IProblemLocation.class},
+            (proxy, method, args) ->
+                switch (method.getName()) {
+                  case "getProblemId" -> problem;
+                  case "getOffset" -> offset;
+                  case "getLength" -> length;
+                  case "isError" -> true;
+                  case "getMarkerType" -> IJavaModelMarker.JAVA_MODEL_PROBLEM_MARKER;
+                  case "getProblemArguments" -> new String[0];
+                  default -> throw new UnsupportedOperationException(method.getName());
+                });
+  }
+
+  private static void check(boolean condition, String what) {
+    if (!condition) {
+      throw new AssertionError(what);
+    }
+  }
+}
