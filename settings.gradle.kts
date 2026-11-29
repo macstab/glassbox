@@ -26,4 +26,5 @@ include(
     "glassbox-core",
     "glassbox-javac",
     "glassbox-gradle-plugin",
+    "glassbox-maven-plugin",
 )

@@ -106,6 +106,16 @@ class LeakVerifierTest {
   }
 
   @Test
+  void skipsFilesThatAreNoArchives() throws IOException {
+    Path pom = dir.resolve("consumer.pom");
+    Files.writeString(pom, "<project/>");
+
+    assertThat(LeakVerifier.isArchive(pom)).isFalse();
+    assertThat(LeakVerifier.isArchive(jar("x.jar", Map.of("a.txt", new byte[0])))).isTrue();
+    assertThat(verify(List.of(pom), pom)).isEmpty();
+  }
+
+  @Test
   void severityFollowsThePolicy() throws IOException {
     Path testJar = jar("main-tests.jar", Map.of("com/acme/Calc.class", openedCalc));
     Policy warn = Policy.builder().severity(RuleId.GB0601, Severity.WARN).build();

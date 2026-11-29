@@ -1,5 +1,6 @@
 plugins {
     id("glassbox.java-conventions")
+    id("glassbox.publishing")
 }
 
 description = "Bytecode transformer: opens @GlassBox elements in a copy of the compiled classes."

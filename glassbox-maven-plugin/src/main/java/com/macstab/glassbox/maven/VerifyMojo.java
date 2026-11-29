@@ -1,0 +1,95 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.maven;
+
+import com.macstab.glassbox.core.LeakVerifier;
+import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
+import java.io.File;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+import org.apache.maven.artifact.Artifact;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugins.annotations.LifecyclePhase;
+import org.apache.maven.plugins.annotations.Mojo;
+import org.apache.maven.plugins.annotations.Parameter;
+
+/**
+ * Proves that no opened class reached the main artifact or any attached artifact, such as the
+ * {@code test-jar}. Fails the build unless {@code failOnLeak} is set to {@code false}, which logs a
+ * warning on every build.
+ */
+@Mojo(name = "verify", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true)
+public class VerifyMojo extends AbstractGlassBoxMojo {
+
+  /** Whether a leak fails the build. */
+  @Parameter(property = "glassbox.failOnLeak", defaultValue = "true")
+  private boolean failOnLeak;
+
+  /** Further archives to check, for example assemblies that are not attached to the project. */
+  @Parameter private List<File> additionalArtifacts = List.of();
+
+  /** Creates the mojo; Maven instantiates it. */
+  public VerifyMojo() {}
+
+  @Override
+  public void execute() throws MojoExecutionException, MojoFailureException {
+    if (skip) {
+      getLog().info("GlassBox is skipped");
+      return;
+    }
+    if (!failOnLeak) {
+      getLog()
+          .warn(
+              "GlassBox: ["
+                  + RuleId.GB0602
+                  + "] leak verification is disabled (glassbox.failOnLeak = false)");
+    }
+    List<Path> artifacts = new ArrayList<>();
+    Path main = file(project.getArtifact());
+    if (main != null) {
+      artifacts.add(main);
+    }
+    for (Artifact attached : project.getAttachedArtifacts()) {
+      Path file = file(attached);
+      if (file != null) {
+        artifacts.add(file);
+      }
+    }
+    if (additionalArtifacts != null) {
+      additionalArtifacts.stream()
+          .map(File::toPath)
+          .filter(LeakVerifier::isArchive)
+          .forEach(artifacts::add);
+    }
+    List<Diagnostic> leaks =
+        LeakVerifier.verify(
+            List.of(Path.of(project.getBuild().getOutputDirectory())),
+            openedClasses.toPath(),
+            artifacts,
+            main,
+            policy());
+    getLog().info("GlassBox: verified " + artifacts.size() + " archive(s)");
+    if (leaks.isEmpty()) {
+      return;
+    }
+    String message =
+        "GlassBox: opened classes leaked into produced artifacts:\n  "
+            + leaks.stream().map(Diagnostic::format).collect(Collectors.joining("\n  "));
+    if (failOnLeak && leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR)) {
+      throw new MojoFailureException(message);
+    }
+    getLog().warn(message);
+  }
+
+  private static Path file(Artifact artifact) {
+    if (artifact == null) {
+      return null;
+    }
+    File file = artifact.getFile();
+    return file != null && LeakVerifier.isArchive(file.toPath()) ? file.toPath() : null;
+  }
+}

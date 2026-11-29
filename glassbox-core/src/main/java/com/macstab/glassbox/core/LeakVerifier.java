@@ -35,6 +35,8 @@ import com.macstab.glassbox.rules.RuleId;
  *   <li>in the main artifact it must be byte-identical to the compiler output.
  * </ul>
  *
+ * <p>Only zip-based archives are read; other files are skipped.
+ *
  * <p>Entries below {@code BOOT-INF/classes/} and {@code WEB-INF/classes/} are compared by their
  * class path, so Spring Boot jars and wars are covered.
  */
@@ -75,7 +77,7 @@ public final class LeakVerifier {
         });
     Diagnostics diagnostics = new Diagnostics(policy);
     for (Path artifact : artifacts.stream().sorted().distinct().toList()) {
-      if (Files.isRegularFile(artifact)) {
+      if (isArchive(artifact)) {
         boolean main =
             mainArtifact != null
                 && artifact
@@ -138,6 +140,28 @@ public final class LeakVerifier {
       }
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read the artifact " + artifact, e);
+    }
+  }
+
+  /**
+   * Tells whether a file is a zip-based archive (jar, war, ear, zip). Other attached files, such as
+   * the consumer POM of Maven 4, are not checked.
+   *
+   * @param file the file
+   * @return {@code true} if the file starts with a zip local-file or end-of-directory header
+   */
+  public static boolean isArchive(Path file) {
+    if (!Files.isRegularFile(file)) {
+      return false;
+    }
+    try (InputStream in = Files.newInputStream(file)) {
+      byte[] header = in.readNBytes(4);
+      return header.length == 4
+          && header[0] == 'P'
+          && header[1] == 'K'
+          && ((header[2] == 3 && header[3] == 4) || (header[2] == 5 && header[3] == 6));
+    } catch (IOException e) {
+      throw new UncheckedIOException("Cannot read " + file, e);
     }
   }
 
