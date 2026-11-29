@@ -103,6 +103,96 @@ Default packages: `org.springframework`, `jakarta.persistence`, `javax.persisten
 `io.micronaut`, `io.quarkus`, `jakarta.enterprise`, `jakarta.inject`, `javax.inject`. Configurable; accept a
 single case with `accept = GlassBox.FRAMEWORK`.
 
+## Test access
+
+Opening widens access flags, so for javac every opened element is as visible as requested. The javac plugin
+narrows it again while the tests compile: it checks every access that only compiles because of the opening, at
+the source line.
+
+- The **accessing class** is the innermost class around the access. Lambdas belong to their class.
+- The **project rules** (`access { testClasses, testPackages, denyTestClasses, denyTestPackages }`) and the rules
+  of a `@GlassBox` (`testClasses`, `allow`, `deny`, …) are matched against the **top-level** class around the
+  access. Nested classes, local and anonymous classes and lambdas of `FooTest` count as `FooTest`.
+- Accesses that the original visibility allows are not checked, for example a package-private field used by a
+  test in the same package.
+- Access kinds: `read` and `write` (fields; `x += 1` and `x++` are both), `call`, `reference` (method
+  references, type names), `new` (constructors, `super(…)`), `extend`.
+
+Violations: `GB0201` (no declaration), `GB0202` (test class not allowed), `GB0206` (access kind not allowed).
+Without the javac plugin (`javacPlugin = false`) these checks do not run; the opened elements are then visible to
+all tests of the suite.
+
+## Classes you cannot annotate: `@GlassBoxFor`
+
+`@GlassBoxFor` opens members of classes from dependencies and from other projects of the build, including code
+generated there, for the test class that declares it:
+
+```java
+class PaymentClientTest {
+    @GlassBoxFor(methods = {"setEndpoint", "reset.*"}, fields = "retryCount", reason = "retry logic")
+    PaymentClient client = new PaymentClient(config);
+
+    @Test void retriesOnTimeout() {
+        client.setEndpoint(server.url());        // private in the library
+        assertThat(client.retryCount).isZero();
+    }
+}
+
+@GlassBoxFor(typeName = "com.acme.sdk.Client$Session")   // on the class: static members, constructors, nested types
+class SessionTest { … }
+```
+
+- **Where:** on a field, parameter or local variable (the declared type is opened), or on the test class with
+  `type = X.class` or `typeName = "binary.Name"`. Repeatable.
+- **What:** `methods`, `fields`, `types` (simple names of direct nested types) and `constructors` (parameter
+  lists such as `"\\(java\\.lang\\.String\\)"`) are regular expressions that must match the whole name.
+  Without any of them, all declared members and direct nested types are opened. The type itself and its
+  enclosing types are opened too, so tests can name them. `inherited = true` also opens members of superclasses
+  in the same jar, together with the superclasses.
+- **How far:** `visibility = Visibility.PACKAGE | PROTECTED | PUBLIC` (default).
+- **Access kinds:** `allow = {Access.READ}`, `deny = {Access.WRITE}` restrict what the declaring class may do.
+
+### One copy, checked per test class
+
+The classpath of a test suite holds each class once, so GlassBox opens the **union** of the declarations of all
+test classes of the suite. Which test may use what is decided while the tests compile: a test class may use an
+element opened by `@GlassBoxFor` only if it, one of its enclosing classes or one of their superclasses declared
+it (`GB0201`). Nested classes, local and anonymous classes, lambdas and subclasses of the declaring class are
+covered. The project rules can still exclude a subclass by name:
+
+```kotlin
+glassbox { access { denyTestClasses.add("Legacy.*") } }   // LegacyClientTest extends ClientTest: GB0202
+```
+
+### How it is built
+
+1. Before the tests compile, `glassboxScan<Suite>` (Gradle) or the `transform` goal (Maven) parses all test
+   sources of the suite, without compiling them, and collects the declarations. Type names are resolved like
+   javac does it: types of the same file, single-type imports, the same package, on-demand imports, `java.lang`
+   and fully qualified names.
+2. `glassboxLibraries<Suite>` copies every classpath entry that contains a declared type, as a whole: a jar to a
+   jar, a class directory to a directory. In the copy only the access flags of the opened elements change. Jar
+   signatures are removed from the copy (`GB0304`), because a changed class no longer matches them; classes of
+   multi-release jars below `META-INF/versions/` are opened as well.
+3. The suite's compile and test tasks use the copies instead of the originals. Nothing else sees them; the leak
+   verification also covers the opened library classes.
+
+Dispatch (`GB0301`) and framework conflicts (`GB0302`) are checked over the opened jar and the project's own
+classes; test classes that declare a method with the signature of an opened private method are reported by the
+javac plugin. `accept = Conflict.OVERRIDE` together with a `reason` accepts a conflict.
+
+### Limits
+
+- **Attribute values must be literals** (`GB0205`): the declarations are read before the tests compile, so
+  constants from other classes cannot be resolved.
+- **The declared type must be written out:** `var` (`GB0204`) cannot be resolved without compiling. Arrays,
+  primitives, JDK classes and classes of the test code are rejected (`GB0204`).
+- **Classes of the project itself** are opened with `@GlassBox`, not `@GlassBoxFor` (`GB0204`). Classes that
+  are generated into the project's own main output cannot be opened yet.
+- **Code that verifies the signature of its own jar** fails in tests, because the copy is unsigned.
+- `mutable`, `until` and `unwrap` (proxy unwrapping) are not supported yet; `mutable` and `until` are rejected
+  (`GB0103`), `unwrap` has no effect.
+
 ## Mockito
 
 Opened methods become visible to mocks and spies. A spy behaves the same; `verify` sees the additional calls, and

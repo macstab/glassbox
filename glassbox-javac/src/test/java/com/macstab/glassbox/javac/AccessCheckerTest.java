@@ -204,7 +204,8 @@ class AccessCheckerTest {
                     Visibility.PUBLIC,
                     List.of(
                         new OpenedElement.Grant(
-                            "com.acme.ClientTest", Set.of(AccessKind.READ), Set.of())))));
+                            "com.acme.ClientTest", Set.of(AccessKind.READ), Set.of())),
+                    Set.of())));
     Map<String, String> sources =
         sources(
             "com/acme/ClientTest.java",
@@ -254,7 +255,8 @@ class AccessCheckerTest {
                         PatternList.EMPTY),
                     Set.of(AccessKind.READ),
                     Set.of(),
-                    List.of())));
+                    List.of(),
+                    Set.of())));
     Map<String, String> sources = new HashMap<>();
     sources.put(
         "com/acme/Calc.java",
@@ -302,7 +304,8 @@ class AccessCheckerTest {
             ElementKind.CLASS,
             Set.of());
     OpenedElements opened =
-        OpenedElements.of(List.of(OpenedElement.glassBoxFor(state, Visibility.PUBLIC, List.of())));
+        OpenedElements.of(
+            List.of(OpenedElement.glassBoxFor(state, Visibility.PUBLIC, List.of(), Set.of())));
     Map<String, String> sources = new HashMap<>();
     sources.put("com/acme/Calc.java", "package com.acme; public class Calc { public int state; }");
     sources.put(
@@ -340,11 +343,11 @@ class AccessCheckerTest {
         List.of(new OpenedElement.Grant(testClass, Set.of(), Set.of()));
     return OpenedElements.of(
         List.of(
-            OpenedElement.glassBoxFor(RETRIES, Visibility.PUBLIC, grants),
-            OpenedElement.glassBoxFor(RESET, Visibility.PUBLIC, grants),
-            OpenedElement.glassBoxFor(CONSTRUCTOR, Visibility.PUBLIC, grants),
-            OpenedElement.glassBoxFor(SESSION, Visibility.PUBLIC, grants),
-            OpenedElement.glassBoxFor(CALL_CONSTRUCTOR, Visibility.PUBLIC, grants)));
+            OpenedElement.glassBoxFor(RETRIES, Visibility.PUBLIC, grants, Set.of()),
+            OpenedElement.glassBoxFor(RESET, Visibility.PUBLIC, grants, Set.of()),
+            OpenedElement.glassBoxFor(CONSTRUCTOR, Visibility.PUBLIC, grants, Set.of()),
+            OpenedElement.glassBoxFor(SESSION, Visibility.PUBLIC, grants, Set.of()),
+            OpenedElement.glassBoxFor(CALL_CONSTRUCTOR, Visibility.PUBLIC, grants, Set.of())));
   }
 
   private PluginCompiler.Result compile(

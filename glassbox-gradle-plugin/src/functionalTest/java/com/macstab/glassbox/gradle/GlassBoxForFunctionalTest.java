@@ -1,0 +1,217 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.gradle;
+
+import static com.macstab.glassbox.gradle.FixtureProject.CURRENT_GRADLE;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import org.gradle.testkit.runner.BuildResult;
+import org.gradle.testkit.runner.TaskOutcome;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * {@code @GlassBoxFor} end to end: a test suite opens private members of a class in another project
+ * of the build, uses them like any other member and runs against the opened copy.
+ */
+class GlassBoxForFunctionalTest {
+
+  static final String CLIENT =
+      """
+      package com.acme.sdk;
+
+      public class Client {
+        private int retries = 3;
+        private final String url;
+
+        public Client(String url) { this.url = url; }
+
+        private void reset() { retries = 0; }
+
+        public int retries() { return retries; }
+
+        private static final class Session {
+          private final String id;
+          private Session(String id) { this.id = id; }
+        }
+      }
+      """;
+
+  static final String CLIENT_TEST =
+      """
+      package com.acme.shop;
+
+      import static org.junit.jupiter.api.Assertions.assertEquals;
+
+      import com.acme.sdk.Client;
+      import com.macstab.glassbox.api.GlassBoxFor;
+      import org.junit.jupiter.api.Test;
+
+      @GlassBoxFor(typeName = "com.acme.sdk.Client$Session", reason = "sessions are created by the server")
+      class ClientTest {
+        @GlassBoxFor(methods = "reset", fields = {"retries", "url"}, reason = "retry logic")
+        Client client = new Client("http://localhost");
+
+        @Test
+        void callsAPrivateMethodAndReadsPrivateFields() {
+          assertEquals(3, client.retries);
+          client.reset();
+          assertEquals(0, client.retries());
+          assertEquals("http://localhost", client.url);
+        }
+
+        @Test
+        void lambdasAndNestedClassesBelongToTheDeclaringClass() {
+          Runnable reset = () -> client.reset();
+          reset.run();
+          assertEquals(0, new Nested().retries());
+        }
+
+        @Test
+        void createsAPrivateNestedClass() {
+          assertEquals("s-1", new Client.Session("s-1").id);
+        }
+
+        class Nested {
+          int retries() { return client.retries; }
+        }
+      }
+      """;
+
+  static final String SUBCLASS_TEST =
+      """
+      package com.acme.shop;
+
+      import static org.junit.jupiter.api.Assertions.assertEquals;
+
+      import org.junit.jupiter.api.Test;
+
+      class RetryClientTest extends ClientTest {
+        @Test
+        void subclassesOfTheDeclaringClassMayUseTheOpenedMembers() {
+          client.retries = 7;
+          assertEquals(7, client.retries());
+        }
+      }
+      """;
+
+  @TempDir Path dir;
+
+  @Test
+  void testsUseOpenedMembersOfAnotherProjectWhileItsJarStaysUnchanged() throws IOException {
+    FixtureProject project = project().write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").build();
+
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":glassboxLibrariesTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(
+            Files.readString(
+                dir.resolve("build/test-results/test/TEST-com.acme.shop.RetryClientTest.xml")))
+        .contains("tests=\"4\"")
+        .contains("failures=\"0\"");
+    assertThat(Files.readString(dir.resolve("build/glassbox/reports/test-libraries.json")))
+        .contains("com.acme.sdk.Client.reset()")
+        .contains("com.acme.sdk.Client.Session")
+        .contains("@GlassBoxFor in com.acme.shop.ClientTest")
+        .contains("retry logic")
+        .doesNotContain(dir.toString());
+    // The sdk project and its jar are untouched.
+    assertThat(result.getOutput()).doesNotContain("GB0304");
+    BuildResult again = project.runner(CURRENT_GRADLE, "build").build();
+    assertThat(again.task(":glassboxLibrariesTest").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+    assertThat(again.task(":test").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+  }
+
+  @Test
+  void otherTestClassesCannotUseMembersTheyDidNotDeclare() {
+    FixtureProject project =
+        project()
+            .file(
+                "src/test/java/com/acme/shop/OtherTest.java",
+                """
+                package com.acme.shop;
+
+                class OtherTest {
+                  int sneak(com.acme.sdk.Client client) {
+                    return client.retries;
+                  }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "compileTestJava").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("OtherTest.java:5: error: [GB0201] com.acme.sdk.Client.retries: is private;")
+        .contains("com.acme.shop.OtherTest has no @GlassBoxFor for com.acme.sdk.Client")
+        .contains("declared by com.acme.shop.ClientTest");
+  }
+
+  @Test
+  void invalidDeclarationsFailBeforeTheTestsCompile() {
+    FixtureProject project =
+        project()
+            .file(
+                "src/test/java/com/acme/shop/TypoTest.java",
+                """
+                package com.acme.shop;
+
+                import com.acme.sdk.Client;
+                import com.macstab.glassbox.api.GlassBoxFor;
+
+                class TypoTest {
+                  @GlassBoxFor(methods = "rest") Client client;
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "test").buildAndFail();
+
+    assertThat(result.task(":glassboxLibrariesTest").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput())
+        .contains("[GB0203] com.acme.sdk.Client: methods pattern \"rest\" matches nothing")
+        .contains("com/acme/shop/TypoTest.java:7");
+  }
+
+  @Test
+  void reusesTheConfigurationCache() {
+    FixtureProject project = project().write();
+
+    BuildResult first = project.runner(CURRENT_GRADLE, "test", "--configuration-cache").build();
+    BuildResult second = project.runner(CURRENT_GRADLE, "test", "--configuration-cache").build();
+
+    assertThat(first.getOutput()).contains("Configuration cache entry stored");
+    assertThat(second.getOutput()).contains("Configuration cache entry reused");
+    assertThat(second.task(":test").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+  }
+
+  private FixtureProject project() {
+    String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
+    return FixtureProject.in(dir)
+        .settings("include(\"sdk\")")
+        .build(
+            """
+            repositories { maven { url = uri("%s") } }
+            dependencies {
+                testImplementation(project(":sdk"))
+                testImplementation("com.macstab.glassbox:glassbox-api:0.1.0-SNAPSHOT")
+            }
+            """
+                .formatted(localRepo))
+        .file(
+            "sdk/build.gradle.kts",
+            """
+            plugins { `java-library` }
+            java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+            """)
+        .file("sdk/src/main/java/com/acme/sdk/Client.java", CLIENT)
+        .file("src/test/java/com/acme/shop/ClientTest.java", CLIENT_TEST)
+        .file("src/test/java/com/acme/shop/RetryClientTest.java", SUBCLASS_TEST);
+  }
+}

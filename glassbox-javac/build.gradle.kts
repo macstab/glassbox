@@ -8,4 +8,5 @@ description = "javac plugin: reports GlassBox rule violations at the source line
 dependencies {
     implementation(project(":glassbox-rules"))
     testImplementation(project(":glassbox-annotation"))
+    testImplementation(project(":glassbox-api"))
 }

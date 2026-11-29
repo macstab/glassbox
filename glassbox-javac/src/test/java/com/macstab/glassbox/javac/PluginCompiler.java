@@ -43,6 +43,17 @@ final class PluginCompiler {
 
   static Result compile(
       Path dir, int release, Map<String, String> sources, boolean plugin, String... pluginArgs) {
+    return compile(dir, release, sources, List.of(), plugin, pluginArgs);
+  }
+
+  /** Compiles sources against the test classpath plus {@code extraClasspath}. */
+  static Result compile(
+      Path dir,
+      int release,
+      Map<String, String> sources,
+      List<Path> extraClasspath,
+      boolean plugin,
+      String... pluginArgs) {
     try {
       Path src = Files.createDirectories(dir.resolve("src"));
       Path classes = Files.createDirectories(dir.resolve("classes"));
@@ -53,7 +64,10 @@ final class PluginCompiler {
         Files.writeString(file, source.getValue());
         files.add(file);
       }
-      String classpath = System.getProperty("java.class.path");
+      String processorPath = System.getProperty("java.class.path");
+      String classpath =
+          Stream.concat(extraClasspath.stream().map(Path::toString), Stream.of(processorPath))
+              .collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator));
       List<String> options =
           new ArrayList<>(
               List.of(
@@ -66,7 +80,7 @@ final class PluginCompiler {
                   "-Xlint:-options"));
       if (plugin) {
         options.add("-processorpath");
-        options.add(classpath);
+        options.add(processorPath);
         options.add(
             "-Xplugin:"
                 + String.join(

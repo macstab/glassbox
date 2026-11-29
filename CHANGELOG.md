@@ -15,11 +15,19 @@ All notable changes are documented here. The project follows [Semantic Versionin
 - Dispatch analysis (`GB0301`): overriding subclasses, cross-package overrides, default-method shadowing, method
   references; no false alarm for pre-Java-11 class files.
 - Framework analysis (`GB0302`) for Spring, Jakarta, Jackson, Micronaut, Quarkus, CDI.
-- javac plugin reporting declaration problems at the source line.
-- Gradle plugin: `glassboxPolicy`, `glassboxClasses`, `verifyGlassBoxNoLeak`; configured suites only;
+- javac plugin reporting declaration problems at the source line, and checking every access of test code to an
+  opened element against the project rules, the element's rules and the allowed access kinds (`GB0202`,
+  `GB0206`).
+- `@GlassBoxFor` for classes of dependencies and other modules: a source scan collects the declarations before
+  the tests compile, the declared classes are opened in copies of their jars and class directories (signatures
+  removed, `GB0304`), and the javac plugin lets only the declaring test class, its nested classes, lambdas and
+  subclasses use them (`GB0201`). Pattern and type problems are reported as `GB0203`, `GB0204`, `GB0205` and
+  `GB0207`; test methods that would override an opened private method as `GB0301`.
+- Gradle plugin: `glassboxPolicy`, `glassboxClasses`, `glassboxScan<Suite>`, `glassboxLibraries<Suite>`,
+  `verifyGlassBoxNoLeak`; configured suites only;
   configuration cache, build cache relocation, up-to-date checks; JaCoCo integration.
 - Maven plugin for Maven 3.9 and Maven 4: `policy`, `transform`, `verify`; build extension switching the output
-  directory per mojo execution; javac plugin injection; JaCoCo integration.
+  directory and the opened dependency copies per mojo execution; javac plugin injection; JaCoCo integration.
 - Leak verification of every produced archive, including Spring Boot jars and repackaged copies.
 - Examples for Gradle (basic, multi-module, JPMS) and Maven (basic, JPMS) with golden release tests.
 - Tests on JDK 17, 21, 25, 27 and early access; Gradle 8.13, 8.14, 9.x; Maven 3.9.16 and 4.0.0-rc-7.

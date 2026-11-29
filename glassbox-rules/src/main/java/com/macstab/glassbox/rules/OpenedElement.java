@@ -20,6 +20,7 @@ import java.util.Set;
  * @param deny the access kinds denied by a {@code @GlassBox}
  * @param grants the test classes that declared {@code @GlassBoxFor} for this element; empty for
  *     {@code @GlassBox}
+ * @param accept the conflicts the declarations accept
  */
 public record OpenedElement(
     ElementInfo element,
@@ -28,7 +29,8 @@ public record OpenedElement(
     AccessRules access,
     Set<AccessKind> allow,
     Set<AccessKind> deny,
-    List<Grant> grants) {
+    List<Grant> grants,
+    Set<ConflictKind> accept) {
 
   /** Which annotation opened an element. */
   public enum Origin {
@@ -82,6 +84,7 @@ public record OpenedElement(
    * @param allow the allowed access kinds
    * @param deny the denied access kinds
    * @param grants the declaring test classes
+   * @param accept the accepted conflicts
    */
   public OpenedElement {
     Objects.requireNonNull(element, "element");
@@ -91,6 +94,7 @@ public record OpenedElement(
     allow = copy(allow);
     deny = copy(deny);
     grants = List.copyOf(grants);
+    accept = accept.isEmpty() ? Set.of() : Set.copyOf(EnumSet.copyOf(accept));
   }
 
   /**
@@ -103,7 +107,14 @@ public record OpenedElement(
    */
   public static OpenedElement glassBox(ElementInfo element, Visibility target, GlassBoxSpec spec) {
     return new OpenedElement(
-        element, target, Origin.GLASSBOX, spec.access(), spec.allow(), spec.deny(), List.of());
+        element,
+        target,
+        Origin.GLASSBOX,
+        spec.access(),
+        spec.allow(),
+        spec.deny(),
+        List.of(),
+        spec.accept());
   }
 
   /**
@@ -112,12 +123,20 @@ public record OpenedElement(
    * @param element the original element
    * @param target the new visibility
    * @param grants the declaring test classes
+   * @param accept the conflicts all declarations accept
    * @return the opened element
    */
   public static OpenedElement glassBoxFor(
-      ElementInfo element, Visibility target, List<Grant> grants) {
+      ElementInfo element, Visibility target, List<Grant> grants, Set<ConflictKind> accept) {
     return new OpenedElement(
-        element, target, Origin.GLASSBOX_FOR, AccessRules.UNRESTRICTED, Set.of(), Set.of(), grants);
+        element,
+        target,
+        Origin.GLASSBOX_FOR,
+        AccessRules.UNRESTRICTED,
+        Set.of(),
+        Set.of(),
+        grants,
+        accept);
   }
 
   private static Set<AccessKind> copy(Set<AccessKind> kinds) {

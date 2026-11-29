@@ -5,14 +5,16 @@ import java.io.File;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
+import org.apache.maven.artifact.Artifact;
 import org.apache.maven.execution.ExecutionEvent;
 import org.apache.maven.execution.ExecutionListener;
 import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.project.MavenProject;
 
 /**
- * Points {@code project.build.outputDirectory} to the opened classes for the duration of exactly
- * the mojo executions that compile or run tests, and restores it right after.
+ * Points {@code project.build.outputDirectory} to the opened classes and the dependency artifacts
+ * opened with {@code @GlassBoxFor} to their opened copies, for the duration of exactly the mojo
+ * executions that compile or run tests, and restores them right after.
  *
  * <p>Maven configures a mojo after the {@code MojoStarted} event, so expressions such as {@code
  * ${project.testClasspathElements}} and {@code ${project.build.outputDirectory}} see the opened
@@ -33,7 +35,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
           "org.jacoco:jacoco-maven-plugin:check");
 
   private final ExecutionListener delegate;
-  private final Map<MojoExecution, String> originals = new IdentityHashMap<>();
+  private final Map<MojoExecution, Switched> originals = new IdentityHashMap<>();
 
   OutputDirectorySwitch(ExecutionListener delegate) {
     this.delegate = delegate;
@@ -77,14 +79,26 @@ final class OutputDirectorySwitch implements ExecutionListener {
     if (project == null || execution == null || !isSwitched(execution)) {
       return;
     }
+    Switched switched = new Switched();
     Object opened = project.getContextValue(GlassBoxExtension.OPENED_CLASSES);
-    if (!(opened instanceof String path) || !new File(path).isDirectory()) {
-      return;
+    if (opened instanceof String path && new File(path).isDirectory()) {
+      switched.outputDirectory = project.getBuild().getOutputDirectory();
+      project.getBuild().setOutputDirectory(path);
+    }
+    if (project.getContextValue(GlassBoxExtension.REPLACED_ENTRIES) instanceof Map<?, ?> replaced
+        && !replaced.isEmpty()) {
+      for (Artifact artifact : project.getArtifacts()) {
+        File file = artifact.getFile();
+        Object copy = file == null ? null : replaced.get(file.getAbsolutePath());
+        if (copy instanceof String path) {
+          switched.artifacts.put(artifact, file);
+          artifact.setFile(new File(path));
+        }
+      }
     }
     synchronized (originals) {
-      originals.put(execution, project.getBuild().getOutputDirectory());
+      originals.put(execution, switched);
     }
-    project.getBuild().setOutputDirectory(path);
   }
 
   private void restore(ExecutionEvent event) {
@@ -92,13 +106,23 @@ final class OutputDirectorySwitch implements ExecutionListener {
     if (execution == null) {
       return;
     }
-    String original;
+    Switched switched;
     synchronized (originals) {
-      original = originals.remove(execution);
+      switched = originals.remove(execution);
     }
-    if (original != null) {
-      event.getProject().getBuild().setOutputDirectory(original);
+    if (switched == null) {
+      return;
     }
+    if (switched.outputDirectory != null) {
+      event.getProject().getBuild().setOutputDirectory(switched.outputDirectory);
+    }
+    switched.artifacts.forEach(Artifact::setFile);
+  }
+
+  /** What one mojo execution sees instead of the originals. */
+  private static final class Switched {
+    private String outputDirectory;
+    private final Map<Artifact, File> artifacts = new IdentityHashMap<>();
   }
 
   private static boolean isSwitched(MojoExecution execution) {

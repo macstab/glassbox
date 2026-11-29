@@ -68,6 +68,17 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
   public abstract DirectoryProperty getOpenedClasses();
 
   /**
+   * The output directories of {@code glassboxLibraries<Suite>}: the opened library classes and
+   * their originals.
+   *
+   * @return the directories
+   */
+  @InputFiles
+  @IgnoreEmptyDirectories
+  @PathSensitive(PathSensitivity.RELATIVE)
+  public abstract ConfigurableFileCollection getLibraryClasses();
+
+  /**
    * All archives the project produces.
    *
    * @return the archives
@@ -115,14 +126,19 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
   @TaskAction
   public void verify() {
     try {
-      List<Path> originals = paths(getOriginalClasses());
+      List<Path> originals = new ArrayList<>(paths(getOriginalClasses()));
+      List<Path> opened = new ArrayList<>(List.of(getOpenedClasses().get().getAsFile().toPath()));
+      for (Path libraries : paths(getLibraryClasses())) {
+        originals.add(libraries.resolve("original"));
+        opened.add(libraries.resolve("opened"));
+      }
       List<Path> artifacts = paths(getArtifacts());
       Path main =
           getMainArtifact().isPresent() ? getMainArtifact().get().getAsFile().toPath() : null;
       List<Diagnostic> leaks =
           LeakVerifier.verify(
               originals,
-              getOpenedClasses().get().getAsFile().toPath(),
+              opened,
               artifacts,
               main,
               PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())));

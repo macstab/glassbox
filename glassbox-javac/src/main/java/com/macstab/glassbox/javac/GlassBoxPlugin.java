@@ -61,6 +61,7 @@ public final class GlassBoxPlugin implements Plugin {
         arguments.opened().isEmpty()
             ? null
             : new AccessChecker(task, arguments.policy(), arguments.opened());
+    TestCodeChecker testCode = new TestCodeChecker(task, arguments.policy(), arguments.opened());
     task.addTaskListener(
         new TaskListener() {
           @Override
@@ -70,6 +71,7 @@ public final class GlassBoxPlugin implements Plugin {
                 && type != null
                 && event.getCompilationUnit() != null) {
               declarations.check(event.getCompilationUnit(), type);
+              testCode.check(event.getCompilationUnit(), type);
               if (accesses != null) {
                 accesses.check(event.getCompilationUnit(), type);
               }

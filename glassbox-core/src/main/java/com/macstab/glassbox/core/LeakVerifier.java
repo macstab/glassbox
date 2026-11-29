@@ -64,18 +64,42 @@ public final class LeakVerifier {
       List<Path> artifacts,
       @Nullable Path mainArtifact,
       Policy policy) {
+    return verify(originalDirs, List.of(transformedDir), artifacts, mainArtifact, policy);
+  }
+
+  /**
+   * Verifies artifacts against several opened class trees, for example the opened main classes and
+   * the opened library classes ({@link LibraryTransformer} writes the opened library classes and
+   * their originals to separate directories).
+   *
+   * @param originalDirs the original classes: the compiler output and the original library classes
+   * @param openedDirs the opened classes
+   * @param artifacts the produced jar, war or zip files to check; missing files are skipped
+   * @param mainArtifact the main jar, compared byte for byte with the compiler output; may be
+   *     {@code null}
+   * @param policy the policy that decides the severity of {@link RuleId#GB0601}
+   * @return the leaks found, ordered by artifact and entry
+   */
+  public static List<Diagnostic> verify(
+      List<Path> originalDirs,
+      List<Path> openedDirs,
+      List<Path> artifacts,
+      @Nullable Path mainArtifact,
+      Policy policy) {
     Map<String, byte[]> originals = new TreeMap<>();
     for (Path dir : originalDirs) {
       originals.putAll(classes(dir));
     }
     Map<String, byte[]> opened = new TreeMap<>();
-    classes(transformedDir)
-        .forEach((name, bytes) -> {
-          byte[] original = originals.get(name);
-          if (original != null && !Arrays.equals(original, bytes)) {
-            opened.put(name, bytes);
-          }
-        });
+    for (Path dir : openedDirs) {
+      classes(dir)
+          .forEach((name, bytes) -> {
+            byte[] original = originals.get(name);
+            if (original != null && !Arrays.equals(original, bytes)) {
+              opened.put(name, bytes);
+            }
+          });
+    }
     Diagnostics diagnostics = new Diagnostics(policy);
     for (Path artifact : artifacts.stream().sorted().distinct().toList()) {
       if (isArchive(artifact)) {

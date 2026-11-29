@@ -57,7 +57,7 @@ public enum RuleId {
   /** The class-file version is not supported. */
   GB0303(Severity.ERROR, "unsupported class-file version"),
   /** A jar signature was removed from the test copy. */
-  GB0304(Severity.INFO, "signature removed"),
+  GB0304(Severity.WARN, "signature removed"),
   /** A dependency-injection proxy was unwrapped. */
   GB0401(Severity.WARN, "proxy unwrapped"),
   /** The element is not used by any test. */

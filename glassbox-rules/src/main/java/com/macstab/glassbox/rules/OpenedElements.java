@@ -164,6 +164,7 @@ public final class OpenedElements {
         grants.add(value);
       }
       entry.put("grants", grants);
+      entry.put("accept", opened.accept().stream().sorted().map(Enum::name).toList());
       entries.add(entry);
     }
     root.put("elements", entries);
@@ -221,7 +222,8 @@ public final class OpenedElements {
                   patterns(access.get("denyTestClasses"))),
               kinds(entry.get("allow")),
               kinds(entry.get("deny")),
-              grants));
+              grants,
+              conflicts(entry.get("accept"))));
     }
     return of(result);
   }
@@ -236,6 +238,16 @@ public final class OpenedElements {
       kinds.add(
           AccessKind.parse(String.valueOf(item))
               .orElseThrow(() -> new IllegalArgumentException("Unknown access kind " + item)));
+    }
+    return kinds;
+  }
+
+  private static Set<ConflictKind> conflicts(@Nullable Object value) {
+    Set<ConflictKind> kinds = EnumSet.noneOf(ConflictKind.class);
+    for (Object item : list(value, "accept")) {
+      kinds.add(
+          ConflictKind.parse(String.valueOf(item))
+              .orElseThrow(() -> new IllegalArgumentException("Unknown conflict " + item)));
     }
     return kinds;
   }

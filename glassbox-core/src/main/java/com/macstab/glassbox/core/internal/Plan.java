@@ -85,7 +85,7 @@ public final class Plan {
     public OpenedElement opened() {
       return grants.isEmpty()
           ? OpenedElement.glassBox(element, target, spec)
-          : OpenedElement.glassBoxFor(element, target, grants);
+          : OpenedElement.glassBoxFor(element, target, grants, spec.accept());
     }
   }
 

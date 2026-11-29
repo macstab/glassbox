@@ -24,9 +24,12 @@ other member: type-safe, refactoring-safe and checked by `javac`.
 - **Release-safe by construction.** The opened classes live in a separate directory that is never an output of
   the main source set. Every build proves it: `jar`, sources, javadoc, Spring Boot jars, `test-jar` and every
   published artifact are checked against the compiler output.
+- **Also for classes you cannot annotate.** `@GlassBoxFor` in test code opens members of dependencies and of
+  other modules of the build, only for the test classes that declare it.
 - **Correct.** Opening a method can change virtual dispatch (since Java 11 even `this.m()` compiles to
   `invokevirtual`). GlassBox detects every such case across your code and fails the build.
-- **Compile-time feedback.** A javac plugin reports invalid declarations at the source line.
+- **Compile-time feedback.** A javac plugin reports invalid declarations and every access a test is not allowed to
+  make at the source line.
 - **Gradle and Maven.** Gradle 8.13, 8.14 and 9.x; Maven 3.9 and Maven 4. Java 17, 21, 25, the latest release
   and early-access builds.
 - **Fast.** 10,000 classes in about 1.2 seconds; Gradle build cache and configuration cache compatible.
@@ -37,6 +40,7 @@ other member: type-safe, refactoring-safe and checked by `javac`.
 
 - [Setup in 30 seconds](#setup-in-30-seconds)
 - [What can be opened](#what-can-be-opened)
+- [Classes you cannot annotate](#classes-you-cannot-annotate)
 - [Release safety](#release-safety)
 - [Configuration](#configuration)
 - [JaCoCo, JPMS, IDEs](#jacoco-jpms-ides)
@@ -56,6 +60,7 @@ plugins {
 
 dependencies {
     compileOnly("com.macstab.glassbox:glassbox-annotation:0.1.0")
+    testImplementation("com.macstab.glassbox:glassbox-api:0.1.0")   // only for @GlassBoxFor
 }
 ```
 
@@ -70,6 +75,13 @@ That is all. `./gradlew build` compiles your code, opens the annotated elements 
   <artifactId>glassbox-annotation</artifactId>
   <version>0.1.0</version>
   <scope>provided</scope>
+</dependency>
+
+<dependency>  <!-- only for @GlassBoxFor -->
+  <groupId>com.macstab.glassbox</groupId>
+  <artifactId>glassbox-api</artifactId>
+  <version>0.1.0</version>
+  <scope>test</scope>
 </dependency>
 
 <plugin>
@@ -112,6 +124,29 @@ classes. Synthetic members, bridges, lambda bodies and `module-info` are never t
 open its implicit constructor; add `constructors = true`.
 
 Details: [docs/semantics.md](docs/semantics.md).
+
+## Classes you cannot annotate
+
+```java
+class PaymentClientTest {
+    @GlassBoxFor(methods = "reset.*", fields = "retryCount", reason = "retry logic")
+    PaymentClient client = new PaymentClient(config);      // a class from a dependency
+
+    @Test void resetsRetries() {
+        client.resetRetries();                             // private in the library
+        assertThat(client.retryCount).isZero();
+    }
+}
+```
+
+`@GlassBoxFor` goes on a field, parameter or local variable (its type is opened), or on the test class with
+`type = X.class` or `typeName = "…"`. GlassBox opens the declared classes in copies of their jars or class
+directories, which only the test suite sees; the original jars stay untouched.
+
+All test classes of a suite share one copy, so it holds the union of all declarations. Which test may use what
+is checked while the tests compile: only the declaring class, its nested classes, lambdas and subclasses may use
+an opened member; any other test class gets `GB0201` at the source line. Details:
+[docs/semantics.md](docs/semantics.md#classes-you-cannot-annotate-glassboxfor).
 
 ## Release safety
 
@@ -159,6 +194,8 @@ name. Reference: [docs/configuration.md](docs/configuration.md).
   proxies intercept public methods, serializers pick up public fields.
 - **Compile-time constants** are inlined by javac; opening them lets tests name them, nothing more.
 - **Kotlin tests** are not supported: kotlinc reads visibility from Kotlin metadata, not from access flags.
+- **`@GlassBoxFor` attribute values must be literals**, and the declared type must be written out (no `var`): the
+  declarations are read before the tests compile. Signed jars lose their signature in the test copy (`GB0304`).
 
 ## FAQ
 
@@ -193,9 +230,10 @@ up-to-date checked.
 
 | Release | Content |
 |---|---|
-| 0.1 | `@GlassBox` with expiry (`until`) and `accept`, `@GlassBoxAudit`, javac plugin, Gradle and Maven plugins, leak verification, dispatch and framework analysis, JaCoCo |
-| 0.2 | `@GlassBoxFor` for third-party classes, Spring proxy unwrapping, IntelliJ plugin, risk level and audit enforcement, budgets with ratchet, PR diff report, SARIF, presets |
-| 0.3 | OpenRewrite migration from reflection, candidate report, company annotations, Eclipse and VS Code |
+| 0.1 snapshot | `@GlassBox` with `until` and `accept`, `@GlassBoxAudit`, `@GlassBoxFor` for classes of dependencies and other modules, access checks at compile time, javac plugin, Gradle and Maven plugins, leak verification, dispatch and framework analysis, JaCoCo |
+| 0.1 | everything above, plus the IntelliJ IDEA plugin and first versions for Eclipse and VS Code |
+| 0.2 | Spring proxy unwrapping, `@GlassBoxFor` for generated classes of the project itself, `mutable` and `until` for `@GlassBoxFor`, risk level and audit enforcement, budgets with ratchet, PR diff report, SARIF, presets |
+| 0.3 | OpenRewrite migration from reflection, candidate report, company annotations |
 
 ## License
 

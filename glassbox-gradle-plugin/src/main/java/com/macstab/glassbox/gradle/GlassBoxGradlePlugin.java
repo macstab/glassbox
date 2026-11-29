@@ -12,6 +12,7 @@ import java.util.concurrent.Callable;
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
@@ -39,6 +40,9 @@ import com.macstab.glassbox.rules.Policy;
  *   <li>{@code glassboxPolicy}: writes the policy for the transformation and the javac plugin,
  *   <li>{@code glassboxClasses}: copies the main classes to {@code build/glassbox/classes/main} and
  *       opens every {@code @GlassBox} element there,
+ *   <li>{@code glassboxScan<Suite>} and {@code glassboxLibraries<Suite>}: collect the
+ *       {@code @GlassBoxFor} declarations of a test suite and open the declared classes of
+ *       dependencies and other projects in copies of their jars and class directories,
  *   <li>{@code verifyGlassBoxNoLeak}: proves that no opened class reached a produced archive; part
  *       of {@code check} and run before every {@code publish*} task.
  * </ul>
@@ -48,9 +52,9 @@ import com.macstab.glassbox.rules.Policy;
  * coverage data was recorded against them.
  *
  * <p>Only the compile and test tasks of the configured suites are rewired: they see the opened
- * classes instead of the main class directories and the main jar. The main resources stay on the
- * classpath. {@code jar}, publications and every other consumer of the main source set are never
- * touched.
+ * classes instead of the main class directories and the main jar, and the opened library copies
+ * instead of the original entries. The main resources stay on the classpath. {@code jar},
+ * publications and every other consumer of the main source set are never touched.
  */
 public final class GlassBoxGradlePlugin implements Plugin<Project> {
 
@@ -62,6 +66,12 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
 
   /** Name of the policy task. */
   public static final String POLICY_TASK = "glassboxPolicy";
+
+  /** Prefix of the tasks that collect the {@code @GlassBoxFor} declarations of a suite. */
+  public static final String SCAN_TASK = "glassboxScan";
+
+  /** Prefix of the tasks that open the classes declared with {@code @GlassBoxFor}. */
+  public static final String LIBRARIES_TASK = "glassboxLibraries";
 
   /** Name of the leak verification task. */
   public static final String VERIFY_TASK = "verifyGlassBoxNoLeak";
@@ -154,6 +164,17 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
                       "Verifies that no GlassBox-opened class reached a produced archive.");
                   task.getOriginalClasses().from(main.getOutput().getClassesDirs());
                   task.getOpenedClasses().set(opened);
+                  // Task outputs one by one; a provider of providers does not survive the
+                  // configuration cache of Gradle 8.
+                  for (String suite : extension.getSuites().get()) {
+                    SourceSet sourceSet = sourceSets.findByName(suite);
+                    if (sourceSet != null) {
+                      task.getLibraryClasses()
+                          .from(
+                              librariesTask(project, sourceSet)
+                                  .flatMap(GlassBoxLibrariesTask::getOutputDirectory));
+                    }
+                  }
                   task.getArtifacts().from(project.getTasks().withType(Jar.class));
                   task.getMainArtifact().set(mainJar);
                   task.getPolicyFile().set(policyFile);
@@ -172,6 +193,13 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
     FileCollection mainOutputs = project.files(main.getOutput().getClassesDirs(), mainJar);
     FileCollection javacPluginPath = project.files(javacPluginClasspath());
 
+    FileCollection mainClasses = main.getOutput().getClassesDirs();
+    sourceSets.configureEach(sourceSet -> {
+      if (!sourceSet.getName().equals(SourceSet.MAIN_SOURCE_SET_NAME)) {
+        registerLibraryTasks(project, sourceSet, buildDir, policyFile, mainClasses, mainOutputs);
+      }
+    });
+
     project
         .getTasks()
         .withType(JavaCompile.class)
@@ -182,12 +210,16 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
           }
           boolean isMain = sourceSet.get().getName().equals(SourceSet.MAIN_SOURCE_SET_NAME);
           boolean isSuite = extension.getSuites().get().contains(sourceSet.get().getName());
+          FileCollection access = project.files();
           if (isSuite) {
             SourceSet suite = sourceSet.get();
-            task.setClasspath(rewire(project, suite::getCompileClasspath, opened, mainOutputs));
+            TaskProvider<GlassBoxLibrariesTask> libraries = librariesTask(project, suite);
+            task.setClasspath(
+                rewire(project, suite::getCompileClasspath, opened, mainOutputs, libraries));
+            access =
+                project.files(mainAccess, libraries.flatMap(GlassBoxLibrariesTask::getAccessFile));
           }
           if ((isMain || isSuite) && extension.getJavacPlugin().get()) {
-            FileCollection access = isSuite ? project.files(mainAccess) : project.files();
             addJavacPlugin(project, task, javacPluginPath, policyFile, access);
           }
         });
@@ -197,9 +229,84 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
         .configureEach(task -> {
           SourceSet suite = sourceSets.findByName(task.getName());
           if (suite != null && extension.getSuites().get().contains(task.getName())) {
-            task.setClasspath(rewire(project, suite::getRuntimeClasspath, opened, mainOutputs));
+            task.setClasspath(
+                rewire(
+                    project,
+                    suite::getRuntimeClasspath,
+                    opened,
+                    mainOutputs,
+                    librariesTask(project, suite)));
           }
         });
+  }
+
+  /**
+   * Registers {@code glassboxScan<Suite>} and {@code glassboxLibraries<Suite>} for a source set.
+   * They only run for the configured suites, whose compile and test tasks use their outputs.
+   */
+  private static void registerLibraryTasks(
+      Project project,
+      SourceSet suite,
+      Provider<Directory> buildDir,
+      Provider<RegularFile> policyFile,
+      FileCollection mainClasses,
+      FileCollection mainOutputs) {
+    String name = suite.getName();
+    // Read lazily: suites from jvm-test-suite set their classpath after the tasks are created.
+    Callable<FileCollection> compileClasspath = suite::getCompileClasspath;
+    TaskProvider<GlassBoxScanTask> scan =
+        project
+            .getTasks()
+            .register(
+                SCAN_TASK + capitalize(name),
+                GlassBoxScanTask.class,
+                task -> {
+                  task.setDescription(
+                      "Collects the @GlassBoxFor declarations of the " + name + " sources.");
+                  task.getSources().from(suite.getJava());
+                  task.getSourceRoots().from(suite.getJava().getSourceDirectories());
+                  task.getClasspath().from(project.files(compileClasspath));
+                  task.getDeclarationsFile()
+                      .set(buildDir.map(dir -> dir.file("declarations/" + name + ".json")));
+                });
+    project
+        .getTasks()
+        .register(
+            LIBRARIES_TASK + capitalize(name),
+            GlassBoxLibrariesTask.class,
+            task -> {
+              task.setGroup(LifecycleBasePlugin.BUILD_GROUP);
+              task.setDescription(
+                  "Opens the classes the " + name + " sources declare with @GlassBoxFor.");
+              task.getDeclarationsFile().set(scan.flatMap(GlassBoxScanTask::getDeclarationsFile));
+              // The dependencies of compile and test runtime: a project dependency is a class
+              // directory for compilation and a jar at runtime. The source-set classpaths are not
+              // used, the runtime classpath holds the suite's own output.
+              ConfigurationContainer configurations = project.getConfigurations();
+              task.getClasspath()
+                  .from(
+                      project
+                          .files(
+                              configurations.named(suite.getCompileClasspathConfigurationName()),
+                              configurations.named(suite.getRuntimeClasspathConfigurationName()))
+                          .filter(new ExcludeFiles(mainOutputs)));
+              task.getProjectClasses().from(mainClasses);
+              task.getPolicyFile().set(policyFile);
+              task.getOutputDirectory().set(buildDir.map(dir -> dir.dir("libraries/" + name)));
+              task.getReplacementsFile()
+                  .set(buildDir.map(dir -> dir.file("libraries/" + name + ".replaced")));
+              task.getAccessFile()
+                  .set(buildDir.map(dir -> dir.file("access/opened-" + name + ".json")));
+              task.getReportFile()
+                  .set(buildDir.map(dir -> dir.file("reports/" + name + "-libraries.json")));
+            });
+  }
+
+  private static TaskProvider<GlassBoxLibrariesTask> librariesTask(
+      Project project, SourceSet suite) {
+    return project
+        .getTasks()
+        .named(LIBRARIES_TASK + capitalize(suite.getName()), GlassBoxLibrariesTask.class);
   }
 
   /**
@@ -228,18 +335,29 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
   }
 
   /**
-   * Puts the opened classes first and removes the main class directories and the main jar. The
-   * source-set classpath is read lazily, because suites from {@code jvm-test-suite} set it after
-   * their tasks are created.
+   * Puts the opened classes first, then the opened library copies, and removes the main class
+   * directories, the main jar and the replaced library entries. The source-set classpath is read
+   * lazily, because suites from {@code jvm-test-suite} set it after their tasks are created.
    */
   private static FileCollection rewire(
       Project project,
       Callable<FileCollection> original,
       Provider<Directory> opened,
-      FileCollection mainOutputs) {
+      FileCollection mainOutputs,
+      TaskProvider<GlassBoxLibrariesTask> libraries) {
+    Provider<RegularFile> replacements =
+        libraries.flatMap(GlassBoxLibrariesTask::getReplacementsFile);
+    FileCollection copies =
+        project.files(
+            replacements.map(file -> GlassBoxLibrariesTask.read(file.getAsFile(), false)));
     return project
         .files(opened)
-        .plus(project.files(original).filter(new ExcludeFiles(mainOutputs)));
+        .plus(copies)
+        .plus(
+            project
+                .files(original)
+                .filter(new ExcludeFiles(mainOutputs))
+                .filter(new ExcludeReplaced(project.files(replacements))));
   }
 
   private static void addJavacPlugin(
@@ -281,6 +399,33 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
       return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toFile();
     } catch (URISyntaxException | NullPointerException e) {
       throw new GradleException("GlassBox: cannot locate the classes of " + type.getName(), e);
+    }
+  }
+
+  /**
+   * Keeps every classpath entry that {@code glassboxLibraries<Suite>} did not replace by an opened
+   * copy. The list is read when the classpath is used, after the task ran. Serializable for the
+   * configuration cache.
+   */
+  static final class ExcludeReplaced implements org.gradle.api.specs.Spec<File> {
+    private final FileCollection replacements;
+    private transient @Nullable Set<File> resolved;
+
+    ExcludeReplaced(FileCollection replacements) {
+      this.replacements = replacements;
+    }
+
+    @Override
+    public boolean isSatisfiedBy(File file) {
+      Set<File> files = resolved;
+      if (files == null) {
+        files = new LinkedHashSet<>();
+        for (File list : replacements) {
+          files.addAll(GlassBoxLibrariesTask.read(list, true));
+        }
+        resolved = files;
+      }
+      return !files.contains(file);
     }
   }
 

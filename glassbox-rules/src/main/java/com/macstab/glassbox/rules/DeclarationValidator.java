@@ -53,17 +53,7 @@ public final class DeclarationValidator {
             "accept = " + spec.accept() + " requires a reason in @GlassBox(\"...\")");
       }
     }
-    Optional<NamePattern> deniedTarget =
-        firstMatch(policy.denyTargets(), Names.sourceName(element.ownerName()), element, policy);
-    if (deniedTarget.isPresent()) {
-      diagnostics.report(
-          RuleId.GB0106,
-          element,
-          "type "
-              + Names.sourceName(element.ownerName())
-              + " is denied by the policy pattern \""
-              + deniedTarget.get()
-              + "\"");
+    if (!checkTargetAllowed(element, diagnostics)) {
       return false;
     }
     if (!element.kind().isType() && !checkMemberAllowed(element, diagnostics)) {
@@ -96,6 +86,31 @@ public final class DeclarationValidator {
               + ") has no effect");
     }
     return openable;
+  }
+
+  /**
+   * Checks the project's deny list for types.
+   *
+   * @param element the type, or a member of the type
+   * @param diagnostics where findings are reported
+   * @return {@code true} if the type may be opened
+   */
+  public static boolean checkTargetAllowed(ElementInfo element, Diagnostics diagnostics) {
+    Policy policy = diagnostics.policy();
+    Optional<NamePattern> deniedTarget =
+        firstMatch(policy.denyTargets(), Names.sourceName(element.ownerName()), element, policy);
+    if (deniedTarget.isPresent()) {
+      diagnostics.report(
+          RuleId.GB0106,
+          element,
+          "type "
+              + Names.sourceName(element.ownerName())
+              + " is denied by the policy pattern \""
+              + deniedTarget.get()
+              + "\"");
+      return false;
+    }
+    return true;
   }
 
   /**

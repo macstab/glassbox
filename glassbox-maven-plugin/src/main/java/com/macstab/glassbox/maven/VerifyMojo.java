@@ -65,10 +65,11 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
           .filter(LeakVerifier::isArchive)
           .forEach(artifacts::add);
     }
+    Path libraries = workDirectory.toPath().resolve("libraries");
     List<Diagnostic> leaks =
         LeakVerifier.verify(
-            List.of(Path.of(project.getBuild().getOutputDirectory())),
-            openedClasses.toPath(),
+            List.of(Path.of(project.getBuild().getOutputDirectory()), libraries.resolve("original")),
+            List.of(openedClasses.toPath(), libraries.resolve("opened")),
             artifacts,
             main,
             policy());

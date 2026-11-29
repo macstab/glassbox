@@ -54,6 +54,12 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
+      <!-- The source scan for @GlassBoxFor; uses the JDK's javac API, nothing else. -->
+      <groupId>com.macstab.glassbox</groupId>
+      <artifactId>glassbox-javac</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.apache.maven</groupId>
       <artifactId>maven-plugin-api</artifactId>
       <version>${maven.version}</version>
@@ -143,6 +149,14 @@
                   <artifact>com.macstab.glassbox:glassbox-rules</artifact>
                   <excludes><exclude>META-INF/MANIFEST.MF</exclude></excludes>
                 </filter>
+                <filter>
+                  <!-- The javac plugin registration belongs to javac's processor path, not here. -->
+                  <artifact>com.macstab.glassbox:glassbox-javac</artifact>
+                  <excludes>
+                    <exclude>META-INF/MANIFEST.MF</exclude>
+                    <exclude>META-INF/services/**</exclude>
+                  </excludes>
+                </filter>
               </filters>
               <relocations>
                 <relocation>
@@ -173,6 +187,7 @@
           <extraArtifacts>
             <extraArtifact>com.macstab.glassbox:glassbox-annotation:${project.version}</extraArtifact>
             <extraArtifact>com.macstab.glassbox:glassbox-javac:${project.version}</extraArtifact>
+            <extraArtifact>com.macstab.glassbox:glassbox-api:${project.version}</extraArtifact>
           </extraArtifacts>
         </configuration>
         <executions>

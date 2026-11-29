@@ -57,15 +57,17 @@ class OpenedElementsTest {
                         PatternList.of(List.of("Legacy.*"))),
                     Set.of(AccessKind.READ),
                     Set.of(AccessKind.WRITE),
-                    List.of()),
+                    List.of(),
+                    Set.of(ConflictKind.OVERRIDE)),
                 OpenedElement.glassBoxFor(
                     CONSTRUCTOR,
                     Visibility.PUBLIC,
                     List.of(
                         new OpenedElement.Grant("com.acme.ClientTest", Set.of(), Set.of()),
                         new OpenedElement.Grant(
-                            "com.acme.ClientIT$Nested", Set.of(AccessKind.NEW), Set.of()))),
-                OpenedElement.glassBoxFor(NESTED, Visibility.PACKAGE, List.of())));
+                            "com.acme.ClientIT$Nested", Set.of(AccessKind.NEW), Set.of())),
+                    Set.of()),
+                OpenedElement.glassBoxFor(NESTED, Visibility.PACKAGE, List.of(), Set.of())));
 
     OpenedElements read = OpenedElements.read(elements.toJson());
 
@@ -78,9 +80,9 @@ class OpenedElementsTest {
     OpenedElements elements =
         OpenedElements.of(
             List.of(
-                OpenedElement.glassBoxFor(FIELD, Visibility.PUBLIC, List.of()),
-                OpenedElement.glassBoxFor(CONSTRUCTOR, Visibility.PUBLIC, List.of()),
-                OpenedElement.glassBoxFor(NESTED, Visibility.PUBLIC, List.of())));
+                OpenedElement.glassBoxFor(FIELD, Visibility.PUBLIC, List.of(), Set.of()),
+                OpenedElement.glassBoxFor(CONSTRUCTOR, Visibility.PUBLIC, List.of(), Set.of()),
+                OpenedElement.glassBoxFor(NESTED, Visibility.PUBLIC, List.of(), Set.of())));
 
     assertThat(elements.field("com.acme.Calc", "state")).isPresent();
     assertThat(elements.field("com.acme.Calc", "other")).isEmpty();
@@ -97,10 +99,13 @@ class OpenedElementsTest {
         OpenedElements.merge(
             List.of(
                 OpenedElements.of(
-                    List.of(OpenedElement.glassBoxFor(FIELD, Visibility.PUBLIC, List.of()))),
+                    List.of(
+                        OpenedElement.glassBoxFor(FIELD, Visibility.PUBLIC, List.of(), Set.of()))),
                 OpenedElements.EMPTY,
                 OpenedElements.of(
-                    List.of(OpenedElement.glassBoxFor(NESTED, Visibility.PUBLIC, List.of())))));
+                    List.of(
+                        OpenedElement.glassBoxFor(
+                            NESTED, Visibility.PUBLIC, List.of(), Set.of())))));
 
     assertThat(merged.all()).hasSize(2);
     assertThat(OpenedElements.merge(List.of()).isEmpty()).isTrue();

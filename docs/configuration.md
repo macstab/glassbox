@@ -19,6 +19,12 @@ glassbox {
         denyTypes("char\\[\\]", "javax\\.crypto\\..*")
     }
 
+    // Which test classes may use opened elements, by simple name and package (see semantics.md#test-access).
+    access {
+        testClasses.add("{outer}Test")
+        denyTestPackages.add(".*\\.legacy")
+    }
+
     // Severity per rule id: none, info, warn, error. See rules.md.
     severity("GB0301", "warn")
 
@@ -33,10 +39,13 @@ glassbox {
 | Task | Phase | Description |
 |---|---|---|
 | `glassboxPolicy` | before compilation | writes `build/glassbox/policy.json` for the javac plugin and the transformation |
-| `glassboxClasses` | after `compileJava` | writes `build/glassbox/classes/main` and `build/glassbox/reports/main.json` |
+| `glassboxClasses` | after `compileJava` | writes `build/glassbox/classes/main`, `build/glassbox/reports/main.json` and the opened elements for the javac plugin, `build/glassbox/access/opened-main.json` |
+| `glassboxScan<Suite>` | before `compile<Suite>Java` | collects the `@GlassBoxFor` declarations of the suite's sources into `build/glassbox/declarations/<suite>.json` |
+| `glassboxLibraries<Suite>` | before `compile<Suite>Java` | opens the declared classes in copies of their jars and class directories below `build/glassbox/libraries/<suite>`; report in `build/glassbox/reports/<suite>-libraries.json` |
 | `verifyGlassBoxNoLeak` | `check`, before every `publish*` | checks every archive the project produces; report in `build/glassbox/reports/leaks.json` |
 
-Only the compile and test tasks of the configured suites are rewired. With the `jacoco` plugin, `jacoco<Suite>Report`
+Only the compile and test tasks of the configured suites are rewired: they see the opened main classes and the
+opened library copies. With the `jacoco` plugin, `jacoco<Suite>Report`
 and `jacoco<Suite>CoverageVerification` of those suites read the opened classes.
 
 ## Maven
@@ -77,7 +86,7 @@ and `jacoco<Suite>CoverageVerification` of those suites read the opened classes.
 | Goal | Default phase | Description |
 |---|---|---|
 | `glassbox:policy` | `initialize` | writes `target/glassbox/policy.json` |
-| `glassbox:transform` | `process-classes` | writes `target/glassbox-classes` and `target/glassbox/report.json` |
+| `glassbox:transform` | `process-classes` | writes `target/glassbox-classes` and `target/glassbox/report.json`; then collects the `@GlassBoxFor` declarations of the test sources and opens the declared classes in copies below `target/glassbox/libraries` (report `target/glassbox/libraries.json`) |
 | `glassbox:verify` | `verify` | checks the main artifact and every attached archive; `-Dglassbox.failOnLeak=false` disables failing |
 
 | Property | Description |
@@ -86,8 +95,9 @@ and `jacoco<Suite>CoverageVerification` of those suites read the opened classes.
 | `glassbox.openedClasses` | directory of the opened classes, default `${project.build.directory}/glassbox-classes` |
 | `glassbox.failOnLeak` | `false` turns leaks into warnings and logs `GB0602` |
 
-The extension (`<extensions>true</extensions>`) switches `project.build.outputDirectory` to the opened classes only
-while these goals run, and restores it immediately afterwards:
+The extension (`<extensions>true</extensions>`) switches `project.build.outputDirectory` to the opened classes, and
+the files of dependencies opened with `@GlassBoxFor` to their copies, only while these goals run, and restores
+them immediately afterwards:
 `maven-compiler-plugin:testCompile`, `maven-surefire-plugin:test`, `maven-failsafe-plugin:integration-test`,
 `jacoco-maven-plugin:report`, `report-integration`, `check`. It also adds the javac plugin to every
 `maven-compiler-plugin` execution: as an `annotationProcessorPaths` entry if you configure those, otherwise as a
@@ -96,4 +106,5 @@ while these goals run, and restores it immediately afterwards:
 ## Policy file
 
 Both build tools write the configuration as JSON (`"format": 1`). The javac plugin reads it with
-`-Xplugin:GlassBox policy=<file URI>`. You do not need to write it yourself.
+`-Xplugin:GlassBox policy=<file URI>`, and the opened elements of the main classes and the libraries with
+`access=<file URI>` while the tests compile. You do not need to write these files yourself.

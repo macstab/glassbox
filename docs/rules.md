@@ -25,26 +25,29 @@ Reported by the javac plugin at the annotation, and again by the transformation.
 
 ## Test access (`GB02xx`)
 
-| Id | Default | Meaning |
-|---|---|---|
-| <a id="gb0201"></a>GB0201 | error | An opened member is used from a test class without a matching declaration. |
-| <a id="gb0202"></a>GB0202 | error | The test class or package is not allowed by the access rules. |
-| <a id="gb0203"></a>GB0203 | error | A pattern matches no member. |
-| <a id="gb0204"></a>GB0204 | error | The type cannot be opened (JDK class, interface-typed field, denied). |
-| <a id="gb0205"></a>GB0205 | error | An attribute value is not a literal. |
-| <a id="gb0206"></a>GB0206 | error | The access kind (read, write, call, …) is denied. |
-| <a id="gb0207"></a>GB0207 | error | The member is declared in a superclass; `inherited = true` is needed. |
-| <a id="gb0208"></a>GB0208 | error | A type name is ambiguous. |
-| <a id="gb0209"></a>GB0209 | error | `mutable` is used on a static or constant field. |
+Reported by the javac plugin while the tests compile, at the access or the declaration; `GB0203` and `GB0207`
+by `glassboxLibraries<Suite>` (Gradle) or the `transform` goal (Maven), naming the declaration's file and line.
+
+| Id | Default | Meaning | Fix |
+|---|---|---|---|
+| <a id="gb0201"></a>GB0201 | error | A member opened by `@GlassBoxFor` is used by a test class that has no matching declaration; the message names the classes that declared it. | Declare `@GlassBoxFor` in the test class or a superclass. |
+| <a id="gb0202"></a>GB0202 | error | The top-level test class is not allowed by the project's `access` rules or by the rules of the `@GlassBox`. | Move the test, or change the rules. |
+| <a id="gb0203"></a>GB0203 | error | A pattern of `@GlassBoxFor` matches no member. | Fix the pattern; patterns match the whole name. |
+| <a id="gb0204"></a>GB0204 | error | The type cannot be opened with `@GlassBoxFor`: not on the test classpath, a JDK class, a class of this project or of the test code, `var`, a primitive or an array. | Name the class type; use `@GlassBox` for classes of the project. |
+| <a id="gb0205"></a>GB0205 | error | An attribute value of `@GlassBoxFor` is not a literal. | Write the value directly; declarations are read before compilation. |
+| <a id="gb0206"></a>GB0206 | error | The access kind (read, write, call, reference, new, extend) is not allowed by `allow`/`deny`. | Change the access or the declaration. |
+| <a id="gb0207"></a>GB0207 | error | A pattern only matches members of a superclass. | Add `inherited = true`. |
+| <a id="gb0208"></a>GB0208 | error | Reserved: ambiguous type names. javac reports them itself today. | Use a single-type import. |
+| <a id="gb0209"></a>GB0209 | error | Reserved for `mutable`, which is not supported yet. | – |
 
 ## Transformation (`GB03xx`)
 
 | Id | Default | Meaning | Fix |
 |---|---|---|---|
-| <a id="gb0301"></a>GB0301 | error | Opening a method changes virtual dispatch: a subclass would override it, or it would win over an inherited default method. | Narrow the selection, rename, or `accept = GlassBox.OVERRIDE` with a reason. See [dispatch](semantics.md#dispatch). |
+| <a id="gb0301"></a>GB0301 | error | Opening a method changes virtual dispatch: a subclass would override it, or it would win over an inherited default method. Also reported for test classes that declare a method with the signature of an opened private method. | Narrow the selection, rename, or `accept = GlassBox.OVERRIDE` with a reason. See [dispatch](semantics.md#dispatch). |
 | <a id="gb0302"></a>GB0302 | error | The opened element or its class carries a framework annotation. | `accept = GlassBox.FRAMEWORK` with a reason, or adjust `frameworkPackages`. |
 | <a id="gb0303"></a>GB0303 | error | A class file is newer than the supported maximum (72, Java 28). | Upgrade GlassBox. |
-| <a id="gb0304"></a>GB0304 | info | A jar signature was removed from a test copy. | none |
+| <a id="gb0304"></a>GB0304 | warn | A jar signature was removed from the test copy of a jar opened with `@GlassBoxFor`. Code that verifies the signature at runtime fails in tests. | none, or open the class another way |
 
 ## Runtime (`GB04xx`)
 

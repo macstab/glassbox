@@ -2,9 +2,13 @@
 package com.macstab.glassbox.maven;
 
 import com.macstab.glassbox.core.GlassBoxTransformer;
+import com.macstab.glassbox.core.LibraryReport;
+import com.macstab.glassbox.core.LibraryTransformer;
 import com.macstab.glassbox.core.Options;
 import com.macstab.glassbox.core.Report;
 import com.macstab.glassbox.core.Widening;
+import com.macstab.glassbox.javac.DeclarationScanner;
+import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Severity;
 import java.io.IOException;
@@ -12,8 +16,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -23,13 +30,14 @@ import org.apache.maven.plugins.annotations.ResolutionScope;
 
 /**
  * Copies {@code target/classes} to {@code target/glassbox-classes} and opens every {@code @GlassBox}
- * element in the copy. The build extension then shows the copy to test compilation and test
- * execution only.
+ * element in the copy. Then collects the {@code @GlassBoxFor} declarations of the test sources and
+ * opens the declared classes of dependencies in copies below {@code target/glassbox/libraries}.
+ * The build extension shows the copies to test compilation and test execution only.
  */
 @Mojo(
     name = "transform",
     defaultPhase = LifecyclePhase.PROCESS_CLASSES,
-    requiresDependencyResolution = ResolutionScope.COMPILE,
+    requiresDependencyResolution = ResolutionScope.TEST,
     threadSafe = true)
 public class TransformMojo extends AbstractGlassBoxMojo {
 
@@ -71,8 +79,86 @@ public class TransformMojo extends AbstractGlassBoxMojo {
                 + report);
       }
       project.setContextValue(GlassBoxExtension.OPENED_CLASSES, output.toString());
+      openLibraries(input);
     } catch (IOException e) {
       throw new MojoExecutionException("Cannot write the GlassBox report " + report, e);
+    }
+  }
+
+  /** Opens the classes the test sources declare with {@code @GlassBoxFor}. */
+  private void openLibraries(Path mainClasses) throws IOException, MojoExecutionException,
+      MojoFailureException {
+    List<Path> roots = new ArrayList<>();
+    List<Path> sources = new ArrayList<>();
+    for (String root : project.getTestCompileSourceRoots()) {
+      Path dir = Path.of(root);
+      if (Files.isDirectory(dir)) {
+        roots.add(dir);
+        try (Stream<Path> files = Files.walk(dir)) {
+          files.filter(file -> file.toString().endsWith(".java")).sorted().forEach(sources::add);
+        }
+      }
+    }
+    List<Path> classpath = testClasspath(mainClasses);
+    List<Declaration> declarations = DeclarationScanner.scan(roots, sources, classpath);
+    Path report = workDirectory.toPath().resolve("libraries.json");
+    LibraryReport result =
+        LibraryTransformer.transform(
+            declarations,
+            classpath,
+            List.of(mainClasses),
+            workDirectory.toPath().resolve("libraries"),
+            Options.defaults().withPolicy(policy()));
+    Files.writeString(report, result.toJson(), StandardCharsets.UTF_8);
+    Files.writeString(
+        accessDirectory().toPath().resolve("opened-test.json"),
+        result.opened().toJson(),
+        StandardCharsets.UTF_8);
+    for (Diagnostic warning : result.diagnostics(Severity.WARN)) {
+      getLog().warn("GlassBox: " + warning.format());
+    }
+    if (result.hasErrors()) {
+      throw new MojoFailureException(
+          "GlassBox found "
+              + result.diagnostics(Severity.ERROR).size()
+              + " error(s) in @GlassBoxFor declarations:\n  "
+              + result.diagnostics(Severity.ERROR).stream()
+                  .map(Diagnostic::format)
+                  .collect(Collectors.joining("\n  "))
+              + "\nReport: "
+              + report);
+    }
+    Map<String, String> replaced = new LinkedHashMap<>();
+    for (LibraryReport.Replacement replacement : result.replacements()) {
+      replaced.put(
+          replacement.original().toAbsolutePath().toString(),
+          replacement.copy().toAbsolutePath().toString());
+    }
+    project.setContextValue(GlassBoxExtension.REPLACED_ENTRIES, replaced);
+    getLog()
+        .info(
+            "GlassBox: "
+                + declarations.size()
+                + " @GlassBoxFor declaration(s), "
+                + result.widenings().size()
+                + " element(s) opened in "
+                + replaced.size()
+                + " dependency copies");
+  }
+
+  private List<Path> testClasspath(Path mainClasses) throws MojoExecutionException {
+    try {
+      Path testClasses = Path.of(project.getBuild().getTestOutputDirectory());
+      List<Path> classpath = new ArrayList<>();
+      for (String element : project.getTestClasspathElements()) {
+        Path path = Path.of(element);
+        if (!path.equals(mainClasses) && !path.equals(testClasses)) {
+          classpath.add(path);
+        }
+      }
+      return classpath;
+    } catch (DependencyResolutionRequiredException e) {
+      throw new MojoExecutionException("The test classpath is not resolved", e);
     }
   }
 
