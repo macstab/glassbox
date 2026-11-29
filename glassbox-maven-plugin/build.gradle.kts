@@ -2,8 +2,7 @@
 // Gradle publishes the GlassBox libraries to build/local-repo and runs the Maven build with the
 // invoker integration tests for every supported Maven version and JDK.
 plugins {
-    base
-    `jvm-toolchains`
+    id("glassbox.maven-build")
 }
 
 description = "Maven plugin (Maven 3 API): runs on Maven 3.9 and Maven 4."
@@ -104,4 +103,22 @@ val integrationTests = buildList {
 
 tasks.named("check") {
     dependsOn(integrationTests)
+}
+
+val mavenExamples = tasks.register<MavenGoldenTest>("mavenExamples") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Builds the Maven examples with and without GlassBox and requires identical jars."
+    dependsOn(publishLibraries)
+    mustRunAfter(integrationTests)
+    examples = rootProject.layout.projectDirectory.dir("examples")
+    exampleNames = listOf("maven-basic", "maven-jpms")
+    pluginProject = layout.projectDirectory
+    libraryRepository = rootProject.layout.buildDirectory.dir("local-repo")
+    mavenWrapper = mvnw
+    javaHome = buildJdk
+    workDirectory = layout.buildDirectory.dir("maven-examples")
+}
+
+tasks.named("check") {
+    dependsOn(mavenExamples)
 }

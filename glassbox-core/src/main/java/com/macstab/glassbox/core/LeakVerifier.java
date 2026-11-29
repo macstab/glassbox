@@ -32,7 +32,8 @@ import com.macstab.glassbox.rules.RuleId;
  *   <li>it must not be the opened version of a class,
  *   <li>if it has the name of an opened class, none of its access flags may be wider than in the
  *       compiler output (this also catches repackaged or relocated copies),
- *   <li>in the main artifact it must be byte-identical to the compiler output.
+ *   <li>in the main artifact it must be byte-identical to the compiler output; {@code
+ *       module-info.class} is excluded, because packaging tools add attributes to it.
  * </ul>
  *
  * <p>Only zip-based archives are read; other files are skipped.
@@ -129,7 +130,10 @@ public final class LeakVerifier {
               "the artifact contains "
                   + name
                   + " with access flags wider than the compiler output");
-        } else if (main && original != null && !Arrays.equals(original, bytes)) {
+        } else if (main
+            && original != null
+            && !isModuleDescriptor(name)
+            && !Arrays.equals(original, bytes)) {
           diagnostics.report(
               RuleId.GB0601,
               location,
@@ -163,6 +167,15 @@ public final class LeakVerifier {
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read " + file, e);
     }
+  }
+
+  /**
+   * Packaging tools legitimately rewrite module descriptors (for example {@code maven-jar-plugin}
+   * adds the {@code ModulePackages} attribute). GlassBox never changes them, so they are excluded
+   * from the byte-identity check of the main artifact.
+   */
+  private static boolean isModuleDescriptor(String classPath) {
+    return classPath.equals("module-info.class") || classPath.endsWith("/module-info.class");
   }
 
   private static String classPath(String entryName) {

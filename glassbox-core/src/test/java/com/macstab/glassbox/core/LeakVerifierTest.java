@@ -106,6 +106,15 @@ class LeakVerifierTest {
   }
 
   @Test
+  void packagingToolsMayRewriteTheModuleDescriptor() throws IOException {
+    Path module = Files.createDirectories(classes).resolve("module-info.class");
+    Files.write(module, new byte[] {1, 2, 3});
+    Path main = jar("main.jar", Map.of("module-info.class", new byte[] {1, 2, 3, 4}));
+
+    assertThat(verify(List.of(main), main)).isEmpty();
+  }
+
+  @Test
   void skipsFilesThatAreNoArchives() throws IOException {
     Path pom = dir.resolve("consumer.pom");
     Files.writeString(pom, "<project/>");

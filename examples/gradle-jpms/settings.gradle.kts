@@ -1,0 +1,20 @@
+pluginManagement {
+    // GlassBox from this repository. In your own project: repositories { gradlePluginPortal() }
+    includeBuild("../..")
+}
+
+plugins {
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+    }
+}
+
+// The GlassBox libraries from this repository. In your own project they come from Maven Central.
+includeBuild("../..")
+
+rootProject.name = "gradle-jpms"
+

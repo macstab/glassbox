@@ -70,6 +70,11 @@ testing {
                         .orElse("8.13,8.14.8," + gradle.gradleVersion)
                     inputs.property("gradleVersions", gradleVersions)
                     val testKitDir = layout.buildDirectory.dir("testkit")
+                    val examplesDir = rootProject.layout.projectDirectory.dir("examples").asFile.absolutePath
+                    val localRepo = rootProject.layout.buildDirectory.dir("local-repo").get().asFile.absolutePath
+                    inputs.dir(examplesDir).withPropertyName("examples")
+                    dependsOn(listOf("glassbox-annotation", "glassbox-api", "glassbox-rules", "glassbox-core", "glassbox-javac")
+                        .map { ":$it:publishAllPublicationsToLocalRepository" })
                     val annotationJarFiles: FileCollection = annotationJar
                     val eaJdk = providers.gradleProperty("glassbox.jdkEa")
                         .orElse(providers.environmentVariable("GLASSBOX_JDK_EA"))
@@ -81,6 +86,8 @@ testing {
                             "-Dglassbox.gradleVersions=" + gradleVersions.get(),
                             "-Dglassbox.testKitDir=" + testKitDir.get().asFile.absolutePath,
                             "-Dglassbox.jdkEa=" + eaJdk.get(),
+                            "-Dglassbox.examplesDir=" + examplesDir,
+                            "-Dglassbox.localRepo=" + localRepo,
                         ) + jdks.map { (jdk, home) -> "-Dglassbox.jdk$jdk=" + home.get() }
                     })
                     maxParallelForks = 1

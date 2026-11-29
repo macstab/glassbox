@@ -220,6 +220,11 @@ final class FixtureProject {
   }
 
   private String gradleProperties() {
+    return gradleProperties(daemonJdk);
+  }
+
+  /** Daemon JVM and the JDK installations every fixture build may use as toolchains. */
+  static String gradleProperties(int daemonJdk) {
     return "org.gradle.java.home="
         + jdkHome(daemonJdk)
         + "\norg.gradle.java.installations.paths="
