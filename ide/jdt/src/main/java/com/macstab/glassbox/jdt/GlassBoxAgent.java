@@ -65,6 +65,9 @@ public final class GlassBoxAgent {
       // The transformer, the weaver and ASM come from the bootstrap loader, like the hook: classes
       // of
       // one package must share a loader.
+      Class.forName("com.macstab.glassbox.jdt.JdtHook", true, null)
+          .getMethod("publish")
+          .invoke(null);
       Class<?> type = Class.forName("com.macstab.glassbox.jdt.WeavingTransformer", true, null);
       instrumentation.addTransformer(
           (ClassFileTransformer) type.getDeclaredConstructor().newInstance());

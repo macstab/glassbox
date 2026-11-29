@@ -18,12 +18,19 @@ import org.objectweb.asm.Type;
  * renamed to {@code <name>$glassbox} and replaced by a method that calls it and passes the result,
  * the binding and the last argument to {@link JdtHook}. The new method has no branches, so it needs
  * no stack map frames; the original code is not changed.
+ *
+ * <p>The woven class does not name {@code JdtHook}: in Eclipse and in the Java language server the
+ * compiler is an OSGi bundle, whose class loader does not see the bootstrap class path. The class
+ * gets the method handles of the hook instead, from the system properties, where the agent puts
+ * them ({@link JdtHook#KEY}); method handles and system properties are visible everywhere.
  */
 final class VisibilityWeaver {
 
   private static final String LOOKUP = "org/eclipse/jdt/internal/compiler/lookup/";
   private static final String SCOPE = "L" + LOOKUP + "Scope;";
-  private static final String HOOK = "com/macstab/glassbox/jdt/JdtHook";
+  private static final String HOOKS = "glassbox$hooks";
+  private static final String HANDLES = "[Ljava/lang/invoke/MethodHandle;";
+  private static final String HANDLE = "java/lang/invoke/MethodHandle";
 
   /** Wrapped methods: class, then descriptor to the hook method. */
   private static final Map<String, Map<String, String>> TARGETS =
@@ -111,11 +118,51 @@ final class VisibilityWeaver {
   private static final class Wrapper extends ClassVisitor {
     private final String owner;
     private final Map<String, String> methods;
+    private boolean initializer;
 
     Wrapper(ClassVisitor next, String owner, Map<String, String> methods) {
       super(Opcodes.ASM9, next);
       this.owner = owner;
       this.methods = methods;
+    }
+
+    @Override
+    public void visitEnd() {
+      super.visitField(
+              Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL | Opcodes.ACC_SYNTHETIC,
+              HOOKS,
+              HANDLES,
+              null,
+              null)
+          .visitEnd();
+      if (!initializer) {
+        MethodVisitor method = super.visitMethod(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
+        method.visitCode();
+        loadHooks(method);
+        method.visitInsn(Opcodes.RETURN);
+        method.visitMaxs(0, 0);
+        method.visitEnd();
+      }
+      super.visitEnd();
+    }
+
+    /** {@code glassbox$hooks = (MethodHandle[]) System.getProperties().get(JdtHook.KEY)}. */
+    private void loadHooks(MethodVisitor method) {
+      method.visitMethodInsn(
+          Opcodes.INVOKESTATIC,
+          "java/lang/System",
+          "getProperties",
+          "()Ljava/util/Properties;",
+          false);
+      method.visitLdcInsn(JdtHook.KEY);
+      method.visitMethodInsn(
+          Opcodes.INVOKEVIRTUAL,
+          "java/util/Properties",
+          "get",
+          "(Ljava/lang/Object;)Ljava/lang/Object;",
+          false);
+      method.visitTypeInsn(Opcodes.CHECKCAST, HANDLES);
+      method.visitFieldInsn(Opcodes.PUTSTATIC, owner, HOOKS, HANDLES);
     }
 
     @Override
@@ -125,6 +172,18 @@ final class VisibilityWeaver {
         String descriptor,
         @Nullable String signature,
         String @Nullable [] exceptions) {
+      if (name.equals("<clinit>")) {
+        initializer = true;
+        // The hooks are loaded first; the original initializer follows unchanged.
+        return new MethodVisitor(
+            Opcodes.ASM9, super.visitMethod(access, name, descriptor, signature, exceptions)) {
+          @Override
+          public void visitCode() {
+            super.visitCode();
+            loadHooks(this);
+          }
+        };
+      }
       String hook = WRAPPED.contains(name) ? methods.get(descriptor) : null;
       if (hook == null || !hookMatches(name, hook) || (access & Opcodes.ACC_ABSTRACT) != 0) {
         return super.visitMethod(access, name, descriptor, signature, exceptions);
@@ -150,6 +209,10 @@ final class VisibilityWeaver {
       MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
       method.visitCode();
       Type[] arguments = Type.getArgumentTypes(descriptor);
+      // glassbox$hooks[hook].invokeExact(original(...), this, last)
+      method.visitFieldInsn(Opcodes.GETSTATIC, owner, HOOKS, HANDLES);
+      method.visitLdcInsn(JdtHook.HOOKS.indexOf(hook));
+      method.visitInsn(Opcodes.AALOAD);
       method.visitVarInsn(Opcodes.ALOAD, 0);
       for (int i = 0; i < arguments.length; i++) {
         method.visitVarInsn(Opcodes.ALOAD, i + 1);
@@ -159,7 +222,11 @@ final class VisibilityWeaver {
       method.visitVarInsn(Opcodes.ALOAD, 0);
       method.visitVarInsn(Opcodes.ALOAD, arguments.length);
       method.visitMethodInsn(
-          Opcodes.INVOKESTATIC, HOOK, hook, "(ZLjava/lang/Object;Ljava/lang/Object;)Z", false);
+          Opcodes.INVOKEVIRTUAL,
+          HANDLE,
+          "invokeExact",
+          "(ZLjava/lang/Object;Ljava/lang/Object;)Z",
+          false);
       method.visitInsn(Opcodes.IRETURN);
       method.visitMaxs(0, 0);
       method.visitEnd();

@@ -1,16 +1,45 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.jdt;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.util.List;
+
 /**
  * Called by the woven {@code canBeSeenBy} methods of the Eclipse compiler. Loaded from the
  * bootstrap class path; it reaches the compiler's objects through reflection only.
  *
  * <p>If the compiler already allows an access, nothing happens. Otherwise {@link JdtAccess}
  * decides; any failure keeps the compiler's answer.
+ *
+ * <p>The woven classes reach the hooks through method handles in the system properties, under
+ * {@link #KEY}, in the order of {@link #HOOKS}; see {@link VisibilityWeaver}.
  */
 public final class JdtHook {
 
+  /** The system property that holds the method handles of the hooks. */
+  public static final String KEY = "com.macstab.glassbox.jdt.hooks";
+
+  /** The hooks, in the order of their handles. */
+  static final List<String> HOOKS = List.of("field", "method", "type", "nestmate");
+
   private JdtHook() {}
+
+  /** Puts the method handles of the hooks into the system properties; called by the agent. */
+  public static void publish() {
+    MethodType type =
+        MethodType.methodType(boolean.class, boolean.class, Object.class, Object.class);
+    MethodHandle[] handles = new MethodHandle[HOOKS.size()];
+    try {
+      for (int i = 0; i < handles.length; i++) {
+        handles[i] = MethodHandles.lookup().findStatic(JdtHook.class, HOOKS.get(i), type);
+      }
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("GlassBox: the hooks are missing", e);
+    }
+    System.getProperties().put(KEY, handles);
+  }
 
   /**
    * Visibility of a field.
