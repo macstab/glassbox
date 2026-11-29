@@ -31,6 +31,7 @@ include(
     "glassbox-jdt-fixes",
     "glassbox-eclipse",
     "glassbox-jdtls",
+    "glassbox-javac-agent",
 )
 
 // The Eclipse JDT agent lives next to the IntelliJ plugin.
@@ -41,3 +42,5 @@ project(":glassbox-jdt-fixes").projectDir = file("ide/jdt-fixes")
 project(":glassbox-eclipse").projectDir = file("ide/eclipse")
 // The extension bundle of the Java language server, for the code actions of the VS Code extension.
 project(":glassbox-jdtls").projectDir = file("ide/jdtls")
+// The javac agent for NetBeans (nb-javac) and other javac based editors.
+project(":glassbox-javac-agent").projectDir = file("ide/javac-agent")
