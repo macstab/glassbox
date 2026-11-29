@@ -27,7 +27,7 @@ public final class GlassBoxErrorFilter implements JavaErrorFilter {
   @Override
   @SuppressWarnings("unchecked")
   public boolean shouldSuppressError(PsiFile file, JavaCompilationError<?, ?> error) {
-    if (!isTestCode(file)) {
+    if (file == null || !isTestCode(file)) {
       return false;
     }
     Optional<JavaCompilationError<PsiElement, JavaResolveResult>> access =
@@ -45,8 +45,8 @@ public final class GlassBoxErrorFilter implements JavaErrorFilter {
     return type.isPresent() && OpenedMembers.allows(type.get().psi(), type.get().context());
   }
 
-  private static boolean isTestCode(PsiFile file) {
-    VirtualFile virtualFile = file.getVirtualFile();
+  static boolean isTestCode(PsiFile file) {
+    VirtualFile virtualFile = file.getOriginalFile().getVirtualFile();
     return virtualFile != null
         && ProjectFileIndex.getInstance(file.getProject()).isInTestSourceContent(virtualFile);
   }

@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 
 plugins {
@@ -7,8 +8,8 @@ plugins {
 
 group = "com.macstab.glassbox"
 // The one version of GlassBox, from the root gradle.properties (semantic-release sets it).
-version = java.util.Properties()
-    .apply { rootDir.resolve("../../gradle.properties").reader().use { load(it) } }
+version = Properties()
+    .also { properties -> rootDir.resolve("../../gradle.properties").reader().use { properties.load(it) } }
     .getProperty("version")
 
 repositories {
@@ -42,6 +43,23 @@ dependencies {
     }
     testImplementation("junit:junit:4.13.2")
     testRuntimeOnly("org.opentest4j:opentest4j:1.3.0")
+}
+
+// A library for the tests of @GlassBoxFor: compiled here, because the tests run on the IntelliJ
+// runtime, which has no Java compiler.
+val testLibrary: SourceSet = sourceSets.create("testLibrary")
+val testLibraryJar = tasks.register<Jar>("testLibraryJar") {
+    archiveFileName = "library.jar"
+    destinationDirectory = layout.buildDirectory.dir("test-library")
+    from(testLibrary.output)
+}
+tasks.named<JavaCompile>("compileTestLibraryJava") {
+    options.release = 17
+}
+tasks.test {
+    val jar = testLibraryJar.flatMap { it.archiveFile }
+    inputs.file(jar).withPropertyName("testLibrary").withNormalizer(ClasspathNormalizer::class)
+    systemProperty("glassbox.testLibrary", jar.get().asFile.absolutePath)
 }
 
 intellijPlatform {

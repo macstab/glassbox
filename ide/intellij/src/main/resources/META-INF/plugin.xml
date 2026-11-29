@@ -14,4 +14,17 @@
   <extensions defaultExtensionNs="com.intellij.lang.java">
     <javaErrorFilter implementation="com.macstab.glassbox.intellij.GlassBoxErrorFilter"/>
   </extensions>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <java.errorFixProvider implementation="com.macstab.glassbox.intellij.GlassBoxFixProvider"/>
+    <intentionAction>
+      <language>JAVA</language>
+      <className>com.macstab.glassbox.intellij.ReplaceReflectionAction</className>
+      <category>GlassBox</category>
+    </intentionAction>
+    <localInspection language="JAVA" shortName="GlassBoxReflection"
+        displayName="Reflection that GlassBox can replace" groupName="GlassBox"
+        enabledByDefault="true" level="WEAK WARNING"
+        implementationClass="com.macstab.glassbox.intellij.ReflectionInspection"/>
+  </extensions>
 </idea-plugin>
