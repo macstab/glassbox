@@ -1,0 +1,48 @@
+plugins {
+    id("glassbox.java-conventions")
+    id("glassbox.shadow")
+}
+
+description = "Java agent for Eclipse and VS Code: the Eclipse compiler sees members opened by GlassBox in test code."
+
+val ecj: Configuration = configurations.create("ecj") {
+    isCanBeConsumed = false
+}
+
+dependencies {
+    implementation(project(":glassbox-rules"))
+    implementation(libs.asm)
+    ecj("org.eclipse.jdt:ecj:3.46.100")
+    testImplementation(project(":glassbox-annotation"))
+    testImplementation(project(":glassbox-api"))
+}
+
+tasks.jar {
+    archiveClassifier = "plain"
+}
+
+// One self-contained jar: the agent, the rule engine and a relocated ASM.
+tasks.shadowJar {
+    archiveClassifier = ""
+    relocate("org.objectweb.asm", "com.macstab.glassbox.shaded.asm")
+    manifest {
+        attributes(
+            "Premain-Class" to "com.macstab.glassbox.jdt.GlassBoxAgent",
+            "Agent-Class" to "com.macstab.glassbox.jdt.GlassBoxAgent",
+            "Can-Retransform-Classes" to "true",
+        )
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    val agent = tasks.shadowJar.flatMap { it.archiveFile }
+    val compiler: FileCollection = ecj
+    inputs.file(agent).withPropertyName("agent").withNormalizer(ClasspathNormalizer::class)
+    inputs.files(compiler).withPropertyName("ecj").withNormalizer(ClasspathNormalizer::class)
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf(
+            "-Dglassbox.jdtAgent=" + agent.get().asFile.absolutePath,
+            "-Dglassbox.ecj=" + compiler.singleFile.absolutePath,
+        )
+    })
+}

@@ -1,0 +1,168 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.jdt;
+
+import java.util.Map;
+
+import org.jspecify.annotations.Nullable;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+
+/**
+ * Wraps the visibility checks of the Eclipse compiler.
+ *
+ * <p>Each wrapped method, {@code canBeSeenBy(…)} and {@code SourceTypeBinding.isNestmateOf}, is
+ * renamed to {@code <name>$glassbox} and replaced by a method that calls it and passes the result,
+ * the binding and the last argument to {@link JdtHook}. The new method has no branches, so it needs
+ * no stack map frames; the original code is not changed.
+ */
+final class VisibilityWeaver {
+
+  private static final String LOOKUP = "org/eclipse/jdt/internal/compiler/lookup/";
+  private static final String SCOPE = "L" + LOOKUP + "Scope;";
+  private static final String HOOK = "com/macstab/glassbox/jdt/JdtHook";
+
+  /** Wrapped methods: class, then descriptor to the hook method. */
+  private static final Map<String, Map<String, String>> TARGETS =
+      Map.of(
+          LOOKUP + "FieldBinding",
+          Map.of(
+              "(L" + LOOKUP + "TypeBinding;L" + LOOKUP + "InvocationSite;" + SCOPE + ")Z", "field"),
+          LOOKUP + "MethodBinding",
+          Map.of(
+              "(L" + LOOKUP + "InvocationSite;" + SCOPE + ")Z",
+              "method",
+              "(L" + LOOKUP + "TypeBinding;L" + LOOKUP + "InvocationSite;" + SCOPE + ")Z",
+              "method"),
+          LOOKUP + "ReferenceBinding",
+          Map.of("(" + SCOPE + ")Z", "type", "(L" + LOOKUP + "ReferenceBinding;)Z", "nestmate"),
+          LOOKUP + "SourceTypeBinding",
+          Map.of("(" + SCOPE + ")Z", "type", "(L" + LOOKUP + "ReferenceBinding;)Z", "nestmate"),
+          LOOKUP + "BinaryTypeBinding",
+          Map.of("(" + SCOPE + ")Z", "type"));
+
+  private static final String SUFFIX = "$glassbox";
+
+  private static final java.util.Set<String> WRAPPED =
+      java.util.Set.of("canBeSeenBy", "isNestmateOf");
+
+  private VisibilityWeaver() {}
+
+  private static final String OPTIONS = "org/eclipse/jdt/internal/compiler/impl/CompilerOptions";
+
+  /** Returns the woven class, or {@code null} if the class is not a target. */
+  static byte @Nullable [] weave(String className, byte[] bytes) {
+    if (OPTIONS.equals(className)) {
+      return storeAnnotations(bytes);
+    }
+    Map<String, String> methods = TARGETS.get(className);
+    if (methods == null) {
+      return null;
+    }
+    ClassReader reader = new ClassReader(bytes);
+    // Only maximum stack sizes are computed; frames of the original code are copied as they are.
+    ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+    reader.accept(new Wrapper(writer, className, methods), 0);
+    return writer.toByteArray();
+  }
+
+  /**
+   * The compiler keeps annotations on bindings only with {@code storeAnnotations}, which is off
+   * unless annotation processing runs. GlassBox reads {@code @GlassBox} and {@code @GlassBoxFor}
+   * from the bindings, so the option is switched on after every change of the options. The
+   * generated class files do not depend on it.
+   */
+  private static byte[] storeAnnotations(byte[] bytes) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+    reader.accept(
+        new ClassVisitor(Opcodes.ASM9, writer) {
+          @Override
+          public MethodVisitor visitMethod(
+              int access,
+              String name,
+              String descriptor,
+              @Nullable String signature,
+              String @Nullable [] exceptions) {
+            MethodVisitor next = super.visitMethod(access, name, descriptor, signature, exceptions);
+            if (!name.equals("set") && !name.equals("resetDefaults")) {
+              return next;
+            }
+            return new MethodVisitor(Opcodes.ASM9, next) {
+              @Override
+              public void visitInsn(int opcode) {
+                if (opcode == Opcodes.RETURN) {
+                  super.visitVarInsn(Opcodes.ALOAD, 0);
+                  super.visitInsn(Opcodes.ICONST_1);
+                  super.visitFieldInsn(Opcodes.PUTFIELD, OPTIONS, "storeAnnotations", "Z");
+                }
+                super.visitInsn(opcode);
+              }
+            };
+          }
+        },
+        0);
+    return writer.toByteArray();
+  }
+
+  private static final class Wrapper extends ClassVisitor {
+    private final String owner;
+    private final Map<String, String> methods;
+
+    Wrapper(ClassVisitor next, String owner, Map<String, String> methods) {
+      super(Opcodes.ASM9, next);
+      this.owner = owner;
+      this.methods = methods;
+    }
+
+    @Override
+    public MethodVisitor visitMethod(
+        int access,
+        String name,
+        String descriptor,
+        @Nullable String signature,
+        String @Nullable [] exceptions) {
+      String hook = WRAPPED.contains(name) ? methods.get(descriptor) : null;
+      if (hook == null || !hookMatches(name, hook) || (access & Opcodes.ACC_ABSTRACT) != 0) {
+        return super.visitMethod(access, name, descriptor, signature, exceptions);
+      }
+      writeWrapper(access, name, descriptor, signature, exceptions, hook);
+      int renamed =
+          (access & ~(Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED | Opcodes.ACC_FINAL))
+              | Opcodes.ACC_PRIVATE;
+      return super.visitMethod(renamed, name + SUFFIX, descriptor, signature, exceptions);
+    }
+
+    private static boolean hookMatches(String name, String hook) {
+      return name.equals("isNestmateOf") == hook.equals("nestmate");
+    }
+
+    private void writeWrapper(
+        int access,
+        String name,
+        String descriptor,
+        @Nullable String signature,
+        String @Nullable [] exceptions,
+        String hook) {
+      MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
+      method.visitCode();
+      Type[] arguments = Type.getArgumentTypes(descriptor);
+      method.visitVarInsn(Opcodes.ALOAD, 0);
+      for (int i = 0; i < arguments.length; i++) {
+        method.visitVarInsn(Opcodes.ALOAD, i + 1);
+      }
+      method.visitMethodInsn(Opcodes.INVOKESPECIAL, owner, name + SUFFIX, descriptor, false);
+      // The scope (for isNestmateOf: the other type) is always the last argument.
+      method.visitVarInsn(Opcodes.ALOAD, 0);
+      method.visitVarInsn(Opcodes.ALOAD, arguments.length);
+      method.visitMethodInsn(
+          Opcodes.INVOKESTATIC, HOOK, hook, "(ZLjava/lang/Object;Ljava/lang/Object;)Z", false);
+      method.visitInsn(Opcodes.IRETURN);
+      method.visitMaxs(0, 0);
+      method.visitEnd();
+    }
+  }
+}

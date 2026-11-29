@@ -1,0 +1,83 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.jdt;
+
+/**
+ * Called by the woven {@code canBeSeenBy} methods of the Eclipse compiler. Loaded from the
+ * bootstrap class path; it reaches the compiler's objects through reflection only.
+ *
+ * <p>If the compiler already allows an access, nothing happens. Otherwise {@link JdtAccess}
+ * decides; any failure keeps the compiler's answer.
+ */
+public final class JdtHook {
+
+  private JdtHook() {}
+
+  /**
+   * Visibility of a field.
+   *
+   * @param visible the compiler's answer
+   * @param binding the {@code FieldBinding}
+   * @param scope the {@code Scope} of the access
+   * @return the answer with GlassBox
+   */
+  public static boolean field(boolean visible, Object binding, Object scope) {
+    return visible || decide(binding, scope);
+  }
+
+  /**
+   * Visibility of a method or constructor.
+   *
+   * @param visible the compiler's answer
+   * @param binding the {@code MethodBinding}
+   * @param scope the {@code Scope} of the access
+   * @return the answer with GlassBox
+   */
+  public static boolean method(boolean visible, Object binding, Object scope) {
+    return visible || decide(binding, scope);
+  }
+
+  /**
+   * Visibility of a type.
+   *
+   * @param visible the compiler's answer
+   * @param binding the {@code ReferenceBinding}
+   * @param scope the {@code Scope} of the access
+   * @return the answer with GlassBox
+   */
+  public static boolean type(boolean visible, Object binding, Object scope) {
+    return visible || decide(binding, scope);
+  }
+
+  /**
+   * Nest membership for generated code. An access GlassBox allowed is compiled as a direct access,
+   * like one between nestmates; otherwise the compiler would generate an accessor method in the
+   * declaring class, which a class from a jar does not allow. Visibility checks do not ask this.
+   *
+   * @param nestmates the compiler's answer
+   * @param self the {@code SourceTypeBinding} that accesses
+   * @param other the {@code ReferenceBinding} that declares the member
+   * @return the answer with GlassBox
+   */
+  public static boolean nestmate(boolean nestmates, Object self, Object other) {
+    return nestmates || JdtAccess.isAllowedPair(self, other);
+  }
+
+  /** {@code -Dglassbox.debug=true} prints every decision and failure to standard error. */
+  private static final boolean DEBUG = Boolean.getBoolean("glassbox.debug");
+
+  private static boolean decide(Object binding, Object scope) {
+    try {
+      boolean allowed = JdtAccess.allows(binding, scope);
+      if (DEBUG) {
+        System.err.println("GlassBox: " + (allowed ? "allowed " : "denied ") + binding);
+      }
+      return allowed;
+    } catch (RuntimeException | LinkageError e) {
+      if (DEBUG) {
+        System.err.println("GlassBox: failed for " + binding);
+        e.printStackTrace();
+      }
+      return false;
+    }
+  }
+}

@@ -197,7 +197,8 @@ name. Reference: [docs/configuration.md](docs/configuration.md).
 - **JPMS:** `module-info` is copied unchanged. Whitebox tests work on the class path (Gradle's default) and
   patched into the module (Maven Surefire's default). Blackbox test modules see exported packages only.
 - **IDEs:** the GlassBox plugin for IntelliJ IDEA removes the access errors in test code exactly where the build
-  allows the access. Delegate build and test runs to Gradle or Maven; see [docs/ide.md](docs/ide.md).
+  allows the access; a Java agent does the same for the Eclipse compiler of Eclipse and VS Code. Delegate test
+  runs to Gradle or Maven; see [docs/ide.md](docs/ide.md).
 
 ## Limitations
 
@@ -246,7 +247,8 @@ up-to-date checked.
 | Release | Content |
 |---|---|
 | 0.1 snapshot | `@GlassBox` with `until` and `accept`, `@GlassBoxAudit`, `@GlassBoxFor` for classes of dependencies and other modules, access checks at compile time, javac plugin, Gradle and Maven plugins, leak verification, dispatch and framework analysis, JaCoCo |
-| 0.1 | everything above, plus the IntelliJ IDEA plugin and first versions for Eclipse and VS Code |
+| 0.1 | everything above, plus the IntelliJ IDEA plugin and the JDT agent for Eclipse and VS Code |
+| 0.1.x | a VS Code extension that installs the agent, code completion for opened members in IntelliJ |
 | 0.2 | Spring proxy unwrapping, `@GlassBoxFor` for generated classes of the project itself, `mutable` and `until` for `@GlassBoxFor`, risk level and audit enforcement, budgets with ratchet, PR diff report, SARIF, presets |
 | 0.3 | OpenRewrite migration from reflection, candidate report, company annotations |
 

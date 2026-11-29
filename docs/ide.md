@@ -32,8 +32,35 @@ opened members yet; type them, or complete after the first build.
 
 ## Eclipse and VS Code
 
-Eclipse and VS Code (through the Eclipse JDT language server) compile the tests themselves from source. Their
-compiler reports the accesses as errors and does not run the tests. Run tests with Gradle or Maven from the
-terminal or with the build-tool integration (Buildship test runs through Gradle, `mvn test`).
+Eclipse and VS Code (through the Eclipse JDT language server) use the Eclipse compiler. The **GlassBox JDT agent**
+(`glassbox-jdt-<version>.jar`, built with `./gradlew :glassbox-jdt:shadowJar` into `ide/jdt/build/libs`) teaches
+it the GlassBox rules. Add it to the JVM of the IDE:
 
-Support for both is planned; see the [roadmap](../README.md#roadmap).
+**Eclipse** (2025-03 or newer): in `eclipse.ini`, below `-vmargs`:
+
+```
+-javaagent:/path/to/glassbox-jdt-0.1.0.jar
+```
+
+**VS Code** with the *Language Support for Java by Red Hat* extension, in `settings.json`, appended to the existing
+arguments:
+
+```json
+"java.jdt.ls.vmargs": "-XX:+UseParallelGC -Xmx2G -javaagent:/path/to/glassbox-jdt-0.1.0.jar"
+```
+
+Restart the IDE (VS Code: *Java: Clean Java Language Server Workspace*). The agent extends the compiler's
+visibility checks: in **test sources**, members opened by `@GlassBox` and classes opened by `@GlassBoxFor` are
+accessible, where the rules allow it. Main code and every other access keep their errors.
+
+First version, compared to the IntelliJ plugin:
+
+- Test code is recognized by its path: a source root below `src/` other than `src/main/` (Maven and Gradle
+  layout).
+- `@GlassBoxFor` is read from fields and from the test class (`type`, `typeName`, container), not from
+  parameters and local variables.
+- Access kinds (`allow`, `deny`) are left to the build; the editor may show fewer errors than the build.
+
+Run the tests with Gradle or Maven (Buildship and the Gradle extension for VS Code run them through Gradle,
+`mvn test`): the classes the IDE compiles itself are not opened. `-Dglassbox.debug=true` next to the agent prints
+every decision to the IDE's log.

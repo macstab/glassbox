@@ -27,4 +27,8 @@ include(
     "glassbox-javac",
     "glassbox-gradle-plugin",
     "glassbox-maven-plugin",
+    "glassbox-jdt",
 )
+
+// The Eclipse JDT agent lives next to the IntelliJ plugin.
+project(":glassbox-jdt").projectDir = file("ide/jdt")
