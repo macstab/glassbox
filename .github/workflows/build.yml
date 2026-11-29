@@ -1,9 +1,12 @@
-name: CI
+# Build & Test: every push to main, develop and feature branches, and every pull request. Nothing is
+# published here; a successful build of a push to main starts semantic-release (RELEASE.md).
+name: Build & Test
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop, "feat/**", "fix/**"]
   pull_request:
+    branches: [main, develop]
   schedule:
     # Nightly: catches new early-access JDK builds before they become GA.
     - cron: "17 3 * * *"
@@ -12,8 +15,11 @@ on:
 permissions:
   contents: read
 
+# One run per branch or pull request: a newer push supersedes the older run. A pull request
+# (refs/pull/N/merge) never cancels the push build of its target branch, which semantic-release
+# waits for.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,6 +32,11 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
 
       - name: Set up JDKs 17, 21, 27 and 25 (25 runs Gradle)
         uses: actions/setup-java@v4
@@ -62,6 +73,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:
@@ -87,6 +100,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:

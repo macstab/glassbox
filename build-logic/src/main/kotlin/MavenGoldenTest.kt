@@ -29,6 +29,10 @@ abstract class MavenGoldenTest : DefaultTask() {
     @get:Input
     abstract val exampleNames: ListProperty<String>
 
+    /** The GlassBox version under test: the Maven plugin's revision and the examples' glassbox.version. */
+    @get:Input
+    abstract val glassboxVersion: Property<String>
+
     /** The Maven plugin project, installed before the examples are built. */
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -76,7 +80,10 @@ abstract class MavenGoldenTest : DefaultTask() {
             </settings>
             """.trimIndent(),
         )
-        val common = listOf("-B", "-ntp", "-s", settings.absolutePath, "-Dmaven.repo.local=${localRepository.absolutePath}")
+        val common = listOf(
+            "-B", "-ntp", "-s", settings.absolutePath, "-Dmaven.repo.local=${localRepository.absolutePath}",
+            "-Drevision=${glassboxVersion.get()}", "-Dglassbox.version=${glassboxVersion.get()}",
+        )
         maven(
             pluginProject.get().asFile,
             common + listOf("install", "-DskipTests", "-Dinvoker.skip=true", "-Dglassbox.localRepo=${libraryRepository.get().asFile.absolutePath}"),

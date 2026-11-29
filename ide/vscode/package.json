@@ -2,7 +2,7 @@
   "name": "glassbox",
   "displayName": "GlassBox",
   "description": "Test code sees members opened by @GlassBox and @GlassBoxFor without access errors, as in the GlassBox build.",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "publisher": "macstab",
   "license": "Apache-2.0",
   "repository": {
@@ -31,6 +31,6 @@
   "scripts": {
     "test": "node --test",
     "agent": "node scripts/copy-agent.js",
-    "package": "npm run agent && npx --yes @vscode/vsce@4.1.1 package --no-dependencies"
+    "package": "npm run agent && node scripts/package.js"
   }
 }

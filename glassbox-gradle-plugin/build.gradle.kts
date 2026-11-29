@@ -2,6 +2,7 @@ plugins {
     id("glassbox.java-conventions")
     `java-gradle-plugin`
     id("glassbox.shadow")
+    id("glassbox.publishing")
 }
 
 description = "Gradle plugin: opens @GlassBox elements for test compilation and test execution only."
@@ -33,6 +34,27 @@ tasks.shadowJar {
 
 tasks.jar {
     archiveClassifier = "plain"
+}
+
+// The published jar is the shaded one: it contains glassbox-core, glassbox-javac, glassbox-rules
+// and a relocated ASM, so the POM must not name them as dependencies. Gradle resolves the plugin
+// from the POM; module metadata would list the unshaded runtime variant.
+publishing {
+    publications.withType<MavenPublication>().configureEach {
+        pom.withXml {
+            val dependencies = asNode().children().filterIsInstance<groovy.util.Node>()
+                .firstOrNull { it.name().toString().endsWith("dependencies") }
+            dependencies?.children()?.filterIsInstance<groovy.util.Node>()
+                ?.filter { dependency ->
+                    dependency.children().filterIsInstance<groovy.util.Node>()
+                        .any { it.name().toString().endsWith("groupId") && it.text() == "com.macstab.glassbox" }
+                }
+                ?.forEach { dependencies.remove(it) }
+        }
+    }
+}
+tasks.withType<GenerateModuleMetadata>().configureEach {
+    enabled = false
 }
 
 // TestKit runs the plugin exactly as it is shipped: the shaded jar.

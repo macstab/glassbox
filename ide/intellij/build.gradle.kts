@@ -6,7 +6,10 @@ plugins {
 }
 
 group = "com.macstab.glassbox"
-version = "0.1.0"
+// The one version of GlassBox, from the root gradle.properties (semantic-release sets it).
+version = java.util.Properties()
+    .apply { rootDir.resolve("../../gradle.properties").reader().use { load(it) } }
+    .getProperty("version")
 
 repositories {
     mavenCentral()
@@ -26,7 +29,7 @@ java {
 val ideaHome = providers.gradleProperty("glassbox.ideaHome")
 
 dependencies {
-    implementation("com.macstab.glassbox:glassbox-rules:0.1.0")
+    implementation("com.macstab.glassbox:glassbox-rules:$version")
     intellijPlatform {
         if (ideaHome.isPresent) {
             local(ideaHome.get())

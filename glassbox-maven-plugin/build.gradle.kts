@@ -48,6 +48,8 @@ val eaJdk = providers.gradleProperty("glassbox.jdkEa").orElse(providers.environm
 val itJdks = providers.gradleProperty("glassbox.mavenJdks").orElse("17,21,25,27").get()
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
 val localRepo = rootProject.layout.buildDirectory.dir("local-repo").get().asFile.absolutePath
+// gradle.properties holds the one version of every artifact; the POM takes it as ${revision}.
+val glassboxVersion = project.version.toString()
 
 fun jdkHome(jdk: String): Provider<String> =
     if (jdk == "ea") eaJdk
@@ -77,16 +79,18 @@ val integrationTests = buildList {
                 inputs.file("pom.xml").withPropertyName("pom")
                 inputs.dir(localRepo).withPropertyName("libraries")
                 inputs.property("itJavaHome", itJavaHome)
+                inputs.property("version", glassboxVersion)
                 val reports = layout.buildDirectory.dir("it/$name")
                 outputs.dir(reports)
                 // Locals only: the argument provider must not capture the build script.
                 val repository = localRepo
+                val revision = glassboxVersion
                 workingDir = projectDir
                 executable = mvnw
                 environment("JAVA_HOME", buildJdk.get())
                 argumentProviders.add(CommandLineArgumentProvider {
                     buildList {
-                        addAll(listOf("-B", "-ntp", "verify", "-Dglassbox.localRepo=$repository"))
+                        addAll(listOf("-B", "-ntp", "verify", "-Dglassbox.localRepo=$repository", "-Drevision=$revision"))
                         add("-Dglassbox.itJavaHome=${itJavaHome.get()}")
                         add("-Dinvoker.reportsDirectory=${reports.get().asFile.absolutePath}")
                         if (itMavenHome.get().isNotEmpty()) {
@@ -112,6 +116,7 @@ val mavenExamples = tasks.register<MavenGoldenTest>("mavenExamples") {
     mustRunAfter(integrationTests)
     examples = rootProject.layout.projectDirectory.dir("examples")
     exampleNames = listOf("maven-basic", "maven-jpms")
+    glassboxVersion = project.version.toString()
     pluginProject = layout.projectDirectory
     libraryRepository = rootProject.layout.buildDirectory.dir("local-repo")
     mavenWrapper = mvnw

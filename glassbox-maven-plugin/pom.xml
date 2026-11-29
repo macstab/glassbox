@@ -10,7 +10,8 @@
 
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-maven-plugin</artifactId>
-  <version>0.1.0</version>
+  <!-- Set by the Gradle build from gradle.properties (-Drevision=...), the one version of GlassBox. -->
+  <version>${revision}</version>
   <packaging>maven-plugin</packaging>
 
   <name>glassbox-maven-plugin</name>
@@ -24,11 +25,35 @@
     </license>
   </licenses>
 
+  <developers>
+    <developer>
+      <id>cschnapka</id>
+      <name>Christian Schnapka</name>
+      <email>christian.schnapka@macstab.com</email>
+      <organization>Macstab GmbH</organization>
+      <organizationUrl>https://macstab.com</organizationUrl>
+    </developer>
+  </developers>
+
+  <scm>
+    <connection>scm:git:https://github.com/macstab/glassbox.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/macstab/glassbox.git</developerConnection>
+    <url>https://github.com/macstab/glassbox</url>
+  </scm>
+
+  <distributionManagement>
+    <repository>
+      <id>github</id>
+      <url>https://maven.pkg.github.com/macstab/glassbox</url>
+    </repository>
+  </distributionManagement>
+
   <prerequisites>
     <maven>3.9.0</maven>
   </prerequisites>
 
   <properties>
+    <revision>0.0.0-SNAPSHOT</revision>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
@@ -104,6 +129,28 @@
       </plugins>
     </pluginManagement>
     <plugins>
+      <plugin>
+        <!-- The installed and deployed POM names the resolved version instead of ${revision}. -->
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>flatten-maven-plugin</artifactId>
+        <version>1.7.3</version>
+        <configuration>
+          <flattenMode>resolveCiFriendliesOnly</flattenMode>
+          <updatePomFile>true</updatePomFile>
+        </configuration>
+        <executions>
+          <execution>
+            <id>flatten</id>
+            <phase>process-resources</phase>
+            <goals><goal>flatten</goal></goals>
+          </execution>
+          <execution>
+            <id>flatten-clean</id>
+            <phase>clean</phase>
+            <goals><goal>clean</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-plugin-plugin</artifactId>
@@ -202,4 +249,59 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!--
+      Release (RELEASE.md): sources and javadoc jars, and a GPG signature for every artifact.
+      The Bouncy Castle signer reads the ASCII-armoured key and its passphrase from MAVEN_GPG_KEY
+      and MAVEN_GPG_PASSPHRASE, the same key the Gradle build signs with; no gpg agent is needed.
+    -->
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-source-plugin</artifactId>
+            <version>3.3.1</version>
+            <executions>
+              <execution>
+                <id>attach-sources</id>
+                <goals><goal>jar-no-fork</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>3.12.0</version>
+            <configuration>
+              <doclint>all,-missing</doclint>
+            </configuration>
+            <executions>
+              <execution>
+                <id>attach-javadocs</id>
+                <goals><goal>jar</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <configuration>
+              <signer>bc</signer>
+            </configuration>
+            <executions>
+              <execution>
+                <id>sign-artifacts</id>
+                <phase>verify</phase>
+                <goals><goal>sign</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
