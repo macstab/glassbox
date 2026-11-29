@@ -1,11 +1,22 @@
 # GlassBox for VS Code
 
-Adds the GlassBox JDT agent to the Java language server of *Language Support for Java by Red Hat*. Test code then
-uses members opened by `@GlassBox` and `@GlassBoxFor` without access errors, exactly where the GlassBox build
-allows it; main code keeps every access error.
+GlassBox support for *Language Support for Java by Red Hat*.
 
-On activation the extension appends `-javaagent:<extension>/agent/glassbox-jdt.jar` to `java.jdt.ls.vmargs`
-(user settings) and offers to reload the window. *GlassBox: Remove the agent from the Java language server*
-undoes it.
+- **No false access errors in tests.** On activation the extension adds the GlassBox JDT agent to the Java
+  language server (`-javaagent:<extension>/agent/glassbox-jdt.jar` in `java.jdt.ls.vmargs`, user settings) and
+  offers to reload the window. Test code then uses members opened by `@GlassBox` and `@GlassBoxFor` without
+  errors, exactly where the GlassBox build allows it; main code keeps every access error.
+- **Quick fixes** on *"… is not visible"* in test sources: *Open 'Calc.state' for tests with @GlassBox* annotates
+  the member in the main code; for a library class, *Open 'Client.reset()' for this test class with
+  @GlassBoxFor* declares the access in the test.
+- **Refactoring: reflection to plain Java.** On reflective access in a test (`getDeclaredField`,
+  `setAccessible`, Spring `ReflectionTestUtils`, PowerMock `Whitebox`, Commons `FieldUtils`/`MethodUtils`), the
+  *Refactor…* menu (Ctrl+.) rewrites it into a plain field access, method call or constructor call and opens the
+  targets.
 
-Run tests with Gradle or Maven. Details and limits: [docs/ide.md](https://github.com/macstab/glassbox/blob/main/docs/ide.md).
+The fixes run inside the language server (`server/com.macstab.glassbox.jdtls.jar`, contributed through
+`javaExtensions`), so they see the same project model as the compiler. Test sources are the folders that
+Gradle (Buildship) or Maven (m2e) mark as test sources.
+
+*GlassBox: Remove the agent from the Java language server* undoes the setting. Run tests with Gradle or Maven.
+Details, limits and troubleshooting: [docs/ide.md](https://github.com/macstab/glassbox/blob/main/docs/ide.md).

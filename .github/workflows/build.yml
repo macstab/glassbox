@@ -118,8 +118,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build the JDT agent
-        run: ./gradlew :glassbox-jdt:shadowJar
+      - name: Build the JDT agent and the language server bundle
+        run: ./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle
+
+      - name: Code actions against the real Java language server
+        run: ./gradlew :glassbox-jdtls:jdtlsIntegrationTest
 
       - name: Test and package the extension
         working-directory: ide/vscode

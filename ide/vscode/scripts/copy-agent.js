@@ -1,16 +1,30 @@
-// Copies the agent built by `./gradlew :glassbox-jdt:shadowJar` into the extension.
+// Copies the agent and the language server bundle built by Gradle into the extension:
+// ./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 
-const libs = path.join(__dirname, '..', '..', 'jdt', 'build', 'libs');
-const jar = fs
-  .readdirSync(libs)
-  .find((name) => /^glassbox-jdt-[^-]+(-SNAPSHOT)?\.jar$/.test(name));
-if (!jar) {
-  throw new Error(`No agent in ${libs}; run ./gradlew :glassbox-jdt:shadowJar first`);
+const ide = path.join(__dirname, '..', '..');
+const extension = path.join(__dirname, '..');
+
+function copy(directory, pattern, target, task) {
+  const name = fs.existsSync(directory) && fs.readdirSync(directory).find((n) => pattern.test(n));
+  if (!name) {
+    throw new Error(`Nothing in ${directory}; run ./gradlew ${task} first`);
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.copyFileSync(path.join(directory, name), target);
+  console.log(`GlassBox: bundled ${name}`);
 }
-fs.mkdirSync(path.join(__dirname, '..', 'agent'), { recursive: true });
-fs.copyFileSync(path.join(libs, jar), path.join(__dirname, '..', 'agent', 'glassbox-jdt.jar'));
-console.log(`GlassBox: bundled ${jar}`);
+
+copy(
+  path.join(ide, 'jdt', 'build', 'libs'),
+  /^glassbox-jdt-[^-]+(-SNAPSHOT)?\.jar$/,
+  path.join(extension, 'agent', 'glassbox-jdt.jar'),
+  ':glassbox-jdt:shadowJar');
+copy(
+  path.join(ide, 'jdtls', 'build', 'bundle'),
+  /^com\.macstab\.glassbox\.jdtls-.*\.jar$/,
+  path.join(extension, 'server', 'com.macstab.glassbox.jdtls.jar'),
+  ':glassbox-jdtls:bundle');

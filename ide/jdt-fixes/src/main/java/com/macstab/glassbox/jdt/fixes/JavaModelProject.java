@@ -1,5 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.eclipse;
+package com.macstab.glassbox.jdt.fixes;
 
 import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.ICompilationUnit;
@@ -15,25 +15,31 @@ import org.eclipse.jdt.core.dom.IBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.jspecify.annotations.Nullable;
 
-import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
-import com.macstab.glassbox.jdt.fixes.Openers;
-import com.macstab.glassbox.jdt.fixes.Session;
-
 /**
- * The project as Eclipse knows it: test sources are the source folders marked as test ({@code
- * test="true"} in {@code .classpath}, set by Buildship and m2e); types of jars and of other
- * projects are libraries.
+ * A project of the Java model, in Eclipse and in the Java language server of VS Code: test sources
+ * are the source folders marked as test ({@code test="true"} in {@code .classpath}, set by
+ * Buildship and m2e); types of jars and of other projects are libraries.
  */
-final class EclipseProject implements GlassBoxFixes.Project {
+public final class JavaModelProject implements GlassBoxFixes.Project {
 
   private final IJavaProject project;
 
-  EclipseProject(IJavaProject project) {
+  /**
+   * Wraps a Java project.
+   *
+   * @param project the project
+   */
+  public JavaModelProject(IJavaProject project) {
     this.project = project;
   }
 
-  /** Tells whether a unit is test code. */
-  static boolean isTest(@Nullable ICompilationUnit unit) {
+  /**
+   * Tells whether a unit is test code.
+   *
+   * @param unit the unit
+   * @return {@code true} in a test source folder
+   */
+  public static boolean isTest(@Nullable ICompilationUnit unit) {
     if (unit == null) {
       return false;
     }
@@ -91,7 +97,13 @@ final class EclipseProject implements GlassBoxFixes.Project {
     }
   }
 
-  static CompilationUnit parse(ICompilationUnit unit) {
+  /**
+   * Parses a unit with bindings.
+   *
+   * @param unit the unit
+   * @return its AST
+   */
+  public static CompilationUnit parse(ICompilationUnit unit) {
     ASTParser parser = ASTParser.newParser(AST.getJLSLatest());
     parser.setSource(unit);
     parser.setResolveBindings(true);

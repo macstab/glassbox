@@ -9,6 +9,7 @@ import org.eclipse.jdt.ui.text.java.IProblemLocation;
 import org.eclipse.jdt.ui.text.java.IQuickAssistProcessor;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 
 /** Offers, on reflective access in test code, to replace it with plain Java (Ctrl+1). */
 public final class GlassBoxQuickAssistProcessor implements IQuickAssistProcessor {
@@ -25,7 +26,7 @@ public final class GlassBoxQuickAssistProcessor implements IQuickAssistProcessor
   public IJavaCompletionProposal[] getAssists(
       IInvocationContext context, IProblemLocation[] locations) {
     ICompilationUnit unit = context.getCompilationUnit();
-    if (!EclipseProject.isTest(unit)) {
+    if (!JavaModelProject.isTest(unit)) {
       return new IJavaCompletionProposal[0];
     }
     try {
@@ -34,7 +35,7 @@ public final class GlassBoxQuickAssistProcessor implements IQuickAssistProcessor
               context.getASTRoot(),
               unit.getSource(),
               context.getSelectionOffset(),
-              new EclipseProject(unit.getJavaProject())));
+              new JavaModelProject(unit.getJavaProject())));
     } catch (JavaModelException e) {
       return new IJavaCompletionProposal[0];
     }

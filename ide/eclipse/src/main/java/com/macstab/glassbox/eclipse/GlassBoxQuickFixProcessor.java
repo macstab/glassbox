@@ -14,6 +14,7 @@ import org.eclipse.jdt.ui.text.java.IProblemLocation;
 import org.eclipse.jdt.ui.text.java.IQuickFixProcessor;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 
 /**
  * Offers to open what a test cannot access, on the "not visible" problems of the Eclipse compiler:
@@ -36,19 +37,19 @@ public final class GlassBoxQuickFixProcessor implements IQuickFixProcessor {
 
   @Override
   public boolean hasCorrections(ICompilationUnit unit, int problemId) {
-    return NOT_VISIBLE.contains(problemId) && EclipseProject.isTest(unit);
+    return NOT_VISIBLE.contains(problemId) && JavaModelProject.isTest(unit);
   }
 
   @Override
   public IJavaCompletionProposal[] getCorrections(
       IInvocationContext context, IProblemLocation[] locations) {
     ICompilationUnit unit = context.getCompilationUnit();
-    if (!EclipseProject.isTest(unit)) {
+    if (!JavaModelProject.isTest(unit)) {
       return new IJavaCompletionProposal[0];
     }
     try {
       String source = unit.getSource();
-      EclipseProject project = new EclipseProject(unit.getJavaProject());
+      JavaModelProject project = new JavaModelProject(unit.getJavaProject());
       List<GlassBoxFixes.Fix> fixes = new ArrayList<>();
       for (IProblemLocation location : locations) {
         if (NOT_VISIBLE.contains(location.getProblemId())) {

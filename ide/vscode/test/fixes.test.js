@@ -1,0 +1,64 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const { requests, commandArguments, apply, offsetAt } = require('../fixes');
+
+test('asks about the not visible problems only', () => {
+  const diagnostics = [
+    { code: '33554503', start: 10, end: 15 },
+    { code: '16777235', start: 20, end: 25 },
+    { code: { value: '67108965' }, start: 30, end: 35 },
+  ];
+  assert.deepStrictEqual(requests(diagnostics, 12, 'return calc.state;'), [
+    { kind: 'access', start: 10, length: 5 },
+    { kind: 'access', start: 30, length: 5 },
+  ]);
+});
+
+test('asks about reflection in documents that may hold it', () => {
+  assert.deepStrictEqual(requests([], 7, 'Field f = Calc.class.getDeclaredField("state");'), [
+    { kind: 'reflection', start: 7, length: 0 },
+  ]);
+  assert.deepStrictEqual(requests([], 7, 'ReflectionTestUtils.setField(calc, "state", 3);'), [
+    { kind: 'reflection', start: 7, length: 0 },
+  ]);
+  assert.deepStrictEqual(
+    requests([], 7, 'Field f = C.class.getDeclaredField("s");\nreturn f.getInt(c);'),
+    [{ kind: 'reflection', start: 7, length: 0 }]);
+  assert.deepStrictEqual(requests([], 7, 'int x = calc.state();'), []);
+});
+
+test('passes the URI, the place and the kind', () => {
+  assert.deepStrictEqual(
+    commandArguments('file:///a/B.java', { kind: 'access', start: 3, length: 4 }),
+    ['file:///a/B.java', 3, 4, 'access']);
+});
+
+test('applies the changes of a fix to several files', () => {
+  const texts = {
+    'file:///Calc.java': 'class Calc {\n  private int state;\n}\n',
+    'file:///CalcTest.java': 'a\r\nb\r\n',
+  };
+  const fix = {
+    title: 'Open',
+    changes: [
+      { uri: 'file:///Calc.java', range: range(1, 2, 1, 2), newText: '@GlassBox ' },
+      { uri: 'file:///Calc.java', range: range(0, 0, 0, 0), newText: 'import x.GlassBox;\n' },
+      { uri: 'file:///CalcTest.java', range: range(1, 0, 1, 1), newText: 'c' },
+    ],
+  };
+  assert.deepStrictEqual(apply(texts, fix), {
+    'file:///Calc.java': 'import x.GlassBox;\nclass Calc {\n  @GlassBox private int state;\n}\n',
+    'file:///CalcTest.java': 'a\r\nc\r\n',
+  });
+});
+
+test('positions count line ends like the language server', () => {
+  assert.strictEqual(offsetAt('a\r\nb\rc', { line: 2, character: 0 }), 5);
+  assert.strictEqual(offsetAt('ab', { line: 0, character: 1 }), 1);
+});
+
+function range(l1, c1, l2, c2) {
+  return { start: { line: l1, character: c1 }, end: { line: l2, character: c2 } };
+}

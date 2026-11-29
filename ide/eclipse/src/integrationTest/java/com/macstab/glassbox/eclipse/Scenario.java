@@ -43,6 +43,8 @@ import org.eclipse.ltk.core.refactoring.Change;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.FrameworkUtil;
 
+import com.macstab.glassbox.jdt.fixes.JavaModelProject;
+
 /**
  * The plugin in a running Eclipse: a workspace with a Java project of main and test sources and a
  * library, built by the Eclipse compiler with the GlassBox agent; the quick fixes and the quick
@@ -343,7 +345,7 @@ public final class Scenario implements IApplication {
   }
 
   private static IInvocationContext context(ICompilationUnit unit, int offset, int length) {
-    CompilationUnit ast = EclipseProject.parse(unit);
+    CompilationUnit ast = JavaModelProject.parse(unit);
     return (IInvocationContext)
         Proxy.newProxyInstance(
             Scenario.class.getClassLoader(),

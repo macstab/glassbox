@@ -1,0 +1,58 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.jdtls;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.Map;
+
+import org.eclipse.text.edits.InsertEdit;
+import org.eclipse.text.edits.MultiTextEdit;
+import org.eclipse.text.edits.ReplaceEdit;
+import org.junit.jupiter.api.Test;
+
+/** Eclipse edits as LSP edits. */
+class LspEditsTest {
+
+  @Test
+  void anEditBecomesTheChangedRegion() {
+    String source = "class A {\n  int x;\n  int y;\n}\n";
+    MultiTextEdit edit = new MultiTextEdit();
+    edit.addChild(new InsertEdit(source.indexOf("int x"), "@GlassBox "));
+    edit.addChild(new ReplaceEdit(source.indexOf("y;"), 1, "z"));
+
+    Map<String, Object> lsp = LspEdits.of(source, edit);
+
+    assertThat(lsp.get("range"))
+        .isEqualTo(
+            Map.of(
+                "start", Map.of("line", 1, "character", 2),
+                "end", Map.of("line", 2, "character", 7)));
+    assertThat(lsp.get("newText")).isEqualTo("@GlassBox int x;\n  int z");
+  }
+
+  @Test
+  void theEditIsNotConsumed() {
+    InsertEdit edit = new InsertEdit(0, "x");
+    LspEdits.of("a", edit);
+    assertThat(LspEdits.of("a", edit).get("newText")).isEqualTo("x");
+  }
+
+  @Test
+  void positionsCountWindowsAndOldMacLineEnds() {
+    assertThat(LspEdits.position("a\r\nb\rc", 5)).isEqualTo(Map.of("line", 2, "character", 0));
+    assertThat(LspEdits.position("a\r\nbc", 5)).isEqualTo(Map.of("line", 1, "character", 2));
+  }
+
+  @Test
+  void anInsertAtTheEnd() {
+    assertThat(LspEdits.between("ab", "abc"))
+        .isEqualTo(
+            Map.of(
+                "range",
+                Map.of(
+                    "start", Map.of("line", 0, "character", 2),
+                    "end", Map.of("line", 0, "character", 2)),
+                "newText",
+                "c"));
+  }
+}

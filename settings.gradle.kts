@@ -30,6 +30,7 @@ include(
     "glassbox-jdt",
     "glassbox-jdt-fixes",
     "glassbox-eclipse",
+    "glassbox-jdtls",
 )
 
 // The Eclipse JDT agent lives next to the IntelliJ plugin.
@@ -38,3 +39,5 @@ project(":glassbox-jdt").projectDir = file("ide/jdt")
 project(":glassbox-jdt-fixes").projectDir = file("ide/jdt-fixes")
 // The Eclipse plugin: quick fixes, quick assists and the agent setup, as an OSGi bundle.
 project(":glassbox-eclipse").projectDir = file("ide/eclipse")
+// The extension bundle of the Java language server, for the code actions of the VS Code extension.
+project(":glassbox-jdtls").projectDir = file("ide/jdtls")

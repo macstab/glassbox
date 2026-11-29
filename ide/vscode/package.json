@@ -1,7 +1,7 @@
 {
   "name": "glassbox",
   "displayName": "GlassBox",
-  "description": "Test code sees members opened by @GlassBox and @GlassBoxFor without access errors, as in the GlassBox build.",
+  "description": "Opens private members for tests with @GlassBox and @GlassBoxFor: no access errors in test code, quick fixes that open a member, and a rewrite of reflective access into plain Java.",
   "version": "0.0.0",
   "publisher": "macstab",
   "license": "Apache-2.0",
@@ -12,9 +12,17 @@
   "engines": {
     "vscode": "^1.90.0"
   },
-  "categories": ["Programming Languages", "Testing"],
-  "extensionDependencies": ["redhat.java"],
-  "activationEvents": ["onLanguage:java", "workspaceContains:**/*.java"],
+  "categories": [
+    "Programming Languages",
+    "Testing"
+  ],
+  "extensionDependencies": [
+    "redhat.java"
+  ],
+  "activationEvents": [
+    "onLanguage:java",
+    "workspaceContains:**/*.java"
+  ],
   "main": "./extension.js",
   "contributes": {
     "commands": [
@@ -26,11 +34,15 @@
         "command": "glassbox.disable",
         "title": "GlassBox: Remove the agent from the Java language server"
       }
+    ],
+    "javaExtensions": [
+      "./server/com.macstab.glassbox.jdtls.jar"
     ]
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "agent": "node scripts/copy-agent.js",
-    "package": "npm run agent && node scripts/package.js"
+    "package": "npm run agent && node scripts/package.js",
+    "test:integration": "node --test test/integration/*.test.js"
   }
 }
