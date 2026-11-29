@@ -85,7 +85,8 @@ class LibraryTransformerTest {
     assertThat(report.replacements()).hasSize(1);
     Path copy = report.replacements().get(0).copy();
     assertThat(report.replacements().get(0).original()).isEqualTo(jar);
-    assertThat(copy.getFileName().toString()).isEqualTo("000-sdk.jar");
+    // Same file name, so an automatic module keeps its name on the module path.
+    assertThat(copy).isEqualTo(dir.resolve("out/entries/000/sdk.jar"));
     Map<String, byte[]> original = entries(jar);
     Map<String, byte[]> opened = entries(copy);
 

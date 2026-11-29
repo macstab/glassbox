@@ -174,7 +174,9 @@ glassbox { access { denyTestClasses.add("Legacy.*") } }   // LegacyClientTest ex
    jar, a class directory to a directory. In the copy only the access flags of the opened elements change. Jar
    signatures are removed from the copy (`GB0304`), because a changed class no longer matches them; classes of
    multi-release jars below `META-INF/versions/` are opened as well.
-3. The suite's compile and test tasks use the copies instead of the originals. Nothing else sees them; the leak
+3. The suite's compile and test tasks use the copies instead of the originals. A copy keeps the file name and
+   the module descriptor of its original, so it takes the same place on the module path: a named module stays
+   that module, an automatic module keeps the name derived from the file name. Nothing else sees them; the leak
    verification also covers the opened library classes.
 
 Dispatch (`GB0301`) and framework conflicts (`GB0302`) are checked over the opened jar and the project's own

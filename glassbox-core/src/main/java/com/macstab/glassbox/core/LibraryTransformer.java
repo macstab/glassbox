@@ -50,10 +50,10 @@ import com.macstab.glassbox.rules.RuleId;
  * of other projects of the build.
  *
  * <p>Every classpath entry that contains a declared type is copied as a whole to {@code
- * <output>/entries/}: a jar to a jar, a class directory to a directory. In the copy, only the
- * access flags of the opened elements change; every other class and resource is copied byte for
- * byte. Jar signatures are removed from the copy ({@link RuleId#GB0304}), because a changed class
- * no longer matches them. The tests then use the copy instead of the original entry.
+ * <output>/entries/<position>/<file name>}: a jar to a jar, a class directory to a directory. In
+ * the copy, only the access flags of the opened elements change; every other class and resource is
+ * copied byte for byte. Jar signatures are removed from the copy ({@link RuleId#GB0304}), because a
+ * changed class no longer matches them. The tests then use the copy instead of the original entry.
  *
  * <p>For the leak verification, the opened class files and their originals are written to {@code
  * <output>/opened/} and {@code <output>/original/}.
@@ -193,8 +193,13 @@ public final class LibraryTransformer {
   }
 
   private static Path write(Prepared entry, Path outputDir, Diagnostics diagnostics) {
-    String name = String.format("%03d-%s", entry.position(), entry.path().getFileName());
-    Path target = outputDir.resolve("entries").resolve(name);
+    // The copy keeps the file name: on the module path, the name of an automatic module comes from
+    // it.
+    Path target =
+        outputDir
+            .resolve("entries")
+            .resolve(String.format("%03d", entry.position()))
+            .resolve(entry.path().getFileName());
     boolean jar = Files.isRegularFile(entry.path());
     Map<String, byte[]> output = new LinkedHashMap<>();
     boolean signed = false;
