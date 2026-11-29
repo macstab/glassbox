@@ -124,7 +124,9 @@ abstract class MavenGoldenTest : DefaultTask() {
             .associate { it.name to Files.readAllBytes(it.toPath()) }
 
     private fun maven(directory: File, arguments: List<String>, log: File) {
-        val process = ProcessBuilder(listOf(mavenWrapper.get()) + arguments)
+        val wrapper = mavenWrapper.get()
+        val command = if (wrapper.endsWith(".cmd")) listOf("cmd", "/c", wrapper) else listOf(wrapper)
+        val process = ProcessBuilder(command + arguments)
             .directory(directory)
             .redirectErrorStream(true)
             .redirectOutput(log)

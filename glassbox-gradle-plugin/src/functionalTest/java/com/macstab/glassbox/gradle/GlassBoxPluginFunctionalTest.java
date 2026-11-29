@@ -68,10 +68,12 @@ class GlassBoxPluginFunctionalTest {
 
   @Test
   void tasksAreUpToDateAndReactToTheRightChanges() throws IOException {
+    // Without file-system watching: the edits below happen within milliseconds of the previous
+    // build.
     FixtureProject project = FixtureProject.in(dir).write();
-    project.runner(CURRENT_GRADLE, "test").build();
+    project.runner(CURRENT_GRADLE, "test", "--no-watch-fs").build();
 
-    BuildResult again = project.runner(CURRENT_GRADLE, "test").build();
+    BuildResult again = project.runner(CURRENT_GRADLE, "test", "--no-watch-fs").build();
     assertThat(again.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
     assertThat(again.task(":test").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
 
@@ -80,13 +82,14 @@ class GlassBoxPluginFunctionalTest {
         test,
         Files.readString(test)
             .replace("class PriceCalculatorTest", "final class PriceCalculatorTest"));
-    BuildResult testChanged = project.runner(CURRENT_GRADLE, "test").build();
+    BuildResult testChanged = project.runner(CURRENT_GRADLE, "test", "--no-watch-fs").build();
     assertThat(testChanged.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
     assertThat(testChanged.task(":compileTestJava").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
 
     Path main = dir.resolve("src/main/java/com/acme/shop/PriceCalculator.java");
     Files.writeString(main, Files.readString(main).replace("0.9", "0.8"));
-    BuildResult mainChanged = project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+    BuildResult mainChanged =
+        project.runner(CURRENT_GRADLE, "glassboxClasses", "--no-watch-fs").build();
     assertThat(mainChanged.task(":compileJava").getOutcome())
         .as(mainChanged.getOutput())
         .isEqualTo(TaskOutcome.SUCCESS);
