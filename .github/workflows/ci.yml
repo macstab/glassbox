@@ -81,3 +81,39 @@ jobs:
         with:
           name: glassbox-intellij
           path: ide/intellij/build/distributions/*.zip
+
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+            27
+            25
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the JDT agent
+        run: ./gradlew :glassbox-jdt:shadowJar
+
+      - name: Test and package the extension
+        working-directory: ide/vscode
+        run: |
+          npm test
+          npm run package
+
+      - name: Upload the extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: glassbox-vscode
+          path: ide/vscode/*.vsix

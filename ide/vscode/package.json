@@ -1,0 +1,36 @@
+{
+  "name": "glassbox",
+  "displayName": "GlassBox",
+  "description": "Test code sees members opened by @GlassBox and @GlassBoxFor without access errors, as in the GlassBox build.",
+  "version": "0.1.0",
+  "publisher": "macstab",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/macstab/glassbox"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["Programming Languages", "Testing"],
+  "extensionDependencies": ["redhat.java"],
+  "activationEvents": ["onLanguage:java", "workspaceContains:**/*.java"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "glassbox.enable",
+        "title": "GlassBox: Add the agent to the Java language server"
+      },
+      {
+        "command": "glassbox.disable",
+        "title": "GlassBox: Remove the agent from the Java language server"
+      }
+    ]
+  },
+  "scripts": {
+    "test": "node --test",
+    "agent": "node scripts/copy-agent.js",
+    "package": "npm run agent && npx --yes @vscode/vsce@4.1.1 package --no-dependencies"
+  }
+}

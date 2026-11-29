@@ -31,7 +31,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 - IntelliJ IDEA plugin (2025.2+): removes access errors in test sources where `@GlassBox` or `@GlassBoxFor` and
   the project rules allow the access, using the same rule engine as the build.
 - JDT agent for Eclipse and VS Code: extends the visibility checks of the Eclipse compiler with `@GlassBox` and
-  `@GlassBoxFor` for test sources.
+  `@GlassBoxFor` for test sources; a VS Code extension adds it to the Java language server.
 - Leak verification of every produced archive, including Spring Boot jars and repackaged copies.
 - Examples for Gradle (basic, multi-module, JPMS) and Maven (basic, JPMS) with golden release tests.
 - Tests on JDK 17, 21, 25, 27 and early access; Gradle 8.13, 8.14, 9.x; Maven 3.9.16 and 4.0.0-rc-7.

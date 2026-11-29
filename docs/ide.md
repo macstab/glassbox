@@ -42,8 +42,11 @@ it the GlassBox rules. Add it to the JVM of the IDE:
 -javaagent:/path/to/glassbox-jdt-0.1.0.jar
 ```
 
-**VS Code** with the *Language Support for Java by Red Hat* extension, in `settings.json`, appended to the existing
-arguments:
+**VS Code** with the *Language Support for Java by Red Hat* extension: install the GlassBox extension
+(`glassbox-<version>.vsix`, built with `npm run package` in `ide/vscode` after `./gradlew :glassbox-jdt:shadowJar`;
+*Extensions → … → Install from VSIX…*). It adds its bundled agent to `java.jdt.ls.vmargs` and offers to reload the
+window; the command *GlassBox: Remove the agent from the Java language server* undoes it. Without the extension,
+add the agent yourself in `settings.json`, appended to the existing arguments:
 
 ```json
 "java.jdt.ls.vmargs": "-XX:+UseParallelGC -Xmx2G -javaagent:/path/to/glassbox-jdt-0.1.0.jar"
