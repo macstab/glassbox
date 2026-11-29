@@ -30,9 +30,19 @@ From 0.1.0 on, semantic-release writes the entries from the commit messages ([RE
 - Maven plugin for Maven 3.9 and Maven 4: `policy`, `transform`, `verify`; build extension switching the output
   directory and the opened dependency copies per mojo execution; javac plugin injection; JaCoCo integration.
 - IntelliJ IDEA plugin (2025.2+): removes access errors in test sources where `@GlassBox` or `@GlassBoxFor` and
-  the project rules allow the access, using the same rule engine as the build.
+  the project rules allow the access, using the same rule engine as the build; quick fixes that open a member,
+  the reflection rewrite (intention and inspection), completion of opened members, gutter icons, and the
+  declaration checks of the build as inspections.
 - JDT agent for Eclipse and VS Code: extends the visibility checks of the Eclipse compiler with `@GlassBox` and
-  `@GlassBoxFor` for test sources; a VS Code extension adds it to the Java language server.
+  `@GlassBoxFor` for test sources.
+- Eclipse plugin: quick fixes and the reflection rewrite (quick assist), and the agent setup in `eclipse.ini`;
+  tested in a headless Eclipse.
+- VS Code extension: adds the agent to the Java language server and offers the quick fixes and the reflection
+  rewrite as code actions, computed by a bundle inside the language server; tested against the real language
+  server.
+- javac agent for NetBeans and other javac based editors, and a NetBeans plugin with hints, fixes, the reflection
+  rewrite and the agent setup.
+- `GB0212`: the test API (`@GlassBoxFor`, `com.macstab.glassbox.api`) is for test code only.
 - Leak verification of every produced archive, including Spring Boot jars and repackaged copies.
 - Examples for Gradle (basic, multi-module, JPMS) and Maven (basic, JPMS) with golden release tests.
 - Tests on JDK 17, 21, 25, 27 and early access; Gradle 8.13, 8.14, 9.x; Maven 3.9.16 and 4.0.0-rc-7.

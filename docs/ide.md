@@ -1,27 +1,78 @@
 # IDEs
 
-IDEs check access on the **source code**, not on the opened classes. Without a GlassBox plugin they show errors
+IDEs check access on the **source code**, not on the opened classes. Without GlassBox support they show errors
 such as *"applyDiscount(BigDecimal) has private access in PriceCalculator"* for every use of an opened member in a
 test, although the build compiles and runs the tests.
 
+GlassBox ships support for the four primary Java IDEs. Each one removes the access errors exactly where the
+build allows the access, offers fixes that open a member, and rewrites reflection in tests into plain Java:
+
+| | IntelliJ IDEA | Eclipse | VS Code | NetBeans |
+|---|---|---|---|---|
+| No false access errors in tests | plugin | agent (set up by the plugin) | agent (set up by the extension) | agent (set up by the plugin) |
+| Main code keeps every access error | ✓ | ✓ | ✓ | ✓ |
+| Quick fix: open with `@GlassBox` / `@GlassBoxFor` | ✓ | ✓ (Ctrl+1) | ✓ (Ctrl+.) | ✓ (Alt+Enter) |
+| Reflection → plain Java, targets opened | ✓ intention + inspection | ✓ quick assist (Ctrl+1) | ✓ *Refactor…* | ✓ hint |
+| Completion of opened members | ✓ | – | – | – |
+| Gutter icons on opened members | ✓ | – | – | – |
+| Declaration checks (`@GlassBoxFor` patterns, misplaced test API) | ✓ inspections | build | build | build |
+
+All of them recognize the same reflective shapes: Spring `ReflectionTestUtils` (`setField`, `getField`,
+`invokeMethod`), commons-lang3 `FieldUtils`, `MethodUtils`, `ConstructorUtils`, Mockito's and PowerMock's
+`Whitebox`, and the JDK pattern `getDeclaredField` / `getDeclaredMethod` / `getDeclaredConstructor` with
+`setAccessible(true)`, `Class.forName` for nested classes, for fields, methods, constructors, private nested
+classes and enums. The rewrite opens every target in the same step (`@GlassBox` in your main code,
+`@GlassBoxFor` for library classes), drops casts the direct access makes unnecessary, unwraps `try`/`catch` of
+reflective exceptions and removes imports that became unused. For example
+
+```java
+ReflectionTestUtils.setField(calc, "state", 3);
+int state = (int) ReflectionTestUtils.getField(calc, "state");
+```
+
+becomes
+
+```java
+calc.state = 3;
+int state = calc.state;
+```
+
+with `@GlassBox private int state;` in `Calc`.
+
+**Run tests with Gradle or Maven in every IDE.** The classes an IDE compiles itself are not opened; only the
+GlassBox build plugins produce the opened copies the tests run against.
+
 ## IntelliJ IDEA
 
-**Install the GlassBox plugin** (IntelliJ IDEA 2025.2 or newer): *Settings → Plugins → ⚙ → Install Plugin from
-Disk…* and choose `glassbox-intellij-<version>.zip` (built with `./gradlew -p ide/intellij buildPlugin`).
+**Install** (IntelliJ IDEA 2025.2 or newer): *Settings → Plugins → ⚙ → Install Plugin from Disk…* and choose
+`glassbox-intellij-<version>.zip` (built with `./gradlew -p ide/intellij buildPlugin`).
 
-The plugin removes the access errors exactly where the GlassBox build allows the access, with the same rule engine:
+**What it does**
 
-- only in **test sources**; main code keeps every access error,
-- `@GlassBox`: the element's `visibility`, its `testClasses`/`testPackages` rules and its `allow`/`deny` access
-  kinds, and type-level selections (`all`, `fields`, `methods`, `constructors`),
-- `@GlassBoxFor`: declarations on fields, parameters, local variables and the test class (`type`, `typeName`,
-  container); the declaring class, its nested, local and anonymous classes, lambdas and subclasses; the patterns,
-  `inherited`, `visibility` and `allow`/`deny`,
-- the project's `access` rules, read from `build/glassbox/policy.json` or `target/glassbox/policy.json` once the
-  build has written it.
+- **Access errors** disappear in **test sources** where the GlassBox build allows the access, decided by the same
+  rule engine as the build:
+  - `@GlassBox`: the element's `visibility`, its `testClasses`/`testPackages` rules and its `allow`/`deny`
+    access kinds, and type-level selections (`all`, `fields`, `methods`, `constructors`),
+  - `@GlassBoxFor`: declarations on fields, parameters, local variables and the test class (`type`, `typeName`,
+    container); the declaring class, its nested, local and anonymous classes, lambdas and subclasses; the
+    patterns, `inherited`, `visibility` and `allow`/`deny`,
+  - the project's `access` rules, read from `build/glassbox/policy.json` or `target/glassbox/policy.json` once the
+    build has written it.
 
-Everything else stays an error, so the editor shows what the build will report. Code completion does not offer
-opened members yet; type them, or complete after the first build.
+  Main code keeps every access error, so the editor shows what the build reports.
+- **Quick fixes** on an access error in a test (Alt+Enter): *Open 'Calc.state' for tests with @GlassBox*
+  annotates the member in your main code; for a class of a library, *Open 'Client.reset()' for this test class with
+  @GlassBoxFor* declares the access on the field the member is reached through, or on the test class
+  (constructors always on the class). An existing `@GlassBoxFor` is extended rather than duplicated.
+- **Reflection → plain Java**: the inspection *Reflection that GlassBox can replace* highlights reflective access in
+  tests; the intention *Replace reflection with direct access to … (GlassBox)* rewrites it.
+- **Code completion** offers opened members, marked *(GlassBox)*.
+- **Gutter icons** on opened members (*Opened for tests by @GlassBox*), with navigation to their uses in tests.
+- **Inspections** *GlassBox declaration problems*, the checks of the build with their rule ids: `@GlassBox` in
+  main code (unsupported targets, invalid values, denied targets and members, `accept` without a reason) and
+  `@GlassBoxFor` in test code (patterns that match nothing, members only in a superclass, `var` and JDK types,
+  non-literal values); *GlassBox test API in main code* (`@GlassBoxFor` and the test API outside test sources,
+  rule `GB0212`).
 
 **Build and run with Gradle or Maven.** IntelliJ's own compiler does not open classes:
 
@@ -30,40 +81,120 @@ opened members yet; type them, or complete after the first build.
 - Maven projects: *Settings → Build, Execution, Deployment → Build Tools → Maven → Runner*: enable **Delegate IDE
   build/run actions to Maven**.
 
-## Eclipse and VS Code
+## Eclipse
 
-Eclipse and VS Code (through the Eclipse JDT language server) use the Eclipse compiler. The **GlassBox JDT agent**
-(`glassbox-jdt-<version>.jar`, built with `./gradlew :glassbox-jdt:shadowJar` into `ide/jdt/build/libs`) teaches
-it the GlassBox rules. Add it to the JVM of the IDE:
+Eclipse (2025-03 or newer) compiles with the Eclipse compiler. The GlassBox plugin brings the fixes; the
+**GlassBox JDT agent** it contains teaches the compiler the GlassBox rules.
 
-**Eclipse** (2025-03 or newer): in `eclipse.ini`, below `-vmargs`:
+**Install**: copy `com.macstab.glassbox.eclipse-<version>.jar` (built with `./gradlew :glassbox-eclipse:bundle`
+into `ide/eclipse/build/bundle`) into the `dropins` folder of your Eclipse installation and restart. At the next
+start the plugin checks whether the agent runs; if not, it offers to add it to `eclipse.ini` and to restart. To do
+it by hand, add below `-vmargs` in `eclipse.ini`:
 
 ```
 -javaagent:/path/to/glassbox-jdt-0.1.0.jar
 ```
 
-**VS Code** with the *Language Support for Java by Red Hat* extension: install the GlassBox extension
-(`glassbox-<version>.vsix`, built with `npm run package` in `ide/vscode` after `./gradlew :glassbox-jdt:shadowJar`;
-*Extensions → … → Install from VSIX…*). It adds its bundled agent to `java.jdt.ls.vmargs` and offers to reload the
-window; the command *GlassBox: Remove the agent from the Java language server* undoes it. Without the extension,
-add the agent yourself in `settings.json`, appended to the existing arguments:
+(`glassbox-jdt-<version>.jar`, built with `./gradlew :glassbox-jdt:shadowJar` into `ide/jdt/build/libs`, or the
+copy inside the plugin, `lib/glassbox-jdt-agent.jar`.)
 
-```json
-"java.jdt.ls.vmargs": "-XX:+UseParallelGC -Xmx2G -javaagent:/path/to/glassbox-jdt-0.1.0.jar"
+**What it does**
+
+- **Access errors** disappear in test sources where the rules allow the access (see the limits below).
+- **Quick fix** (Ctrl+1) on *"… is not visible"* in a test: *Open 'Calc.state' for tests with @GlassBox* and *Open
+  'Client.reset()' for this test class with @GlassBoxFor*, as in IntelliJ.
+- **Quick assist** (Ctrl+1) on reflective access in a test: rewrites it into plain Java and opens the targets.
+
+Test sources are the source folders marked as test sources (`test="true"` in `.classpath`, which Buildship and
+m2e set for Gradle and Maven projects). Run tests with Gradle (Buildship) or Maven (m2e: *Run As → Maven test*).
+
+## VS Code
+
+VS Code uses the Eclipse JDT language server of *Language Support for Java by Red Hat*.
+
+**Install** the GlassBox extension: `glassbox-<version>.vsix`, built with `npm run package` in `ide/vscode` after
+`./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle`; *Extensions → … → Install from VSIX…*.
+
+**What it does**
+
+- On activation it adds its bundled agent to `java.jdt.ls.vmargs` (user settings) and offers to reload the
+  window; *GlassBox: Remove the agent from the Java language server* undoes it. Without the extension, add the
+  agent yourself, appended to the existing arguments:
+
+  ```json
+  "java.jdt.ls.vmargs": "-XX:+UseParallelGC -Xmx2G -javaagent:/path/to/glassbox-jdt-0.1.0.jar"
+  ```
+
+- **Quick fixes** (Ctrl+.) on *"… is not visible"* in a test, with the same labels as in Eclipse and IntelliJ.
+- **Refactor… → Replace reflection with direct access**: the reflection rewrite.
+
+The fixes run inside the language server (the bundle `server/com.macstab.glassbox.jdtls.jar`, contributed
+through `javaExtensions`), so they see the project model of the compiler. Test sources are the folders that the
+Gradle and Maven support of the language server mark as test sources.
+
+## NetBeans
+
+NetBeans (32 or newer) compiles in the editor with javac (nb-javac). The **GlassBox javac agent** teaches it the
+GlassBox rules; the GlassBox plugin brings the fixes and the agent setup.
+
+**Install**: *Tools → Plugins → Downloaded → Add Plugins…* and choose `com-macstab-glassbox-netbeans-<version>.nbm`
+(built with `./gradlew :glassbox-netbeans:nbm` into `ide/netbeans/build/nbm`). At the next start the plugin checks
+whether the agent runs; if not, a notification offers to add it to `netbeans.conf` and to restart. To do it by
+hand, add to `netbeans_default_options` in `etc/netbeans.conf`:
+
+```
+-J-javaagent:/path/to/glassbox-javac-agent-0.1.0.jar
 ```
 
-Restart the IDE (VS Code: *Java: Clean Java Language Server Workspace*). The agent extends the compiler's
-visibility checks: in **test sources**, members opened by `@GlassBox` and classes opened by `@GlassBoxFor` are
-accessible, where the rules allow it. Main code and every other access keep their errors.
+(`glassbox-javac-agent-<version>.jar`, built with `./gradlew :glassbox-javac-agent:shadowJar` into
+`ide/javac-agent/build/libs`.)
 
-First version, compared to the IntelliJ plugin:
+**What it does**
 
-- Test code is recognized by its path: a source root below `src/` other than `src/main/` (Maven and Gradle
-  layout).
-- `@GlassBoxFor` is read from fields and from the test class (`type`, `typeName`, container), not from
-  parameters and local variables.
-- Access kinds (`allow`, `deny`) are left to the build; the editor may show fewer errors than the build.
+- **Access errors** disappear in test sources where the rules allow the access.
+- **Hint with fixes** (Alt+Enter) on the access errors of a test: open with `@GlassBox` or `@GlassBoxFor`, with the
+  same labels and the same result as in Eclipse and VS Code (the fixes come from the same engine).
+- **Hint** on reflective access in tests: rewrites it into plain Java and opens the targets.
 
-Run the tests with Gradle or Maven (Buildship and the Gradle extension for VS Code run them through Gradle,
-`mvn test`): the classes the IDE compiles itself are not opened. `-Dglassbox.debug=true` next to the agent prints
-every decision to the IDE's log.
+Run tests with Gradle or Maven, NetBeans' default for both project types.
+
+## Limits of the agents (Eclipse, VS Code, NetBeans)
+
+Compared to the IntelliJ plugin, the compiler agents of this first version:
+
+- recognize test code by its path: a source root below `src/` other than `src/main/` (Maven and Gradle layout),
+- read `@GlassBoxFor` from fields and from the test class (`type`, `typeName`, container), not from parameters
+  and local variables,
+- leave access kinds (`allow`, `deny`) to the build; the editor may show fewer errors than the build.
+
+## Troubleshooting
+
+**The editor still shows "… has private access" / "… is not visible" in a test.**
+
+1. Is the file in a test source folder below `src/` (e.g. `src/test/java`)? Main code keeps every error.
+2. Is the member opened? `@GlassBox` on it (or on its class with `all`/`fields`/`methods`/`constructors`), or a
+   `@GlassBoxFor` on a field of the test class or on the test class whose patterns match it.
+3. Does the agent run?
+   - Eclipse: the plugin reports it at startup; check `eclipse.ini` for `-javaagent:…glassbox-jdt…` below
+     `-vmargs`.
+   - VS Code: `java.jdt.ls.vmargs` in the user settings must contain `-javaagent:…glassbox-jdt.jar`; then
+     *Java: Clean Java Language Server Workspace*.
+   - NetBeans: `netbeans_default_options` in `etc/netbeans.conf` must contain `-J-javaagent:…glassbox-javac-agent…`.
+4. Restrictive `testClasses`, `testPackages`, `visibility` or project `access` rules apply in the editor too: the
+   build reports the same access (`GB0201`, `GB0202`, `GB0206`). Run the build once: the editor reads the project
+   rules from `build/glassbox/policy.json` or `target/glassbox/policy.json`.
+5. Add `-Dglassbox.debug=true` next to the agent (`-J-Dglassbox.debug=true` in NetBeans): every decision and failure
+   is printed to the IDE's log (Eclipse: *Error Log* / console of the launch; VS Code: *Output → Java Language
+   Server*; NetBeans: `var/log/messages.log`).
+
+**The tests fail at runtime with `IllegalAccessError`.** The IDE ran them with its own compiler output. Run them
+with Gradle or Maven (see the settings above).
+
+**The quick fix is not offered.** Fixes are offered in test sources only, for members of your main code and of
+libraries; never for JDK classes (`java.*`, `javax.*`, `jdk.*`), which GlassBox does not open.
+
+**The reflection rewrite is not offered.** It needs the member name as a literal (`"state"`, not a variable), a
+target type the code names, and, for the JDK pattern, `setAccessible(true)` on the same variable.
+
+**Support**: report problems at https://github.com/macstab/glassbox/issues with the IDE and its version, the
+GlassBox version, the code of the access and, if possible, the output of `-Dglassbox.debug=true`.
