@@ -1,8 +1,9 @@
 # Changelog
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org).
+From 0.1.0 on, semantic-release writes the entries from the commit messages ([RELEASE.md](RELEASE.md)).
 
-## [0.1.0] – 2026-11-29
+## Initial feature set
 
 ### Added
 
