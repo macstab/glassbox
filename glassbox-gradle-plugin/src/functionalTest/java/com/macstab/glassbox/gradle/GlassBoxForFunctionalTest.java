@@ -200,7 +200,7 @@ class GlassBoxForFunctionalTest {
             repositories { maven { url = uri("%s") } }
             dependencies {
                 testImplementation(project(":sdk"))
-                testImplementation("com.macstab.glassbox:glassbox-api:0.1.0-SNAPSHOT")
+                testImplementation("com.macstab.glassbox:glassbox-api:0.1.0")
             }
             """
                 .formatted(localRepo))

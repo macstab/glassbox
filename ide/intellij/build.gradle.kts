@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.macstab.glassbox"
-version = "0.1.0-SNAPSHOT"
+version = "0.1.0"
 
 repositories {
     mavenCentral()
@@ -26,7 +26,7 @@ java {
 val ideaHome = providers.gradleProperty("glassbox.ideaHome")
 
 dependencies {
-    implementation("com.macstab.glassbox:glassbox-rules:0.1.0-SNAPSHOT")
+    implementation("com.macstab.glassbox:glassbox-rules:0.1.0")
     intellijPlatform {
         if (ideaHome.isPresent) {
             local(ideaHome.get())

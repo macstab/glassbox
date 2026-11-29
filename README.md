@@ -48,7 +48,7 @@ other member: type-safe, refactoring-safe and checked by `javac`.
 - **Refactoring is safe.** A renamed private method breaks the test at compile time, at the right line, instead
   of failing silently at runtime as reflection does.
 
-> Status: `0.1.0-SNAPSHOT`, not yet published. See the [roadmap](#roadmap).
+> Status: `0.1.0`. See the [changelog](CHANGELOG.md) and the [roadmap](#roadmap).
 
 ## Contents
 

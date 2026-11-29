@@ -36,6 +36,9 @@ Properties: `-Pglassbox.gradleVersions=8.13,9.9.3`, `-Pglassbox.mavenJdks=17,25`
 | `glassbox-javac` | javac plugin |
 | `glassbox-gradle-plugin` | Gradle plugin, shaded with relocated ASM |
 | `glassbox-maven-plugin` | Maven plugin, built with the Maven wrapper (descriptor and invoker tests are Maven-native) |
+| `ide/jdt` (`glassbox-jdt`) | Java agent for the Eclipse compiler (Eclipse, VS Code); tests run ECJ with and without it |
+| `ide/intellij` | IntelliJ IDEA plugin, a build of its own: `./gradlew -p ide/intellij test buildPlugin` (`-Pglassbox.ideaHome=<IntelliJ IDEA.app>` uses a local IDE instead of downloading it) |
+| `ide/vscode` | VS Code extension: `npm test`, `npm run package` (after `./gradlew :glassbox-jdt:shadowJar`) |
 | `build-logic` | convention plugins |
 | `examples` | standalone example builds |
 
@@ -45,3 +48,26 @@ Properties: `-Pglassbox.gradleVersions=8.13,9.9.3`, `-Pglassbox.mavenJdks=17,25`
 - `-Xlint:all -Werror` for main code, `-Xdoclint:all -Werror` for Javadoc, google-java-format through Spotless
   (`./gradlew spotlessApply`).
 - Error messages name the class, the member and the reason.
+
+## Release
+
+1. Set the version in `gradle.properties`, `glassbox-maven-plugin/pom.xml`, `ide/intellij/build.gradle.kts`,
+   `ide/vscode/package.json` and the examples; date the entry in `CHANGELOG.md`.
+2. Run everything:
+
+   ```bash
+   ./gradlew check :glassbox-jdt:shadowJar
+   ./gradlew -p ide/intellij test buildPlugin verifyPluginProjectConfiguration
+   (cd ide/vscode && npm test && npm run package)
+   ```
+3. Tag `v<version>` and publish. The build prepares the artifacts; uploads need credentials and are never run by
+   the build. Not set up yet: signing, the Maven Central Portal upload and the Gradle `plugin-publish` plugin.
+
+| Artifact | Target |
+|---|---|
+| `glassbox-annotation`, `-api`, `-rules`, `-core`, `-javac` | Maven Central; POMs and publications are prepared (`publishToMavenLocal` works today) |
+| `glassbox-maven-plugin` | Maven Central (`./mvnw -f glassbox-maven-plugin deploy` once a distribution repository is configured) |
+| `glassbox-gradle-plugin` | Gradle Plugin Portal (needs `com.gradle.plugin-publish`) |
+| IntelliJ plugin (`ide/intellij/build/distributions/*.zip`) | JetBrains Marketplace (`publishPlugin` with a token) |
+| VS Code extension (`ide/vscode/*.vsix`) | Visual Studio Marketplace and Open VSX (`vsce publish`, `ovsx publish`) |
+| JDT agent (`ide/jdt/build/libs/glassbox-jdt-<version>.jar`) | GitHub release asset |
