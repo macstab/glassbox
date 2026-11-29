@@ -29,6 +29,7 @@ import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.work.DisableCachingByDefault;
 
 import com.macstab.glassbox.core.LeakVerifier;
 import com.macstab.glassbox.core.TestApiVerifier;
@@ -44,6 +45,9 @@ import com.macstab.glassbox.rules.Severity;
  * <p>Runs as part of {@code check} and before every {@code publish*} task. It can only be disabled
  * with {@code glassbox { failOnLeak = false }}, which logs a warning on every build.
  */
+@DisableCachingByDefault(
+    because =
+        "A safety check of the produced archives; cheap, and its result must not come from a cache")
 public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
 
   /** Creates the task; Gradle instantiates it. */
