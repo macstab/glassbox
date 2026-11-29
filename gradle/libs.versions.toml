@@ -7,6 +7,7 @@ mockito = "5.25.0"
 spotless = "8.12.0"
 googleJavaFormat = "2.0.0"
 shadow = "9.6.1"
+jdtCore = "3.47.0"
 
 [libraries]
 asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
@@ -19,5 +20,6 @@ assertj = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
 mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockito" }
 shadow-gradle = { module = "com.gradleup.shadow:shadow-gradle-plugin", version.ref = "shadow" }
+jdt-core = { module = "org.eclipse.jdt:org.eclipse.jdt.core", version.ref = "jdtCore" }
 spotless-gradle = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
 

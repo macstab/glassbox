@@ -28,7 +28,10 @@ include(
     "glassbox-gradle-plugin",
     "glassbox-maven-plugin",
     "glassbox-jdt",
+    "glassbox-jdt-fixes",
 )
 
 // The Eclipse JDT agent lives next to the IntelliJ plugin.
 project(":glassbox-jdt").projectDir = file("ide/jdt")
+// The quick fixes and the reflection rewrite on the Eclipse DOM, shared by Eclipse and VS Code.
+project(":glassbox-jdt-fixes").projectDir = file("ide/jdt-fixes")

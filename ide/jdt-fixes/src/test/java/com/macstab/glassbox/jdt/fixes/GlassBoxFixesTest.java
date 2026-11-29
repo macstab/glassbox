@@ -1,0 +1,415 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.jdt.fixes;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The fixes of the Eclipse compiler IDEs, on units parsed by the Eclipse compiler with bindings.
+ */
+class GlassBoxFixesTest {
+
+  private static final String CALC =
+      """
+      package com.acme;
+      public class Calc {
+        private int state;
+        private static int created;
+        private Calc(int state) { this.state = state; }
+        public Calc() {}
+        private int twice(int value) { return 2 * value; }
+        private int twice(String value) { return 2; }
+        private static String name() { return "calc"; }
+        private static class Rate { private Rate() {} }
+        private enum Mode { FAST, SAFE }
+      }
+      """;
+
+  private static final Map<String, String> LIBRARY =
+      Map.of(
+          "com/acme/sdk/Client.java",
+          """
+          package com.acme.sdk;
+          public class Client {
+            private int retries;
+            private String url;
+            private Client(String url) { this.url = url; }
+            public Client() {}
+            private void reset() {}
+          }
+          """);
+
+  private static final String SPRING =
+      """
+      package org.springframework.test.util;
+      public abstract class ReflectionTestUtils {
+        public static void setField(Object target, String name, Object value) {}
+        public static Object getField(Object target, String name) { return null; }
+        public static <T> T invokeMethod(Object target, String name, Object... args) { return null; }
+      }
+      """;
+
+  private static final String WHITEBOX =
+      """
+      package org.powermock.reflect;
+      public class Whitebox {
+        public static void setInternalState(Object target, String name, Object value) {}
+      }
+      """;
+
+  private static final String COMMONS =
+      """
+      package org.apache.commons.lang3.reflect;
+      public class FieldUtils {
+        public static void writeField(Object target, String name, Object value, boolean force) {}
+      }
+      """;
+
+  @TempDir Path dir;
+
+  @Test
+  void opensAMemberOfTheMainCodeWithGlassBox() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main("com/acme/Calc.java", CALC)
+            .test(
+                "com/acme/other/CalcTest.java",
+                """
+                package com.acme.other;
+                class CalcTest {
+                  int use(com.acme.Calc calc) { return calc.state; }
+                }
+                """)
+            .parse();
+    String test = "test/com/acme/other/CalcTest.java";
+
+    List<GlassBoxFixes.Fix> fixes = accessFix(workspace, test, "state;");
+
+    assertThat(fixes)
+        .extracting(GlassBoxFixes.Fix::label)
+        .containsExactly("Open 'Calc.state' for tests with @GlassBox");
+    String calc = workspace.apply(fixes.get(0)).get("main/com/acme/Calc.java");
+    assertThat(calc)
+        .contains("import com.macstab.glassbox.GlassBox;")
+        .contains("@GlassBox private int state;");
+  }
+
+  @Test
+  void opensALibraryMemberOnTheFieldItIsReachedThrough() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(LIBRARY)
+            .test(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+                import com.acme.sdk.Client;
+                class ClientTest {
+                  Client client = new Client();
+                  void use() { client.reset(); }
+                }
+                """)
+            .parse();
+    String test = "test/com/acme/ClientTest.java";
+
+    List<GlassBoxFixes.Fix> fixes = accessFix(workspace, test, "reset();");
+
+    assertThat(fixes)
+        .extracting(GlassBoxFixes.Fix::label)
+        .containsExactly("Open 'Client.reset()' for this test class with @GlassBoxFor");
+    assertThat(workspace.apply(fixes.get(0)).get(test))
+        .contains("import com.macstab.glassbox.api.GlassBoxFor;")
+        .contains("@GlassBoxFor(methods = \"reset\") Client client = new Client();");
+  }
+
+  @Test
+  void extendsAnExistingDeclarationAndDeclaresConstructorsOnTheClass() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(LIBRARY)
+            .test(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+                import com.acme.sdk.Client;
+                import com.macstab.glassbox.api.GlassBoxFor;
+                class ClientTest {
+                  @GlassBoxFor(methods = "reset", reason = "retries") Client client = new Client();
+                  void use() { client.reset(); int r = client.retries; }
+                  Object create() { return new Client("x"); }
+                }
+                """)
+            .parse();
+    String test = "test/com/acme/ClientTest.java";
+
+    String extended = workspace.apply(accessFix(workspace, test, "retries;").get(0)).get(test);
+    String constructor =
+        workspace.apply(accessFix(workspace, test, "Client(\"x\")").get(0)).get(test);
+
+    assertThat(extended)
+        .contains("@GlassBoxFor(methods = \"reset\", fields = \"retries\", reason = \"retries\")");
+    assertThat(constructor)
+        .contains(
+            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\")\nclass ClientTest");
+  }
+
+  @Test
+  void offersNothingForJdkClassesAndMainCode() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main("com/acme/Calc.java", CALC)
+            .main(
+                "com/acme/Main.java",
+                "package com.acme; class Main { int use(Calc calc) { return calc.state; } }")
+            .test(
+                "com/acme/JdkTest.java",
+                "package com.acme; class JdkTest { Object use(String s) { return s.value; } }")
+            .parse();
+
+    assertThat(accessFix(workspace, "test/com/acme/JdkTest.java", "value")).isEmpty();
+  }
+
+  @Test
+  void rewritesSpringReflectionTestUtils() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              int test(Calc calc) {
+                ReflectionTestUtils.setField(calc, "state", 3);
+                return (int) ReflectionTestUtils.getField(calc, "state");
+              }
+            }
+            """);
+
+    Map<String, String> result = rewrite(workspace, "setField");
+
+    assertThat(result.get("test/com/acme/CalcTest.java")).contains("calc.state = 3;");
+    assertThat(result.get("main/com/acme/Calc.java")).contains("@GlassBox private int state;");
+  }
+
+  @Test
+  void rewritesGetFieldAndDropsTheCast() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              int test(Calc calc) {
+                return (int) ReflectionTestUtils.getField(calc, "state");
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test).contains("return calc.state;").doesNotContain("ReflectionTestUtils");
+  }
+
+  @Test
+  void rewritesStaticMethodsWhiteboxAndCommons() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import org.apache.commons.lang3.reflect.FieldUtils;
+            import org.powermock.reflect.Whitebox;
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              String test(Calc calc) throws Exception {
+                Whitebox.setInternalState(calc, "state", 9);
+                FieldUtils.writeField(calc, "state", 5, true);
+                return ReflectionTestUtils.invokeMethod(Calc.class, "name");
+              }
+            }
+            """);
+
+    assertThat(rewrite(workspace, "setInternalState").get("test/com/acme/CalcTest.java"))
+        .contains("calc.state = 9;");
+    assertThat(rewrite(workspace, "writeField").get("test/com/acme/CalcTest.java"))
+        .contains("calc.state = 5;");
+    assertThat(rewrite(workspace, "invokeMethod").get("test/com/acme/CalcTest.java"))
+        .contains("return Calc.name();");
+  }
+
+  @Test
+  void rewritesTheJdkFieldPattern() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              int test(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                field.setInt(calc, 4);
+                return (int) field.get(calc);
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test)
+        .contains("calc.state = 4;")
+        .contains("return calc.state;")
+        .doesNotContain("Field field")
+        .doesNotContain("setAccessible")
+        .doesNotContain("import java.lang.reflect.Field;");
+  }
+
+  @Test
+  void rewritesTheJdkMethodAndConstructorPatterns() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Constructor;
+            import java.lang.reflect.Method;
+            class CalcTest {
+              Object test(Calc calc) throws Exception {
+                Method method = Calc.class.getDeclaredMethod("twice", int.class);
+                method.setAccessible(true);
+                return method.invoke(calc, 21);
+              }
+              Calc create() throws Exception {
+                Constructor<Calc> constructor = Calc.class.getDeclaredConstructor(int.class);
+                constructor.setAccessible(true);
+                return constructor.newInstance(1);
+              }
+            }
+            """);
+
+    Map<String, String> method = rewrite(workspace, "getDeclaredMethod");
+    Map<String, String> constructor = rewrite(workspace, "getDeclaredConstructor");
+
+    assertThat(method.get("test/com/acme/CalcTest.java")).contains("return calc.twice(21);");
+    assertThat(method.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox private int twice(int value)");
+    assertThat(constructor.get("test/com/acme/CalcTest.java")).contains("return new Calc(1);");
+    assertThat(constructor.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox private Calc(int state)");
+  }
+
+  @Test
+  void rewritesPrivateNestedClassesAndEnums() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            class CalcTest {
+              Object rate() throws Exception {
+                Class<?> type = Class.forName("com.acme.Calc$Rate");
+                return type.getDeclaredConstructor().newInstance();
+              }
+              Object[] modes() throws Exception {
+                Class<?> type = Class.forName("com.acme.Calc$Mode");
+                return type.getEnumConstants();
+              }
+            }
+            """);
+
+    Map<String, String> rate = rewrite(workspace, "Calc$Rate");
+    Map<String, String> modes = rewrite(workspace, "Calc$Mode");
+
+    assertThat(rate.get("test/com/acme/CalcTest.java")).contains("return new Calc.Rate();");
+    assertThat(rate.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox\n  private static class Rate { @GlassBox private Rate() {} }");
+    assertThat(modes.get("test/com/acme/CalcTest.java")).contains("return Calc.Mode.values();");
+    assertThat(modes.get("main/com/acme/Calc.java")).contains("@GlassBox\n  private enum Mode");
+  }
+
+  @Test
+  void unwrapsATryThatOnlyCaughtReflectionExceptions() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  field.set(calc, 2);
+                } catch (NoSuchFieldException | IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test).contains("calc.state = 2;").doesNotContain("try").doesNotContain("catch");
+  }
+
+  @Test
+  void opensLibraryTargetsOfReflectionWithGlassBoxFor() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(LIBRARY)
+            .test("org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+            .test(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+                import com.acme.sdk.Client;
+                import org.springframework.test.util.ReflectionTestUtils;
+                class ClientTest {
+                  Client client = new Client();
+                  void test() {
+                    ReflectionTestUtils.setField(client, "retries", 3);
+                  }
+                }
+                """)
+            .parse("com.acme.sdk.Client");
+    String test = "test/com/acme/ClientTest.java";
+
+    String result = workspace.apply(workspace(workspace, test, "setField")).get(test);
+
+    assertThat(result)
+        .contains("client.retries = 3;")
+        .contains("@GlassBoxFor(fields = \"retries\") Client client = new Client();");
+  }
+
+  private Workspace reflection(String test) {
+    return new Workspace(dir)
+        .main("com/acme/Calc.java", CALC)
+        .test("org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+        .test("org/powermock/reflect/Whitebox.java", WHITEBOX)
+        .test("org/apache/commons/lang3/reflect/FieldUtils.java", COMMONS)
+        .test("com/acme/CalcTest.java", test)
+        .parse();
+  }
+
+  private static List<GlassBoxFixes.Fix> accessFix(
+      Workspace workspace, String path, String marker) {
+    int offset = workspace.offset(path, marker);
+    return GlassBoxFixes.forAccessError(
+        workspace.unit(path), workspace.source(path), offset, 0, workspace);
+  }
+
+  private static Map<String, String> rewrite(Workspace workspace, String marker) {
+    return workspace.apply(workspace(workspace, "test/com/acme/CalcTest.java", marker));
+  }
+
+  private static GlassBoxFixes.Fix workspace(Workspace workspace, String path, String marker) {
+    int offset = workspace.offset(path, marker);
+    List<GlassBoxFixes.Fix> fixes =
+        GlassBoxFixes.forReflection(
+            workspace.unit(path), workspace.source(path), offset, workspace);
+    assertThat(fixes).as("a rewrite at " + marker).hasSize(1);
+    return fixes.get(0);
+  }
+}

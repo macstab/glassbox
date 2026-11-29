@@ -1,0 +1,381 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.jdt.fixes;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.eclipse.jdt.core.dom.ASTNode;
+import org.eclipse.jdt.core.dom.Annotation;
+import org.eclipse.jdt.core.dom.BodyDeclaration;
+import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.Expression;
+import org.eclipse.jdt.core.dom.FieldAccess;
+import org.eclipse.jdt.core.dom.FieldDeclaration;
+import org.eclipse.jdt.core.dom.IAnnotationBinding;
+import org.eclipse.jdt.core.dom.IBinding;
+import org.eclipse.jdt.core.dom.IMemberValuePairBinding;
+import org.eclipse.jdt.core.dom.IMethodBinding;
+import org.eclipse.jdt.core.dom.ITypeBinding;
+import org.eclipse.jdt.core.dom.IVariableBinding;
+import org.eclipse.jdt.core.dom.MethodInvocation;
+import org.eclipse.jdt.core.dom.QualifiedName;
+import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
+import org.eclipse.jdt.core.dom.TypeDeclaration;
+import org.eclipse.jdt.core.dom.VariableDeclarationExpression;
+import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
+import org.eclipse.jdt.core.dom.VariableDeclarationStatement;
+import org.jspecify.annotations.Nullable;
+
+import com.macstab.glassbox.rules.GlassBoxForSource;
+
+/**
+ * Opens an element for test code on the Eclipse DOM, as the IntelliJ plugin does on PSI:
+ * {@code @GlassBox} on an element of the main code, {@code @GlassBoxFor} in the test class for a
+ * library class, extending an existing declaration.
+ */
+public final class Openers {
+
+  /** Qualified name of {@code @GlassBox}. */
+  public static final String GLASSBOX = "com.macstab.glassbox.GlassBox";
+
+  /** Qualified name of {@code @GlassBoxFor}. */
+  public static final String GLASSBOX_FOR = "com.macstab.glassbox.api.GlassBoxFor";
+
+  /** How an element can be opened. */
+  public enum Way {
+    /** {@code @GlassBox} in the main sources. */
+    GLASSBOX,
+    /** {@code @GlassBoxFor} in the test class. */
+    GLASSBOX_FOR,
+    /** Not at all: a JDK class, an interface member, an enum constructor. */
+    NONE
+  }
+
+  /** Where a declaring type comes from, as the IDE knows it. */
+  public enum Origin {
+    /** Main sources of the project. */
+    MAIN_SOURCE,
+    /** Test sources of the project. */
+    TEST_SOURCE,
+    /** A jar or another project. */
+    LIBRARY
+  }
+
+  private Openers() {}
+
+  /**
+   * Tells how an element can be opened.
+   *
+   * @param target the binding of the element
+   * @param origin where its declaring type comes from
+   * @return the way
+   */
+  public static Way way(IBinding target, Origin origin) {
+    ITypeBinding owner = owner(target);
+    if (owner == null || owner.isInterface() || owner.isAnnotation()) {
+      return Way.NONE;
+    }
+    String name = owner.getErasure().getQualifiedName();
+    if (name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("jdk.")) {
+      return Way.NONE;
+    }
+    if (target instanceof IMethodBinding method && method.isConstructor() && owner.isEnum()) {
+      return Way.NONE;
+    }
+    return switch (origin) {
+      case MAIN_SOURCE -> Way.GLASSBOX;
+      case LIBRARY -> Way.GLASSBOX_FOR;
+      case TEST_SOURCE -> Way.NONE;
+    };
+  }
+
+  /**
+   * Puts {@code @GlassBox} on the declaration of an element in its own compilation unit.
+   *
+   * @param session the changes of the unit that declares the element
+   * @param target the binding of the element
+   * @return {@code false} if the declaration is not in the unit or is annotated already
+   */
+  public static boolean openWithGlassBox(Session session, IBinding target) {
+    ASTNode declaration = session.unit().findDeclaringNode(target.getKey());
+    if (declaration instanceof VariableDeclarationFragment fragment
+        && fragment.getParent() instanceof FieldDeclaration field) {
+      declaration = field;
+    }
+    if (!(declaration instanceof BodyDeclaration body)) {
+      return false;
+    }
+    for (Object modifier : body.modifiers()) {
+      if (modifier instanceof Annotation annotation && isGlassBox(annotation)) {
+        return false;
+      }
+    }
+    String name = session.typeName(GLASSBOX);
+    session.annotate(body, "@" + name);
+    return true;
+  }
+
+  /**
+   * Declares {@code @GlassBoxFor} for an element of a library used at {@code place}.
+   *
+   * @param session the changes of the test unit
+   * @param place where the element is used
+   * @param target the binding of the element
+   * @return {@code false} if nothing needs to change
+   */
+  public static boolean openWithGlassBoxFor(Session session, ASTNode place, IBinding target) {
+    return openWithGlassBoxFor(session, place, target, null);
+  }
+
+  /**
+   * Declares {@code @GlassBoxFor} for an element reached through {@code receiver}, for example the
+   * first argument of a reflection utility.
+   *
+   * @param session the changes of the test unit
+   * @param place where the element is used
+   * @param target the binding of the element
+   * @param receiver the object the access goes through, if known
+   * @return {@code false} if nothing needs to change
+   */
+  public static boolean openWithGlassBoxFor(
+      Session session, ASTNode place, IBinding target, @Nullable Expression receiver) {
+    ITypeBinding owner =
+        target instanceof ITypeBinding type ? declaringOrSelf(type) : owner(target);
+    TypeDeclaration testClass = enclosingNamedClass(place);
+    if (owner == null || testClass == null) {
+      return false;
+    }
+    String attribute = attributeFor(target);
+    String pattern = patternFor(target);
+    ASTNode declaring = qualifierDeclaration(place, receiver, owner, testClass);
+    boolean onClass = declaring == null;
+    if (onClass) {
+      declaring = testClass;
+    }
+    Annotation existing = declarationFor(declaring, owner, onClass);
+    GlassBoxForSource.Declaration declaration = new GlassBoxForSource.Declaration();
+    if (existing != null) {
+      read(existing, declaration, session);
+      if (declaration.selectsAll() && pattern != null) {
+        return false;
+      }
+    } else if (onClass) {
+      declaration.attribute("type", session.typeName(owner) + ".class");
+    }
+    if (attribute != null && pattern != null) {
+      declaration.pattern(attribute, pattern);
+    }
+    if (target instanceof ITypeBinding nested
+        && !nested.getErasure().isEqualTo(owner.getErasure())) {
+      declaration.pattern("types", GlassBoxForSource.exactly(nested.getName()));
+    }
+    String text = declaration.toSource(session.typeName(GLASSBOX_FOR));
+    if (existing != null) {
+      Annotation created =
+          (Annotation) session.rewrite().createStringPlaceholder(text, ASTNode.NORMAL_ANNOTATION);
+      session.rewrite().replace(existing, created, null);
+    } else {
+      session.annotate(declaring, text);
+    }
+    return true;
+  }
+
+  /** The type whose members the binding belongs to; for a type, its enclosing type or itself. */
+  static @Nullable ITypeBinding owner(IBinding target) {
+    if (target instanceof IMethodBinding method) {
+      return method.getDeclaringClass();
+    }
+    if (target instanceof IVariableBinding variable && variable.isField()) {
+      return variable.getDeclaringClass();
+    }
+    if (target instanceof ITypeBinding type) {
+      return type.getDeclaringClass() != null ? type.getDeclaringClass() : type;
+    }
+    return null;
+  }
+
+  private static ITypeBinding declaringOrSelf(ITypeBinding type) {
+    return type.getDeclaringClass() != null
+        ? type.getDeclaringClass().getErasure()
+        : type.getErasure();
+  }
+
+  private static @Nullable String attributeFor(IBinding target) {
+    if (target instanceof IVariableBinding) {
+      return "fields";
+    }
+    if (target instanceof IMethodBinding method) {
+      return method.isConstructor() ? "constructors" : "methods";
+    }
+    return null;
+  }
+
+  /** A pattern that matches exactly this member. */
+  static @Nullable String patternFor(IBinding target) {
+    if (target instanceof IMethodBinding method && method.isConstructor()) {
+      List<String> types = new ArrayList<>();
+      for (ITypeBinding parameter : method.getParameterTypes()) {
+        types.add(parameter.getErasure().getQualifiedName());
+      }
+      return GlassBoxForSource.constructor(types);
+    }
+    return target instanceof ITypeBinding ? null : GlassBoxForSource.exactly(target.getName());
+  }
+
+  /** The declaration of the field or variable the access goes through, if its type is the owner. */
+  private static @Nullable ASTNode qualifierDeclaration(
+      ASTNode place, @Nullable Expression receiver, ITypeBinding owner, TypeDeclaration testClass) {
+    Expression qualifier = receiver != null ? receiver : qualifierOf(place);
+    if (!(qualifier instanceof SimpleName name)
+        || !(name.resolveBinding() instanceof IVariableBinding variable)
+        || variable.getType() == null
+        || !variable.getType().getErasure().isEqualTo(owner.getErasure())) {
+      return null;
+    }
+    ASTNode declaration =
+        place.getRoot() instanceof CompilationUnit unit ? unit.findDeclaringNode(variable) : null;
+    if (declaration instanceof VariableDeclarationFragment fragment) {
+      ASTNode holder = fragment.getParent();
+      if (holder instanceof FieldDeclaration field && field.getParent() == testClass) {
+        return field;
+      }
+      if (holder instanceof VariableDeclarationStatement
+          || holder instanceof VariableDeclarationExpression) {
+        return isInside(holder, testClass) ? holder : null;
+      }
+    }
+    if (declaration instanceof SingleVariableDeclaration parameter
+        && isInside(parameter, testClass)) {
+      return parameter;
+    }
+    return null;
+  }
+
+  /** The expression a member access goes through: {@code client} in {@code client.reset()}. */
+  private static @Nullable Expression qualifierOf(ASTNode place) {
+    ASTNode parent = place.getParent();
+    if (parent instanceof QualifiedName qualified && qualified.getName() == place) {
+      return qualified.getQualifier();
+    }
+    if (parent instanceof FieldAccess access && access.getName() == place) {
+      return access.getExpression();
+    }
+    if (parent instanceof MethodInvocation call && call.getName() == place) {
+      return call.getExpression();
+    }
+    return null;
+  }
+
+  private static boolean isInside(ASTNode node, ASTNode ancestor) {
+    for (ASTNode current = node; current != null; current = current.getParent()) {
+      if (current == ancestor) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static @Nullable Annotation declarationFor(
+      ASTNode declaring, ITypeBinding owner, boolean onClass) {
+    for (Object modifier : modifiers(declaring)) {
+      if (!(modifier instanceof Annotation annotation) || !isGlassBoxFor(annotation)) {
+        continue;
+      }
+      if (!onClass) {
+        return annotation;
+      }
+      IAnnotationBinding binding = annotation.resolveAnnotationBinding();
+      if (binding == null) {
+        continue;
+      }
+      for (IMemberValuePairBinding pair : binding.getDeclaredMemberValuePairs()) {
+        if (pair.getName().equals("type")
+            && pair.getValue() instanceof ITypeBinding type
+            && type.getErasure().isEqualTo(owner.getErasure())) {
+          return annotation;
+        }
+        if (pair.getName().equals("typeName")
+            && pair.getValue() instanceof String binary
+            && binary.replace('$', '.').equals(owner.getErasure().getQualifiedName())) {
+          return annotation;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static void read(
+      Annotation annotation, GlassBoxForSource.Declaration declaration, Session session) {
+    IAnnotationBinding binding = annotation.resolveAnnotationBinding();
+    if (binding == null) {
+      return;
+    }
+    for (IMemberValuePairBinding pair : binding.getDeclaredMemberValuePairs()) {
+      String name = pair.getName();
+      Object value = pair.getValue();
+      if (GlassBoxForSource.PATTERN_ATTRIBUTES.contains(name)) {
+        Object[] items = value instanceof Object[] array ? array : new Object[] {value};
+        for (Object item : items) {
+          if (item instanceof String text) {
+            declaration.pattern(name, text);
+          }
+        }
+      } else if (value instanceof ITypeBinding type) {
+        declaration.attribute(name, session.typeName(type) + ".class");
+      } else if (value instanceof String text) {
+        declaration.attribute(name, GlassBoxForSource.literal(text));
+      } else if (value instanceof Boolean flag) {
+        declaration.attribute(name, flag.toString());
+      } else if (value instanceof IVariableBinding constant) {
+        declaration.attribute(
+            name, session.typeName(constant.getDeclaringClass()) + "." + constant.getName());
+      } else if (value instanceof Object[] constants) {
+        List<String> names = new ArrayList<>();
+        for (Object item : constants) {
+          if (item instanceof IVariableBinding constant) {
+            names.add(session.typeName(constant.getDeclaringClass()) + "." + constant.getName());
+          }
+        }
+        declaration.attribute(
+            name, names.size() == 1 ? names.get(0) : "{" + String.join(", ", names) + "}");
+      }
+    }
+  }
+
+  /** The innermost named, non-local class around a node: the declaring test class. */
+  static @Nullable TypeDeclaration enclosingNamedClass(ASTNode node) {
+    for (ASTNode current = node; current != null; current = current.getParent()) {
+      if (current instanceof TypeDeclaration type && !type.isLocalTypeDeclaration()) {
+        return type;
+      }
+    }
+    return null;
+  }
+
+  static boolean isGlassBox(Annotation annotation) {
+    ITypeBinding type = annotation.resolveTypeBinding();
+    return type != null && GLASSBOX.equals(type.getQualifiedName());
+  }
+
+  static boolean isGlassBoxFor(Annotation annotation) {
+    ITypeBinding type = annotation.resolveTypeBinding();
+    return type != null && GLASSBOX_FOR.equals(type.getQualifiedName());
+  }
+
+  private static List<?> modifiers(ASTNode declaring) {
+    if (declaring instanceof BodyDeclaration body) {
+      return body.modifiers();
+    }
+    if (declaring instanceof VariableDeclarationStatement statement) {
+      return statement.modifiers();
+    }
+    if (declaring instanceof VariableDeclarationExpression expression) {
+      return expression.modifiers();
+    }
+    if (declaring instanceof SingleVariableDeclaration parameter) {
+      return parameter.modifiers();
+    }
+    return List.of();
+  }
+}
