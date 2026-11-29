@@ -73,7 +73,7 @@ final class ModelElements {
           method.getEnclosingElement(),
           constructor ? ElementKind.CONSTRUCTOR : ElementKind.METHOD,
           constructor ? "<init>" : method.getSimpleName().toString(),
-          methodDescriptor(method),
+          descriptor(method),
           visibility(method),
           flags);
     }
@@ -180,7 +180,8 @@ final class ModelElements {
     };
   }
 
-  private String methodDescriptor(ExecutableElement method) {
+  /** Returns the JVM descriptor of a method or constructor as javac sees it, after erasure. */
+  String descriptor(ExecutableElement method) {
     StringBuilder descriptor = new StringBuilder("(");
     for (VariableElement parameter : method.getParameters()) {
       descriptor.append(descriptor(parameter.asType()));

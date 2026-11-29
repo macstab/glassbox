@@ -90,6 +90,14 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
   @OutputFile
   public abstract RegularFileProperty getReportFile();
 
+  /**
+   * The opened elements, read by the javac plugin while the tests compile.
+   *
+   * @return the access file
+   */
+  @OutputFile
+  public abstract RegularFileProperty getAccessFile();
+
   /** Runs the transformation and fails on errors. */
   @TaskAction
   public void transform() {
@@ -106,6 +114,9 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
               inputs, getOutputDirectory().get().getAsFile().toPath(), options);
       Files.createDirectories(report.getParent());
       Files.writeString(report, result.toJson(), StandardCharsets.UTF_8);
+      Path access = getAccessFile().get().getAsFile().toPath();
+      Files.createDirectories(access.getParent());
+      Files.writeString(access, result.opened().toJson(), StandardCharsets.UTF_8);
       log(result, report);
       if (result.hasErrors()) {
         throw new GradleException(

@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
@@ -30,6 +31,10 @@ public class PolicyMojo extends AbstractGlassBoxMojo {
     try {
       Files.createDirectories(file.getParent());
       Files.writeString(file, PolicyJson.write(policy()), StandardCharsets.UTF_8);
+      // Opened elements of an earlier build must not reach this build's compilations.
+      for (String name : List.of("opened-main.json", "opened-test.json")) {
+        Files.deleteIfExists(accessDirectory().toPath().resolve(name));
+      }
     } catch (IOException e) {
       throw new MojoExecutionException("Cannot write the GlassBox policy " + file, e);
     }

@@ -12,7 +12,9 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  * Adds the GlassBox javac plugin to the {@code maven-compiler-plugin} of a project.
  *
  * <ul>
- *   <li>{@code -Xplugin:GlassBox policy=<file URI>} is added to {@code compilerArgs},
+ *   <li>{@code -Xplugin:GlassBox policy=<file URI> access=<file URI> access=<file URI>} is added to
+ *       {@code compilerArgs}; the access files list the opened elements and exist only once the
+ *       {@code transform} goal ran, so the main compilation does not check accesses,
  *   <li>{@code glassbox-javac} goes into {@code annotationProcessorPaths} if the project configures
  *       them, otherwise it is added as a {@code provided} dependency, so javac finds it on the
  *       classpath. Provided dependencies are not part of the installed or deployed POM.
@@ -31,9 +33,14 @@ final class JavacPluginInjector {
     if (compiler == null) {
       return;
     }
-    String policy =
-        new File(project.getBuild().getDirectory(), "glassbox/policy.json").toURI().toString();
-    String argument = "-Xplugin:GlassBox policy=" + policy;
+    File work = new File(project.getBuild().getDirectory(), "glassbox");
+    String argument =
+        "-Xplugin:GlassBox policy="
+            + new File(work, "policy.json").toURI()
+            + " access="
+            + new File(work, "access/opened-main.json").toURI()
+            + " access="
+            + new File(work, "access/opened-test.json").toURI();
     // Maven has already merged the plugin-level configuration into every execution while building
     // the model, so the executions are changed; the plugin level only if there are none. Changing
     // both would pass the argument twice.

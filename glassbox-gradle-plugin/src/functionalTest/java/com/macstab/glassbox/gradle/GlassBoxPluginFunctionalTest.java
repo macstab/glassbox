@@ -67,6 +67,29 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void accessRulesAreEnforcedWhileTheTestsCompile() {
+    FixtureProject allowed =
+        FixtureProject.in(dir.resolve("allowed"))
+            .build("glassbox { access { testClasses.add(\"{outer}Test\") } }")
+            .write();
+    FixtureProject denied =
+        FixtureProject.in(dir.resolve("denied"))
+            .build("glassbox { access { denyTestPackages.add(\".*\\\\.pricing\") } }")
+            .write();
+
+    BuildResult ok = allowed.runner(CURRENT_GRADLE, "test").build();
+    BuildResult failed = denied.runner(CURRENT_GRADLE, "compileTestJava").buildAndFail();
+
+    assertThat(ok.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(failed.getOutput())
+        .contains("PriceCalculatorTest.java:17: error: [GB0202]")
+        .contains(
+            "com.acme.shop.PriceCalculator.applyDiscount(java.math.BigDecimal): test class"
+                + " com.acme.shop.pricing.PriceCalculatorTest is not allowed by the project's"
+                + " GlassBox access rules");
+  }
+
+  @Test
   void tasksAreUpToDateAndReactToTheRightChanges() throws IOException {
     // Without file-system watching: the edits below happen within milliseconds of the previous
     // build.

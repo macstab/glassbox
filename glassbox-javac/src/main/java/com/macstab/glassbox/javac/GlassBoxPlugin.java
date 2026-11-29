@@ -7,9 +7,12 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.lang.model.element.TypeElement;
 
+import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.PolicyJson;
 import com.sun.source.util.JavacTask;
@@ -20,9 +23,18 @@ import com.sun.source.util.TaskListener;
 /**
  * The GlassBox javac plugin, registered under the name {@code GlassBox}.
  *
- * <p>Arguments, separated by spaces: {@code policy=<path or file URI>} points to a policy written
- * by {@link PolicyJson}; without it the default policy applies. Build plugins pass a {@code file:}
- * URI so that paths with spaces survive javac's argument splitting.
+ * <p>Arguments, separated by spaces:
+ *
+ * <ul>
+ *   <li>{@code policy=<path or file URI>} points to a policy written by {@link PolicyJson}; without
+ *       it the default policy applies,
+ *   <li>{@code access=<path or file URI>}, repeatable, points to the elements opened for this
+ *       compilation ({@link OpenedElements}); every access to them is checked. Missing files are
+ *       skipped.
+ * </ul>
+ *
+ * <p>Build plugins pass {@code file:} URIs so that paths with spaces survive javac's argument
+ * splitting.
  *
  * <pre>
  * javac -processorpath glassbox-javac.jar:glassbox-rules.jar -Xplugin:"GlassBox policy=build/glassbox/policy.json" ...
@@ -43,8 +55,12 @@ public final class GlassBoxPlugin implements Plugin {
 
   @Override
   public void init(JavacTask task, String... args) {
-    Policy policy = readPolicy(args);
-    MainCodeChecker checker = new MainCodeChecker(task, policy);
+    Arguments arguments = Arguments.parse(args);
+    MainCodeChecker declarations = new MainCodeChecker(task, arguments.policy());
+    AccessChecker accesses =
+        arguments.opened().isEmpty()
+            ? null
+            : new AccessChecker(task, arguments.policy(), arguments.opened());
     task.addTaskListener(
         new TaskListener() {
           @Override
@@ -53,28 +69,55 @@ public final class GlassBoxPlugin implements Plugin {
             if (event.getKind() == TaskEvent.Kind.ANALYZE
                 && type != null
                 && event.getCompilationUnit() != null) {
-              checker.check(event.getCompilationUnit(), type);
+              declarations.check(event.getCompilationUnit(), type);
+              if (accesses != null) {
+                accesses.check(event.getCompilationUnit(), type);
+              }
             }
           }
         });
   }
 
   static Policy readPolicy(String... args) {
-    Policy policy = Policy.defaults();
-    for (String arg : args) {
-      if (arg.startsWith("policy=")) {
-        String value = arg.substring("policy=".length());
-        Path file = value.startsWith("file:") ? Path.of(URI.create(value)) : Path.of(value);
-        try {
-          policy = PolicyJson.read(Files.readString(file, StandardCharsets.UTF_8));
-        } catch (IOException e) {
-          throw new UncheckedIOException("GlassBox: cannot read the policy " + file, e);
+    return Arguments.parse(args).policy();
+  }
+
+  /** The parsed plugin arguments. */
+  record Arguments(Policy policy, OpenedElements opened) {
+
+    static Arguments parse(String... args) {
+      Policy policy = Policy.defaults();
+      List<OpenedElements> opened = new ArrayList<>();
+      for (String arg : args) {
+        if (arg.startsWith("policy=")) {
+          Path file = path(arg.substring("policy=".length()));
+          policy = PolicyJson.read(read(file, "policy"));
+        } else if (arg.startsWith("access=")) {
+          // A missing file means that nothing was opened for this compilation.
+          Path file = path(arg.substring("access=".length()));
+          if (Files.isRegularFile(file)) {
+            opened.add(OpenedElements.read(read(file, "list of opened elements")));
+          }
+        } else if (!arg.isBlank()) {
+          throw new IllegalArgumentException(
+              "GlassBox: unknown plugin argument \""
+                  + arg
+                  + "\"; supported: policy=<path>, access=<path>");
         }
-      } else if (!arg.isBlank()) {
-        throw new IllegalArgumentException(
-            "GlassBox: unknown plugin argument \"" + arg + "\"; supported: policy=<path>");
+      }
+      return new Arguments(policy, OpenedElements.merge(opened));
+    }
+
+    private static Path path(String value) {
+      return value.startsWith("file:") ? Path.of(URI.create(value)) : Path.of(value);
+    }
+
+    private static String read(Path file, String what) {
+      try {
+        return Files.readString(file, StandardCharsets.UTF_8);
+      } catch (IOException e) {
+        throw new UncheckedIOException("GlassBox: cannot read the " + what + " " + file, e);
       }
     }
-    return policy;
   }
 }

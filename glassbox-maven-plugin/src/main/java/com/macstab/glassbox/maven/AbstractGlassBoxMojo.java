@@ -119,6 +119,15 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
     return new File(workDirectory, "policy.json");
   }
 
+  /**
+   * Returns the directory with the opened elements read by the javac plugin.
+   *
+   * @return the directory
+   */
+  protected File accessDirectory() {
+    return new File(workDirectory, "access");
+  }
+
   private static List<String> nonNull(List<String> values) {
     return values == null ? List.of() : values;
   }

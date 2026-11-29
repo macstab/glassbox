@@ -8,6 +8,7 @@ import java.util.Map;
 
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Json;
+import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.Severity;
 
 /**
@@ -18,10 +19,15 @@ import com.macstab.glassbox.rules.Severity;
  * @param widenings every element whose access was widened, ordered by element
  * @param diagnostics every finding, ordered by element and rule
  * @param stats counts of the processed files
+ * @param opened every opened element, for the javac plugin ({@link OpenedElements#toJson()})
  * @param durationNanos wall-clock time of the transformation; not part of {@link #toJson()}
  */
 public record Report(
-    List<Widening> widenings, List<Diagnostic> diagnostics, Stats stats, long durationNanos) {
+    List<Widening> widenings,
+    List<Diagnostic> diagnostics,
+    Stats stats,
+    OpenedElements opened,
+    long durationNanos) {
 
   /** Version of the JSON format written by {@link #toJson()}. */
   public static final int JSON_FORMAT = 1;
@@ -41,6 +47,7 @@ public record Report(
    * @param widenings the widenings
    * @param diagnostics the diagnostics
    * @param stats the counts
+   * @param opened the opened elements
    * @param durationNanos the duration
    */
   public Report {

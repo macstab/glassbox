@@ -10,6 +10,7 @@ import java.util.TreeMap;
 import com.macstab.glassbox.core.Widening;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.GlassBoxSpec;
+import com.macstab.glassbox.rules.OpenedElement;
 import com.macstab.glassbox.rules.Visibility;
 
 /** The access changes decided by pass 1, applied by pass 2. */
@@ -41,8 +42,52 @@ public final class Plan {
    * @param target the new visibility
    * @param spec the declaration that requested the change
    * @param origin a description of where the request comes from
+   * @param grants the test classes that declared {@code @GlassBoxFor}; empty for {@code @GlassBox}
    */
-  public record Change(ElementInfo element, Visibility target, GlassBoxSpec spec, String origin) {}
+  public record Change(
+      ElementInfo element,
+      Visibility target,
+      GlassBoxSpec spec,
+      String origin,
+      List<OpenedElement.Grant> grants) {
+
+    /**
+     * Creates a change requested by {@code @GlassBox}.
+     *
+     * @param element the element before the change
+     * @param target the new visibility
+     * @param spec the declaration
+     * @param origin where the request comes from
+     */
+    public Change(ElementInfo element, Visibility target, GlassBoxSpec spec, String origin) {
+      this(element, target, spec, origin, List.of());
+    }
+
+    /**
+     * Creates a change, copying the grants.
+     *
+     * @param element the element before the change
+     * @param target the new visibility
+     * @param spec the declaration
+     * @param origin where the request comes from
+     * @param grants the test classes that declared {@code @GlassBoxFor}; empty for
+     *     {@code @GlassBox}
+     */
+    public Change {
+      grants = List.copyOf(grants);
+    }
+
+    /**
+     * Describes the change for the javac plugin.
+     *
+     * @return the opened element
+     */
+    public OpenedElement opened() {
+      return grants.isEmpty()
+          ? OpenedElement.glassBox(element, target, spec)
+          : OpenedElement.glassBoxFor(element, target, grants);
+    }
+  }
 
   private final Map<String, Change> types = new TreeMap<>();
   private final Map<MemberKey, Change> fields = new TreeMap<>();
@@ -155,6 +200,21 @@ public final class Plan {
    */
   public boolean isEmpty() {
     return types.isEmpty() && fields.isEmpty() && methods.isEmpty();
+  }
+
+  /**
+   * Returns all changes as opened elements for the javac plugin.
+   *
+   * @return the opened elements
+   */
+  public List<OpenedElement> opened() {
+    List<OpenedElement> result = new ArrayList<>();
+    for (Map<?, Change> map : List.<Map<?, Change>>of(types, fields, methods)) {
+      for (Change change : map.values()) {
+        result.add(change.opened());
+      }
+    }
+    return result;
   }
 
   /**

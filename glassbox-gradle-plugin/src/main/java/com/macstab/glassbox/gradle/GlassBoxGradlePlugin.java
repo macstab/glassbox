@@ -130,8 +130,11 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
                   task.getPolicyFile().set(policyFile);
                   task.getOutputDirectory().set(buildDir.map(dir -> dir.dir("classes/main")));
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/main.json")));
+                  task.getAccessFile()
+                      .set(buildDir.map(dir -> dir.file("access/opened-main.json")));
                 });
     Provider<Directory> opened = classes.flatMap(GlassBoxClassesTask::getOutputDirectory);
+    Provider<RegularFile> mainAccess = classes.flatMap(GlassBoxClassesTask::getAccessFile);
     project
         .getPluginManager()
         .withPlugin("jacoco", plugin -> configureJacoco(project, extension, opened));
@@ -184,7 +187,8 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
             task.setClasspath(rewire(project, suite::getCompileClasspath, opened, mainOutputs));
           }
           if ((isMain || isSuite) && extension.getJavacPlugin().get()) {
-            addJavacPlugin(project, task, javacPluginPath, policyFile);
+            FileCollection access = isSuite ? project.files(mainAccess) : project.files();
+            addJavacPlugin(project, task, javacPluginPath, policyFile, access);
           }
         });
     project
@@ -242,13 +246,15 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
       Project project,
       JavaCompile task,
       FileCollection javacPluginPath,
-      Provider<RegularFile> policyFile) {
+      Provider<RegularFile> policyFile,
+      FileCollection accessFiles) {
     FileCollection processorPath = task.getOptions().getAnnotationProcessorPath();
     task.getOptions()
         .setAnnotationProcessorPath(
             processorPath == null ? javacPluginPath : processorPath.plus(javacPluginPath));
     JavacPluginArguments arguments = project.getObjects().newInstance(JavacPluginArguments.class);
     arguments.getPolicyFile().set(policyFile);
+    arguments.getAccessFiles().from(accessFiles);
     task.getOptions().getCompilerArgumentProviders().add(arguments);
   }
 

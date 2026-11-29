@@ -55,6 +55,9 @@ public class TransformMojo extends AbstractGlassBoxMojo {
           GlassBoxTransformer.transform(input, output, new Options(policy(), classpath(input)));
       Files.createDirectories(report.getParent());
       Files.writeString(report, result.toJson(), StandardCharsets.UTF_8);
+      Path access = accessDirectory().toPath().resolve("opened-main.json");
+      Files.createDirectories(access.getParent());
+      Files.writeString(access, result.opened().toJson(), StandardCharsets.UTF_8);
       log(result, report);
       if (result.hasErrors()) {
         throw new MojoFailureException(

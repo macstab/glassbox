@@ -26,6 +26,7 @@ import com.macstab.glassbox.core.internal.FrameworkAnalyzer;
 import com.macstab.glassbox.core.internal.Plan;
 import com.macstab.glassbox.core.internal.Planner;
 import com.macstab.glassbox.rules.Diagnostics;
+import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.RuleId;
 
 /**
@@ -117,6 +118,7 @@ public final class GlassBoxTransformer {
           List.of(),
           diagnostics.all(),
           new Report.Stats(infos.size(), 0, 0),
+          OpenedElements.EMPTY,
           System.nanoTime() - start);
     }
     Map<String, String> classByPath = new TreeMap<>();
@@ -140,6 +142,7 @@ public final class GlassBoxTransformer {
         plan.widenings(),
         diagnostics.all(),
         new Report.Stats(infos.size(), rewritten, copied),
+        OpenedElements.of(plan.opened()),
         System.nanoTime() - start);
   }
 
