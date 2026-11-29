@@ -62,7 +62,7 @@ dependencies {
 }
 
 fun Test.configureCommon(jdk: Int) {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags("performance") }
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(jdk) }
     systemProperty("glassbox.test.jdk", jdk)
     testLogging {
@@ -92,9 +92,9 @@ val eaTest = if (eaJdkHome.isPresent) {
         group = LifecycleBasePlugin.VERIFICATION_GROUP
         testClassesDirs = testSourceSet.get().output.classesDirs
         classpath = testSourceSet.get().runtimeClasspath
-        useJUnitPlatform()
         val windows = System.getProperty("os.name").lowercase().contains("windows")
         executable = eaJdkHome.get() + "/bin/java" + if (windows) ".exe" else ""
+        useJUnitPlatform { excludeTags("performance") }
         systemProperty("glassbox.test.jdk", "ea")
         testLogging {
             events("failed", "skipped")
@@ -131,5 +131,21 @@ spotless {
         target("*.gradle.kts")
         trimTrailingWhitespace()
         endWithNewline()
+    }
+}
+
+// Wall-clock benchmarks need an idle machine: run them alone, `./gradlew performanceTest`.
+tasks.register<Test>("performanceTest") {
+    description = "Runs the performance tests; start it on its own, never together with other builds."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    testClassesDirs = testSourceSet.get().output.classesDirs
+    classpath = testSourceSet.get().runtimeClasspath
+    useJUnitPlatform { includeTags("performance") }
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(testJdks.first()) }
+    outputs.upToDateWhen { false }
+    testLogging {
+        events("failed", "skipped")
+        showStandardStreams = true
+        exceptionFormat = TestExceptionFormat.FULL
     }
 }

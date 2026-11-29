@@ -25,6 +25,7 @@ import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.jvm.tasks.Jar;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
+import org.gradle.testing.jacoco.tasks.JacocoReportBase;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.Policy;
@@ -41,6 +42,10 @@ import com.macstab.glassbox.rules.Policy;
  *   <li>{@code verifyGlassBoxNoLeak}: proves that no opened class reached a produced archive; part
  *       of {@code check} and run before every {@code publish*} task.
  * </ul>
+ *
+ * <p>With the {@code jacoco} plugin, {@code jacoco<Suite>Report} and {@code
+ * jacoco<Suite>CoverageVerification} of the configured suites read the opened classes, because the
+ * coverage data was recorded against them.
  *
  * <p>Only the compile and test tasks of the configured suites are rewired: they see the opened
  * classes instead of the main class directories and the main jar. The main resources stay on the
@@ -127,6 +132,9 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/main.json")));
                 });
     Provider<Directory> opened = classes.flatMap(GlassBoxClassesTask::getOutputDirectory);
+    project
+        .getPluginManager()
+        .withPlugin("jacoco", plugin -> configureJacoco(project, extension, opened));
 
     TaskProvider<Jar> jar = project.getTasks().named(JavaPlugin.JAR_TASK_NAME, Jar.class);
     Provider<RegularFile> mainJar = jar.flatMap(Jar::getArchiveFile);
@@ -188,6 +196,31 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
             task.setClasspath(rewire(project, suite::getRuntimeClasspath, opened, mainOutputs));
           }
         });
+  }
+
+  /**
+   * Points the JaCoCo report and verification tasks of the configured suites at the opened classes.
+   * JaCoCo identifies classes by a checksum of their bytes, and the tests ran against the opened
+   * bytes; with the original classes the report would show no coverage at all.
+   */
+  private static void configureJacoco(
+      Project project, GlassBoxExtension extension, Provider<Directory> opened) {
+    project
+        .getTasks()
+        .withType(JacocoReportBase.class)
+        .configureEach(task -> {
+          for (String suite : extension.getSuites().get()) {
+            String name = capitalize(suite);
+            if (task.getName().equals("jacoco" + name + "Report")
+                || task.getName().equals("jacoco" + name + "CoverageVerification")) {
+              task.getClassDirectories().setFrom(opened);
+            }
+          }
+        });
+  }
+
+  private static String capitalize(String value) {
+    return value.isEmpty() ? value : Character.toUpperCase(value.charAt(0)) + value.substring(1);
   }
 
   /**

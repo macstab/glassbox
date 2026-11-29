@@ -5,12 +5,16 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.stream.Stream;
+
+import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.core.internal.ClassFiles;
 import com.macstab.glassbox.core.internal.ClassIndex;
@@ -84,20 +88,23 @@ public final class GlassBoxTransformer {
     Map<String, byte[]> classBytes = new TreeMap<>();
     Map<String, ClassInfo> infos = new TreeMap<>();
     Map<String, String> pathByClass = new TreeMap<>();
-    for (Map.Entry<String, Path> file : files.entrySet()) {
-      if (!isAnalyzedClass(file.getKey())) {
+    // Reading and scanning are independent per file and run in parallel; the results are merged in
+    // path order, so diagnostics and output stay deterministic.
+    List<Scanned> scanned =
+        files.entrySet().parallelStream()
+            .filter(file -> isAnalyzedClass(file.getKey()))
+            .map(file -> Scanned.of(file.getKey(), read(file.getValue())))
+            .sorted(Comparator.comparing(Scanned::path))
+            .toList();
+    for (Scanned file : scanned) {
+      if (file.unsupported() != null) {
+        diagnostics.report(RuleId.GB0303, file.path(), file.unsupported());
         continue;
       }
-      byte[] bytes = read(file.getValue());
-      Optional<String> unsupported = checkVersion(bytes, file.getKey());
-      if (unsupported.isPresent()) {
-        diagnostics.report(RuleId.GB0303, file.getKey(), unsupported.get());
-        continue;
-      }
-      ClassInfo info = ClassScanner.scan(bytes, true);
-      classBytes.put(file.getKey(), bytes);
+      ClassInfo info = Objects.requireNonNull(file.info());
+      classBytes.put(file.path(), file.bytes());
       infos.put(info.name(), info);
-      pathByClass.put(info.name(), file.getKey());
+      pathByClass.put(info.name(), file.path());
     }
     ClassIndex index = new ClassIndex(infos, options.classpath());
     Plan plan = new Planner(index, diagnostics).plan();
@@ -114,25 +121,38 @@ public final class GlassBoxTransformer {
     }
     Map<String, String> classByPath = new TreeMap<>();
     pathByClass.forEach((name, path) -> classByPath.put(path, name));
-    int rewritten = 0;
-    int copied = 0;
+    List<Map.Entry<String, Path>> rewrite = new ArrayList<>();
+    List<Map.Entry<String, Path>> copy = new ArrayList<>();
     for (Map.Entry<String, Path> file : files.entrySet()) {
-      Path target = output.resolve(file.getKey());
       String className = classByPath.get(file.getKey());
       ClassInfo info = className == null ? null : infos.get(className);
-      if (info != null && plan.touches(info)) {
-        write(target, ClassRewriter.rewrite(classBytes.get(file.getKey()), plan));
-        rewritten++;
-      } else {
-        copy(file.getValue(), target);
-        copied++;
-      }
+      (info != null && plan.touches(info) ? rewrite : copy).add(file);
     }
+    rewrite.parallelStream()
+        .forEach(file ->
+            write(
+                output.resolve(file.getKey()),
+                ClassRewriter.rewrite(classBytes.get(file.getKey()), plan)));
+    copy.parallelStream().forEach(file -> copy(file.getValue(), output.resolve(file.getKey())));
+    int rewritten = rewrite.size();
+    int copied = copy.size();
     return new Report(
         plan.widenings(),
         diagnostics.all(),
         new Report.Stats(infos.size(), rewritten, copied),
         System.nanoTime() - start);
+  }
+
+  /** One read class file: either scanned or with an unsupported version. */
+  private record Scanned(
+      String path, byte[] bytes, @Nullable ClassInfo info, @Nullable String unsupported) {
+    static Scanned of(String path, byte[] bytes) {
+      Optional<String> unsupported = checkVersion(bytes, path);
+      if (unsupported.isPresent()) {
+        return new Scanned(path, bytes, null, unsupported.get());
+      }
+      return new Scanned(path, bytes, ClassScanner.scan(bytes, true), null);
+    }
   }
 
   private static Optional<String> checkVersion(byte[] bytes, String path) {

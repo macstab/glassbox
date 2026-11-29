@@ -40,6 +40,10 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
 
   @Override
   public void afterProjectsRead(MavenSession session) {
+    if (Boolean.parseBoolean(session.getUserProperties().getProperty("glassbox.skip"))
+        || Boolean.parseBoolean(session.getSystemProperties().getProperty("glassbox.skip"))) {
+      return;
+    }
     boolean used = false;
     for (MavenProject project : session.getProjects()) {
       Plugin plugin = project.getPlugin(PLUGIN_KEY);
