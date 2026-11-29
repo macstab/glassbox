@@ -193,8 +193,8 @@ up-to-date checked.
 
 | Release | Content |
 |---|---|
-| 0.1 | `@GlassBox`, javac plugin, Gradle and Maven plugins, leak verification, dispatch and framework analysis, JaCoCo, `@GlassBoxFor` for third-party classes, Spring proxy unwrapping, IntelliJ plugin |
-| 0.2 | expiry (`until`), risk levels, budgets with ratchet, PR diff report, SARIF, presets |
+| 0.1 | `@GlassBox` with expiry (`until`) and `accept`, `@GlassBoxAudit`, javac plugin, Gradle and Maven plugins, leak verification, dispatch and framework analysis, JaCoCo |
+| 0.2 | `@GlassBoxFor` for third-party classes, Spring proxy unwrapping, IntelliJ plugin, risk level and audit enforcement, budgets with ratchet, PR diff report, SARIF, presets |
 | 0.3 | OpenRewrite migration from reflection, candidate report, company annotations, Eclipse and VS Code |
 
 ## License
