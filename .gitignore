@@ -1,0 +1,29 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+.kotlin/
+
+# Maven (examples, invoker tests)
+target/
+
+# IDEs
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+.classpath
+.project
+.settings/
+.vscode/
+bin/
+nbproject/private/
+
+# Node (VS Code extension)
+node_modules/
+*.vsix
+
+# OS
+.DS_Store
+Thumbs.db
