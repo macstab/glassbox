@@ -28,6 +28,8 @@ All notable changes are documented here. The project follows [Semantic Versionin
   configuration cache, build cache relocation, up-to-date checks; JaCoCo integration.
 - Maven plugin for Maven 3.9 and Maven 4: `policy`, `transform`, `verify`; build extension switching the output
   directory and the opened dependency copies per mojo execution; javac plugin injection; JaCoCo integration.
+- IntelliJ IDEA plugin (2025.2+): removes access errors in test sources where `@GlassBox` or `@GlassBoxFor` and
+  the project rules allow the access, using the same rule engine as the build.
 - Leak verification of every produced archive, including Spring Boot jars and repackaged copies.
 - Examples for Gradle (basic, multi-module, JPMS) and Maven (basic, JPMS) with golden release tests.
 - Tests on JDK 17, 21, 25, 27 and early access; Gradle 8.13, 8.14, 9.x; Maven 3.9.16 and 4.0.0-rc-7.

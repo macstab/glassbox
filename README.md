@@ -196,9 +196,8 @@ name. Reference: [docs/configuration.md](docs/configuration.md).
   (Gradle) and goals (Maven) at them. Line coverage is proven identical to a build without GlassBox.
 - **JPMS:** `module-info` is copied unchanged. Whitebox tests work on the class path (Gradle's default) and
   patched into the module (Maven Surefire's default). Blackbox test modules see exported packages only.
-- **IDEs:** IntelliJ IDEA, Eclipse and VS Code check access on the source and show errors for opened members until
-  the GlassBox IDE plugins are available. Delegate build and test runs to Gradle or Maven; see
-  [docs/ide.md](docs/ide.md).
+- **IDEs:** the GlassBox plugin for IntelliJ IDEA removes the access errors in test code exactly where the build
+  allows the access. Delegate build and test runs to Gradle or Maven; see [docs/ide.md](docs/ide.md).
 
 ## Limitations
 

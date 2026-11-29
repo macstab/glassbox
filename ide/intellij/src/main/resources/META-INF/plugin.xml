@@ -1,0 +1,17 @@
+<idea-plugin>
+  <id>com.macstab.glassbox</id>
+  <name>GlassBox</name>
+  <vendor url="https://github.com/macstab/glassbox">Macstab GmbH</vendor>
+  <description><![CDATA[
+    Shows test code that uses members opened with <code>@GlassBox</code> or <code>@GlassBoxFor</code>
+    without access errors, exactly where the GlassBox build allows it. Everything else, and all main code,
+    keeps the normal Java access checks.
+  ]]></description>
+
+  <depends>com.intellij.modules.platform</depends>
+  <depends>com.intellij.java</depends>
+
+  <extensions defaultExtensionNs="com.intellij.lang.java">
+    <javaErrorFilter implementation="com.macstab.glassbox.intellij.GlassBoxErrorFilter"/>
+  </extensions>
+</idea-plugin>

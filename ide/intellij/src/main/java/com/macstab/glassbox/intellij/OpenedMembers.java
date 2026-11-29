@@ -1,0 +1,472 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.intellij;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+import org.jetbrains.annotations.Nullable;
+
+import com.intellij.openapi.module.Module;
+import com.intellij.openapi.module.ModuleUtilCore;
+import com.intellij.openapi.roots.ModuleRootManager;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.JavaPsiFacade;
+import com.intellij.psi.PsiAnnotation;
+import com.intellij.psi.PsiAnnotationMemberValue;
+import com.intellij.psi.PsiArrayInitializerMemberValue;
+import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiClassObjectAccessExpression;
+import com.intellij.psi.PsiClassType;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiEnumConstant;
+import com.intellij.psi.PsiExpression;
+import com.intellij.psi.PsiField;
+import com.intellij.psi.PsiMember;
+import com.intellij.psi.PsiMethod;
+import com.intellij.psi.PsiMethodCallExpression;
+import com.intellij.psi.PsiMethodReferenceExpression;
+import com.intellij.psi.PsiModifier;
+import com.intellij.psi.PsiModifierListOwner;
+import com.intellij.psi.PsiNewExpression;
+import com.intellij.psi.PsiReferenceExpression;
+import com.intellij.psi.PsiReferenceList;
+import com.intellij.psi.PsiType;
+import com.intellij.psi.PsiVariable;
+import com.intellij.psi.util.ClassUtil;
+import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.psi.util.PsiUtil;
+import com.intellij.psi.util.TypeConversionUtil;
+import com.macstab.glassbox.rules.AccessDecider;
+import com.macstab.glassbox.rules.AccessKind;
+import com.macstab.glassbox.rules.Diagnostics;
+import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.ElementKind;
+import com.macstab.glassbox.rules.GlassBoxForSpec;
+import com.macstab.glassbox.rules.GlassBoxSpec;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyJson;
+import com.macstab.glassbox.rules.Visibility;
+
+/**
+ * Decides, on the PSI, whether the GlassBox build lets test code access an element. Mirrors the
+ * javac plugin: the same rule engine, the same notion of declaring, nested and subclassing test
+ * classes.
+ */
+final class OpenedMembers {
+
+  private static final String GLASSBOX = "com.macstab.glassbox.GlassBox";
+  private static final String GLASSBOX_FOR = "com.macstab.glassbox.api.GlassBoxFor";
+  private static final String GLASSBOX_FOR_LIST = "com.macstab.glassbox.api.GlassBoxFor.List";
+
+  private OpenedMembers() {}
+
+  /**
+   * Tells whether an access from test code compiles with GlassBox.
+   *
+   * @param place the reference that javac would reject
+   * @param target the referenced member or class
+   * @return {@code true} if the GlassBox build allows the access
+   */
+  static boolean allows(PsiElement place, PsiMember target) {
+    PsiClass accessing = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
+    PsiClass topLevel = PsiUtil.getTopLevelClass(place);
+    if (accessing == null || topLevel == null || topLevel.getQualifiedName() == null) {
+      return false;
+    }
+    Policy policy = policy(place);
+    String testClass = ClassUtil.getJVMClassName(topLevel);
+    ElementInfo element = describe(target);
+    if (element == null || testClass == null) {
+      return false;
+    }
+    Set<AccessKind> kinds = accessKinds(place, target);
+    Map<String, Object> glassBox = glassBoxDeclaration(target);
+    if (glassBox != null) {
+      Diagnostics diagnostics = new Diagnostics(policy);
+      GlassBoxSpec spec = GlassBoxSpec.parse(glassBox, element, diagnostics);
+      if (!reachable(target, spec.visibility(), accessing)) {
+        return false;
+      }
+      for (AccessKind kind : kinds) {
+        if (!AccessDecider.check(testClass, element, spec, kind, diagnostics)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (!grantedByGlassBoxFor(target, accessing, kinds, policy)) {
+      return false;
+    }
+    return AccessDecider.checkTestClass(testClass, element, new Diagnostics(policy));
+  }
+
+  // ---------------------------------------------------------------- @GlassBox
+
+  /** The {@code @GlassBox} that opens the element: its own, or a selection on its class. */
+  private static @Nullable Map<String, Object> glassBoxDeclaration(PsiMember target) {
+    Map<String, Object> own = values(annotation(target, GLASSBOX));
+    if (own != null) {
+      return own;
+    }
+    PsiClass owner = target.getContainingClass();
+    Map<String, Object> onType = owner == null ? null : values(annotation(owner, GLASSBOX));
+    if (onType == null) {
+      return null;
+    }
+    String selector =
+        target instanceof PsiField
+            ? "fields"
+            : target instanceof PsiMethod method
+                ? (method.isConstructor() ? "constructors" : "methods")
+                : "types";
+    return Boolean.TRUE.equals(onType.get("all")) || Boolean.TRUE.equals(onType.get(selector))
+        ? onType
+        : null;
+  }
+
+  // ------------------------------------------------------------- @GlassBoxFor
+
+  /**
+   * The accessing class, its enclosing classes and all their superclasses: a declaration in any of
+   * them grants the access, as in the javac plugin.
+   */
+  private static boolean grantedByGlassBoxFor(
+      PsiMember target, PsiClass accessing, Set<AccessKind> kinds, Policy policy) {
+    for (PsiClass current = accessing; current != null; current = enclosing(current)) {
+      for (PsiClass declaring : withSuperclasses(current)) {
+        for (Declaration declaration : declarations(declaring)) {
+          GlassBoxForSpec spec =
+              GlassBoxForSpec.parse(declaration.values(), "", new Diagnostics(policy));
+          if (covers(declaration.type(), spec, target)
+              && reachable(target, spec.visibility(), accessing)
+              && kinds.stream().allMatch(kind -> allows(spec, kind))) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  private record Declaration(PsiClass type, Map<String, Object> values) {}
+
+  /** The {@code @GlassBoxFor} declarations of a class, without those of its nested classes. */
+  private static List<Declaration> declarations(PsiClass declaring) {
+    List<Declaration> result = new ArrayList<>();
+    for (PsiAnnotation annotation : glassBoxFor(declaring)) {
+      Map<String, Object> values = values(annotation);
+      PsiClass type = values == null ? null : typeOf(values, declaring);
+      if (type != null) {
+        result.add(new Declaration(type, values));
+      }
+    }
+    for (PsiVariable variable : PsiTreeUtil.findChildrenOfType(declaring, PsiVariable.class)) {
+      if (PsiTreeUtil.getParentOfType(variable, PsiClass.class, true) != declaring) {
+        continue;
+      }
+      for (PsiAnnotation annotation : glassBoxFor(variable)) {
+        Map<String, Object> values = values(annotation);
+        PsiType type = variable.getType();
+        if (values != null && type instanceof PsiClassType classType) {
+          PsiClass resolved = classType.resolve();
+          if (resolved != null) {
+            result.add(new Declaration(resolved, values));
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  private static List<PsiAnnotation> glassBoxFor(PsiModifierListOwner owner) {
+    List<PsiAnnotation> result = new ArrayList<>();
+    if (owner.getModifierList() == null) {
+      return result;
+    }
+    for (PsiAnnotation annotation : owner.getModifierList().getAnnotations()) {
+      String name = annotation.getQualifiedName();
+      if (GLASSBOX_FOR.equals(name)) {
+        result.add(annotation);
+      } else if (GLASSBOX_FOR_LIST.equals(name)
+          && annotation.findDeclaredAttributeValue("value")
+              instanceof PsiArrayInitializerMemberValue array) {
+        for (PsiAnnotationMemberValue item : array.getInitializers()) {
+          if (item instanceof PsiAnnotation nested) {
+            result.add(nested);
+          }
+        }
+      } else if (GLASSBOX_FOR_LIST.equals(name)
+          && annotation.findDeclaredAttributeValue("value") instanceof PsiAnnotation single) {
+        result.add(single);
+      }
+    }
+    return result;
+  }
+
+  private static @Nullable PsiClass typeOf(Map<String, Object> values, PsiElement context) {
+    if (values.get("typeName") instanceof String binary && !binary.isBlank()) {
+      return ClassUtil.findPsiClass(context.getManager(), binary.replace('$', '.'));
+    }
+    return values.get("type") instanceof PsiClass type ? type : null;
+  }
+
+  /** Mirrors the selection of {@code ForPlanner} in the core. */
+  private static boolean covers(PsiClass declared, GlassBoxForSpec spec, PsiMember target) {
+    if (target instanceof PsiClass type
+        && (type.equals(declared) || PsiTreeUtil.isAncestor(type, declared, true))) {
+      return true;
+    }
+    if (spec.inherited() && target instanceof PsiClass type && declared.isInheritor(type, true)) {
+      return true;
+    }
+    PsiClass owner = target.getContainingClass();
+    if (owner == null) {
+      return false;
+    }
+    boolean declaredHere = owner.equals(declared);
+    boolean inherited =
+        spec.inherited() && !(target instanceof PsiMethod m && m.isConstructor())
+            && !(target instanceof PsiClass)
+            && declared.isInheritor(owner, true);
+    if (!declaredHere && !inherited) {
+      return false;
+    }
+    boolean all = spec.selectsAll();
+    if (target instanceof PsiField field) {
+      return all || matches(spec.fields(), field.getName());
+    }
+    if (target instanceof PsiMethod method && method.isConstructor()) {
+      String parameters =
+          Arrays.stream(method.getParameterList().getParameters())
+              .map(parameter -> erasure(parameter.getType()))
+              .collect(Collectors.joining(", ", "(", ")"));
+      return declaredHere && (all || matches(spec.constructors(), parameters));
+    }
+    if (target instanceof PsiMethod method) {
+      return all || matches(spec.methods(), method.getName());
+    }
+    if (target instanceof PsiClass nested) {
+      return declaredHere && (all || matches(spec.types(), nested.getName()));
+    }
+    return false;
+  }
+
+  private static String erasure(PsiType type) {
+    return TypeConversionUtil.erasure(type).getCanonicalText();
+  }
+
+  private static boolean matches(List<Pattern> patterns, @Nullable String name) {
+    return name != null && patterns.stream().anyMatch(p -> p.matcher(name).matches());
+  }
+
+  private static boolean allows(GlassBoxForSpec spec, AccessKind kind) {
+    return !spec.deny().contains(kind) && (spec.allow().isEmpty() || spec.allow().contains(kind));
+  }
+
+  // ------------------------------------------------------------------ shared
+
+  /** Tells whether the access compiles once the element has the given visibility. */
+  private static boolean reachable(PsiMember target, Visibility visibility, PsiClass accessing) {
+    PsiClass owner = target instanceof PsiClass type ? type.getContainingClass() : target.getContainingClass();
+    String targetPackage = packageOf(target);
+    boolean samePackage = targetPackage.equals(packageOf(accessing));
+    return switch (visibility) {
+      case PUBLIC -> true;
+      case PACKAGE -> samePackage;
+      case PROTECTED -> samePackage || isSubclassOf(accessing, owner);
+      case PRIVATE -> false;
+    };
+  }
+
+  /** The class around a class: the enclosing class of member, local and anonymous classes. */
+  private static @Nullable PsiClass enclosing(PsiClass type) {
+    return PsiTreeUtil.getParentOfType(type, PsiClass.class, true);
+  }
+
+  private static boolean isSubclassOf(PsiClass accessing, @Nullable PsiClass owner) {
+    if (owner == null) {
+      return false;
+    }
+    for (PsiClass current = accessing; current != null; current = enclosing(current)) {
+      if (current.isInheritor(owner, true)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static String packageOf(PsiElement element) {
+    PsiClass top = PsiUtil.getTopLevelClass(element);
+    String name = top == null ? null : top.getQualifiedName();
+    return name == null || name.lastIndexOf('.') < 0 ? "" : name.substring(0, name.lastIndexOf('.'));
+  }
+
+  private static List<PsiClass> withSuperclasses(PsiClass type) {
+    List<PsiClass> result = new ArrayList<>();
+    Set<PsiClass> seen = new LinkedHashSet<>();
+    for (PsiClass current = type; current != null && seen.add(current); current = current.getSuperClass()) {
+      result.add(current);
+    }
+    return result;
+  }
+
+  private static Set<AccessKind> accessKinds(PsiElement place, PsiMember target) {
+    Set<AccessKind> kinds = EnumSet.noneOf(AccessKind.class);
+    PsiElement parent = place.getParent();
+    if (target instanceof PsiField) {
+      PsiReferenceExpression reference =
+          place instanceof PsiReferenceExpression ref
+              ? ref
+              : PsiTreeUtil.getParentOfType(place, PsiReferenceExpression.class, false);
+      if (reference != null && PsiUtil.isAccessedForWriting(reference)) {
+        kinds.add(AccessKind.WRITE);
+      }
+      if (reference == null || PsiUtil.isAccessedForReading(reference)) {
+        kinds.add(AccessKind.READ);
+      }
+    } else if (target instanceof PsiMethod method) {
+      if (method.isConstructor()) {
+        kinds.add(AccessKind.NEW);
+      } else if (place instanceof PsiMethodReferenceExpression
+          || parent instanceof PsiMethodReferenceExpression) {
+        kinds.add(AccessKind.REFERENCE);
+      } else {
+        kinds.add(AccessKind.CALL);
+      }
+    } else if (PsiTreeUtil.getParentOfType(place, PsiNewExpression.class, false) != null
+        && !(parent instanceof PsiMethodCallExpression)) {
+      kinds.add(AccessKind.NEW);
+    } else if (PsiTreeUtil.getParentOfType(place, PsiReferenceList.class, false) != null) {
+      kinds.add(AccessKind.EXTEND);
+    } else {
+      kinds.add(AccessKind.REFERENCE);
+    }
+    return kinds;
+  }
+
+  private static @Nullable ElementInfo describe(PsiMember target) {
+    PsiClass owner = target instanceof PsiClass type ? type : target.getContainingClass();
+    String ownerName = owner == null ? null : ClassUtil.getJVMClassName(owner);
+    if (ownerName == null) {
+      return null;
+    }
+    ElementKind kind;
+    String name;
+    if (target instanceof PsiField field) {
+      kind = ElementKind.FIELD;
+      name = field.getName();
+    } else if (target instanceof PsiMethod method) {
+      kind = method.isConstructor() ? ElementKind.CONSTRUCTOR : ElementKind.METHOD;
+      name = method.isConstructor() ? "<init>" : method.getName();
+    } else {
+      PsiClass type = (PsiClass) target;
+      kind = type.isEnum() ? ElementKind.ENUM : type.isRecord() ? ElementKind.RECORD : ElementKind.CLASS;
+      name = type.getName() == null ? "" : type.getName();
+    }
+    Set<ElementInfo.Flag> flags = EnumSet.noneOf(ElementInfo.Flag.class);
+    if (target.hasModifierProperty(PsiModifier.STATIC)) {
+      flags.add(ElementInfo.Flag.STATIC);
+    }
+    if (target.hasModifierProperty(PsiModifier.FINAL)) {
+      flags.add(ElementInfo.Flag.FINAL);
+    }
+    return new ElementInfo(kind, ownerName, name, "", visibility(target), ElementKind.CLASS, flags);
+  }
+
+  private static Visibility visibility(PsiMember member) {
+    if (member.hasModifierProperty(PsiModifier.PUBLIC)) {
+      return Visibility.PUBLIC;
+    }
+    if (member.hasModifierProperty(PsiModifier.PROTECTED)) {
+      return Visibility.PROTECTED;
+    }
+    return member.hasModifierProperty(PsiModifier.PRIVATE) ? Visibility.PRIVATE : Visibility.PACKAGE;
+  }
+
+  private static @Nullable PsiAnnotation annotation(PsiModifierListOwner owner, String name) {
+    return owner.getModifierList() == null ? null : owner.getModifierList().findAnnotation(name);
+  }
+
+  /**
+   * Reads annotation values as the rule engine expects them: strings, booleans, lists of strings;
+   * enum constants by name, {@code X.class} as the class. {@code null} if a value is not constant.
+   */
+  private static @Nullable Map<String, Object> values(@Nullable PsiAnnotation annotation) {
+    if (annotation == null) {
+      return null;
+    }
+    Map<String, Object> values = new LinkedHashMap<>();
+    for (var attribute : annotation.getParameterList().getAttributes()) {
+      String name = attribute.getAttributeName();
+      PsiAnnotationMemberValue value = attribute.getValue();
+      Object converted = value == null ? null : value(value);
+      if (converted == null) {
+        return null;
+      }
+      values.put(name, converted);
+    }
+    return values;
+  }
+
+  private static @Nullable Object value(PsiAnnotationMemberValue value) {
+    if (value instanceof PsiArrayInitializerMemberValue array) {
+      List<String> items = new ArrayList<>();
+      for (PsiAnnotationMemberValue item : array.getInitializers()) {
+        Object converted = value(item);
+        if (!(converted instanceof String text)) {
+          return null;
+        }
+        items.add(text);
+      }
+      return items;
+    }
+    if (value instanceof PsiClassObjectAccessExpression classLiteral) {
+      return classLiteral.getOperand().getType() instanceof PsiClassType type ? type.resolve() : null;
+    }
+    if (value instanceof PsiReferenceExpression reference
+        && reference.resolve() instanceof PsiEnumConstant constant) {
+      return constant.getName();
+    }
+    if (value instanceof PsiExpression expression) {
+      Object constant =
+          JavaPsiFacade.getInstance(value.getProject())
+              .getConstantEvaluationHelper()
+              .computeConstantExpression(expression);
+      return constant instanceof String || constant instanceof Boolean ? constant : null;
+    }
+    return null;
+  }
+
+  /** The policy the build wrote, or the defaults before the first build. */
+  private static Policy policy(PsiElement place) {
+    Module module = ModuleUtilCore.findModuleForPsiElement(place);
+    if (module == null) {
+      return Policy.defaults();
+    }
+    for (VirtualFile root : ModuleRootManager.getInstance(module).getContentRoots()) {
+      for (String candidate : List.of("build/glassbox/policy.json", "target/glassbox/policy.json")) {
+        Path file = Path.of(root.getPath(), candidate);
+        if (Files.isRegularFile(file)) {
+          try {
+            return PolicyJson.read(Files.readString(file, StandardCharsets.UTF_8));
+          } catch (IOException | IllegalArgumentException e) {
+            return Policy.defaults();
+          }
+        }
+      }
+    }
+    return Policy.defaults();
+  }
+}
