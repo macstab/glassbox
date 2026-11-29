@@ -1,0 +1,182 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.core.internal;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+
+import com.macstab.glassbox.core.Widening;
+import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.GlassBoxSpec;
+import com.macstab.glassbox.rules.Visibility;
+
+/** The access changes decided by pass 1, applied by pass 2. */
+public final class Plan {
+
+  /**
+   * Identifies a member.
+   *
+   * @param owner internal name of the declaring class
+   * @param name member name
+   * @param descriptor member descriptor
+   */
+  public record MemberKey(String owner, String name, String descriptor)
+      implements Comparable<MemberKey> {
+    @Override
+    public int compareTo(MemberKey other) {
+      int result = owner.compareTo(other.owner);
+      if (result == 0) {
+        result = name.compareTo(other.name);
+      }
+      return result == 0 ? descriptor.compareTo(other.descriptor) : result;
+    }
+  }
+
+  /**
+   * One planned change with the declaration that caused it.
+   *
+   * @param element the element before the change
+   * @param target the new visibility
+   * @param spec the declaration that requested the change
+   * @param origin a description of where the request comes from
+   */
+  public record Change(ElementInfo element, Visibility target, GlassBoxSpec spec, String origin) {}
+
+  private final Map<String, Change> types = new TreeMap<>();
+  private final Map<MemberKey, Change> fields = new TreeMap<>();
+  private final Map<MemberKey, Change> methods = new TreeMap<>();
+
+  /** Creates an empty plan. */
+  public Plan() {}
+
+  /**
+   * Records a type change.
+   *
+   * @param internalName the internal class name
+   * @param change the change
+   */
+  public void type(String internalName, Change change) {
+    types.put(internalName, change);
+  }
+
+  /**
+   * Records a field change.
+   *
+   * @param key the field
+   * @param change the change
+   */
+  public void field(MemberKey key, Change change) {
+    fields.put(key, change);
+  }
+
+  /**
+   * Records a method or constructor change.
+   *
+   * @param key the method
+   * @param change the change
+   */
+  public void method(MemberKey key, Change change) {
+    methods.put(key, change);
+  }
+
+  /**
+   * Returns the planned type change.
+   *
+   * @param internalName the internal class name
+   * @return the change, or empty
+   */
+  public Optional<Change> type(String internalName) {
+    return Optional.ofNullable(types.get(internalName));
+  }
+
+  /**
+   * Returns the planned field change.
+   *
+   * @param key the field
+   * @return the change, or empty
+   */
+  public Optional<Change> field(MemberKey key) {
+    return Optional.ofNullable(fields.get(key));
+  }
+
+  /**
+   * Returns the planned method change.
+   *
+   * @param key the method
+   * @return the change, or empty
+   */
+  public Optional<Change> method(MemberKey key) {
+    return Optional.ofNullable(methods.get(key));
+  }
+
+  /**
+   * Returns all method changes in a stable order.
+   *
+   * @return the method changes
+   */
+  public Map<MemberKey, Change> methods() {
+    return methods;
+  }
+
+  /**
+   * Tells whether any change touches the class file of a class.
+   *
+   * @param info the class
+   * @return {@code true} if the class must be rewritten
+   */
+  public boolean touches(ClassInfo info) {
+    if (types.containsKey(info.name())) {
+      return true;
+    }
+    for (ClassInfo.InnerClassEntry entry : info.innerClasses()) {
+      if (types.containsKey(entry.name())) {
+        return true;
+      }
+    }
+    for (ClassInfo.FieldInfo field : info.fields()) {
+      if (fields.containsKey(new MemberKey(info.name(), field.name(), field.descriptor()))) {
+        return true;
+      }
+    }
+    for (ClassInfo.MethodInfo method : info.methods()) {
+      if (methods.containsKey(new MemberKey(info.name(), method.name(), method.descriptor()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Tells whether nothing is planned.
+   *
+   * @return {@code true} without changes
+   */
+  public boolean isEmpty() {
+    return types.isEmpty() && fields.isEmpty() && methods.isEmpty();
+  }
+
+  /**
+   * Returns all changes as report entries, ordered by element.
+   *
+   * @return the widenings
+   */
+  public List<Widening> widenings() {
+    List<Widening> result = new ArrayList<>();
+    for (Map<?, Change> map : List.<Map<?, Change>>of(types, fields, methods)) {
+      for (Change change : map.values()) {
+        result.add(
+            new Widening(
+                change.element().displayName(),
+                change.element().kind(),
+                change.element().visibility(),
+                change.target(),
+                change.origin(),
+                change.spec().reason()));
+      }
+    }
+    result.sort(Widening.ORDER);
+    return result;
+  }
+}

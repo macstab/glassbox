@@ -1,0 +1,110 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.rules;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * A project version compared with semantic-versioning rules.
+ *
+ * <p>Accepted form: numeric segments separated by dots, an optional pre-release after {@code -} and
+ * optional build metadata after {@code +}, for example {@code 2.0}, {@code 2.0.0-SNAPSHOT} or
+ * {@code 1.4.2-rc.1+build.7}. Missing segments count as zero, a pre-release is lower than the
+ * release, build metadata is ignored.
+ */
+public final class Version implements Comparable<Version> {
+
+  private static final Pattern FORMAT =
+      Pattern.compile("(\\d+(?:\\.\\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?");
+
+  private final String text;
+  private final List<Long> numbers;
+  private final List<String> preRelease;
+
+  private Version(String text, List<Long> numbers, List<String> preRelease) {
+    this.text = text;
+    this.numbers = numbers;
+    this.preRelease = preRelease;
+  }
+
+  /**
+   * Parses a version.
+   *
+   * @param text the version text
+   * @return the version, or empty if the text is not a valid version
+   */
+  public static Optional<Version> parse(String text) {
+    Matcher matcher = FORMAT.matcher(text.trim());
+    if (!matcher.matches()) {
+      return Optional.empty();
+    }
+    List<Long> numbers = new ArrayList<>();
+    for (String segment : matcher.group(1).split("\\.")) {
+      try {
+        numbers.add(Long.parseLong(segment));
+      } catch (NumberFormatException e) {
+        return Optional.empty();
+      }
+    }
+    String pre = matcher.group(2);
+    List<String> preRelease = pre == null ? List.of() : List.of(pre.split("\\."));
+    return Optional.of(new Version(text.trim(), List.copyOf(numbers), preRelease));
+  }
+
+  @Override
+  public int compareTo(Version other) {
+    int length = Math.max(numbers.size(), other.numbers.size());
+    for (int i = 0; i < length; i++) {
+      long a = i < numbers.size() ? numbers.get(i) : 0;
+      long b = i < other.numbers.size() ? other.numbers.get(i) : 0;
+      if (a != b) {
+        return Long.compare(a, b);
+      }
+    }
+    if (preRelease.isEmpty() || other.preRelease.isEmpty()) {
+      return Boolean.compare(preRelease.isEmpty(), other.preRelease.isEmpty());
+    }
+    int common = Math.min(preRelease.size(), other.preRelease.size());
+    for (int i = 0; i < common; i++) {
+      int result = comparePreRelease(preRelease.get(i), other.preRelease.get(i));
+      if (result != 0) {
+        return result;
+      }
+    }
+    return Integer.compare(preRelease.size(), other.preRelease.size());
+  }
+
+  private static int comparePreRelease(String a, String b) {
+    boolean aNumeric = a.chars().allMatch(Character::isDigit);
+    boolean bNumeric = b.chars().allMatch(Character::isDigit);
+    if (aNumeric && bNumeric) {
+      return new java.math.BigInteger(a).compareTo(new java.math.BigInteger(b));
+    }
+    if (aNumeric != bNumeric) {
+      return aNumeric ? -1 : 1;
+    }
+    return a.compareTo(b);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof Version that && compareTo(that) == 0;
+  }
+
+  @Override
+  public int hashCode() {
+    List<Long> trimmed = new ArrayList<>(numbers);
+    while (!trimmed.isEmpty() && trimmed.get(trimmed.size() - 1) == 0) {
+      trimmed.remove(trimmed.size() - 1);
+    }
+    return 31 * trimmed.hashCode() + preRelease.hashCode();
+  }
+
+  @Override
+  public String toString() {
+    return text;
+  }
+}

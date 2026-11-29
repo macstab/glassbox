@@ -150,7 +150,7 @@ public @interface GlassBoxFor {
     Risk         risk()         default Risk.UNRATED;
     String       ticket()       default "";
     String       until()        default "";
-    Rule[]       accept()       default {};
+    Conflict[]   accept()       default {};
 }
 ```
 
@@ -182,6 +182,10 @@ public @interface GlassBoxFor {
 | Interface / annotation type and their members | compile error | private interface methods skipped (§4.3) |
 | Already visible enough | warning, no-op | no-op |
 | Synthetic, bridge, `lambda$…`, local and anonymous classes, `module-info`, `package-info`, `<clinit>` | never touched | never touched |
+
+Opening a type does **not** open its constructors, including the implicit default constructor and
+the implicit canonical constructor of a record, which javac gives the type's original visibility. Use
+`constructors = true` (or `all = true`) or annotate the constructor; the javac plugin points this out.
 
 Widening only goes up: `private` → `package` → `protected` → `public`. Only access flags change (plus `final`
 for `mutable`), never names, descriptors, signatures, annotations or code. Untouched classes are copied byte
@@ -461,6 +465,8 @@ Every diagnostic has a stable id, a default severity, an example, a fix and a do
 | GB0107 | ERROR | member denied by name or type rule |
 | GB0108 | ERROR | required audit data missing |
 | GB0109 | ERROR | risk above the allowed maximum |
+| GB0110 | ERROR | `accept` without a reason |
+| GB0111 | INFO | type opened, implicit constructor keeps its visibility |
 | GB0201 | ERROR | access to an opened member without a declaration in this test class |
 | GB0202 | ERROR | test class or package not allowed |
 | GB0203 | ERROR | regex matches no member |
@@ -532,7 +538,7 @@ verifyGlassBoxNoLeak   no opened byte in any produced artifact
 glassbox/
 ├─ build-logic/              convention plugins (included build)
 ├─ glassbox-annotation/      @GlassBox, @GlassBoxAudit (no dependencies)
-├─ glassbox-api/             @GlassBoxFor, Visibility, Access, Risk, Rule (test scope)
+├─ glassbox-api/             @GlassBoxFor, Visibility, Access, Risk, Conflict (test scope)
 ├─ glassbox-rules/           neutral element model + rule engine (no ASM, no javac); shared by all adapters
 ├─ glassbox-core/            ASM transformer, dispatch/framework analysis, usage scanner, report
 ├─ glassbox-javac/           javac plugin (compile-time diagnostics)

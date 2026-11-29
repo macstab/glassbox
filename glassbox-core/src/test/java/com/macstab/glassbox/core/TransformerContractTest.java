@@ -1,0 +1,184 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+
+import com.macstab.glassbox.core.internal.ClassFiles;
+import com.macstab.glassbox.rules.Json;
+import com.macstab.glassbox.rules.PatternList;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.RuleId;
+
+/** Input/output contract, class-file versions, policy integration and the JSON report. */
+class TransformerContractTest {
+
+  private static final Map<String, String> SIMPLE =
+      Map.of(
+          "com/acme/Calc.java",
+          """
+          package com.acme;
+          import com.macstab.glassbox.GlassBox;
+          public class Calc {
+            @GlassBox("discount rules") private int discount(int price) { return price - 1; }
+          }
+          """);
+
+  @Test
+  void asmSupportsExactlyTheDocumentedMaximumVersion() {
+    byte[] supported = classFile(ClassFiles.MAX_SUPPORTED_MAJOR);
+    byte[] unsupported = classFile(ClassFiles.MAX_SUPPORTED_MAJOR + 1);
+
+    new ClassReader(supported);
+    assertThatThrownBy(() -> new ClassReader(unsupported))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(ClassFiles.unsupportedVersion(supported)).isEmpty();
+    assertThat(ClassFiles.unsupportedVersion(unsupported))
+        .hasValueSatisfying(message ->
+            assertThat(message)
+                .contains("major version 73 (Java 29)")
+                .contains("supported maximum 72 (Java 28)"));
+  }
+
+  @Test
+  void failsWithoutOutputOnAnUnknownClassFileVersion(@TempDir Path dir) throws Exception {
+    Path classes = Files.createDirectories(dir.resolve("classes/com/acme"));
+    Files.write(classes.resolve("Future.class"), classFile(ClassFiles.MAX_SUPPORTED_MAJOR + 1));
+    Path out = dir.resolve("out");
+
+    Report report = GlassBoxTransformer.transform(dir.resolve("classes"), out, Options.defaults());
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0303);
+          assertThat(d.element()).isEqualTo("com/acme/Future.class");
+        });
+    assertThat(Fixtures.files(out)).isEmpty();
+  }
+
+  @Test
+  void rejectsOverlappingDirectories(@TempDir Path dir) {
+    Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
+
+    assertThatThrownBy(() ->
+            GlassBoxTransformer.transform(classes, classes.resolve("out"), Options.defaults()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not overlap");
+    assertThatThrownBy(
+            () -> GlassBoxTransformer.transform(classes, classes.getParent(), Options.defaults()))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void mergesSeveralInputsAndRejectsDuplicates(@TempDir Path dir) throws Exception {
+    Path java = Fixtures.compile(dir.resolve("java"), 17, SIMPLE);
+    Path other = Files.createDirectories(dir.resolve("other/META-INF"));
+    Files.writeString(other.resolve("notes.txt"), "resource");
+    Files.write(dir.resolve("other/module-info.class"), classFile(61));
+    Path out = dir.resolve("out");
+
+    Report report =
+        GlassBoxTransformer.transform(
+            List.of(java, dir.resolve("other"), dir.resolve("missing")), out, Options.defaults());
+
+    assertThat(report.hasErrors()).isFalse();
+    assertThat(Fixtures.files(out))
+        .containsOnlyKeys("com/acme/Calc.class", "META-INF/notes.txt", "module-info.class");
+    assertThat(Files.readString(out.resolve("META-INF/notes.txt"))).isEqualTo("resource");
+    assertThatThrownBy(() ->
+            GlassBoxTransformer.transform(
+                List.of(java, java), dir.resolve("o2"), Options.defaults()))
+        .hasMessageContaining("exists in two input directories");
+  }
+
+  @Test
+  void removesStaleOutputFiles(@TempDir Path dir) throws Exception {
+    Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
+    Path out = Files.createDirectories(dir.resolve("out/com/acme"));
+    Files.writeString(out.resolve("Deleted.class"), "stale");
+
+    GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(Fixtures.files(dir.resolve("out"))).containsOnlyKeys("com/acme/Calc.class");
+  }
+
+  @Test
+  void appliesThePolicyDenyListsAndWritesNoOutput(@TempDir Path dir) {
+    Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
+    Options denied =
+        Options.defaults()
+            .withPolicy(
+                Policy.builder().denyTargets(PatternList.of(List.of("com\\.acme\\..*"))).build());
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), denied);
+
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.diagnostics()).extracting(d -> d.rule()).containsExactly(RuleId.GB0106);
+    assertThat(Fixtures.files(dir.resolve("out"))).isEmpty();
+  }
+
+  @Test
+  void writesADeterministicJsonReport(@TempDir Path dir) {
+    Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    @SuppressWarnings("unchecked")
+    Map<String, Object> json = (Map<String, Object>) Json.parse(report.toJson());
+    assertThat(json).containsEntry("format", 1L);
+    assertThat(json.get("summary"))
+        .isEqualTo(
+            Map.of(
+                "classes",
+                1L,
+                "rewritten",
+                1L,
+                "copied",
+                0L,
+                "widened",
+                1L,
+                "errors",
+                0L,
+                "warnings",
+                0L));
+    assertThat(json.get("widenings"))
+        .isEqualTo(
+            List.of(
+                Map.of(
+                    "element", "com.acme.Calc.discount(int)",
+                    "kind", "METHOD",
+                    "from", "private",
+                    "to", "public",
+                    "origin", "@GlassBox",
+                    "reason", "discount rules")));
+    assertThat(report.toJson()).doesNotContain(dir.toString());
+  }
+
+  private static byte[] classFile(int major) {
+    ClassWriter writer = new ClassWriter(0);
+    writer.visit(
+        Opcodes.V17,
+        Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+        "com/acme/Future",
+        null,
+        "java/lang/Object",
+        null);
+    writer.visitEnd();
+    byte[] bytes = writer.toByteArray();
+    bytes[6] = (byte) (major >>> 8);
+    bytes[7] = (byte) major;
+    return bytes;
+  }
+}

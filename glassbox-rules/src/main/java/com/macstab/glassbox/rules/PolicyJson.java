@@ -1,0 +1,154 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.rules;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Reads and writes a {@link Policy} as JSON.
+ *
+ * <p>Build plugins write the policy to a file that is a declared input of the compile tasks; the
+ * javac plugin reads it. The format is versioned with {@code "format": 1}.
+ */
+public final class PolicyJson {
+
+  private static final long FORMAT = 1;
+
+  private PolicyJson() {}
+
+  /**
+   * Writes a policy as a deterministic JSON document.
+   *
+   * @param policy the policy
+   * @return the JSON document
+   */
+  public static String write(Policy policy) {
+    Map<String, Object> root = new LinkedHashMap<>();
+    root.put("format", FORMAT);
+    root.put("denyTargets", policy.denyTargets().templates());
+    root.put("denyMemberNames", policy.denyMemberNames().templates());
+    root.put("denyMemberTypes", policy.denyMemberTypes().templates());
+    Map<String, Object> access = new LinkedHashMap<>();
+    access.put("testPackages", policy.access().testPackages().templates());
+    access.put("testClasses", policy.access().testClasses().templates());
+    access.put("denyTestPackages", policy.access().denyTestPackages().templates());
+    access.put("denyTestClasses", policy.access().denyTestClasses().templates());
+    root.put("access", access);
+    Map<String, Object> severities = new TreeMap<>();
+    policy.severities().forEach((rule, severity) -> severities.put(rule.name(), severity.name()));
+    root.put("severities", severities);
+    root.put("frameworkPackages", policy.frameworkPackages());
+    root.put("allowAccept", policy.allowAccept());
+    root.put("closeExpired", policy.closeExpired());
+    root.put("moduleName", policy.moduleName());
+    root.put("projectVersion", policy.projectVersion());
+    return Json.write(root);
+  }
+
+  /**
+   * Reads a policy. Missing entries take their default values.
+   *
+   * @param json the JSON document
+   * @return the policy
+   * @throws IllegalArgumentException if the document is invalid, names an unknown rule or severity,
+   *     or contains an invalid pattern
+   */
+  public static Policy read(String json) {
+    Map<?, ?> root = asMap(Json.parse(json), "policy");
+    Object format = root.get("format");
+    if (format != null && !Long.valueOf(FORMAT).equals(format)) {
+      throw new IllegalArgumentException(
+          "Unsupported GlassBox policy format " + format + "; supported is " + FORMAT);
+    }
+    Policy.Builder builder = Policy.builder();
+    builder.denyTargets(patterns(root, "denyTargets"));
+    builder.denyMemberNames(patterns(root, "denyMemberNames"));
+    builder.denyMemberTypes(patterns(root, "denyMemberTypes"));
+    Object accessValue = root.get("access");
+    if (accessValue != null) {
+      Map<?, ?> access = asMap(accessValue, "access");
+      builder.access(
+          new AccessRules(
+              patterns(access, "testPackages"),
+              patterns(access, "testClasses"),
+              patterns(access, "denyTestPackages"),
+              patterns(access, "denyTestClasses")));
+    }
+    Object severitiesValue = root.get("severities");
+    if (severitiesValue != null) {
+      for (Map.Entry<?, ?> entry : asMap(severitiesValue, "severities").entrySet()) {
+        builder.severity(
+            parseEnum(RuleId.class, String.valueOf(entry.getKey()), "rule"),
+            parseEnum(Severity.class, String.valueOf(entry.getValue()), "severity"));
+      }
+    }
+    if (root.containsKey("frameworkPackages")) {
+      builder.frameworkPackages(strings(root, "frameworkPackages"));
+    }
+    if (root.get("allowAccept") instanceof Boolean allow) {
+      builder.allowAccept(allow);
+    }
+    if (root.get("closeExpired") instanceof Boolean close) {
+      builder.closeExpired(close);
+    }
+    if (root.get("moduleName") instanceof String module) {
+      builder.moduleName(module);
+    }
+    if (root.get("projectVersion") instanceof String version) {
+      builder.projectVersion(version);
+    }
+    return builder.build();
+  }
+
+  private static PatternList patterns(Map<?, ?> map, String key) {
+    List<NamePattern> patterns = new ArrayList<>();
+    for (String template : strings(map, key)) {
+      NamePattern.validate(template)
+          .ifPresent(error -> {
+            throw new IllegalArgumentException(
+                "Invalid pattern \"" + template + "\" in " + key + ": " + error);
+          });
+      patterns.add(NamePattern.of(template));
+    }
+    return new PatternList(patterns);
+  }
+
+  private static List<String> strings(Map<?, ?> map, String key) {
+    Object value = map.get(key);
+    if (value == null) {
+      return List.of();
+    }
+    if (!(value instanceof List<?> list)) {
+      throw new IllegalArgumentException(key + " must be an array of strings");
+    }
+    List<String> result = new ArrayList<>(list.size());
+    for (Object item : list) {
+      if (!(item instanceof String text)) {
+        throw new IllegalArgumentException(key + " must be an array of strings");
+      }
+      result.add(text);
+    }
+    return result;
+  }
+
+  private static Map<?, ?> asMap(@Nullable Object value, String name) {
+    if (value instanceof Map<?, ?> map) {
+      return map;
+    }
+    throw new IllegalArgumentException(name + " must be a JSON object");
+  }
+
+  private static <E extends Enum<E>> E parseEnum(Class<E> type, String value, String what) {
+    try {
+      return Enum.valueOf(type, value.toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("Unknown " + what + " \"" + value + "\"", e);
+    }
+  }
+}

@@ -1,0 +1,225 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.rules;
+
+import static com.macstab.glassbox.rules.Elements.field;
+import static com.macstab.glassbox.rules.Elements.member;
+import static com.macstab.glassbox.rules.Elements.method;
+import static com.macstab.glassbox.rules.Elements.type;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+class DeclarationValidatorTest {
+
+  private static final ElementInfo PRIVATE_METHOD =
+      method("com.acme.Calc", "apply", "(I)I", Visibility.PRIVATE);
+
+  @Test
+  void acceptsAPrivateMethod() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+
+    boolean openable = validate(PRIVATE_METHOD, Map.of(), diagnostics);
+
+    assertThat(openable).isTrue();
+    assertThat(diagnostics.all()).isEmpty();
+  }
+
+  @Test
+  void rejectsInterfacesAndTheirMembers() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+    ElementInfo iface = type(ElementKind.INTERFACE, "com.acme.Port", Visibility.PACKAGE, null);
+    ElementInfo ifaceMethod =
+        member(
+            ElementKind.METHOD,
+            "com.acme.Port",
+            "helper",
+            "()V",
+            Visibility.PRIVATE,
+            ElementKind.INTERFACE);
+
+    assertThat(validate(iface, Map.of(), diagnostics)).isFalse();
+    assertThat(validate(ifaceMethod, Map.of(), diagnostics)).isFalse();
+    assertThat(rules(diagnostics)).containsExactly(RuleId.GB0101, RuleId.GB0101);
+  }
+
+  @Test
+  void rejectsEnumConstructorsAndLocalClasses() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+    ElementInfo enumConstructor =
+        member(
+            ElementKind.CONSTRUCTOR,
+            "com.acme.Color",
+            "<init>",
+            "(Ljava/lang/String;I)V",
+            Visibility.PRIVATE,
+            ElementKind.ENUM);
+    ElementInfo local =
+        member(
+            ElementKind.CLASS,
+            "com.acme.Calc$1Local",
+            "Local",
+            "",
+            Visibility.PACKAGE,
+            ElementKind.CLASS,
+            ElementInfo.Flag.LOCAL_OR_ANONYMOUS);
+
+    assertThat(validate(enumConstructor, Map.of(), diagnostics)).isFalse();
+    assertThat(validate(local, Map.of(), diagnostics)).isFalse();
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::message)
+        .anySatisfy(message -> assertThat(message).contains("enum constructors"))
+        .anySatisfy(message -> assertThat(message).contains("local and anonymous"));
+  }
+
+  @Test
+  void warnsWhenAlreadyVisible() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+    ElementInfo publicMethod = method("com.acme.Calc", "apply", "(I)I", Visibility.PUBLIC);
+
+    assertThat(validate(publicMethod, Map.of(), diagnostics)).isTrue();
+    assertThat(diagnostics.all())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0102);
+          assertThat(d.severity()).isEqualTo(Severity.WARN);
+        });
+  }
+
+  @Test
+  void doesNotWarnForRecordAccessorsOrTypesThatSelectMembers() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+    ElementInfo accessor =
+        member(
+            ElementKind.METHOD,
+            "com.acme.Rate",
+            "value",
+            "()I",
+            Visibility.PUBLIC,
+            ElementKind.RECORD,
+            ElementInfo.Flag.RECORD_ACCESSOR);
+    ElementInfo publicType = type(ElementKind.CLASS, "com.acme.Calc", Visibility.PUBLIC, null);
+
+    validate(accessor, Map.of(), diagnostics);
+    validate(publicType, Map.of("all", true), diagnostics);
+
+    assertThat(diagnostics.all()).isEmpty();
+  }
+
+  @Test
+  void rejectsProtectedTopLevelTypes() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+    ElementInfo topLevel = type(ElementKind.CLASS, "com.acme.Calc", Visibility.PACKAGE, null);
+
+    assertThat(validate(topLevel, Map.of("visibility", "protected"), diagnostics)).isFalse();
+    assertThat(rules(diagnostics)).containsExactly(RuleId.GB0103);
+  }
+
+  @Test
+  void reportsMemberSelectorsOnMembers() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+
+    validate(PRIVATE_METHOD, Map.of("all", true), diagnostics);
+
+    assertThat(rules(diagnostics)).containsExactly(RuleId.GB0104);
+  }
+
+  @Test
+  void acceptRequiresAReasonAndAPolicyThatAllowsIt() {
+    Diagnostics withoutReason = new Diagnostics(Policy.defaults());
+    validate(PRIVATE_METHOD, Map.of("accept", List.of("override")), withoutReason);
+
+    Diagnostics forbidden = new Diagnostics(Policy.builder().allowAccept(false).build());
+    validate(PRIVATE_METHOD, Map.of("value", "why", "accept", List.of("override")), forbidden);
+
+    assertThat(rules(withoutReason)).containsExactly(RuleId.GB0110);
+    assertThat(rules(forbidden)).containsExactly(RuleId.GB0104);
+  }
+
+  @Test
+  void appliesDenyListsOfThePolicy() {
+    Policy policy =
+        Policy.builder()
+            .denyTargets(PatternList.of(List.of(".*\\.api\\..*")))
+            .denyMemberNames(PatternList.of(List.of("(?i).*(password|token).*")))
+            .denyMemberTypes(PatternList.of(List.of("char\\[\\]")))
+            .build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    assertThat(
+            validate(
+                method("com.acme.api.Client", "x", "()V", Visibility.PRIVATE),
+                Map.of(),
+                diagnostics))
+        .isFalse();
+    assertThat(
+            validate(
+                field("com.acme.Login", "apiToken", "Ljava/lang/String;", Visibility.PRIVATE),
+                Map.of(),
+                diagnostics))
+        .isFalse();
+    assertThat(
+            validate(
+                field("com.acme.Login", "secret", "[C", Visibility.PRIVATE), Map.of(), diagnostics))
+        .isFalse();
+    assertThat(rules(diagnostics)).containsExactly(RuleId.GB0106, RuleId.GB0107, RuleId.GB0107);
+    assertThat(diagnostics.all().get(2).message()).contains("char[]");
+  }
+
+  @Test
+  void reportsExpiryAndClosesWhenConfigured() {
+    Map<String, Object> raw = Map.of("value", "legacy", "until", "2.0.0");
+    Diagnostics snapshot =
+        new Diagnostics(Policy.builder().projectVersion("2.0.0-SNAPSHOT").build());
+    Diagnostics released = new Diagnostics(Policy.builder().projectVersion("2.0.0").build());
+    Diagnostics closing =
+        new Diagnostics(Policy.builder().projectVersion("2.1.0").closeExpired(true).build());
+
+    assertThat(validate(PRIVATE_METHOD, raw, snapshot)).isTrue();
+    assertThat(validate(PRIVATE_METHOD, raw, released)).isTrue();
+    assertThat(validate(PRIVATE_METHOD, raw, closing)).isFalse();
+    assertThat(snapshot.all()).isEmpty();
+    assertThat(rules(released)).containsExactly(RuleId.GB0502);
+    assertThat(rules(closing)).containsExactly(RuleId.GB0502);
+  }
+
+  @Test
+  void policyCanChangeSeverities() {
+    Policy policy = Policy.builder().severity(RuleId.GB0102, Severity.NONE).build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    validate(method("com.acme.Calc", "apply", "()V", Visibility.PUBLIC), Map.of(), diagnostics);
+
+    assertThat(diagnostics.all()).isEmpty();
+  }
+
+  @Test
+  void selectableExcludesSyntheticAndStaticInitializers() {
+    ElementInfo clinit = method("com.acme.Calc", "<clinit>", "()V", Visibility.PACKAGE);
+    ElementInfo lambda =
+        member(
+            ElementKind.METHOD,
+            "com.acme.Calc",
+            "lambda$apply$0",
+            "()V",
+            Visibility.PRIVATE,
+            ElementKind.CLASS,
+            ElementInfo.Flag.SYNTHETIC);
+
+    assertThat(DeclarationValidator.isSelectable(clinit)).isFalse();
+    assertThat(DeclarationValidator.isSelectable(lambda)).isFalse();
+    assertThat(DeclarationValidator.isSelectable(PRIVATE_METHOD)).isTrue();
+  }
+
+  private static boolean validate(
+      ElementInfo element, Map<String, ?> raw, Diagnostics diagnostics) {
+    GlassBoxSpec spec = GlassBoxSpec.parse(raw, element, diagnostics);
+    return DeclarationValidator.validate(element, spec, diagnostics);
+  }
+
+  private static List<RuleId> rules(Diagnostics diagnostics) {
+    return diagnostics.all().stream().map(Diagnostic::rule).toList();
+  }
+}

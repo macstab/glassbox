@@ -1,0 +1,271 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.rules;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * The parsed attributes of a {@code @GlassBox} annotation.
+ *
+ * <p>Adapters read the raw attribute values (from bytecode or from javac) into a map and call
+ * {@link #parse}. Missing attributes take the annotation defaults.
+ *
+ * @param reason the reason, may be empty
+ * @param visibility the requested visibility
+ * @param all whether all members are selected
+ * @param fields whether fields are selected
+ * @param methods whether methods are selected
+ * @param constructors whether constructors are selected
+ * @param types whether direct nested types are selected
+ * @param access the element-level access rules
+ * @param allow the allowed access kinds, empty for all
+ * @param deny the denied access kinds
+ * @param until the expiry version, if any
+ * @param accept the accepted conflicts
+ */
+public record GlassBoxSpec(
+    String reason,
+    Visibility visibility,
+    boolean all,
+    boolean fields,
+    boolean methods,
+    boolean constructors,
+    boolean types,
+    AccessRules access,
+    Set<AccessKind> allow,
+    Set<AccessKind> deny,
+    Optional<Version> until,
+    Set<ConflictKind> accept) {
+
+  /** Binary name of the annotation type. */
+  public static final String ANNOTATION_TYPE = "com.macstab.glassbox.GlassBox";
+
+  /** JVM descriptor of the annotation type. */
+  public static final String ANNOTATION_DESCRIPTOR = "Lcom/macstab/glassbox/GlassBox;";
+
+  /**
+   * Creates a spec, copying the sets.
+   *
+   * @param reason the reason
+   * @param visibility the requested visibility
+   * @param all whether all members are selected
+   * @param fields whether fields are selected
+   * @param methods whether methods are selected
+   * @param constructors whether constructors are selected
+   * @param types whether nested types are selected
+   * @param access the access rules
+   * @param allow the allowed access kinds
+   * @param deny the denied access kinds
+   * @param until the expiry version
+   * @param accept the accepted conflicts
+   */
+  public GlassBoxSpec {
+    allow = allow.isEmpty() ? Set.of() : Set.copyOf(EnumSet.copyOf(allow));
+    deny = deny.isEmpty() ? Set.of() : Set.copyOf(EnumSet.copyOf(deny));
+    accept = accept.isEmpty() ? Set.of() : Set.copyOf(EnumSet.copyOf(accept));
+  }
+
+  /**
+   * Tells whether this declaration selects members of a type.
+   *
+   * @return {@code true} if any of {@code all}, {@code fields}, {@code methods}, {@code
+   *     constructors} or {@code types} is set
+   */
+  public boolean selectsMembers() {
+    return all || fields || methods || constructors || types;
+  }
+
+  /**
+   * Tells whether members of a kind are selected on a type declaration.
+   *
+   * @param kind {@link ElementKind#FIELD}, {@link ElementKind#METHOD}, {@link
+   *     ElementKind#CONSTRUCTOR}, or a type kind for nested types
+   * @return {@code true} if selected
+   */
+  public boolean selects(ElementKind kind) {
+    if (all) {
+      return true;
+    }
+    return switch (kind) {
+      case FIELD -> fields;
+      case METHOD -> methods;
+      case CONSTRUCTOR -> constructors;
+      default -> types;
+    };
+  }
+
+  /**
+   * Tells whether a conflict is accepted.
+   *
+   * @param conflict the conflict
+   * @return {@code true} if listed in {@code accept}
+   */
+  public boolean accepts(ConflictKind conflict) {
+    return accept.contains(conflict);
+  }
+
+  /**
+   * Parses raw attribute values.
+   *
+   * <p>Values are {@code String}, {@code Boolean} or {@code List<String>}. Invalid values are
+   * reported to {@code diagnostics} and replaced by the default.
+   *
+   * @param raw the attribute values by attribute name
+   * @param element the annotated element, for diagnostics
+   * @param diagnostics where problems are reported
+   * @return the parsed spec
+   */
+  public static GlassBoxSpec parse(
+      Map<String, ?> raw, ElementInfo element, Diagnostics diagnostics) {
+    Reader reader = new Reader(raw, element, diagnostics);
+    Visibility visibility =
+        reader
+            .text("visibility")
+            .map(value -> {
+              Optional<Visibility> parsed = Visibility.parseTarget(value);
+              if (parsed.isEmpty()) {
+                diagnostics.report(
+                    RuleId.GB0103,
+                    element,
+                    "visibility \""
+                        + value
+                        + "\" is invalid; use GlassBox.PACKAGE, GlassBox.PROTECTED or"
+                        + " GlassBox.PUBLIC");
+              }
+              return parsed.orElse(Visibility.PUBLIC);
+            })
+            .orElse(Visibility.PUBLIC);
+    Optional<Version> until =
+        reader
+            .text("until")
+            .filter(text -> !text.isBlank())
+            .flatMap(text -> {
+              Optional<Version> version = Version.parse(text);
+              if (version.isEmpty()) {
+                diagnostics.report(
+                    RuleId.GB0103,
+                    element,
+                    "until \"" + text + "\" is not a version such as 2.0.0 or 2.0.0-SNAPSHOT");
+              }
+              return version;
+            });
+    AccessRules access =
+        new AccessRules(
+            reader.patterns("testPackages"),
+            reader.patterns("testClasses"),
+            reader.patterns("denyTestPackages"),
+            reader.patterns("denyTestClasses"));
+    return new GlassBoxSpec(
+        reader.text("value").orElse(""),
+        visibility,
+        reader.flag("all"),
+        reader.flag("fields"),
+        reader.flag("methods"),
+        reader.flag("constructors"),
+        reader.flag("types"),
+        access,
+        reader.accessKinds("allow"),
+        reader.accessKinds("deny"),
+        until,
+        reader.conflicts("accept"));
+  }
+
+  private static final class Reader {
+    private final Map<String, ?> raw;
+    private final ElementInfo element;
+    private final Diagnostics diagnostics;
+
+    Reader(Map<String, ?> raw, ElementInfo element, Diagnostics diagnostics) {
+      this.raw = raw;
+      this.element = element;
+      this.diagnostics = diagnostics;
+    }
+
+    Optional<String> text(String name) {
+      Object value = raw.get(name);
+      return value instanceof String text ? Optional.of(text) : Optional.empty();
+    }
+
+    boolean flag(String name) {
+      return raw.get(name) instanceof Boolean value && value;
+    }
+
+    List<String> list(String name) {
+      Object value = raw.get(name);
+      if (value instanceof List<?> list) {
+        List<String> result = new ArrayList<>(list.size());
+        for (Object item : list) {
+          result.add(String.valueOf(item));
+        }
+        return result;
+      }
+      if (value instanceof String single) {
+        return List.of(single);
+      }
+      return List.of();
+    }
+
+    PatternList patterns(String name) {
+      List<NamePattern> patterns = new ArrayList<>();
+      for (String template : list(name)) {
+        Optional<String> error = NamePattern.validate(template);
+        if (error.isPresent()) {
+          diagnostics.report(
+              RuleId.GB0105,
+              element,
+              name
+                  + " pattern \""
+                  + template
+                  + "\" is not a valid regular expression: "
+                  + error.get());
+        } else {
+          patterns.add(NamePattern.of(template));
+        }
+      }
+      return new PatternList(patterns);
+    }
+
+    Set<AccessKind> accessKinds(String name) {
+      Set<AccessKind> kinds = EnumSet.noneOf(AccessKind.class);
+      for (String value : list(name)) {
+        Optional<AccessKind> kind = AccessKind.parse(value);
+        if (kind.isPresent()) {
+          kinds.add(kind.get());
+        } else {
+          diagnostics.report(
+              RuleId.GB0103,
+              element,
+              name
+                  + " value \""
+                  + value
+                  + "\" is invalid; use read, write, call, reference, new or extend");
+        }
+      }
+      return kinds;
+    }
+
+    Set<ConflictKind> conflicts(String name) {
+      Set<ConflictKind> kinds = EnumSet.noneOf(ConflictKind.class);
+      for (String value : list(name)) {
+        Optional<ConflictKind> kind = ConflictKind.parse(value);
+        if (kind.isPresent()) {
+          kinds.add(kind.get());
+        } else {
+          diagnostics.report(
+              RuleId.GB0103,
+              element,
+              name
+                  + " value \""
+                  + value
+                  + "\" is invalid; use GlassBox.OVERRIDE or"
+                  + " GlassBox.FRAMEWORK");
+        }
+      }
+      return kinds;
+    }
+  }
+}
