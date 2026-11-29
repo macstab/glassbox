@@ -26,7 +26,8 @@ class GoldenReleaseTest {
   @TempDir Path dir;
 
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"gradle-basic", "gradle-multimodule", "gradle-jpms"})
+  @ValueSource(
+      strings = {"gradle-basic", "gradle-multimodule", "gradle-jpms", "gradle-glassboxfor"})
   void publishedArtifactsAreIdenticalWithAndWithoutGlassBox(String example) throws IOException {
     Path with = copy(example, dir.resolve("with"), true);
     Path without = copy(example, dir.resolve("without"), false);
@@ -102,6 +103,6 @@ class GoldenReleaseTest {
   }
 
   static List<String> examples() {
-    return List.of("gradle-basic", "gradle-multimodule", "gradle-jpms");
+    return List.of("gradle-basic", "gradle-multimodule", "gradle-jpms", "gradle-glassboxfor");
   }
 }

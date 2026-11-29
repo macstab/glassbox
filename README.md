@@ -34,10 +34,25 @@ other member: type-safe, refactoring-safe and checked by `javac`.
   and early-access builds.
 - **Fast.** 10,000 classes in about 1.2 seconds; Gradle build cache and configuration cache compatible.
 
+## Why GlassBox
+
+**Private means: not for callers. It does not mean: not for tests.**
+
+- **Real coverage needs direct access.** The edge cases of a private method are often reachable through the
+  public API only with absurd setups, or not at all. The coverage number then looks fine while the critical
+  branches stay unchecked.
+- **Clean spies and mocks.** Without stubbing or verifying internal steps, tests exercise whole chains at once;
+  when one fails, nobody knows which part is wrong.
+- **Encapsulation stays.** Every caller still sees `private`. Only the tests get access, explicitly, per element
+  and per test class, and nothing of it is shipped.
+- **Refactoring is safe.** A renamed private method breaks the test at compile time, at the right line, instead
+  of failing silently at runtime as reflection does.
+
 > Status: `0.1.0-SNAPSHOT`, not yet published. See the [roadmap](#roadmap).
 
 ## Contents
 
+- [Why GlassBox](#why-glassbox)
 - [Setup in 30 seconds](#setup-in-30-seconds)
 - [What can be opened](#what-can-be-opened)
 - [Classes you cannot annotate](#classes-you-cannot-annotate)
@@ -104,7 +119,8 @@ That is all. `./gradlew build` compiles your code, opens the annotated elements 
 `<extensions>true</extensions>` is required: the extension shows the opened classes to test compilation,
 Surefire, Failsafe and JaCoCo, and to nothing else.
 
-Runnable examples: [`examples/`](examples) (Gradle basic, multi-module and JPMS; Maven basic and JPMS).
+Runnable examples: [`examples/`](examples) (Gradle basic, multi-module, JPMS and `@GlassBoxFor`; Maven basic and
+JPMS).
 
 ## What can be opened
 
