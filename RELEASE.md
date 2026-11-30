@@ -64,7 +64,12 @@ Verify a download with the public key: `gpg --verify glassbox-rules-X.Y.Z.jar.as
 | IntelliJ plugin, VS Code extension, JDT agent | GitHub release assets with `.asc` signatures and `SHA256SUMS` |
 | Maven Central | manual, from the tag (below) |
 
-The publishing workflow for the tag push (`publish-release.yml`) is not part of the repository yet.
+`publish-release.yml` runs on the tag push, in the `release` environment, built like the release
+workflow of the Macstab chaos libraries: it checks the tagged commit with `--no-build-cache`, tests the
+IntelliJ plugin, publishes the libraries and the Gradle plugin (`./gradlew publish`) and the Maven
+plugin to GitHub Packages, signs the IDE artifacts (IntelliJ plugin, VS Code extension, Eclipse plugin,
+NetBeans plugin, both compiler agents) with the release key, verifies every signature, attaches them
+with `SHA256SUMS` to the GitHub release and attests the build provenance of everything it published.
 
 ### Maven Central (manual)
 
@@ -93,6 +98,8 @@ publish then waits for an approval, and the signing secrets are readable only th
   `./gradlew check` on Ubuntu and Windows (JDK 17, 21, 25, 27 and early access, Gradle matrix,
   Maven 3 and 4, golden release tests), the performance benchmark, the IntelliJ plugin against
   IntelliJ IDEA 2026.2 and the VS Code extension. Nightly, to catch new early-access JDKs.
+- `publish-release.yml` - on a release tag; see *Publishing*. A wrong `SIGNING_KEY` or
+  `SIGNING_PASSWORD` fails the run before anything is uploaded.
 - `semantic-release.yml` - after a successful *Build & Test* of a push to `main`; the release image
   is pinned by digest, and the bot token reaches git as a request header, never in a remote URL
   (`.github/scripts/back-merge.sh`).
