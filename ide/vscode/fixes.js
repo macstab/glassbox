@@ -18,6 +18,7 @@ const REFLECTION =
 const COMMAND = 'glassbox.fixes';
 const DECLARATIONS = 'glassbox.declarations';
 const OPENED = 'glassbox.opened';
+const USES = 'glassbox.uses';
 
 /**
  * The requests for the code actions at a place.
@@ -112,4 +113,4 @@ function lensTitle(message, uses) {
   return `${message} · ${uses === 1 ? '1 use' : `${uses} uses`} in tests`;
 }
 
-module.exports = { NOT_VISIBLE, COMMAND, DECLARATIONS, OPENED, isTestPath, lensTitle, requests, commandArguments, apply, offsetAt };
+module.exports = { NOT_VISIBLE, COMMAND, DECLARATIONS, OPENED, USES, isTestPath, lensTitle, requests, commandArguments, apply, offsetAt };

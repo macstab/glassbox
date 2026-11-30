@@ -80,4 +80,18 @@ final class LspEdits {
     position.put("character", offset - lineStart);
     return position;
   }
+
+  /** The offset of an LSP position; the inverse of {@link #position}. */
+  static int offset(String text, int line, int character) {
+    int currentLine = 0;
+    int i = 0;
+    while (currentLine < line && i < text.length()) {
+      char c = text.charAt(i);
+      i++;
+      if (c == '\n' || (c == '\r' && (i >= text.length() || text.charAt(i) != '\n'))) {
+        currentLine++;
+      }
+    }
+    return Math.min(i + character, text.length());
+  }
 }

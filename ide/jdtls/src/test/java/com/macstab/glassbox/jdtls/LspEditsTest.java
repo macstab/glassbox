@@ -44,6 +44,27 @@ class LspEditsTest {
   }
 
   @Test
+  void offsetIsTheInverseOfPosition() {
+    String source = "class A {\n  int x;\n  int y;\n}\n";
+    int offset = source.indexOf("int y");
+    Map<String, Object> position = LspEdits.position(source, offset);
+
+    assertThat(LspEdits.offset(source, (int) position.get("line"), (int) position.get("character")))
+        .isEqualTo(offset);
+  }
+
+  @Test
+  void offsetCountsWindowsAndOldMacLineEnds() {
+    assertThat(LspEdits.offset("a\r\nb\rc", 2, 0)).isEqualTo(5);
+  }
+
+  @Test
+  void offsetClampsToTheEndOfTheText() {
+    assertThat(LspEdits.offset("ab", 0, 5)).isEqualTo(2);
+    assertThat(LspEdits.offset("ab", 9, 0)).isEqualTo(2);
+  }
+
+  @Test
   void anInsertAtTheEnd() {
     assertThat(LspEdits.between("ab", "abc"))
         .isEqualTo(

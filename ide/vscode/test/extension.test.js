@@ -4,19 +4,68 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const Module = require('module');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { version } = require('../package.json');
 
-function fakeVscode({ answers, global, workspace, folders = true }) {
-  const state = { global, workspace, messages: [], reloads: 0 };
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function range(l1, c1, l2, c2) {
+  return { start: { line: l1, character: c1 }, end: { line: l2, character: c2 } };
+}
+
+function fakeVscode({ answers = [], global, workspace, folders = true, executeCommand } = {}) {
+  const state = { global, workspace, messages: [], reloads: 0, diagnostics: new Map() };
+  const handlers = {};
   const api = {
     ConfigurationTarget: { Global: 1, Workspace: 2 },
     CodeActionKind: { QuickFix: 'quickfix', RefactorRewrite: 'refactor.rewrite' },
+    DiagnosticSeverity: { Error: 1, Warning: 2, Information: 3 },
+    Diagnostic: class {
+      constructor(range, message, severity) {
+        this.range = range;
+        this.message = message;
+        this.severity = severity;
+      }
+    },
+    Range: class {
+      constructor(l1, c1, l2, c2) {
+        this.start = { line: l1, character: c1 };
+        this.end = { line: l2, character: c2 };
+      }
+    },
+    Location: class {
+      constructor(uri, range) {
+        this.uri = uri;
+        this.range = range;
+      }
+    },
+    CodeLens: class {
+      constructor(range) {
+        this.range = range;
+      }
+    },
+    Uri: { parse: (s) => ({ toString: () => s }) },
     workspace: {
       workspaceFolders: folders ? [{}] : undefined,
       textDocuments: [],
-      onDidOpenTextDocument: () => ({}),
-      onDidSaveTextDocument: () => ({}),
-      onDidChangeTextDocument: () => ({}),
-      onDidCloseTextDocument: () => ({}),
+      onDidOpenTextDocument: (fn) => {
+        handlers.open = fn;
+        return { dispose() {} };
+      },
+      onDidSaveTextDocument: (fn) => {
+        handlers.save = fn;
+        return { dispose() {} };
+      },
+      onDidChangeTextDocument: (fn) => {
+        handlers.change = fn;
+        return { dispose() {} };
+      },
+      onDidCloseTextDocument: (fn) => {
+        handlers.close = fn;
+        return { dispose() {} };
+      },
       getConfiguration: () => ({
         inspect: () => ({ globalValue: state.global, workspaceValue: state.workspace }),
         update: async (key, value, target) => {
@@ -33,17 +82,35 @@ function fakeVscode({ answers, global, workspace, folders = true }) {
     },
     commands: {
       registerCommand: () => ({}),
-      executeCommand: async (command) => {
-        if (command === 'workbench.action.reloadWindow') state.reloads++;
-      },
+      executeCommand:
+        executeCommand
+        || (async (command) => {
+          if (command === 'workbench.action.reloadWindow') state.reloads++;
+        }),
     },
     languages: {
       registerCodeActionsProvider: () => ({}),
-      registerCodeLensProvider: () => ({}),
-      createDiagnosticCollection: () => ({ set() {}, delete() {}, dispose() {} }),
+      registerCodeLensProvider: (selector, provider) => {
+        handlers.codeLens = provider;
+        return { dispose() {} };
+      },
+      createDiagnosticCollection: () => ({
+        set: (uri, diagnostics) => state.diagnostics.set(uri.toString(), diagnostics),
+        delete: (uri) => state.diagnostics.delete(uri.toString()),
+        dispose() {},
+      }),
     },
   };
-  return { api, state };
+  return { api, state, handlers };
+}
+
+function fakeDocument(uri, text, { isClosed = false } = {}) {
+  return {
+    languageId: 'java',
+    uri: { toString: () => uri, scheme: 'file', fsPath: uri.replace('file://', '') },
+    getText: () => text,
+    isClosed,
+  };
 }
 
 function load(api) {
@@ -61,53 +128,258 @@ function load(api) {
 
 function context() {
   const values = new Map();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glassbox-ext-'));
+  fs.mkdirSync(path.join(root, 'agent'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'agent', 'glassbox-jdt.jar'), 'agent bytes');
   return {
     subscriptions: [],
-    asAbsolutePath: (p) => `/ext/glassbox-0.2.0/${p}`,
-    globalState: { get: (k, d) => (values.has(k) ? values.get(k) : d), update: async (k, v) => values.set(k, v) },
+    asAbsolutePath: (p) => path.join(root, p),
+    globalState: {
+      get: (k, d) => (values.has(k) ? values.get(k) : d),
+      update: async (k, v) => values.set(k, v),
+    },
     values,
   };
 }
 
-test('asks before adding the agent and adds it where the user chose', async () => {
-  const { api, state } = fakeVscode({ answers: ['This Workspace Only', 'Reload Window'], global: '-Xmx2G' });
-  await load(api).activate(context());
+/** Runs fn with a fresh, temporary home directory, so the agent is copied there and not into the
+ * developer's real one; cleaned up afterwards. */
+function withHome(fn) {
+  return async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'glassbox-home-'));
+    const original = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      await fn(home);
+    } finally {
+      process.env.HOME = original;
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  };
+}
 
-  assert.deepStrictEqual(state.messages[0].choices,
-    ['For All Projects', 'This Workspace Only', 'Not Now', 'Never']);
-  assert.strictEqual(state.global, '-Xmx2G');
-  assert.strictEqual(state.workspace, '-javaagent:/ext/glassbox-0.2.0/agent/glassbox-jdt.jar');
-  assert.strictEqual(state.reloads, 1);
-});
+function stablePath(home) {
+  return path.join(home, '.glassbox', 'agents', `glassbox-jdt-${version}.jar`);
+}
 
-test('"Not Now" changes nothing and asks again next time; "Never" stops asking', async () => {
-  const ctx = context();
-  const first = fakeVscode({ answers: ['Not Now'], global: undefined });
-  await load(first.api).activate(ctx);
-  assert.strictEqual(first.state.global, undefined);
+test(
+  'asks before adding the agent and adds it where the user chose',
+  withHome(async (home) => {
+    const { api, state } = fakeVscode({
+      answers: ['This Workspace Only', 'Reload Window'],
+      global: '-Xmx2G',
+    });
+    await load(api).activate(context());
+    await delay(0); // the prompt is not awaited by activate(); let it run
 
-  const second = fakeVscode({ answers: ['Never'], global: undefined });
-  await load(second.api).activate(ctx);
-  const third = fakeVscode({ answers: [], global: undefined });
-  await load(third.api).activate(ctx);
+    assert.deepStrictEqual(state.messages[0].choices, [
+      'For All Projects', 'This Workspace Only', 'Not Now', 'Never',
+    ]);
+    assert.strictEqual(state.global, '-Xmx2G');
+    assert.strictEqual(state.workspace, `-javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.reloads, 1);
+  }),
+);
 
-  assert.strictEqual(second.state.messages.length, 1);
-  assert.strictEqual(third.state.messages.length, 0);
-});
+test(
+  '"Not Now" changes nothing and asks again next time; "Never" stops asking',
+  withHome(async () => {
+    const ctx = context();
+    const first = fakeVscode({ answers: ['Not Now'], global: undefined });
+    await load(first.api).activate(ctx);
+    await delay(0);
+    assert.strictEqual(first.state.global, undefined);
 
-test('an updated extension moves its agent without asking, in the same scope', async () => {
-  const { api, state } = fakeVscode({
-    answers: [],
-    global: '-Xmx2G -javaagent:/ext/glassbox-0.1.0/agent/glassbox-jdt.jar',
-  });
-  await load(api).activate(context());
+    const second = fakeVscode({ answers: ['Never'], global: undefined });
+    await load(second.api).activate(ctx);
+    await delay(0);
+    const third = fakeVscode({ answers: [], global: undefined });
+    await load(third.api).activate(ctx);
+    await delay(0);
 
-  assert.strictEqual(state.global, '-Xmx2G -javaagent:/ext/glassbox-0.2.0/agent/glassbox-jdt.jar');
-  assert.ok(state.messages.every((m) => !m.choices.includes('Never')));
-});
+    assert.strictEqual(second.state.messages.length, 1);
+    assert.strictEqual(third.state.messages.length, 0);
+  }),
+);
 
-test('without a workspace folder only the global choice is offered', async () => {
-  const { api, state } = fakeVscode({ answers: [], global: undefined, folders: false });
-  await load(api).activate(context());
-  assert.deepStrictEqual(state.messages[0].choices, ['For All Projects', 'Not Now', 'Never']);
-});
+test(
+  'an older GlassBox agent is only updated once the user agrees, in the same scope',
+  withHome(async (home) => {
+    const { api, state } = fakeVscode({
+      answers: ['Update', 'Reload Window'],
+      global: '-Xmx2G -javaagent:/old/home/.glassbox/agents/glassbox-jdt-0.0.0-stale.jar',
+    });
+    await load(api).activate(context());
+    await delay(0);
+
+    assert.ok(state.messages.every((m) => !m.choices.includes('Never')));
+    assert.strictEqual(state.global, `-Xmx2G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.reloads, 1);
+  }),
+);
+
+test(
+  'declining the update of an older agent leaves the setting as it was',
+  withHome(async () => {
+    const old = '-Xmx2G -javaagent:/old/home/.glassbox/agents/glassbox-jdt-0.0.0-stale.jar';
+    const { api, state } = fakeVscode({ answers: ['Not Now'], global: old });
+    await load(api).activate(context());
+    await delay(0);
+
+    assert.strictEqual(state.global, old);
+  }),
+);
+
+test(
+  'without a workspace folder only the global choice is offered',
+  withHome(async () => {
+    const { api, state } = fakeVscode({ answers: [], global: undefined, folders: false });
+    await load(api).activate(context());
+    await delay(0);
+    assert.deepStrictEqual(state.messages[0].choices, ['For All Projects', 'Not Now', 'Never']);
+  }),
+);
+
+test(
+  'closing a document cancels its pending refresh; no stale diagnostics appear',
+  withHome(async () => {
+    let calls = 0;
+    const { api, state, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd) => {
+        if (cmd !== 'glassbox.declarations') return undefined;
+        calls++;
+        return [{ range: range(0, 0, 0, 1), severity: 1, message: 'problem' }];
+      },
+    });
+    await load(api).activate(context());
+    const doc = fakeDocument('file:///A.java', 'class A { /* GlassBox */ }');
+    handlers.change({ document: doc }); // schedules a refresh in 500ms
+    doc.isClosed = true;
+    handlers.close(doc); // cancels it before it fires
+
+    await delay(600);
+
+    assert.strictEqual(calls, 0);
+    assert.strictEqual(state.diagnostics.has('file:///A.java'), false);
+  }),
+);
+
+test(
+  'a slower response does not overwrite the diagnostics of a newer request',
+  withHome(async () => {
+    let call = 0;
+    const { api, state, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd) => {
+        if (cmd !== 'glassbox.declarations') return undefined;
+        call++;
+        if (call === 1) {
+          await delay(100);
+          return [{ range: range(0, 0, 0, 1), severity: 1, message: 'old' }];
+        }
+        return [{ range: range(0, 0, 0, 1), severity: 1, message: 'new' }];
+      },
+    });
+    await load(api).activate(context());
+    const doc = fakeDocument('file:///A.java', 'class A { /* GlassBox */ }');
+    const first = handlers.save(doc); // the slow request
+    await delay(10);
+    const second = handlers.save(doc); // a newer, faster request
+    await Promise.all([first, second]);
+    await delay(150); // let the slow response arrive too, after the fast one
+
+    assert.strictEqual(state.diagnostics.get('file:///A.java')[0].message, 'new');
+  }),
+);
+
+test(
+  'an already open document retries while the language server is still starting',
+  withHome(async () => {
+    let calls = 0;
+    const doc = fakeDocument('file:///A.java', 'class A { /* GlassBox */ }');
+    const { api, state } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd) => {
+        if (cmd !== 'glassbox.declarations') return undefined;
+        calls++;
+        if (calls < 2) throw new Error('not ready yet');
+        return [];
+      },
+    });
+    api.workspace.textDocuments = [doc];
+
+    await load(api).activate(context());
+    await delay(1300); // one backoff of 1000ms
+
+    assert.ok(calls >= 2, `retried: ${calls}`);
+    assert.ok(state.diagnostics.has('file:///A.java'));
+  }),
+);
+
+test(
+  'documents open at startup are checked once the Java language server is ready',
+  withHome(async () => {
+    let calls = 0;
+    let ready;
+    const doc = fakeDocument('file:///A.java', 'class A { /* GlassBox */ }');
+    const { api, state } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd) => {
+        if (cmd === 'glassbox.declarations') calls++;
+        return [];
+      },
+    });
+    api.workspace.textDocuments = [doc];
+    api.extensions = {
+      getExtension: (id) =>
+        id === 'redhat.java'
+          ? { activate: async () => ({ serverReady: () => new Promise((r) => { ready = r; }) }) }
+          : undefined,
+    };
+
+    await load(api).activate(context());
+    await delay(50);
+    assert.strictEqual(calls, 0, 'not before the server is ready');
+
+    ready(true);
+    await delay(50);
+    assert.strictEqual(calls, 1);
+    assert.ok(state.diagnostics.has('file:///A.java'));
+  }),
+);
+
+test(
+  'the code lens resolves its uses with glassbox.uses, at the position of the member',
+  withHome(async () => {
+    const requests = [];
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, ...args) => {
+        requests.push([cmd, args]);
+        if (cmd === 'glassbox.opened') {
+          return [{ range: range(2, 2, 2, 7), message: 'Opened for tests by @GlassBox' }];
+        }
+        if (cmd === 'glassbox.uses') {
+          return [{ uri: 'file:///CalcTest.java', range: range(5, 0, 5, 5) }];
+        }
+        return undefined;
+      },
+    });
+    await load(api).activate(context());
+
+    const document = fakeDocument('file:///Calc.java', 'class Calc { /* GlassBox */ }');
+    const [lens] = await handlers.codeLens.provideCodeLenses(document);
+    assert.strictEqual(lens.message, 'Opened for tests by @GlassBox');
+    assert.strictEqual(lens.uses, undefined);
+
+    const resolved = await handlers.codeLens.resolveCodeLens(lens, { isCancellationRequested: false });
+
+    assert.deepStrictEqual(
+      requests.find((r) => r[0] === 'glassbox.uses')[1],
+      ['file:///Calc.java', { line: 2, character: 2 }],
+    );
+    assert.strictEqual(resolved.command.title, 'Opened for tests by @GlassBox · 1 use in tests');
+    assert.strictEqual(resolved.command.arguments[2].length, 1);
+  }),
+);

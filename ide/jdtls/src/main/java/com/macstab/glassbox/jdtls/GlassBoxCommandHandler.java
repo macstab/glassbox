@@ -15,6 +15,7 @@ import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.search.SearchMatch;
 import org.eclipse.jdt.ls.core.internal.IDelegateCommandHandler;
 import org.jspecify.annotations.Nullable;
 
@@ -31,12 +32,19 @@ import com.macstab.glassbox.jdt.fixes.TestUses;
  * <p>Arguments: the document URI, the offset, the length and the kind ({@value #ACCESS} for an
  * access error, {@value #REFLECTION} for reflective access). Result: a list of fixes, each with
  * {@code title} and {@code changes}, a list of {@code uri}, {@code range} and {@code newText}.
+ *
+ * <p>{@value #USES}: the uses in test code of the member at a place, for the code lens of the VS
+ * Code extension to resolve lazily instead of searching the whole project for every member {@value
+ * #OPENED} reports. Arguments: the document URI and the member's LSP position ({@code line}, {@code
+ * character}). Result: a list of locations, each with {@code uri} and {@code range}; a match
+ * without a resource location is left out.
  */
 public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
 
   static final String FIXES = "glassbox.fixes";
   static final String DECLARATIONS = "glassbox.declarations";
   static final String OPENED = "glassbox.opened";
+  static final String USES = "glassbox.uses";
   static final String ACCESS = "access";
   static final String REFLECTION = "reflection";
 
@@ -48,6 +56,9 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
       throws Exception {
     if (OPENED.equals(commandId) && !arguments.isEmpty()) {
       return opened(String.valueOf(arguments.get(0)));
+    }
+    if (USES.equals(commandId) && arguments.size() >= 2) {
+      return uses(String.valueOf(arguments.get(0)), arguments.get(1), monitor);
     }
     if (DECLARATIONS.equals(commandId) && !arguments.isEmpty()) {
       return declarations(String.valueOf(arguments.get(0)));
@@ -133,35 +144,66 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
       Map<String, Object> entry = new LinkedHashMap<>();
       entry.put("range", range);
       entry.put("message", opened.message());
-      entry.put("uses", uses(unit, opened.start()));
       result.add(entry);
     }
     return result;
   }
 
   /**
-   * The uses of the element at an offset in test code: every reference the search engine finds in
-   * test sources, also the ones it calls potential (it may not see the opening).
+   * The uses in test code of the element at a document position: every reference the search engine
+   * finds in test sources, also the ones it calls potential (it may not see the opening).
    */
-  private static List<Object> uses(ICompilationUnit unit, int offset) throws Exception {
+  private static List<Object> uses(String uri, Object position, IProgressMonitor monitor)
+      throws Exception {
+    ICompilationUnit unit = unit(uri);
+    String source = unit == null ? null : unit.getSource();
+    int offset = source == null ? -1 : positionOffset(source, position);
+    if (offset < 0) {
+      return List.of();
+    }
     IJavaElement element = TestUses.at(unit, offset);
     if (element == null) {
       return List.of();
     }
     List<Object> result = new ArrayList<>();
-    for (org.eclipse.jdt.core.search.SearchMatch match : TestUses.of(element, null)) {
-      ICompilationUnit user =
-          (ICompilationUnit)
-              ((IJavaElement) match.getElement()).getAncestor(IJavaElement.COMPILATION_UNIT);
-      String text = user.getSource();
-      Map<String, Object> range = new LinkedHashMap<>();
-      range.put("start", LspEdits.position(text, match.getOffset()));
-      range.put("end", LspEdits.position(text, match.getOffset() + match.getLength()));
-      Map<String, Object> location = new LinkedHashMap<>();
-      location.put("uri", lspUri(match.getResource().getLocationURI()));
-      location.put("range", range);
-      result.add(location);
+    for (SearchMatch match : TestUses.of(element, monitor)) {
+      Map<String, Object> location = locationOf(match);
+      if (location != null) {
+        result.add(location);
+      }
     }
+    return result;
+  }
+
+  /** The offset of an LSP position argument ({@code line}, {@code character}), or {@code -1}. */
+  static int positionOffset(String source, Object position) {
+    if (!(position instanceof Map<?, ?> map)
+        || !(map.get("line") instanceof Number line)
+        || !(map.get("character") instanceof Number character)) {
+      return -1;
+    }
+    return LspEdits.offset(source, line.intValue(), character.intValue());
+  }
+
+  /**
+   * The LSP location of a search match, or {@code null} if it has no resource location (for example
+   * a match inside a jar without a local file).
+   */
+  static @Nullable Map<String, Object> locationOf(SearchMatch match) throws Exception {
+    URI location = match.getResource() == null ? null : match.getResource().getLocationURI();
+    if (location == null || !(match.getElement() instanceof IJavaElement element)) {
+      return null;
+    }
+    if (!(element.getAncestor(IJavaElement.COMPILATION_UNIT) instanceof ICompilationUnit user)) {
+      return null;
+    }
+    String text = user.getSource();
+    Map<String, Object> range = new LinkedHashMap<>();
+    range.put("start", LspEdits.position(text, match.getOffset()));
+    range.put("end", LspEdits.position(text, match.getOffset() + match.getLength()));
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("uri", lspUri(location));
+    result.put("range", range);
     return result;
   }
 

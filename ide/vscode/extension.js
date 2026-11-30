@@ -3,10 +3,13 @@
 // code actions; the language server computes them (server/, contributes.javaExtensions).
 'use strict';
 
+const os = require('os');
 const vscode = require('vscode');
+const { version } = require('./package.json');
 const { withAgent, withoutAgent } = require('./vmargs');
 const fixes = require('./fixes');
 const setup = require('./setup');
+const { debounce, cancel, retry } = require('./schedule');
 
 const SECTION = 'java.jdt.ls';
 const KEY = 'vmargs';
@@ -60,6 +63,21 @@ async function enable(agent, context, question) {
     'GlassBox: the agent was added to the Java language server. Reload the window to use it.');
 }
 
+/** Asks whether to update an already configured, older GlassBox agent, in the scope it is in. */
+async function updateAgent(agent, context, scope) {
+  const update = 'Update';
+  const choice = await vscode.window.showInformationMessage(
+    'GlassBox: the Java language server still points to an older GlassBox agent. Update it to'
+      + ' the one of the current extension?',
+    update, NOT_NOW);
+  if (choice !== update) {
+    return;
+  }
+  await write(scope, withAgent(settings()[scope], agent));
+  await offerReload(
+    'GlassBox: the agent of the updated extension is in place. Reload the window to use it.');
+}
+
 /** Removes the agent from both scopes. */
 async function disable() {
   const current = settings();
@@ -111,21 +129,32 @@ class GlassBoxCodeActions {
  */
 function watchDeclarations(context) {
   const collection = vscode.languages.createDiagnosticCollection('glassbox');
-  const pending = new Map();
+  const timers = new Map();
+  const sequences = new Map();
   const refresh = async (document) => {
     if (document.languageId !== 'java' || document.uri.scheme !== 'file') {
       return;
     }
+    const key = document.uri.toString();
     if (!document.getText().includes('GlassBox')) {
       collection.delete(document.uri);
       return;
     }
+    // A sequence number per document: a response to an older request cannot overwrite a newer one.
+    const sequence = (sequences.get(key) || 0) + 1;
+    sequences.set(key, sequence);
     let problems;
     try {
-      problems = await vscode.commands.executeCommand(
-        'java.execute.workspaceCommand', fixes.DECLARATIONS, document.uri.toString());
+      // Bounded retries with a short backoff: at startup the server answers only once it is ready.
+      problems = await retry(
+        () => vscode.commands.executeCommand(
+          'java.execute.workspaceCommand', fixes.DECLARATIONS, document.uri.toString()),
+        3, 1000);
     } catch (e) {
-      return; // the language server is not ready yet
+      return; // the language server never became ready
+    }
+    if (document.isClosed || sequences.get(key) !== sequence) {
+      return; // closed, or superseded by a later refresh of the same document
     }
     collection.set(document.uri, (problems || []).map((problem) => {
       const { start, end } = problem.range;
@@ -142,17 +171,35 @@ function watchDeclarations(context) {
     }));
   };
   // While typing: at most one request per document every half second.
-  const later = (document) => {
-    clearTimeout(pending.get(document.uri.toString()));
-    pending.set(document.uri.toString(), setTimeout(() => refresh(document), 500));
+  const later = (document) => debounce(timers, document.uri.toString(), 500, () => refresh(document));
+  const close = (document) => {
+    const key = document.uri.toString();
+    cancel(timers, key);
+    sequences.delete(key);
+    collection.delete(document.uri);
   };
   context.subscriptions.push(
     collection,
     vscode.workspace.onDidOpenTextDocument(refresh),
     vscode.workspace.onDidSaveTextDocument(refresh),
     vscode.workspace.onDidChangeTextDocument((event) => later(event.document)),
-    vscode.workspace.onDidCloseTextDocument((document) => collection.delete(document.uri)));
-  vscode.workspace.textDocuments.forEach(refresh);
+    vscode.workspace.onDidCloseTextDocument(close),
+    { dispose: () => timers.forEach((_, key) => cancel(timers, key)) });
+  // Documents open at startup: once the Java language server is ready (it can take a while).
+  javaServerReady().then(() => vscode.workspace.textDocuments.forEach(refresh));
+}
+
+/** Resolves when the Java language server is ready, or at once without the Java extension's API. */
+async function javaServerReady() {
+  try {
+    const java = vscode.extensions && vscode.extensions.getExtension('redhat.java');
+    const api = java ? await java.activate() : undefined;
+    if (api && typeof api.serverReady === 'function') {
+      await api.serverReady();
+    }
+  } catch (e) {
+    // no API to wait on: the bounded retries of refresh cover the start
+  }
 }
 
 /**
@@ -176,16 +223,29 @@ class GlassBoxCodeLenses {
       const lens = new vscode.CodeLens(
         new vscode.Range(start.line, start.character, end.line, end.character));
       lens.message = entry.message;
-      lens.uses = entry.uses || [];
       lens.uri = document.uri;
       return lens;
     });
   }
 
-  resolveCodeLens(lens) {
-    // The server lists the uses in tests itself: the language server's own reference search
-    // drops uses it cannot prove visible, which opened members are without the build.
-    const uses = lens.uses.map((use) => new vscode.Location(
+  async resolveCodeLens(lens, token) {
+    if (token && token.isCancellationRequested) {
+      return undefined;
+    }
+    let found;
+    try {
+      // The server lists the uses in tests itself: the language server's own reference search
+      // drops uses it cannot prove visible, which opened members are without the build.
+      found = await vscode.commands.executeCommand(
+        'java.execute.workspaceCommand', fixes.USES, lens.uri.toString(),
+        { line: lens.range.start.line, character: lens.range.start.character });
+    } catch (e) {
+      found = [];
+    }
+    if (token && token.isCancellationRequested) {
+      return undefined;
+    }
+    const uses = (found || []).map((use) => new vscode.Location(
       vscode.Uri.parse(use.uri),
       new vscode.Range(
         use.range.start.line, use.range.start.character,
@@ -220,7 +280,10 @@ function toAction(fix, kind, diagnostics) {
 }
 
 async function activate(context) {
-  const agent = context.asAbsolutePath('agent/glassbox-jdt.jar');
+  const bundled = context.asAbsolutePath('agent/glassbox-jdt.jar');
+  // A stable, per-user location: unlike the extension's own install path, it does not change on
+  // every update, so the setting in .vscode/settings.json does not have to be rewritten for it.
+  const agent = setup.stableAgentPath(bundled, `glassbox-jdt-${version}.jar`, os.homedir());
   context.subscriptions.push(
     vscode.commands.registerCommand('glassbox.enable', () =>
       enable(agent, context, 'GlassBox: where should the agent be added to the Java language server?')),
@@ -234,15 +297,16 @@ async function activate(context) {
     vscode.languages.registerCodeLensProvider(
       { language: 'java', scheme: 'file' }, new GlassBoxCodeLenses()));
   const decision = setup.plan(settings(), agent, context.globalState.get(DECLINED, false));
-  if (decision.action === 'refresh') {
-    await write(decision.scope, decision.vmargs);
-    await offerReload('GlassBox: the agent of the updated extension is in place. Reload the window.');
-  } else if (decision.action === 'ask') {
-    await enable(
-      agent,
-      context,
-      'GlassBox: test code sees members opened by @GlassBox and @GlassBoxFor without errors once'
-        + ' the GlassBox agent runs in the Java language server. Add it?');
+  if (decision.action === 'ask') {
+    // Not awaited: activation must not stay pending until the user answers the prompt.
+    const prompt = decision.outdated
+      ? updateAgent(agent, context, decision.scope)
+      : enable(
+          agent,
+          context,
+          'GlassBox: test code sees members opened by @GlassBox and @GlassBoxFor without errors'
+            + ' once the GlassBox agent runs in the Java language server. Add it?');
+    prompt.catch((e) => console.error('GlassBox:', e));
   }
 }
 

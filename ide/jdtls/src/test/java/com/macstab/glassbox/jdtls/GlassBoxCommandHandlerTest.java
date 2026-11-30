@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
+import org.eclipse.jdt.core.search.SearchMatch;
 import org.junit.jupiter.api.Test;
 
 /** The parts of the command handler that need no language server. */
@@ -29,5 +31,29 @@ class GlassBoxCommandHandlerTest {
     assertThat(handler.executeCommand("other", List.of(), null)).isEqualTo(List.of());
     assertThat(handler.executeCommand(GlassBoxCommandHandler.FIXES, List.of("x"), null))
         .isEqualTo(List.of());
+  }
+
+  @Test
+  void usesNeedsTheDocumentAndAPosition() throws Exception {
+    GlassBoxCommandHandler handler = new GlassBoxCommandHandler();
+    assertThat(handler.executeCommand(GlassBoxCommandHandler.USES, List.of("file:/a"), null))
+        .isEqualTo(List.of());
+  }
+
+  @Test
+  void positionArgumentsBecomeAnOffsetOrMinusOneIfMalformed() {
+    String source = "class A {\n  int x;\n}\n";
+
+    assertThat(GlassBoxCommandHandler.positionOffset(source, Map.of("line", 1, "character", 2)))
+        .isEqualTo(source.indexOf("int x"));
+    assertThat(GlassBoxCommandHandler.positionOffset(source, "not a position")).isEqualTo(-1);
+    assertThat(GlassBoxCommandHandler.positionOffset(source, Map.of("line", 1))).isEqualTo(-1);
+  }
+
+  @Test
+  void aSearchMatchWithoutAResourceHasNoLocation() throws Exception {
+    SearchMatch match = new SearchMatch(null, SearchMatch.A_ACCURATE, 0, 0, null, null);
+
+    assertThat(GlassBoxCommandHandler.locationOf(match)).isNull();
   }
 }

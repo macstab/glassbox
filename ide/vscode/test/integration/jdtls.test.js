@@ -154,8 +154,13 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       arguments: [calcUri],
     });
     assert.deepStrictEqual(opened.map((o) => o.message), ['Opened for tests by @GlassBox']);
-    assert.ok(opened[0].uses.some((u) => u.uri.endsWith('CalcTest.java')),
-      `the lens counts the use in CalcTest: ${JSON.stringify(opened[0].uses)}`);
+    // The uses, resolved separately (glassbox.uses), as the code lens resolves them on demand.
+    const uses = await server.request('workspace/executeCommand', {
+      command: fixes.USES,
+      arguments: [calcUri, opened[0].range.start],
+    });
+    assert.ok(uses.some((u) => u.uri.endsWith('CalcTest.java')),
+      `the lens counts the use in CalcTest: ${JSON.stringify(uses)}`);
     // Find References (Shift+F12) reaches the use in the test too.
     const references = await server.request('textDocument/references', {
       textDocument: { uri: calcUri },
