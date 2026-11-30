@@ -190,6 +190,64 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void testsExtendSealedTypesOpenedWithUnseal() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .file(
+                "src/main/java/com/acme/shop/Discount.java",
+                """
+                package com.acme.shop;
+
+                import com.macstab.glassbox.GlassBox;
+
+                @GlassBox(unseal = true)
+                public sealed interface Discount permits Percent {
+                  int apply(int price);
+                }
+                """)
+            .file(
+                "src/main/java/com/acme/shop/Percent.java",
+                """
+                package com.acme.shop;
+
+                public record Percent(int value) implements Discount {
+                  public int apply(int price) {
+                    return price - price * value / 100;
+                  }
+                }
+                """)
+            .file(
+                "src/test/java/com/acme/shop/pricing/DiscountTest.java",
+                """
+                package com.acme.shop.pricing;
+
+                import static org.junit.jupiter.api.Assertions.assertEquals;
+
+                import com.acme.shop.Discount;
+                import org.junit.jupiter.api.Test;
+
+                class DiscountTest {
+                  record Free() implements Discount {
+                    public int apply(int price) {
+                      return 0;
+                    }
+                  }
+
+                  @Test
+                  void aTestImplementation() {
+                    assertEquals(0, new Free().apply(10));
+                  }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").build();
+
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
   void withoutThePluginTheTestsDoNotCompile() {
     FixtureProject project = FixtureProject.in(dir).withoutGlassBox().write();
 

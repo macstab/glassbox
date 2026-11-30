@@ -8,6 +8,7 @@ import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.GlassBoxSpec;
+import com.macstab.glassbox.rules.RuleId;
 
 /**
  * Pass 1, second half: turns the {@code @GlassBox} declarations of all classes into a {@link Plan}.
@@ -72,6 +73,14 @@ public final class Planner {
     }
     if (spec.visibility().isWiderThan(type.visibility())) {
       plan.type(info.name(), new Plan.Change(type, spec.visibility(), spec, ON_ELEMENT));
+    }
+    if (Boolean.TRUE.equals(raw.get("unseal"))) {
+      if (info.isSealed()) {
+        plan.unseal(info.name());
+      } else {
+        diagnostics.report(
+            RuleId.GB0104, type, "unseal = true applies to sealed classes and interfaces only");
+      }
     }
     if (spec.selectsMembers()) {
       selectMembers(info, type, spec, plan);

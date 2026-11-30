@@ -13,7 +13,8 @@ import org.objectweb.asm.MethodVisitor;
  *
  * <p>The writer is created from the reader without {@code COMPUTE_FRAMES} or {@code COMPUTE_MAXS},
  * so the constant pool, the code and the {@code StackMapTable} are copied unchanged. Only access
- * flags of the class, its {@code InnerClasses} entries, fields and methods differ.
+ * flags of the class, its {@code InnerClasses} entries, fields and methods differ, and a class
+ * opened with {@code unseal = true} loses its {@code PermittedSubclasses} attribute.
  */
 public final class ClassRewriter {
 
@@ -56,6 +57,13 @@ public final class ClassRewriter {
               .map(change -> ElementFactory.classAccess(access, change.target()))
               .orElse(access);
       super.visit(version, newAccess, name, signature, superName, interfaces);
+    }
+
+    @Override
+    public void visitPermittedSubclass(String permittedSubclass) {
+      if (!plan.isUnsealed(className)) {
+        super.visitPermittedSubclass(permittedSubclass);
+      }
     }
 
     @Override

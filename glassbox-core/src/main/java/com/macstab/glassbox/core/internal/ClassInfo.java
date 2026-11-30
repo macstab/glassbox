@@ -27,6 +27,7 @@ import com.macstab.glassbox.rules.ElementKind;
  * @param recordComponents names and descriptors of record components
  * @param hasEnclosingMethod whether the class has an {@code EnclosingMethod} attribute
  * @param callSites virtual and interface call sites in the class's code
+ * @param permittedSubclasses the {@code PermittedSubclasses} of a sealed class, empty otherwise
  */
 public record ClassInfo(
     String name,
@@ -41,7 +42,8 @@ public record ClassInfo(
     List<InnerClassEntry> innerClasses,
     Map<String, String> recordComponents,
     boolean hasEnclosingMethod,
-    Set<CallSite> callSites) {
+    Set<CallSite> callSites,
+    List<String> permittedSubclasses) {
 
   /**
    * A declared field.
@@ -135,6 +137,15 @@ public record ClassInfo(
    */
   public boolean isLocalOrAnonymous() {
     return hasEnclosingMethod || ownEntry().map(InnerClassEntry::isLocalOrAnonymous).orElse(false);
+  }
+
+  /**
+   * Tells whether the class or interface is sealed.
+   *
+   * @return {@code true} if it has a {@code PermittedSubclasses} attribute
+   */
+  public boolean isSealed() {
+    return !permittedSubclasses.isEmpty();
   }
 
   /**

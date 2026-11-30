@@ -136,7 +136,7 @@ JPMS).
 | `visibility = GlassBox.PACKAGE` / `PROTECTED` | opens only that far; javac enforces it for your tests |
 
 Rejected at compile time: interfaces, annotation types and their members, enum constructors, local and anonymous
-classes. Synthetic members, bridges, lambda bodies and `module-info` are never touched. Opening a type does not
+classes. Synthetic members, bridges and lambda bodies are never touched; `module-info` only gains exports in the test copy. Opening a type does not
 open its implicit constructor; add `constructors = true`.
 
 Details: [docs/semantics.md](docs/semantics.md).

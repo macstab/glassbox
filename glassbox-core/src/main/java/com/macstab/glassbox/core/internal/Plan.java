@@ -100,8 +100,30 @@ public final class Plan {
   private final Map<MemberKey, Change> fields = new TreeMap<>();
   private final Map<MemberKey, Change> methods = new TreeMap<>();
 
+  private final java.util.Set<String> unsealed = new java.util.TreeSet<>();
+
   /** Creates an empty plan. */
   public Plan() {}
+
+  /**
+   * Records that the copy of a sealed class drops its {@code PermittedSubclasses}, so tests can
+   * extend it.
+   *
+   * @param internalName the internal class name
+   */
+  public void unseal(String internalName) {
+    unsealed.add(internalName);
+  }
+
+  /**
+   * Tells whether a class loses its {@code PermittedSubclasses}.
+   *
+   * @param internalName the internal class name
+   * @return {@code true} if it is unsealed in the copy
+   */
+  public boolean isUnsealed(String internalName) {
+    return unsealed.contains(internalName);
+  }
 
   /**
    * Records a type change.
@@ -198,7 +220,7 @@ public final class Plan {
    * @return {@code true} if the class must be rewritten
    */
   public boolean touches(ClassInfo info) {
-    if (types.containsKey(info.name())) {
+    if (types.containsKey(info.name()) || unsealed.contains(info.name())) {
       return true;
     }
     for (ClassInfo.InnerClassEntry entry : info.innerClasses()) {

@@ -48,6 +48,7 @@ What GlassBox opens, how it does it, and why some elements are never opened.
     value = "why tests need it",          // reason, shown in the report
     visibility = GlassBox.PACKAGE,         // PACKAGE, PROTECTED or PUBLIC (default)
     all = true,                            // on a type: also fields, methods, constructors, nested types
+    unseal = true,                         // on a sealed type: tests may extend or implement it
     accept = GlassBox.OVERRIDE)            // accept a conflict for this element (needs a reason)
 ```
 
@@ -55,6 +56,10 @@ What GlassBox opens, how it does it, and why some elements are never opened.
   it. A top-level type cannot be `PROTECTED`.
 - **`all`, `fields`, `methods`, `constructors`, `types`** apply to types only and do not recurse into nested
   types. A member's own `@GlassBox` takes precedence over the type-level selection.
+- **`unseal`** applies to sealed classes and interfaces: the test copy drops the `permits` list, so tests can
+  extend the class or implement the interface; the published class stays sealed. Tests that `switch` over the
+  type need a `default` branch, because it is not sealed for them. On a type that is not sealed it is an error
+  (`GB0104`).
 - **Implicit constructors.** Opening a type does not open its implicit constructor (the default constructor of a
   class, the canonical constructor of a record). javac gives them the type's original visibility. Add
   `constructors = true`; the javac plugin points this out (`GB0111`).
@@ -68,8 +73,8 @@ What GlassBox opens, how it does it, and why some elements are never opened.
 
 javac takes the visibility of a nested type from the `InnerClasses` attribute, not from the nested class's own
 flags. GlassBox widens the entry in **every** class file that contains one: the outer class, the nested class,
-its siblings and every class that refers to it. `NestHost`, `NestMembers` and `PermittedSubclasses` stay
-unchanged.
+its siblings and every class that refers to it. `NestHost` and `NestMembers` stay unchanged, and so does
+`PermittedSubclasses` unless the type is opened with `unseal = true`.
 
 A nested type is only reachable where its enclosing types are. Opening `Outer.Inner` while `Outer` is
 package-private lets only same-package tests use it.

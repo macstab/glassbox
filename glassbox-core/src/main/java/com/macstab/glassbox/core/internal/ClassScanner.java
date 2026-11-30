@@ -54,6 +54,7 @@ public final class ClassScanner {
     private final List<ClassInfo.FieldInfo> fields = new ArrayList<>();
     private final List<ClassInfo.MethodInfo> methods = new ArrayList<>();
     private final List<ClassInfo.InnerClassEntry> innerClasses = new ArrayList<>();
+    private final List<String> permittedSubclasses = new ArrayList<>();
     private final Map<String, String> recordComponents = new LinkedHashMap<>();
     private boolean hasEnclosingMethod;
     private final Set<ClassInfo.CallSite> callSites = new LinkedHashSet<>();
@@ -91,6 +92,11 @@ public final class ClassScanner {
         return new ValueCollector(values);
       }
       return null;
+    }
+
+    @Override
+    public void visitPermittedSubclass(String permittedSubclass) {
+      permittedSubclasses.add(permittedSubclass);
     }
 
     @Override
@@ -227,7 +233,8 @@ public final class ClassScanner {
           List.copyOf(innerClasses),
           Map.copyOf(recordComponents),
           hasEnclosingMethod,
-          Set.copyOf(callSites));
+          Set.copyOf(callSites),
+          List.copyOf(permittedSubclasses));
     }
   }
 

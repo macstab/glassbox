@@ -148,6 +148,15 @@ public @interface GlassBox {
   boolean types() default false;
 
   /**
+   * On a sealed class or interface: lets tests extend or implement it. The test copy drops the
+   * {@code permits} list; the published class stays sealed. Tests that switch over the type need a
+   * {@code default} branch then, because the type is no longer sealed for them.
+   *
+   * @return whether the type is unsealed for tests
+   */
+  boolean unseal() default false;
+
+  /**
    * Regular expressions for the packages of test classes that may use this element.
    *
    * <p>Full match. Placeholders: {@code {package}}, {@code {class}}, {@code {outer}}, {@code
