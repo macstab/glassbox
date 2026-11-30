@@ -118,8 +118,10 @@ VS Code uses the Eclipse JDT language server of *Language Support for Java by Re
 
 **What it does**
 
-- On activation it adds its bundled agent to `java.jdt.ls.vmargs` (user settings) and offers to reload the
-  window; *GlassBox: Remove the agent from the Java language server* undoes it. Without the extension, add the
+- On activation it asks whether to add its bundled agent to `java.jdt.ls.vmargs`, for all projects (user
+  settings) or for this workspace only, and offers to reload the window. *Never* stops asking; the commands
+  *GlassBox: Add the agent to the Java language server* and *… Remove the agent …* change it later. After an
+  update of the extension the agent moves along without asking. Without the extension, add the
   agent yourself, appended to the existing arguments:
 
   ```json

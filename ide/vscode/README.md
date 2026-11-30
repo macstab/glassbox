@@ -2,9 +2,11 @@
 
 GlassBox support for *Language Support for Java by Red Hat*.
 
-- **No false access errors in tests.** On activation the extension adds the GlassBox JDT agent to the Java
-  language server (`-javaagent:<extension>/agent/glassbox-jdt.jar` in `java.jdt.ls.vmargs`, user settings) and
-  offers to reload the window. Test code then uses members opened by `@GlassBox` and `@GlassBoxFor` without
+- **No false access errors in tests.** On activation the extension asks whether to add the GlassBox JDT agent to
+  the Java language server, *for all projects* (user settings) or *for this workspace only* (workspace
+  settings), as `-javaagent:<extension>/agent/glassbox-jdt.jar` in `java.jdt.ls.vmargs`, and offers to reload
+  the window. *Never* stops asking; *GlassBox: Add the agent to the Java language server* asks again. After an
+  update of the extension it moves its agent in the same settings without asking. Test code then uses members opened by `@GlassBox` and `@GlassBoxFor` without
   errors, exactly where the GlassBox build allows it; main code keeps every access error.
 - **Quick fixes** on *"… is not visible"* in test sources: *Open 'Calc.state' for tests with @GlassBox* annotates
   the member in the main code; for a library class, *Open 'Client.reset()' for this test class with
