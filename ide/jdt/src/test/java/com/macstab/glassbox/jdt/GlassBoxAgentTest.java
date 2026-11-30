@@ -234,6 +234,7 @@ class GlassBoxAgentTest {
     }
     List<String> command = new ArrayList<>();
     command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+    forkedJvmArgs(command);
     if (agent) {
       command.add("-javaagent:" + System.getProperty("glassbox.jdtAgent"));
     }
@@ -274,5 +275,13 @@ class GlassBoxAgentTest {
     Path file = dir.resolve(path);
     Files.createDirectories(file.getParent());
     Files.writeString(file, source);
+  }
+
+  /** The build's coverage agent for the forked compiler, when the build measures coverage. */
+  private static void forkedJvmArgs(List<String> command) {
+    String coverage = System.getProperty("glassbox.forkedJvmArgs");
+    if (coverage != null && !coverage.isBlank()) {
+      command.add(coverage);
+    }
   }
 }

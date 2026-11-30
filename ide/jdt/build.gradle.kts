@@ -46,3 +46,8 @@ tasks.withType<Test>().configureEach {
         )
     })
 }
+
+// The tests run the shaded agent (relocated ASM): coverage maps onto its classes, not the plain ones.
+extra["coverageClasses"] = tasks.shadowJar.map { jar ->
+    zipTree(jar.archiveFile).matching { include("com/macstab/glassbox/jdt/**") }
+}

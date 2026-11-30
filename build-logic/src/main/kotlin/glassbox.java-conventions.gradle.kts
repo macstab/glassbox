@@ -2,6 +2,7 @@ import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     `java-library`
+    jacoco
     id("com.diffplug.spotless")
 }
 
@@ -108,6 +109,37 @@ val eaTest = if (eaJdkHome.isPresent) {
                 "Run: export GLASSBOX_JDK_EA=\"\$(scripts/fetch-ea-jdk.sh)\"")
     }
     null
+}
+
+// Coverage of the default test task, also of the JVMs the tests start themselves (the compiler
+// agents run in a forked compiler): those get the JaCoCo agent through -Dglassbox.forkedJvmArgs
+// and write build/jacoco/forked.exec. The root project's coverageReport adds all modules up.
+val jacocoAgentFiles: FileCollection = configurations["jacocoAgent"]
+val jacocoForkedAgent = tasks.register<Sync>("jacocoForkedAgent") {
+    description = "Extracts the JaCoCo agent for JVMs the tests start themselves."
+    from(zipTree(jacocoAgentFiles.elements.map { it.single().asFile }))
+    include("jacocoagent.jar")
+    into(layout.buildDirectory.dir("jacoco-agent"))
+}
+tasks.withType<Test>().configureEach {
+    val coverage = name == "test"
+    extensions.configure<JacocoTaskExtension> { isEnabled = coverage }
+    if (coverage) {
+        val agentDir = jacocoForkedAgent.map { it.destinationDir }
+        val forked = layout.buildDirectory.file("jacoco/forked.exec")
+        inputs.files(jacocoForkedAgent).withPropertyName("jacocoForkedAgent")
+            .withNormalizer(ClasspathNormalizer::class)
+        outputs.file(forked).optional().withPropertyName("jacocoForked")
+        doFirst { forked.get().asFile.delete() }
+        jvmArgumentProviders.add(CommandLineArgumentProvider {
+            listOf(
+                "-Dglassbox.forkedJvmArgs=-javaagent:" +
+                    agentDir.get().resolve("jacocoagent.jar").absolutePath +
+                    "=destfile=" + forked.get().asFile.absolutePath +
+                    ",append=true,inclbootstrapclasses=true,includes=com.macstab.glassbox.*,excludes=com.macstab.glassbox.shaded.*",
+            )
+        })
+    }
 }
 
 tasks.named("check") {
