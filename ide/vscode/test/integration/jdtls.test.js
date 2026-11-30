@@ -95,6 +95,23 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     assert.match(texts[reflectionTest], /return calc\.state;/);
     assert.doesNotMatch(texts[reflectionTest], /getDeclaredField/);
 
+    // Completion offers the opened field in test code, as for any visible member.
+    const completionFile = uri('src/test/java/com/acme/other/CompletionTest.java');
+    const completionText =
+      'package com.acme.other;\n\nclass CompletionTest {\n  int read(com.acme.Calc calc) {\n    return calc.sta\n  }\n}\n';
+    fs.writeFileSync(new URL(completionFile), completionText);
+    server.notify('textDocument/didOpen', {
+      textDocument: { uri: completionFile, languageId: 'java', version: 1, text: completionText },
+    });
+    const completion = await server.request('textDocument/completion', {
+      textDocument: { uri: completionFile },
+      position: { line: 4, character: 19 },
+    });
+    const labels = (Array.isArray(completion) ? completion : completion.items).map((i) => i.label);
+    assert.ok(labels.some((l) => l.startsWith('state ') || l === 'state'),
+      `completion offers the opened field: ${JSON.stringify(labels)}`);
+    server.notify('textDocument/didClose', { textDocument: { uri: completionFile } });
+
     // With the agent the opened members compile. Closed, the files get the diagnostics of the build
     // (markers); open, those of the editor buffer, which the server does not revalidate after a
     // change on disk of another file.

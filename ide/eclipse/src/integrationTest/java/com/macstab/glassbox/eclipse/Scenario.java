@@ -242,12 +242,62 @@ public final class Scenario implements IApplication {
     for (IFile file : List.of(calc, main, calcTest, clientTest, reflectionTest)) {
       check(problems(file).isEmpty(), file.getName() + " compiles: " + messages(file));
     }
+
+    // Completion offers opened members, as for any visible member.
+    IFile completionTest =
+        write(
+            project,
+            "src/test/java/com/acme/other/CompletionTest.java",
+            """
+            package com.acme.other;
+
+            class CompletionTest {
+              int read(com.acme.Calc calc) {
+                return calc.sta;
+              }
+            }
+            """);
+    List<String> proposals = complete(completionTest, "calc.sta");
+    check(proposals.contains("state"), "completion offers the opened field: " + proposals);
+    IFile mainCompletion =
+        write(
+            project,
+            "src/main/java/com/acme/peek/Peek.java",
+            """
+            package com.acme.peek;
+
+            class Peek {
+              int read(com.acme.Calc calc) {
+                return calc.sta;
+              }
+            }
+            """);
+    List<String> mainProposals = complete(mainCompletion, "calc.sta");
+    check(!mainProposals.contains("state"), "main code is not offered it: " + mainProposals);
     workspace.save(true, MONITOR);
+  }
+
+  /** The completions at the end of the marker text. */
+  private static List<String> complete(IFile file, String marker) throws Exception {
+    ICompilationUnit unit = JavaCore.createCompilationUnitFrom(file);
+    int offset = unit.getSource().indexOf(marker) + marker.length();
+    List<String> result = new ArrayList<>();
+    unit.codeComplete(
+        offset,
+        new org.eclipse.jdt.core.CompletionRequestor() {
+          @Override
+          public void accept(org.eclipse.jdt.core.CompletionProposal proposal) {
+            result.add(new String(proposal.getCompletion()));
+          }
+        });
+    return result;
   }
 
   private static java.util.Map<String, String> compliance() {
     java.util.Map<String, String> options = JavaCore.getOptions();
     JavaCore.setComplianceOptions("21", options);
+    // As in the Eclipse IDE ("Hide proposals not visible in the invocation context").
+    options.put(JavaCore.CODEASSIST_VISIBILITY_CHECK, JavaCore.ENABLED);
     return options;
   }
 
