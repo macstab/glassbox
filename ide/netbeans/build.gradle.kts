@@ -41,6 +41,7 @@ dependencies {
     compileOnly(netbeans("org-openide-modules"))
     compileOnly(netbeans("org-openide-awt"))
     compileOnly(netbeans("org-openide-text"))
+    compileOnly(netbeans("org-netbeans-spi-editor-hints"))
 
     testImplementation(netbeans("org-netbeans-modules-java-hints-test"))
     testImplementation(netbeans("org-netbeans-modules-nbjunit"))
@@ -95,6 +96,7 @@ val moduleDependencies = listOf(
     "org.openide.modules > 7.82",
     "org.openide.awt > 7.102",
     "org.openide.text > 6.80",
+    "org.netbeans.spi.editor.hints/0 > 1.76",
 )
 
 tasks.jar {
