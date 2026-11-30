@@ -73,6 +73,18 @@ final class OpenedMembers {
   private OpenedMembers() {}
 
   /**
+   * Tells whether a sealed class or interface is opened with {@code @GlassBox(unseal = true)}, so
+   * the build's test copy lets tests extend or implement it.
+   *
+   * @param type the sealed type
+   * @return {@code true} if it is unsealed for tests
+   */
+  static boolean unsealed(@Nullable PsiClass type) {
+    Map<String, Object> values = type == null ? null : values(annotation(type, GLASSBOX));
+    return values != null && Boolean.TRUE.equals(values.get("unseal"));
+  }
+
+  /**
    * Tells whether an access from test code compiles with GlassBox.
    *
    * @param place the reference that javac would reject

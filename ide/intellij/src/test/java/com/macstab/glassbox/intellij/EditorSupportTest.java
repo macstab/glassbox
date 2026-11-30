@@ -89,13 +89,13 @@ public class EditorSupportTest extends GlassBoxTestCase {
   public void testDeclarationProblemsShowWithTheirRuleIds() {
     myFixture.enableInspections(new DeclarationInspection());
     myFixture.addFileToProject(
-        "com/acme/Port.java",
+        "com/acme/Color.java",
         """
         package com.acme;
         import com.macstab.glassbox.GlassBox;
-        interface Port { @GlassBox void send(); }
+        enum Color { RED; @GlassBox Color() {} }
         """);
-    myFixture.configureFromTempProjectFile("com/acme/Port.java");
+    myFixture.configureFromTempProjectFile("com/acme/Color.java");
 
     List<String> problems = messages(myFixture.doHighlighting(HighlightSeverity.ERROR));
 

@@ -28,6 +28,7 @@ public class GlassBoxErrorFilterTest extends LightJavaCodeInsightFixtureTestCase
           boolean all() default false;
           boolean fields() default false;
           boolean methods() default false;
+          boolean unseal() default false;
           String[] testClasses() default {};
           String[] allow() default {};
         }
@@ -200,6 +201,48 @@ public class GlassBoxErrorFilterTest extends LightJavaCodeInsightFixtureTestCase
     myFixture.configureFromExistingVirtualFile(file.getVirtualFile());
 
     assertEquals(List.of("state"), names(myFixture.doHighlighting(HighlightSeverity.ERROR)));
+  }
+
+  public void testTestCodeExtendsSealedTypesOpenedWithUnsealAndMainCodeDoesNot() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        @GlassBox(unseal = true)
+        public abstract sealed class Shape permits Circle {}
+        """);
+    myFixture.addClass("package com.acme; public final class Circle extends Shape {}");
+    myFixture.addClass("package com.acme; public sealed interface Kept permits Only {}");
+    myFixture.addClass("package com.acme; public final class Only implements Kept {}");
+    myFixture.addFileToProject(
+        "test/com/acme/t/ShapeTest.java",
+        """
+        package com.acme.t;
+        class ShapeTest {
+          static final class Square extends com.acme.Shape {}
+          static class Open extends com.acme.Shape {}
+          com.acme.Shape local() {
+            class Local extends com.acme.Shape {}
+            return new com.acme.Shape() {};
+          }
+          static final class Sneaky implements com.acme.Kept {}
+        }
+        """);
+    myFixture.addFileToProject(
+        "com/acme/Rogue.java", "package com.acme; final class Rogue extends Shape {}");
+
+    myFixture.configureFromTempProjectFile("test/com/acme/t/ShapeTest.java");
+    String text = myFixture.getEditor().getDocument().getText();
+    List<String> testErrors =
+        myFixture.doHighlighting(HighlightSeverity.ERROR).stream()
+            .map(info -> text.substring(info.getStartOffset(), info.getEndOffset()))
+            .toList();
+    myFixture.configureFromTempProjectFile("com/acme/Rogue.java");
+    List<HighlightInfo> mainErrors = myFixture.doHighlighting(HighlightSeverity.ERROR);
+
+    // Only the type without unseal keeps its errors in the test; main code keeps every error.
+    assertEquals(List.of("com.acme.Kept", "com.acme.Kept"), testErrors);
+    assertFalse(mainErrors.isEmpty());
   }
 
   private List<String> accessErrors(String path, String source) {

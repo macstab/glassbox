@@ -9,7 +9,10 @@ import com.intellij.java.codeserver.highlighting.errors.JavaErrorKinds;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaResolveResult;
+import com.intellij.psi.PsiAnonymousClass;
 import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiJavaCodeReferenceElement;
+import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiMember;
@@ -42,7 +45,49 @@ public final class GlassBoxErrorFilter implements JavaErrorFilter {
     }
     Optional<JavaCompilationError<PsiElement, PsiClass>> type =
         error.forKind(JavaErrorKinds.CLASS_NOT_ACCESSIBLE, JavaErrorKinds.TYPE_INACCESSIBLE);
-    return type.isPresent() && OpenedMembers.allows(type.get().psi(), type.get().context());
+    if (type.isPresent()) {
+      return OpenedMembers.allows(type.get().psi(), type.get().context());
+    }
+    return extendsUnsealedType(error);
+  }
+
+  /** Extending a sealed type the build unseals for tests ({@code @GlassBox(unseal = true)}). */
+  private static boolean extendsUnsealedType(JavaCompilationError<?, ?> error) {
+    Optional<
+            JavaCompilationError<
+                PsiJavaCodeReferenceElement, JavaErrorKinds.SuperclassSubclassContext>>
+        notPermitted =
+            error.forKind(
+                JavaErrorKinds.CLASS_EXTENDS_SEALED_NOT_PERMITTED,
+                JavaErrorKinds.CLASS_EXTENDS_SEALED_ANOTHER_PACKAGE,
+                JavaErrorKinds.CLASS_EXTENDS_SEALED_ANOTHER_MODULE);
+    if (notPermitted.isPresent()) {
+      return OpenedMembers.unsealed(notPermitted.get().context().superClass());
+    }
+    Optional<JavaCompilationError<PsiJavaCodeReferenceElement, PsiClass>> local =
+        error.forKind(JavaErrorKinds.CLASS_EXTENDS_SEALED_LOCAL);
+    if (local.isPresent()) {
+      return OpenedMembers.unsealed(local.get().context())
+          || (local.get().psi().resolve() instanceof PsiClass sealed
+              && OpenedMembers.unsealed(sealed));
+    }
+    Optional<JavaCompilationError<PsiAnonymousClass, Void>> anonymous =
+        error.forKind(JavaErrorKinds.CLASS_ANONYMOUS_EXTENDS_SEALED);
+    if (anonymous.isPresent()) {
+      return OpenedMembers.unsealed(anonymous.get().psi().getBaseClassType().resolve());
+    }
+    Optional<JavaCompilationError<PsiClass, Void>> modifiers =
+        error.forKind(
+            JavaErrorKinds.CLASS_SEALED_INHERITOR_EXPECTED_MODIFIERS,
+            JavaErrorKinds.CLASS_SEALED_INHERITOR_EXPECTED_MODIFIERS_CAN_BE_FINAL);
+    if (modifiers.isPresent()) {
+      for (PsiClass supertype : modifiers.get().psi().getSupers()) {
+        if (supertype.hasModifierProperty(PsiModifier.SEALED) && OpenedMembers.unsealed(supertype)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   static boolean isTestCode(PsiFile file) {
