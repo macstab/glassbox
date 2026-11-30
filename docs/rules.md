@@ -39,7 +39,7 @@ by `glassboxLibraries<Suite>` (Gradle) or the `transform` goal (Maven), naming t
 | <a id="gb0207"></a>GB0207 | error | A pattern only matches members of a superclass. | Add `inherited = true`. |
 | <a id="gb0208"></a>GB0208 | error | Reserved: ambiguous type names. javac reports them itself today. | Use a single-type import. |
 | <a id="gb0209"></a>GB0209 | error | Reserved for `mutable`, which is not supported yet. | – |
-| <a id="gb0212"></a>GB0212 | error | The test API (`glassbox-api`, `@GlassBoxFor`) is used by main code, is on the runtime classpath of the main code, or is in a produced archive. GlassBox is for tests only. | Declare `glassbox-api` with `testImplementation` / `<scope>test</scope>` and use it in test sources only. |
+| <a id="gb0212"></a>GB0212 | error | The test API (`glassbox-api`, `@GlassBoxFor`) is used by main code, or the test API or GlassBox's engine (`glassbox-core`, `glassbox-javac`, `glassbox-rules`) is on the runtime classpath of the main code or in a produced archive, also nested in a Spring Boot jar or a war. Only `glassbox-annotation` belongs to the main code, and it has no runtime effect. | Declare `glassbox-api` with `testImplementation` / `<scope>test</scope>`; remove dependencies on the engine, the Gradle and Maven plugins bring it themselves. |
 
 ## Transformation (`GB03xx`)
 

@@ -216,6 +216,23 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void theEngineAsADependencyOfTheMainCodeFailsTheVerification() {
+    FixtureProject misused =
+        project()
+            .build("dependencies { implementation(\"com.macstab.glassbox:glassbox-core:0.1.0\") }")
+            .write();
+
+    BuildResult verify = misused.runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak").buildAndFail();
+
+    // glassbox-core brings glassbox-rules transitively: both are refused.
+    assertThat(verify.getOutput())
+        .contains("[GB0212]")
+        .contains("glassbox-core is on the runtime classpath of the main code")
+        .contains("glassbox-rules is on the runtime classpath of the main code")
+        .contains("only glassbox-annotation belongs to the main code");
+  }
+
+  @Test
   void reusesTheConfigurationCache() {
     FixtureProject project = project().write();
 

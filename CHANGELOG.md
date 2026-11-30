@@ -47,7 +47,9 @@ From 0.1.0 on, semantic-release writes the entries from the commit messages ([RE
 - `unseal = true` lets tests extend sealed classes and implement sealed interfaces; the published class stays
   sealed. Supported by the build and by all IDE plugins.
 - JPMS: the test copy of `module-info` exports the packages with opened elements, for blackbox test modules.
-- `GB0212`: the test API (`@GlassBoxFor`, `com.macstab.glassbox.api`) is for test code only.
+- `GB0212`: the test API (`@GlassBoxFor`, `com.macstab.glassbox.api`) is for test code only, and neither it
+  nor GlassBox's engine (`glassbox-core`, `glassbox-javac`, `glassbox-rules`) may be on the runtime classpath of
+  the main code or in a produced archive: the build refuses it.
 - Leak verification of every produced archive, including Spring Boot jars and repackaged copies.
 - Examples for Gradle (basic, multi-module, JPMS) and Maven (basic, JPMS) with golden release tests.
 - Tests on JDK 17, 21, 25, 27 and early access; Gradle 8.13, 8.14, 9.x; Maven 3.9.16 and 4.0.0-rc-7.

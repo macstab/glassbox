@@ -1,0 +1,121 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.RuleId;
+
+/**
+ * GB0212: the test API and the engine of GlassBox stay out of the main code's runtime classpath and
+ * out of produced archives; only the annotation library may ship.
+ */
+class TestApiVerifierTest {
+
+  @TempDir Path dir;
+
+  @Test
+  void refusesTheTestApiAndEveryEngineLibraryOnTheMainRuntimeClasspath() throws IOException {
+    List<Path> classpath =
+        List.of(
+            jar("glassbox-api-0.1.0.jar", "com/macstab/glassbox/api/GlassBoxFor.class"),
+            jar("glassbox-core-0.1.0.jar", "com/macstab/glassbox/core/GlassBoxTransformer.class"),
+            jar("glassbox-javac-0.1.0.jar", "com/macstab/glassbox/javac/GlassBoxPlugin.class"),
+            jar("glassbox-rules-0.1.0.jar", "com/macstab/glassbox/rules/RuleId.class"),
+            directory("rules-classes", "com/macstab/glassbox/rules/RuleId.class"),
+            jar("glassbox-annotation-0.1.0.jar", "com/macstab/glassbox/GlassBox.class"));
+
+    List<Diagnostic> findings = TestApiVerifier.verify(classpath, List.of(), Policy.defaults());
+
+    assertThat(findings).allSatisfy(d -> assertThat(d.rule()).isEqualTo(RuleId.GB0212));
+    assertThat(findings)
+        .extracting(Diagnostic::element)
+        .containsExactly(
+            "glassbox-api-0.1.0.jar",
+            "glassbox-core-0.1.0.jar",
+            "glassbox-javac-0.1.0.jar",
+            "glassbox-rules-0.1.0.jar",
+            "rules-classes");
+    assertThat(findings.get(0).message()).contains("test API").contains("testImplementation");
+    assertThat(findings.get(1).message())
+        .contains("glassbox-core is on the runtime classpath of the main code")
+        .contains("engine")
+        .contains("only glassbox-annotation belongs to the main code");
+  }
+
+  @Test
+  void refusesArtifactsThatContainOrNestTheEngine() throws IOException {
+    Path shaded =
+        jar(
+            "shop-1.0.0.jar",
+            "com/acme/Shop.class",
+            "com/macstab/glassbox/core/GlassBoxTransformer.class");
+    Path boot =
+        archive(
+            "shop-boot-1.0.0.jar",
+            Map.of(
+                "BOOT-INF/classes/com/acme/Shop.class", new byte[] {1},
+                "BOOT-INF/lib/glassbox-javac-0.1.0.jar", new byte[] {1},
+                "BOOT-INF/lib/glassbox-javac-agent-0.1.0.jar", new byte[] {1},
+                "BOOT-INF/lib/glassbox-annotation-0.1.0.jar", new byte[] {1}));
+    Path war =
+        archive("shop-1.0.0.war", Map.of("WEB-INF/lib/glassbox-rules-0.1.0.jar", new byte[] {1}));
+    Path clean =
+        jar("clean-1.0.0.jar", "com/acme/Shop.class", "com/macstab/glassbox/GlassBox.class");
+
+    List<Diagnostic> findings =
+        TestApiVerifier.verify(List.of(), List.of(shaded, boot, war, clean), Policy.defaults());
+
+    assertThat(findings)
+        .extracting(Diagnostic::element, d -> d.message().substring(0, d.message().indexOf(';')))
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                "shop-1.0.0.jar", "the artifact contains glassbox-core"),
+            org.assertj.core.groups.Tuple.tuple(
+                "shop-boot-1.0.0.jar", "the artifact contains glassbox-javac"),
+            org.assertj.core.groups.Tuple.tuple(
+                "shop-1.0.0.war", "the artifact contains glassbox-rules"));
+  }
+
+  private Path jar(String name, String... classes) throws IOException {
+    Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+    for (String type : classes) {
+      entries.put(type, new byte[] {(byte) 0xCA, (byte) 0xFE});
+    }
+    return archive(name, entries);
+  }
+
+  private Path archive(String name, Map<String, byte[]> entries) throws IOException {
+    Path file = dir.resolve(name);
+    try (OutputStream out = Files.newOutputStream(file);
+        ZipOutputStream zip = new ZipOutputStream(out)) {
+      for (Map.Entry<String, byte[]> entry : new java.util.TreeMap<>(entries).entrySet()) {
+        zip.putNextEntry(new ZipEntry(entry.getKey()));
+        zip.write(entry.getValue());
+        zip.closeEntry();
+      }
+    }
+    return file;
+  }
+
+  private Path directory(String name, String type) throws IOException {
+    Path root = dir.resolve(name);
+    Path file = root.resolve(type);
+    Files.createDirectories(file.getParent());
+    Files.write(file, new byte[] {(byte) 0xCA, (byte) 0xFE});
+    return root;
+  }
+}
