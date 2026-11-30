@@ -181,6 +181,48 @@ class JavacAgentTest {
     assertThat(with).containsExactlyInAnyOrder("Rogue.java:1", "ShapeTest.java:9");
   }
 
+  @Test
+  void theTreesApiOfCodeCompletionSeesOpenedMembersInTestCodeOnly() throws Exception {
+    // NetBeans' code completion offers a member where Trees.isAccessible allows it.
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc { @GlassBox private int state; }
+        """);
+    write(
+        "src/main/java/com/acme/peek/Peek.java",
+        "package com.acme.peek; class Peek { Object m(com.acme.Calc c) { return c; } }\n");
+    write(
+        "src/test/java/com/acme/t/CalcTest.java",
+        "package com.acme.t; class CalcTest { Object m(com.acme.Calc c) { return c; } }\n");
+    Path probe = Path.of(getClass().getResource("/CompletionProbe.java").toURI());
+
+    String without = probe(false, probe);
+    String with = probe(true, probe);
+
+    assertThat(without).contains("CalcTest.java=false", "Peek.java=false");
+    assertThat(with).contains("CalcTest.java=true", "Peek.java=false");
+  }
+
+  private String probe(boolean agent, Path probe) throws Exception {
+    List<String> command = new ArrayList<>();
+    command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+    if (agent) {
+      command.add("-javaagent:" + System.getProperty("glassbox.javacAgent"));
+    }
+    command.add(probe.toString());
+    command.add(System.getProperty("java.class.path"));
+    try (Stream<Path> files = Files.walk(dir.resolve("src"))) {
+      files.filter(f -> f.toString().endsWith(".java")).map(Path::toString).forEach(command::add);
+    }
+    Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    process.waitFor();
+    return output;
+  }
+
   private List<String> compile(boolean agent, List<Path> classpath) throws Exception {
     Path out = Files.createDirectories(dir.resolve(agent ? "with" : "without"));
     return compileSources(agent, List.of(dir.resolve("src")), out, classpath);

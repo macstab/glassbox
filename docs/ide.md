@@ -14,7 +14,7 @@ build allows the access, offers fixes that open a member, and rewrites reflectio
 | Tests extend sealed types opened with `unseal = true` | ✓ | ✓ (agent) | ✓ (agent) | ✓ (agent) |
 | Quick fix: open with `@GlassBox` / `@GlassBoxFor` | ✓ | ✓ (Ctrl+1) | ✓ (Ctrl+.) | ✓ (Alt+Enter) |
 | Reflection → plain Java, targets opened | ✓ intention + inspection | ✓ quick assist (Ctrl+1) | ✓ *Refactor…* | ✓ hint |
-| Completion of opened members | ✓ | – | – | – |
+| Completion of opened members | ✓ | ✓ (agent) | ✓ (agent) | ✓ (agent) |
 | Gutter icons on opened members | ✓ | – | – | – |
 | Declaration checks (`@GlassBoxFor` patterns, misplaced test API) | ✓ inspections | build | build | build |
 
