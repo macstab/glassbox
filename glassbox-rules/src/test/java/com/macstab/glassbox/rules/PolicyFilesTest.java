@@ -54,4 +54,20 @@ class PolicyFilesTest {
 
     assertThat(PolicyFiles.near(source).testSourceRoots()).containsExactly("/app/src/test/java");
   }
+
+  @Test
+  void relativeTestRootsAreResolvedAgainstTheProjectOfThePolicy(@TempDir Path dir)
+      throws Exception {
+    Path policy = dir.resolve("app/target/glassbox/policy.json");
+    Files.createDirectories(policy.getParent());
+    Files.writeString(policy, "{\"testSourceRoots\": [\"src/test/java\"]}");
+
+    assertThat(PolicyFiles.read(policy).testSourceRoots())
+        .containsExactly(dir.resolve("app/src/test/java").toString().replace('\\', '/'));
+    assertThat(
+            TestSources.isTest(
+                dir.resolve("app/src/test/java/a/ATest.java").toString(),
+                PolicyFiles.read(policy).testSourceRoots()))
+        .isTrue();
+  }
 }

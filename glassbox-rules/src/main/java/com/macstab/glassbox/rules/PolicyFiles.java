@@ -70,6 +70,27 @@ public final class PolicyFiles {
   }
 
   /**
+   * The policy with its test source roots absolute: the build writes them relative to the project
+   * directory, which is two levels above the policy's own directory ({@code build/glassbox} or
+   * {@code target/glassbox}).
+   */
+  private static Policy resolved(Policy policy, Path file) {
+    Path project = file.toAbsolutePath().getParent();
+    for (int i = 0; i < 2 && project != null; i++) {
+      project = project.getParent();
+    }
+    if (project == null || policy.testSourceRoots().isEmpty()) {
+      return policy;
+    }
+    Path base = project;
+    List<String> roots =
+        policy.testSourceRoots().stream()
+            .map(root -> base.resolve(root).normalize().toString())
+            .toList();
+    return policy.withTestSourceRoots(roots);
+  }
+
+  /**
    * A policy file, parsed once per version (time and size). An unreadable or invalid file gives the
    * defaults and is not cached, so the next build's policy is picked up.
    *
@@ -84,7 +105,8 @@ public final class PolicyFiles {
       if (cached != null && cached.modified().equals(modified) && cached.size() == size) {
         return cached.policy();
       }
-      Policy policy = PolicyJson.read(Files.readString(file, StandardCharsets.UTF_8));
+      Policy policy =
+          resolved(PolicyJson.read(Files.readString(file, StandardCharsets.UTF_8)), file);
       CACHE.put(file, new Cached(modified, size, policy));
       return policy;
     } catch (IOException | IllegalArgumentException e) {

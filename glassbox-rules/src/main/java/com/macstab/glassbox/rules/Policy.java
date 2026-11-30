@@ -23,8 +23,9 @@ import java.util.Objects;
  * @param closeExpired whether expired declarations stop opening instead of only being reported
  * @param moduleName value of the {@code {module}} placeholder
  * @param projectVersion the project version used for expiry checks, empty if unknown
- * @param testSourceRoots the build's test source directories, absolute, with {@code /}; empty if
- *     the build did not name them (see {@link TestSources})
+ * @param testSourceRoots the build's test source directories with {@code /}, relative to the
+ *     project directory in {@code policy.json} and absolute once read by {@link PolicyFiles}; empty
+ *     if the build did not name them (see {@link TestSources})
  */
 public record Policy(
     PatternList denyTargets,
@@ -100,6 +101,28 @@ public record Policy(
    */
   public static Builder builder() {
     return new Builder();
+  }
+
+  /**
+   * Returns this policy with other test source roots, the one setting the build itself knows rather
+   * than its configuration.
+   *
+   * @param roots test source directories, relative to the project directory or absolute
+   * @return the policy
+   */
+  public Policy withTestSourceRoots(List<String> roots) {
+    return new Policy(
+        denyTargets,
+        denyMemberNames,
+        denyMemberTypes,
+        access,
+        severities,
+        frameworkPackages,
+        allowAccept,
+        closeExpired,
+        moduleName,
+        projectVersion,
+        roots.stream().map(TestSources::normalize).toList());
   }
 
   /**

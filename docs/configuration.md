@@ -111,3 +111,7 @@ them immediately afterwards:
 Both build tools write the configuration as JSON (`"format": 1`). The javac plugin reads it with
 `-Xplugin:GlassBox policy=<file URI>`, and the opened elements of the main classes and the libraries with
 `access=<file URI>` while the tests compile. You do not need to write these files yourself.
+
+The policy also names the build's test source directories (absolute, under `testSourceRoots`): Gradle writes the
+source directories, every language, of the configured `suites`; Maven writes `project.getTestCompileSourceRoots()`.
+This is the one rule every part of GlassBox uses to tell test code from main code.

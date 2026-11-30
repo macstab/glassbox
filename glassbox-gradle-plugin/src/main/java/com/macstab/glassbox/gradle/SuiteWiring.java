@@ -1,0 +1,223 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.gradle;
+
+import java.io.File;
+import java.net.URISyntaxException;
+import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.Callable;
+
+import org.gradle.api.GradleException;
+import org.gradle.api.Project;
+import org.gradle.api.file.Directory;
+import org.gradle.api.file.FileCollection;
+import org.gradle.api.file.RegularFile;
+import org.gradle.api.provider.Provider;
+import org.gradle.api.specs.Spec;
+import org.gradle.api.tasks.SourceSet;
+import org.gradle.api.tasks.SourceSetContainer;
+import org.gradle.api.tasks.compile.JavaCompile;
+import org.gradle.api.tasks.testing.Test;
+
+import com.macstab.glassbox.rules.Policy;
+
+/**
+ * Rewires the compile and test tasks of the configured suites: they see the opened classes instead
+ * of the main class directories and the main jar, and the opened library copies instead of the
+ * original entries, and the GlassBox javac plugin checks their declarations.
+ *
+ * <p>{@code extension.getSuites()} and {@code extension.getJavacPlugin()} are read lazily, inside
+ * providers evaluated at execution: a compile task may be realized (and the configuration below
+ * run) before the {@code glassbox {}} block of the build script, for example by eagerly configuring
+ * all {@code JavaCompile} tasks; reading them here directly would freeze the convention value.
+ */
+final class SuiteWiring {
+
+  private SuiteWiring() {}
+
+  static void wire(
+      Project project,
+      GlassBoxExtension extension,
+      SourceSetContainer sourceSets,
+      Provider<RegularFile> policyFile,
+      Provider<Directory> opened,
+      Provider<RegularFile> mainAccess,
+      FileCollection mainOutputs) {
+    FileCollection javacPluginPath = project.files(javacPluginClasspath());
+
+    project
+        .getTasks()
+        .withType(JavaCompile.class)
+        .configureEach(task -> {
+          Optional<SourceSet> sourceSet = sourceSetOfCompileTask(sourceSets, task.getName());
+          if (sourceSet.isEmpty()) {
+            return;
+          }
+          SourceSet set = sourceSet.get();
+          String name = set.getName();
+          if (name.equals(SourceSet.MAIN_SOURCE_SET_NAME)) {
+            addJavacPlugin(
+                project,
+                task,
+                javacPluginPath,
+                policyFile,
+                project.files(),
+                "main",
+                extension.getJavacPlugin(),
+                extension);
+          } else {
+            Provider<Boolean> isSuite = extension.getSuites().map(suites -> suites.contains(name));
+            // Explicit, at task-graph time: a jvm-test-suite may realize this compile task before
+            // every source set is configured (so glassboxLibraries<Suite> may not exist yet) and
+            // before the glassbox {} block sets the configured suites.
+            task.dependsOn(
+                isSuite.map(active ->
+                    active
+                        ? List.of(
+                            GlassBoxGradlePlugin.LIBRARIES_TASK
+                                + GlassBoxGradlePlugin.capitalize(name))
+                        : List.of()));
+            task.setClasspath(
+                rewire(project, set::getCompileClasspath, opened, mainOutputs, name, isSuite));
+            // A single, fixed file collection, filtered by isSuite at resolution time: picking
+            // between two whole, pre-built providers did not survive the configuration cache on
+            // every supported Gradle version.
+            FileCollection access =
+                project
+                    .files(mainAccess, LibrariesWiring.accessFile(project, name))
+                    .filter(file -> isSuite.get());
+            addJavacPlugin(
+                project,
+                task,
+                javacPluginPath,
+                policyFile,
+                access,
+                "test",
+                extension.getJavacPlugin().zip(isSuite, (enabled, active) -> enabled && active),
+                extension);
+          }
+        });
+    project
+        .getTasks()
+        .withType(Test.class)
+        .configureEach(task -> {
+          SourceSet suite = sourceSets.findByName(task.getName());
+          if (suite == null) {
+            return;
+          }
+          String name = suite.getName();
+          Provider<Boolean> isSuite = extension.getSuites().map(suites -> suites.contains(name));
+          task.dependsOn(
+              isSuite.map(active ->
+                  active
+                      ? List.of(
+                          GlassBoxGradlePlugin.LIBRARIES_TASK
+                              + GlassBoxGradlePlugin.capitalize(name))
+                      : List.of()));
+          task.setClasspath(
+              rewire(project, suite::getRuntimeClasspath, opened, mainOutputs, name, isSuite));
+        });
+  }
+
+  /**
+   * Puts the opened classes first, then the opened library copies, and removes the main class
+   * directories, the main jar and the replaced library entries. The source-set classpath is read
+   * lazily, because suites from {@code jvm-test-suite} set it after their tasks are created.
+   *
+   * <p>A copy only replaces its original on this classpath if the original was part of it: the
+   * {@code glassboxLibraries<Suite>} task scans the suite's compile and runtime classpaths
+   * together, so a {@code testCompileOnly} or {@code testRuntimeOnly} entry must not gain a copy on
+   * the other classpath.
+   *
+   * <p>{@code glassboxLibraries<Suite>} is looked up by {@link
+   * LibrariesWiring#deferredLibrariesTask}, not {@link LibrariesWiring#librariesTask}: the
+   * configuration cache must fingerprint it only once that task has run, not while the task graph
+   * is still being calculated, and its registration may still be pending when this runs (see {@link
+   * LibrariesWiring#deferredLibrariesTask}).
+   *
+   * <p>{@code isSuite} is read inside the lazy pieces below, rather than used to pick between two
+   * whole, pre-built file collections: the latter did not survive the configuration cache (the
+   * chosen collection was fixed too early, before {@code glassboxLibraries<Suite>} had run).
+   */
+  private static FileCollection rewire(
+      Project project,
+      Callable<FileCollection> original,
+      Provider<Directory> opened,
+      FileCollection mainOutputs,
+      String suiteName,
+      Provider<Boolean> isSuite) {
+    Provider<RegularFile> replacements =
+        LibrariesWiring.deferredLibrariesTask(project, suiteName)
+            .flatMap(GlassBoxLibrariesTask::getReplacementsFile);
+    FileCollection originalFiles = project.files(original);
+    FileCollection openedPart = project.files(opened).filter(file -> isSuite.get());
+    FileCollection copies =
+        project.files(
+            replacements.map(file ->
+                !isSuite.get()
+                    ? List.<File>of()
+                    : GlassBoxLibrariesTask.readPairs(file.getAsFile()).entrySet().stream()
+                        .filter(entry -> originalFiles.getFiles().contains(entry.getKey()))
+                        .map(Map.Entry::getValue)
+                        .toList()));
+    Spec<File> excludeMainOutputs = new ExcludeFiles(mainOutputs);
+    Spec<File> excludeReplaced = new ExcludeReplaced(project.files(replacements));
+    FileCollection filteredOriginal =
+        originalFiles.filter(file ->
+            !isSuite.get()
+                || (excludeMainOutputs.isSatisfiedBy(file) && excludeReplaced.isSatisfiedBy(file)));
+    return openedPart.plus(copies).plus(filteredOriginal);
+  }
+
+  private static void addJavacPlugin(
+      Project project,
+      JavaCompile task,
+      FileCollection javacPluginPath,
+      Provider<RegularFile> policyFile,
+      FileCollection accessFiles,
+      String scope,
+      Provider<Boolean> enabled,
+      GlassBoxExtension extension) {
+    FileCollection processorPath = task.getOptions().getAnnotationProcessorPath();
+    task.getOptions()
+        .setAnnotationProcessorPath(
+            processorPath == null ? javacPluginPath : processorPath.plus(javacPluginPath));
+    JavacPluginArguments arguments = project.getObjects().newInstance(JavacPluginArguments.class);
+    arguments.getPolicyFile().set(policyFile);
+    arguments.getAccessFiles().from(accessFiles);
+    arguments.getScope().set(scope);
+    arguments.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
+    arguments.getEnabled().set(enabled);
+    task.getOptions().getCompilerArgumentProviders().add(arguments);
+  }
+
+  private static Optional<SourceSet> sourceSetOfCompileTask(
+      SourceSetContainer sourceSets, String taskName) {
+    return sourceSets.stream()
+        .filter(sourceSet -> sourceSet.getCompileJavaTaskName().equals(taskName))
+        .findFirst();
+  }
+
+  /**
+   * Returns the classpath roots that contain the GlassBox javac plugin and the rule engine: the
+   * plugin jar itself when it is shaded, or separate directories in development.
+   */
+  private static Set<File> javacPluginClasspath() {
+    Set<File> roots = new LinkedHashSet<>();
+    roots.add(location(com.macstab.glassbox.javac.GlassBoxPlugin.class));
+    roots.add(location(Policy.class));
+    return roots;
+  }
+
+  private static File location(Class<?> type) {
+    try {
+      return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toFile();
+    } catch (URISyntaxException | NullPointerException e) {
+      throw new GradleException("GlassBox: cannot locate the classes of " + type.getName(), e);
+    }
+  }
+}

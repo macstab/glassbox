@@ -4,6 +4,7 @@ package com.macstab.glassbox.maven;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.PolicySettings;
 import java.io.File;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.apache.maven.plugin.AbstractMojo;
@@ -96,23 +97,30 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
    */
   protected Policy policy() throws MojoExecutionException {
     try {
-      return new PolicySettings(
-              nonNull(denyTargets),
-              nonNull(denyMemberNames),
-              nonNull(denyMemberTypes),
-              nonNull(testPackages),
-              nonNull(testClasses),
-              nonNull(denyTestPackages),
-              nonNull(denyTestClasses),
-              frameworkPackages == null || frameworkPackages.isEmpty()
-                  ? Policy.DEFAULT_FRAMEWORK_PACKAGES
-                  : frameworkPackages,
-              severities == null ? Map.of() : severities,
-              allowAccept,
-              closeExpired,
-              project.getArtifactId(),
-              project.getVersion())
-          .toPolicy();
+      Policy policy =
+          new PolicySettings(
+                  nonNull(denyTargets),
+                  nonNull(denyMemberNames),
+                  nonNull(denyMemberTypes),
+                  nonNull(testPackages),
+                  nonNull(testClasses),
+                  nonNull(denyTestPackages),
+                  nonNull(denyTestClasses),
+                  frameworkPackages == null || frameworkPackages.isEmpty()
+                      ? Policy.DEFAULT_FRAMEWORK_PACKAGES
+                      : frameworkPackages,
+                  severities == null ? Map.of() : severities,
+                  allowAccept,
+                  closeExpired,
+                  project.getArtifactId(),
+                  project.getVersion())
+              .toPolicy();
+      // Relative to the project, like the Gradle plugin writes them: readers resolve them against
+      // the project directory of the policy file.
+      Path basedir = project.getBasedir().toPath();
+      return policy.withTestSourceRoots(project.getTestCompileSourceRoots().stream()
+              .map(root -> basedir.relativize(Path.of(root)).toString().replace('\\', '/'))
+              .toList());
     } catch (IllegalArgumentException e) {
       throw new MojoExecutionException(e.getMessage(), e);
     }

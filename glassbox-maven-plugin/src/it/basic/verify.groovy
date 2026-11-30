@@ -19,4 +19,9 @@ def opened = new File(basedir, 'target/glassbox-classes/com/acme/shop/PriceCalcu
 def original = new File(classes, 'com/acme/shop/PriceCalculator.class').bytes
 assert opened != original
 assert new File(basedir, 'target/glassbox/report.json').text.contains('applyDiscount(java.math.BigDecimal)')
+
+def policy = new File(basedir, 'target/glassbox/policy.json').text
+// Relative to the project, so the policy does not depend on where the project is checked out.
+assert policy.contains('"src/test/java"')
+assert !policy.contains(basedir.absolutePath.replace('\\', '/'))
 true

@@ -137,6 +137,15 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
   public abstract Property<String> getProjectVersion();
 
   /**
+   * The absolute test source directories of the configured suites: the single source of truth for
+   * which code is test code (see {@code TestSources}).
+   *
+   * @return the directories
+   */
+  @Input
+  public abstract ListProperty<String> getTestSourceRoots();
+
+  /**
    * The policy file to write.
    *
    * @return the file
@@ -168,6 +177,7 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
     } catch (IllegalArgumentException e) {
       throw new GradleException(e.getMessage(), e);
     }
+    policy = policy.withTestSourceRoots(getTestSourceRoots().get());
     Path file = getPolicyFile().get().getAsFile().toPath();
     try {
       Files.createDirectories(file.getParent());

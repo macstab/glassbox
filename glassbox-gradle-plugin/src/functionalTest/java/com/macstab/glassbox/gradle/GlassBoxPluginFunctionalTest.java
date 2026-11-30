@@ -525,6 +525,90 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void aSuiteRegisteredAfterEagerTaskRealizationStillSeesTheOpenedClasses() {
+    // tasks.withType<JavaCompile> { ... } realizes compileIntegrationTestJava the moment the
+    // jvm-test-suite below registers it, which is before glassboxLibrariesIntegrationTest exists
+    // if that task is only registered when the suite's source set is configured.
+    String suite =
+        """
+        tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
+
+        testing {
+            suites {
+                register<JvmTestSuite>("integrationTest") {
+                    useJUnitJupiter("6.1.3")
+                    dependencies { implementation(project()) }
+                }
+            }
+        }
+
+        glassbox {
+            suites = listOf("test", "integrationTest")
+        }
+        """;
+    String integrationTest =
+        """
+        package com.acme.shop.it;
+        import static org.junit.jupiter.api.Assertions.assertEquals;
+        import com.acme.shop.PriceCalculator;
+        import java.math.BigDecimal;
+        import org.junit.jupiter.api.Test;
+        class PriceCalculatorIT {
+          @Test void opened() {
+            assertEquals(new BigDecimal("9.0"), new PriceCalculator().applyDiscount(BigDecimal.TEN));
+          }
+        }
+        """;
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(suite)
+            .file(
+                "src/integrationTest/java/com/acme/shop/it/PriceCalculatorIT.java", integrationTest)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "integrationTest").build();
+
+    assertThat(result.task(":integrationTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void aSuiteNotConfiguredDoesNotRunItsLibrariesTask() {
+    String suite =
+        """
+        testing {
+            suites {
+                register<JvmTestSuite>("integrationTest") {
+                    useJUnitJupiter("6.1.3")
+                    dependencies { implementation(project()) }
+                }
+            }
+        }
+        """;
+    String integrationTest =
+        """
+        package com.acme.shop.it;
+        import static org.junit.jupiter.api.Assertions.assertTrue;
+        import org.junit.jupiter.api.Test;
+        class SmokeIT {
+          @Test void runs() {
+            assertTrue(true);
+          }
+        }
+        """;
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(suite)
+            .file("src/integrationTest/java/com/acme/shop/it/SmokeIT.java", integrationTest)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "integrationTest").build();
+
+    assertThat(result.task(":integrationTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":glassboxLibrariesIntegrationTest").getOutcome())
+        .isEqualTo(TaskOutcome.SKIPPED);
+  }
+
+  @Test
   void everyPublishTaskRunsTheLeakVerificationFirst() {
     FixtureProject project =
         FixtureProject.in(dir)
@@ -541,6 +625,46 @@ class GlassBoxPluginFunctionalTest {
     BuildResult result = project.runner(CURRENT_GRADLE, "publish", "--dry-run").build();
 
     assertThat(result.getOutput()).contains(":verifyGlassBoxNoLeak SKIPPED");
+  }
+
+  @Test
+  void thePolicyNamesTheConfiguredSuitesTestSourceDirectories() throws IOException {
+    String suite =
+        """
+        testing {
+            suites {
+                register<JvmTestSuite>("integrationTest") {
+                    useJUnitJupiter("6.1.3")
+                    dependencies { implementation(project()) }
+                }
+            }
+        }
+
+        glassbox {
+            suites = listOf("test", "integrationTest")
+        }
+        """;
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("`java-test-fixtures`")
+            .build(suite)
+            .file(
+                "src/testFixtures/java/com/acme/shop/Fixtures.java",
+                """
+                package com.acme.shop;
+                public class Fixtures {}
+                """)
+            .write();
+
+    project.runner(CURRENT_GRADLE, "glassboxPolicy").build();
+
+    String policy = Files.readString(dir.resolve("build/glassbox/policy.json"));
+    // Relative to the project, so the build cache stays relocatable; the IDEs resolve them.
+    assertThat(policy)
+        .contains("\"src/test/java\"")
+        .contains("\"src/integrationTest/java\"")
+        .doesNotContain("testFixtures")
+        .doesNotContain(dir.toString().replace('\\', '/'));
   }
 
   @Test

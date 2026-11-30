@@ -176,6 +176,11 @@ final class FixtureProject {
             .withArguments(List.of(arguments));
     if (gradleVersion != null && !CURRENT_GRADLE.equals(gradleVersion)) {
       runner = runner.withGradleVersion(gradleVersion);
+      if (gradleVersion.startsWith("8.")) {
+        // TestKit of Gradle 8 refuses a Java agent in the daemon together with the configuration
+        // cache; coverage is measured on the current Gradle version only.
+        write("gradle.properties", gradleProperties(daemonJdk, false));
+      }
     }
     return runner;
   }
@@ -225,9 +230,14 @@ final class FixtureProject {
 
   /** Daemon JVM and the JDK installations every fixture build may use as toolchains. */
   static String gradleProperties(int daemonJdk) {
+    return gradleProperties(daemonJdk, true);
+  }
+
+  private static String gradleProperties(int daemonJdk, boolean coverage) {
     // The daemon TestKit starts for this build loads the plugin classes under test, so coverage
     // of the plugin needs the JaCoCo agent on that daemon's JVM args, not on this JVM's.
-    String jacocoAgent = System.getProperty("glassbox.functionalTestJacocoAgent", "");
+    String jacocoAgent =
+        coverage ? System.getProperty("glassbox.functionalTestJacocoAgent", "") : "";
     return "org.gradle.java.home="
         + jdkHome(daemonJdk)
         + "\norg.gradle.java.installations.paths="
