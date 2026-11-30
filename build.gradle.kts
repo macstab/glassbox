@@ -140,6 +140,7 @@ tasks.register("checkAll") {
 val unitTests = tasks.register("unitTests") {
     description = "Compiles every module and runs its unit tests on the default JDK."
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    dependsOn(subprojects.map { "${it.path}:test" })
+    // The Maven plugin is built by Maven; its tests are the Maven integration tests of stage 2.
+    dependsOn(subprojects.filter { it.path != ":glassbox-maven-plugin" }.map { "${it.path}:test" })
 }
 listOf(intellijTest, vscodeTest).forEach { it.configure { dependsOn(unitTests) } }
