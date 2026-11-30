@@ -39,6 +39,16 @@ class VersionTest {
   }
 
   @ParameterizedTest
+  @CsvSource({"2.0.0-01, 2.0.0-1", "2.0.0-0007, 2.0.0-7"})
+  void treatsNumericPreReleasePartsWithLeadingZerosAsEqual(String left, String right) {
+    Version a = Version.parse(left).orElseThrow();
+    Version b = Version.parse(right).orElseThrow();
+
+    assertThat(a).isEqualByComparingTo(b);
+    assertThat(a).isEqualTo(b).hasSameHashCodeAs(b);
+  }
+
+  @ParameterizedTest
   @ValueSource(strings = {"", "v1.0", "1..0", "1.0-", "latest", "1.0.0-SNAP SHOT"})
   void rejectsInvalidVersions(String text) {
     assertThat(Version.parse(text)).isEmpty();

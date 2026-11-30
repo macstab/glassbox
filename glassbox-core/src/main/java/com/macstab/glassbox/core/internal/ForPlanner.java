@@ -119,15 +119,21 @@ public final class ForPlanner {
     String origin = "@GlassBoxFor in " + Names.sourceName(declaration.testClass());
     for (ClassInfo enclosing = target; enclosing != null; enclosing = enclosingClass(enclosing)) {
       ElementInfo element = elements.type(enclosing);
-      open(enclosing.name(), element, spec, grant, origin);
+      if (DeclarationValidator.checkTargetAllowed(element, diagnostics)) {
+        open(enclosing.name(), element, spec, grant, origin);
+      }
     }
     List<ClassInfo> owners = new ArrayList<>();
     owners.add(target);
     if (spec.inherited()) {
       for (ClassInfo superclass : superclassesInLibrary(target)) {
+        ElementInfo superType = elements.type(superclass);
+        if (!DeclarationValidator.checkTargetAllowed(superType, diagnostics)) {
+          continue;
+        }
         owners.add(superclass);
         // javac rejects members of an inaccessible class, even through an accessible subclass.
-        open(superclass.name(), elements.type(superclass), spec, grant, origin);
+        open(superclass.name(), superType, spec, grant, origin);
       }
     }
     boolean all = spec.selectsAll();
@@ -383,6 +389,7 @@ public final class ForPlanner {
           new GlassBoxSpec(
               String.join("; ", reasons),
               target,
+              false,
               false,
               false,
               false,

@@ -130,6 +130,93 @@ class TransformerContractTest {
   }
 
   @Test
+  void appliesThePolicyDenyListToATypeLevelDeclaration(@TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/Secret.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                @GlassBox(all = true)
+                class Secret {
+                  private int value;
+                }
+                """));
+    Options denied =
+        Options.defaults()
+            .withPolicy(
+                Policy.builder()
+                    .denyTargets(PatternList.of(List.of("com\\.acme\\.Secret")))
+                    .build());
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), denied);
+
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.diagnostics()).extracting(d -> d.rule()).containsExactly(RuleId.GB0106);
+    assertThat(Fixtures.files(dir.resolve("out"))).isEmpty();
+  }
+
+  @Test
+  void typesTrueSkipsAnonymousInnerClassesEntriesWhileStillOpeningNamedOnes(@TempDir Path dir)
+      throws java.io.IOException {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/Outer.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                @GlassBox(types = true)
+                public class Outer {
+                  private static class Hidden {}
+                  Runnable r = new Runnable() { public void run() {} };
+                }
+                """));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(report.hasErrors()).as(report.toJson()).isFalse();
+    ClassReader hidden =
+        new ClassReader(Files.readAllBytes(dir.resolve("out/com/acme/Outer$Hidden.class")));
+    assertThat(hidden.getAccess() & Opcodes.ACC_PUBLIC).isNotZero();
+  }
+
+  @Test
+  void appliesThePolicyDenyListToNestedTypesSelectedByTypesTrue(@TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/Outer.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                @GlassBox(types = true)
+                public class Outer {
+                  private static class Hidden {}
+                }
+                """));
+    Options denied =
+        Options.defaults()
+            .withPolicy(
+                Policy.builder()
+                    .denyTargets(PatternList.of(List.of("com\\.acme\\.Outer\\.Hidden")))
+                    .build());
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), denied);
+
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.diagnostics()).extracting(d -> d.rule()).contains(RuleId.GB0106);
+    assertThat(Fixtures.files(dir.resolve("out"))).isEmpty();
+  }
+
+  @Test
   void writesADeterministicJsonReport(@TempDir Path dir) {
     Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
 

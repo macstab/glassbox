@@ -195,6 +195,7 @@ public final class Plan {
     types.keySet().forEach(name -> result.add(packageOf(name)));
     fields.keySet().forEach(key -> result.add(packageOf(key.owner())));
     methods.keySet().forEach(key -> result.add(packageOf(key.owner())));
+    unsealed.forEach(name -> result.add(packageOf(name)));
     result.remove("");
     return result;
   }
@@ -247,7 +248,7 @@ public final class Plan {
    * @return {@code true} without changes
    */
   public boolean isEmpty() {
-    return types.isEmpty() && fields.isEmpty() && methods.isEmpty();
+    return types.isEmpty() && fields.isEmpty() && methods.isEmpty() && unsealed.isEmpty();
   }
 
   /**

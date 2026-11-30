@@ -74,7 +74,7 @@ public final class Planner {
     if (spec.visibility().isWiderThan(type.visibility())) {
       plan.type(info.name(), new Plan.Change(type, spec.visibility(), spec, ON_ELEMENT));
     }
-    if (Boolean.TRUE.equals(raw.get("unseal"))) {
+    if (spec.unseal()) {
       if (info.isSealed()) {
         plan.unseal(info.name());
       } else {
@@ -135,7 +135,8 @@ public final class Planner {
             .ifPresent(nested -> {
               ElementInfo element = elements.type(nested);
               if (DeclarationValidator.unsupportedReason(element).isEmpty()
-                  && spec.visibility().isWiderThan(element.visibility())) {
+                  && spec.visibility().isWiderThan(element.visibility())
+                  && DeclarationValidator.checkTargetAllowed(element, diagnostics)) {
                 plan.type(nested.name(), new Plan.Change(element, spec.visibility(), spec, origin));
               }
             });

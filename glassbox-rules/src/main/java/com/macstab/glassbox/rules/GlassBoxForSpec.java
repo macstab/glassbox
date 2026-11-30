@@ -97,6 +97,7 @@ public record GlassBoxForSpec(
         false,
         false,
         false,
+        false,
         AccessRules.UNRESTRICTED,
         allow,
         deny,

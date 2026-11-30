@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
@@ -46,6 +47,8 @@ import com.macstab.glassbox.rules.RuleId;
  * }</pre>
  */
 public final class GlassBoxTransformer {
+
+  private static final Pattern VERSIONED_CLASS = Pattern.compile("META-INF/versions/\\d+/(.+)");
 
   private GlassBoxTransformer() {}
 
@@ -128,14 +131,21 @@ public final class GlassBoxTransformer {
     List<Map.Entry<String, Path>> copy = new ArrayList<>();
     for (Map.Entry<String, Path> file : files.entrySet()) {
       String className = classByPath.get(file.getKey());
-      ClassInfo info = className == null ? null : infos.get(className);
+      // A multi-release copy of an opened class is rewritten with the same plan as its base class;
+      // the internal class name inside its bytes, not its path, decides what ClassRewriter changes.
+      ClassInfo info =
+          className != null ? infos.get(className) : versionedBaseInfo(file.getKey(), infos);
       (info != null && plan.touches(info) ? rewrite : copy).add(file);
     }
     rewrite.parallelStream()
         .forEach(file ->
             write(
                 output.resolve(file.getKey()),
-                ClassRewriter.rewrite(classBytes.get(file.getKey()), plan)));
+                ClassRewriter.rewrite(
+                    classBytes.containsKey(file.getKey())
+                        ? classBytes.get(file.getKey())
+                        : read(file.getValue()),
+                    plan)));
     // Blackbox test modules read the module like any other: the opened packages are exported.
     java.util.SortedSet<String> packages = plan.packages();
     List<Map.Entry<String, Path>> descriptors =
@@ -175,6 +185,17 @@ public final class GlassBoxTransformer {
     } catch (IllegalArgumentException e) {
       throw new IllegalArgumentException(path + ": " + e.getMessage(), e);
     }
+  }
+
+  /** The {@link ClassInfo} of the base class of a {@code META-INF/versions/<N>/} copy, if any. */
+  private static @Nullable ClassInfo versionedBaseInfo(
+      String relativePath, Map<String, ClassInfo> infos) {
+    var versioned = VERSIONED_CLASS.matcher(relativePath);
+    if (!versioned.matches() || !versioned.group(1).endsWith(".class")) {
+      return null;
+    }
+    String basePath = versioned.group(1);
+    return infos.get(basePath.substring(0, basePath.length() - ".class".length()));
   }
 
   private static boolean isAnalyzedClass(String relativePath) {

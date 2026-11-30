@@ -256,6 +256,109 @@ class DispatchAnalysisTest {
     assertThat(report.widenings()).hasSize(3);
   }
 
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
+  void aPrivateIntermediateOverrideDoesNotHideADefaultMethodFurtherDown(
+      int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/A.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public class A {
+                  @GlassBox private String m() { return "A"; }
+                  public String call() { return m(); }
+                }
+                """,
+                "com/acme/B.java",
+                "package com.acme; public class B extends A { private String m() { return \"B\"; } }",
+                "com/acme/I.java",
+                "package com.acme; public interface I { default String m() { return \"I\"; } }",
+                "com/acme/C.java",
+                "package com.acme; public class C extends B implements I {}"));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0301);
+          assertThat(d.message()).contains("com.acme.C inherits the default method com.acme.I.m()");
+        });
+  }
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
+  void aNonPrivateIntermediateOverrideHidesTheDefaultMethodSoNoConflictIsReported(
+      int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/A.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public class A {
+                  @GlassBox private String m() { return "A"; }
+                  public String call() { return m(); }
+                }
+                """,
+                "com/acme/B.java",
+                "package com.acme; public class B extends A { public String m() { return \"B\"; } }",
+                "com/acme/I.java",
+                "package com.acme; public interface I { default String m() { return \"I\"; } }",
+                "com/acme/C.java",
+                "package com.acme; public class C extends B implements I {}"));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    // B already publicly overriding A.m() is its own conflict; C inheriting B's override already
+    // hides I's default method, so opening A.m() raises no second, redundant conflict for C.
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0301);
+          assertThat(d.message()).contains("com.acme.B declares the same method");
+        });
+  }
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
+  void detectsAnInheritedOverrideOfAnOpenedInterfaceDefaultMethod(int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/J.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public interface J {
+                  @GlassBox private String m() { return "j"; }
+                }
+                """,
+                "com/acme/Base.java",
+                "package com.acme; public class Base { public String m() { return \"base\"; } }",
+                "com/acme/Impl.java",
+                "package com.acme; public class Impl extends Base implements J {}"));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0301);
+          assertThat(d.message()).contains("com.acme.Impl inherits from com.acme.Base");
+        });
+  }
+
   @Test
   void classFilesBeforeJava11UseInvokespecialAndDoNotChangeDispatch(@TempDir Path dir) {
     Fixtures.Result result =

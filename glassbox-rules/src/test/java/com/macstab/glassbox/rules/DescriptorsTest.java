@@ -33,5 +33,11 @@ class DescriptorsTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> Descriptors.toJavaParameters("I)V"))
         .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> Descriptors.toJavaType(""))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> Descriptors.toJavaParameters(""))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> Descriptors.toJavaType("X"))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 }

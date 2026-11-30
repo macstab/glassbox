@@ -29,6 +29,8 @@ import org.objectweb.asm.Opcodes;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.OpenedElement;
+import com.macstab.glassbox.rules.PatternList;
+import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
 
@@ -134,6 +136,29 @@ class LibraryTransformerTest {
   }
 
   @Test
+  void raisingGB0304ToErrorStopsTheWrite() throws IOException {
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
+    Options error =
+        Options.defaults()
+            .withPolicy(Policy.builder().severity(RuleId.GB0304, Severity.ERROR).build());
+
+    LibraryReport report =
+        LibraryTransformer.transform(
+            List.of(declaration("com.acme.ClientTest", Map.of("methods", List.of("reset")))),
+            List.of(jar),
+            List.of(),
+            dir.resolve("out"),
+            error);
+
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.diagnostics()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0304);
+    assertThat(report.replacements()).isEmpty();
+    try (Stream<Path> files = Files.list(dir.resolve("out"))) {
+      assertThat(files).isEmpty();
+    }
+  }
+
+  @Test
   void opensTheUnionOfAllDeclarationsAndRemembersWhoDeclaredWhat() throws IOException {
     Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
 
@@ -166,6 +191,54 @@ class LibraryTransformerTest {
     assertThat(reset.grants())
         .extracting(OpenedElement.Grant::testClass)
         .containsExactly("com.acme.ATest");
+  }
+
+  @Test
+  void mergesTwoDeclarationsOfTheSameTestClassForTheSameMember() throws IOException {
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
+
+    LibraryReport report =
+        transform(
+            List.of(
+                new Declaration(
+                    "com.acme.ATest",
+                    "com.acme.sdk.Client",
+                    Map.of(
+                        "fields",
+                        List.of("retries"),
+                        "allow",
+                        List.of("READ"),
+                        "deny",
+                        List.of("CALL", "WRITE")),
+                    "A.java",
+                    3),
+                new Declaration(
+                    "com.acme.ATest",
+                    "com.acme.sdk.Client",
+                    Map.of(
+                        "fields",
+                        List.of("retries"),
+                        "allow",
+                        List.of("WRITE"),
+                        "deny",
+                        List.of("CALL")),
+                    "A.java",
+                    9)),
+            List.of(jar));
+
+    OpenedElement retries = report.opened().field("com.acme.sdk.Client", "retries").orElseThrow();
+    assertThat(retries.grants())
+        .singleElement()
+        .satisfies(grant -> {
+          assertThat(grant.testClass()).isEqualTo("com.acme.ATest");
+          // Neither allow list is empty, so the union of both is kept, not "allow everything".
+          assertThat(grant.allow())
+              .containsExactlyInAnyOrder(
+                  com.macstab.glassbox.rules.AccessKind.READ,
+                  com.macstab.glassbox.rules.AccessKind.WRITE);
+          // Only CALL is denied by both declarations; WRITE is denied by the first one only.
+          assertThat(grant.deny()).containsExactly(com.macstab.glassbox.rules.AccessKind.CALL);
+        });
   }
 
   @Test
@@ -218,6 +291,73 @@ class LibraryTransformerTest {
     ClassReader base = new ClassReader(opened.get("com/acme/sdk/Base.class"));
     assertThat(isPublic(fieldAccess(base, "baseCounter"))).isTrue();
     assertThat(isPublic(base.getAccess())).as("the declaring class must be accessible").isTrue();
+  }
+
+  @Test
+  void appliesThePolicyDenyListToInheritedSuperclasses() throws IOException {
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
+    Options denied =
+        Options.defaults()
+            .withPolicy(
+                Policy.builder()
+                    .denyTargets(PatternList.of(List.of("com\\.acme\\.sdk\\.Base")))
+                    .build());
+
+    LibraryReport report =
+        LibraryTransformer.transform(
+            List.of(
+                declaration(
+                    "com.acme.ClientTest",
+                    Map.of("fields", List.of("baseCounter"), "inherited", true))),
+            List.of(jar),
+            List.of(),
+            dir.resolve("out"),
+            denied);
+
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.diagnostics()).extracting(Diagnostic::rule).contains(RuleId.GB0106);
+    assertThat(report.replacements()).isEmpty();
+  }
+
+  @Test
+  void appliesThePolicyDenyListToEnclosingTypes() throws IOException {
+    Map<String, String> library =
+        Map.of(
+            "com/acme/sdk/Secret.java",
+            """
+            package com.acme.sdk;
+
+            public class Secret {
+              public static class Session {
+                private int id;
+              }
+            }
+            """);
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, library));
+    Options denied =
+        Options.defaults()
+            .withPolicy(
+                Policy.builder()
+                    .denyTargets(PatternList.of(List.of("com\\.acme\\.sdk\\.Secret")))
+                    .build());
+
+    LibraryReport report =
+        LibraryTransformer.transform(
+            List.of(
+                new Declaration(
+                    "com.acme.T",
+                    "com.acme.sdk.Secret$Session",
+                    Map.of("fields", List.of("id")),
+                    "com/acme/T.java",
+                    3)),
+            List.of(jar),
+            List.of(),
+            dir.resolve("out"),
+            denied);
+
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.diagnostics()).extracting(Diagnostic::rule).contains(RuleId.GB0106);
+    assertThat(report.replacements()).isEmpty();
   }
 
   @Test
@@ -321,9 +461,13 @@ class LibraryTransformerTest {
             dir.resolve("accepted"),
             Options.defaults());
 
-    assertThat(conflict.diagnostics()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0301);
-    assertThat(conflict.diagnostics().get(0).message())
-        .contains("com.acme.sdk.Turbo declares the same method");
+    // GB0304 is detected independently of the dispatch conflict, before the decision to write.
+    assertThat(conflict.diagnostics())
+        .extracting(Diagnostic::rule)
+        .containsExactlyInAnyOrder(RuleId.GB0301, RuleId.GB0304);
+    assertThat(conflict.diagnostics())
+        .anySatisfy(
+            d -> assertThat(d.message()).contains("com.acme.sdk.Turbo declares the same method"));
     assertThat(accepted.diagnostics()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0304);
   }
 

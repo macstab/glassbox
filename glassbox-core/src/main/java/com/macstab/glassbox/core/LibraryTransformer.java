@@ -105,6 +105,10 @@ public final class LibraryTransformer {
     }
     Map<String, ClassInfo> project = scanDirectories(projectClasses);
     List<Prepared> prepared = new ArrayList<>();
+    // Shared across every index of this transformation, so a classpath jar is listed and an
+    // external class resolved at most once, even though each library entry gets its own index.
+    Map<String, Optional<ClassInfo>> externalClasses = new HashMap<>();
+    Map<Path, Set<String>> jarEntryNames = new HashMap<>();
     for (Map.Entry<Integer, List<ForPlanner.Request>> group : byEntry.entrySet()) {
       Path entry = classpath.get(group.getKey());
       Map<String, byte[]> files = entries.read(entry);
@@ -125,10 +129,19 @@ public final class LibraryTransformer {
       analyzed.putAll(library);
       List<Path> others = new ArrayList<>(classpath);
       others.remove(entry);
-      ClassIndex index = new ClassIndex(analyzed, others);
+      ClassIndex index = new ClassIndex(analyzed, others, externalClasses, jarEntryNames);
       Plan plan = new ForPlanner(index, library.keySet(), diagnostics).plan(group.getValue());
       new DispatchAnalyzer(index, plan, diagnostics).analyze();
       new FrameworkAnalyzer(index, plan, diagnostics).analyze();
+      if (!plan.isEmpty() && isSigned(files)) {
+        // Reported before the hasErrors gate below: a policy that raises GB0304 to error must stop
+        // the write, not just warn after the copy was already produced.
+        diagnostics.report(
+            RuleId.GB0304,
+            entry.getFileName().toString(),
+            "the signature was removed from the test copy; code that verifies the signature of"
+                + " this jar at runtime fails in tests");
+      }
       prepared.add(new Prepared(group.getKey(), entry, files, library, plan));
     }
 
@@ -144,7 +157,7 @@ public final class LibraryTransformer {
       if (entry.plan().isEmpty()) {
         continue;
       }
-      Path copy = write(entry, outputDir, diagnostics);
+      Path copy = write(entry, outputDir);
       replacements.add(new LibraryReport.Replacement(entry.path(), copy));
       opened.addAll(entry.plan().opened());
       widenings.addAll(entry.plan().widenings());
@@ -193,7 +206,24 @@ public final class LibraryTransformer {
     return found;
   }
 
-  private static Path write(Prepared entry, Path outputDir, Diagnostics diagnostics) {
+  /**
+   * Tells whether the copy of an entry would lose its jar signature, so the caller can report
+   * {@link RuleId#GB0304} before deciding whether to write any output.
+   *
+   * @param files the entry's files
+   * @return {@code true} if a signature file or a manifest digest would be removed
+   */
+  private static boolean isSigned(Map<String, byte[]> files) {
+    for (String path : files.keySet()) {
+      if (SIGNATURE.matcher(path).matches()) {
+        return true;
+      }
+    }
+    byte[] manifest = files.get("META-INF/MANIFEST.MF");
+    return manifest != null && stripDigests(manifest) != manifest;
+  }
+
+  private static Path write(Prepared entry, Path outputDir) {
     // The copy keeps the file name: on the module path, the name of an automatic module comes from
     // it.
     Path target =
@@ -203,37 +233,26 @@ public final class LibraryTransformer {
             .resolve(entry.path().getFileName());
     boolean jar = Files.isRegularFile(entry.path());
     Map<String, byte[]> output = new LinkedHashMap<>();
-    boolean signed = false;
     for (Map.Entry<String, byte[]> file : entry.files().entrySet()) {
       String path = file.getKey();
       byte[] bytes = file.getValue();
       if (SIGNATURE.matcher(path).matches()) {
-        signed = true;
         continue;
       }
       if (path.equals("META-INF/MANIFEST.MF")) {
-        byte[] stripped = stripDigests(bytes);
-        signed |= stripped != bytes;
-        bytes = stripped;
+        bytes = stripDigests(bytes);
       } else if (ModuleExports.isDescriptor(path)) {
         // A named library module exports the opened packages to the tests as well.
         bytes = ModuleExports.export(bytes, entry.plan().packages());
       } else if (path.endsWith(".class") && touches(entry, path)) {
+        // Also for a multi-release copy under META-INF/versions/<N>/: the leak verification needs
+        // its original and opened bytes too, under the same path as in the jar.
         byte[] rewritten = ClassRewriter.rewrite(bytes, entry.plan());
-        if (!path.startsWith("META-INF/")) {
-          writeFile(outputDir.resolve("opened").resolve(path), rewritten);
-          writeFile(outputDir.resolve("original").resolve(path), bytes);
-        }
+        writeFile(outputDir.resolve("opened").resolve(path), rewritten);
+        writeFile(outputDir.resolve("original").resolve(path), bytes);
         bytes = rewritten;
       }
       output.put(path, bytes);
-    }
-    if (signed) {
-      diagnostics.report(
-          RuleId.GB0304,
-          entry.path().getFileName().toString(),
-          "the signature was removed from the test copy; code that verifies the signature of"
-              + " this jar at runtime fails in tests");
     }
     if (jar) {
       writeJar(target, output);

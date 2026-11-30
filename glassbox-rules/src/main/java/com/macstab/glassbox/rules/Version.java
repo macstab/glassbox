@@ -100,7 +100,19 @@ public final class Version implements Comparable<Version> {
     while (!trimmed.isEmpty() && trimmed.get(trimmed.size() - 1) == 0) {
       trimmed.remove(trimmed.size() - 1);
     }
-    return 31 * trimmed.hashCode() + preRelease.hashCode();
+    // Consistent with comparePreRelease: a numeric part hashes by its numeric value, so "01" and
+    // "1" collide like they compare equal.
+    int preReleaseHash = 1;
+    for (String part : preRelease) {
+      preReleaseHash = 31 * preReleaseHash + preReleasePartHashCode(part);
+    }
+    return 31 * trimmed.hashCode() + preReleaseHash;
+  }
+
+  private static int preReleasePartHashCode(String part) {
+    return part.chars().allMatch(Character::isDigit)
+        ? new java.math.BigInteger(part).hashCode()
+        : part.hashCode();
   }
 
   @Override

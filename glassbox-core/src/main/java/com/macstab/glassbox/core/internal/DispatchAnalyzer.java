@@ -214,7 +214,12 @@ public final class DispatchAnalyzer {
       if (info.isEmpty()) {
         return false;
       }
-      if (info.get().method(key.name(), key.descriptor()).isPresent()) {
+      // A private or static method does not participate in virtual dispatch and so cannot shadow
+      // the default method that the opened method would otherwise lose to.
+      Optional<ClassInfo.MethodInfo> method = info.get().method(key.name(), key.descriptor());
+      if (method.isPresent()
+          && method.get().isInstanceMethod()
+          && (method.get().access() & Opcodes.ACC_PRIVATE) == 0) {
         return true;
       }
       current = info.get().superName();

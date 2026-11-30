@@ -22,6 +22,7 @@ class GlassBoxSpecTest {
     assertThat(spec.visibility()).isEqualTo(Visibility.PUBLIC);
     assertThat(spec.reason()).isEmpty();
     assertThat(spec.selectsMembers()).isFalse();
+    assertThat(spec.unseal()).isFalse();
     assertThat(spec.access().isUnrestricted()).isTrue();
     assertThat(spec.until()).isEmpty();
     assertThat(diagnostics.all()).isEmpty();
@@ -47,7 +48,9 @@ class GlassBoxSpecTest {
             "until",
             "2.0.0",
             "accept",
-            List.of("override"));
+            List.of("override"),
+            "unseal",
+            true);
 
     GlassBoxSpec spec = GlassBoxSpec.parse(raw, ELEMENT, diagnostics);
 
@@ -55,6 +58,7 @@ class GlassBoxSpecTest {
     assertThat(spec.visibility()).isEqualTo(Visibility.PACKAGE);
     assertThat(spec.selects(ElementKind.FIELD)).isTrue();
     assertThat(spec.selects(ElementKind.METHOD)).isFalse();
+    assertThat(spec.unseal()).isTrue();
     assertThat(spec.access().testClasses().templates()).containsExactly("{class}Test");
     assertThat(spec.allow()).containsExactlyInAnyOrder(AccessKind.READ, AccessKind.CALL);
     assertThat(spec.deny()).containsExactly(AccessKind.WRITE);

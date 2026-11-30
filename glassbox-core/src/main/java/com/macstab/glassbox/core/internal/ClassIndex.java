@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -31,7 +32,8 @@ public final class ClassIndex {
 
   private final Map<String, ClassInfo> classes;
   private final List<Path> classpath;
-  private final Map<String, Optional<ClassInfo>> external = new HashMap<>();
+  private final Map<String, Optional<ClassInfo>> external;
+  private final Map<Path, Set<String>> jarEntryNames;
   private final Map<String, List<String>> directSubclasses = new HashMap<>();
 
   /**
@@ -41,8 +43,28 @@ public final class ClassIndex {
    * @param classpath additional directories and jars used to resolve supertypes
    */
   public ClassIndex(Map<String, ClassInfo> classes, List<Path> classpath) {
+    this(classes, classpath, new HashMap<>(), new HashMap<>());
+  }
+
+  /**
+   * Creates an index that shares its classpath caches with other indexes of the same
+   * transformation, so a jar on the classpath is listed and read only once even when several
+   * indexes are built for it (for example one per library entry).
+   *
+   * @param classes the classes of the output, by internal name
+   * @param classpath additional directories and jars used to resolve supertypes
+   * @param external shared cache of classes resolved outside the output, by internal name
+   * @param jarEntryNames shared cache of jar entry names, by classpath entry
+   */
+  public ClassIndex(
+      Map<String, ClassInfo> classes,
+      List<Path> classpath,
+      Map<String, Optional<ClassInfo>> external,
+      Map<Path, Set<String>> jarEntryNames) {
     this.classes = new TreeMap<>(classes);
     this.classpath = List.copyOf(classpath);
+    this.external = external;
+    this.jarEntryNames = jarEntryNames;
     for (ClassInfo info : this.classes.values()) {
       if (info.superName() != null) {
         directSubclasses.computeIfAbsent(info.superName(), k -> new ArrayList<>()).add(info.name());
@@ -172,13 +194,15 @@ public final class ClassIndex {
     return Optional.empty();
   }
 
-  private static Optional<byte[]> read(Path entry, String resource) {
+  private Optional<byte[]> read(Path entry, String resource) {
     try {
       if (Files.isDirectory(entry)) {
         Path file = entry.resolve(resource);
         return Files.isRegularFile(file) ? Optional.of(Files.readAllBytes(file)) : Optional.empty();
       }
-      if (Files.isRegularFile(entry)) {
+      // The entry names of a jar are listed once and cached, so a name that is not in this jar
+      // never opens it again.
+      if (Files.isRegularFile(entry) && jarEntryNames(entry).contains(resource)) {
         try (ZipFile zip = new ZipFile(entry.toFile())) {
           ZipEntry zipEntry = zip.getEntry(resource);
           if (zipEntry == null) {
@@ -193,5 +217,17 @@ public final class ClassIndex {
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read " + resource + " from " + entry, e);
     }
+  }
+
+  private Set<String> jarEntryNames(Path jar) {
+    return jarEntryNames.computeIfAbsent(
+        jar,
+        path -> {
+          try (ZipFile zip = new ZipFile(path.toFile())) {
+            return zip.stream().map(ZipEntry::getName).collect(Collectors.toSet());
+          } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read " + path, e);
+          }
+        });
   }
 }

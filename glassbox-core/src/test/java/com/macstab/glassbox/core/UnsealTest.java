@@ -114,6 +114,57 @@ class UnsealTest {
         });
   }
 
+  @Test
+  void unsealOnAMemberIsAnError(@TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/Box.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                class Box {
+                  @GlassBox(unseal = true)
+                  private void peek() {}
+                }
+                """));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(report.diagnostics())
+        .anySatisfy(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0104);
+          assertThat(d.message()).contains("unseal");
+        });
+  }
+
+  @Test
+  void unsealingAnAlreadyPublicSealedTypeDoesNotWarn(@TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/Shape.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                @GlassBox(unseal = true)
+                public abstract sealed class Shape permits Circle {}
+                """,
+                "com/acme/Circle.java",
+                """
+                package com.acme;
+                public final class Circle extends Shape {}
+                """));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(report.diagnostics()).extracting(d -> d.rule()).doesNotContain(RuleId.GB0102);
+  }
+
   private static List<String> permitted(Path classFile) throws Exception {
     List<String> result = new ArrayList<>();
     new ClassReader(Files.readAllBytes(classFile))

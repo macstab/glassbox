@@ -21,6 +21,7 @@ import java.util.Set;
  * @param methods whether methods are selected
  * @param constructors whether constructors are selected
  * @param types whether direct nested types are selected
+ * @param unseal whether a sealed type's test copy drops {@code PermittedSubclasses}
  * @param access the element-level access rules
  * @param allow the allowed access kinds, empty for all
  * @param deny the denied access kinds
@@ -35,6 +36,7 @@ public record GlassBoxSpec(
     boolean methods,
     boolean constructors,
     boolean types,
+    boolean unseal,
     AccessRules access,
     Set<AccessKind> allow,
     Set<AccessKind> deny,
@@ -57,6 +59,7 @@ public record GlassBoxSpec(
    * @param methods whether methods are selected
    * @param constructors whether constructors are selected
    * @param types whether nested types are selected
+   * @param unseal whether the sealed type's test copy drops {@code PermittedSubclasses}
    * @param access the access rules
    * @param allow the allowed access kinds
    * @param deny the denied access kinds
@@ -167,6 +170,7 @@ public record GlassBoxSpec(
         reader.flag("methods"),
         reader.flag("constructors"),
         reader.flag("types"),
+        reader.flag("unseal"),
         access,
         reader.accessKinds("allow"),
         reader.accessKinds("deny"),

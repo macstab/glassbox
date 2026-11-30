@@ -113,6 +113,28 @@ class DeclarationValidatorTest {
   }
 
   @Test
+  void doesNotWarnWhenUnsealingAnAlreadyPublicType() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+    ElementInfo publicType = type(ElementKind.CLASS, "com.acme.Shape", Visibility.PUBLIC, null);
+    ElementInfo publicInterface =
+        type(ElementKind.INTERFACE, "com.acme.Event", Visibility.PUBLIC, null);
+
+    validate(publicType, Map.of("unseal", true), diagnostics);
+    validate(publicInterface, Map.of("unseal", true), diagnostics);
+
+    assertThat(diagnostics.all()).isEmpty();
+  }
+
+  @Test
+  void reportsUnsealOnAMember() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+
+    validate(PRIVATE_METHOD, Map.of("unseal", true), diagnostics);
+
+    assertThat(rules(diagnostics)).containsExactly(RuleId.GB0104);
+  }
+
+  @Test
   void rejectsProtectedTopLevelTypes() {
     Diagnostics diagnostics = new Diagnostics(Policy.defaults());
     ElementInfo topLevel = type(ElementKind.CLASS, "com.acme.Calc", Visibility.PACKAGE, null);

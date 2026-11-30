@@ -10,7 +10,7 @@ import java.util.Locale;
  * IDE plugins and the documentation refer to them. They are never reused for another meaning.
  */
 public enum RuleId {
-  /** The annotated element cannot be opened (interface, annotation type, enum constructor, …). */
+  /** The annotated element cannot be opened (enum constructor, local or anonymous class, …). */
   GB0101(Severity.ERROR, "unsupported target"),
   /** The element is already at least as visible as requested. */
   GB0102(Severity.WARN, "already visible"),
@@ -48,7 +48,10 @@ public enum RuleId {
   GB0207(Severity.ERROR, "member in superclass"),
   /** A type name is ambiguous. */
   GB0208(Severity.ERROR, "ambiguous type name"),
-  /** {@code mutable} is used on a static or constant field. */
+  /**
+   * Reserved for {@code mutable}, which is not supported yet; current misuse is reported as {@link
+   * #GB0103}.
+   */
   GB0209(Severity.ERROR, "invalid mutable field"),
   /** The test API ({@code com.macstab.glassbox.api}) is used by main code or ships with it. */
   GB0212(Severity.ERROR, "test API outside test code"),

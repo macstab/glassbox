@@ -35,6 +35,10 @@ public final class DeclarationValidator {
           element,
           "all, fields, methods, constructors and types only apply to a @GlassBox on a type");
     }
+    if (!element.kind().isType() && spec.unseal()) {
+      diagnostics.report(
+          RuleId.GB0104, element, "unseal only applies to a @GlassBox on a sealed type");
+    }
     if (element.isTopLevelType() && spec.visibility() == Visibility.PROTECTED) {
       diagnostics.report(
           RuleId.GB0103,
@@ -74,6 +78,7 @@ public final class DeclarationValidator {
     boolean noOp =
         !spec.visibility().isWiderThan(element.visibility())
             && !(element.kind().isType() && spec.selectsMembers())
+            && !(element.kind().isType() && spec.unseal())
             && !element.has(ElementInfo.Flag.RECORD_ACCESSOR);
     if (noOp) {
       diagnostics.report(
@@ -156,7 +161,8 @@ public final class DeclarationValidator {
 
   /**
    * Tells whether a member may be selected by a type-level declaration at all. Synthetic members,
-   * static initializers, enum constructors and members of interfaces are never selected.
+   * static initializers and enum constructors are never selected; members of interfaces and
+   * annotation types are candidates like members of a class.
    *
    * @param member the candidate member
    * @return {@code true} if the member is a candidate

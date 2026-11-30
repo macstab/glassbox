@@ -125,6 +125,36 @@ class LeakVerifierTest {
   }
 
   @Test
+  void stripsTheWebInfClassesRootToo() throws IOException {
+    Path war = jar("app.war", Map.of("WEB-INF/classes/com/acme/Calc.class", openedCalc));
+
+    assertThat(verify(List.of(war), null))
+        .extracting(Diagnostic::element)
+        .containsExactly("app.war!/WEB-INF/classes/com/acme/Calc.class");
+  }
+
+  @Test
+  void recognizesAnEmptyZipByItsEndOfCentralDirectorySignature() throws IOException {
+    Path empty = dir.resolve("empty.jar");
+    try (OutputStream out = Files.newOutputStream(empty);
+        ZipOutputStream zip = new ZipOutputStream(out)) {
+      zip.finish(); // No entries: only the end-of-central-directory record is written.
+    }
+
+    assertThat(LeakVerifier.isArchive(empty)).isTrue();
+    assertThat(verify(List.of(empty), null)).isEmpty();
+  }
+
+  @Test
+  void deduplicatesRepeatedArtifactPaths() throws IOException {
+    Path testJar = jar("main-tests.jar", Map.of("com/acme/Calc.class", openedCalc));
+
+    List<Diagnostic> leaks = verify(List.of(testJar, testJar), null);
+
+    assertThat(leaks).hasSize(1);
+  }
+
+  @Test
   void severityFollowsThePolicy() throws IOException {
     Path testJar = jar("main-tests.jar", Map.of("com/acme/Calc.class", openedCalc));
     Policy warn = Policy.builder().severity(RuleId.GB0601, Severity.WARN).build();

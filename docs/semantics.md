@@ -58,8 +58,8 @@ What GlassBox opens, how it does it, and why some elements are never opened.
   types. A member's own `@GlassBox` takes precedence over the type-level selection.
 - **`unseal`** applies to sealed classes and interfaces: the test copy drops the `permits` list, so tests can
   extend the class or implement the interface; the published class stays sealed. Tests that `switch` over the
-  type need a `default` branch, because it is not sealed for them. On a type that is not sealed it is an error
-  (`GB0104`).
+  type need a `default` branch, because it is not sealed for them. On a member, or on a type that is not
+  sealed, it is an error (`GB0104`).
 - **Implicit constructors.** Opening a type does not open its implicit constructor (the default constructor of a
   class, the canonical constructor of a record). javac gives them the type's original visibility. Add
   `constructors = true`; the javac plugin points this out (`GB0111`).
