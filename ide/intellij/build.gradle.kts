@@ -69,6 +69,17 @@ intellijPlatform {
         }
     }
     buildSearchableOptions = false
+    // The JetBrains Plugin Verifier: the oldest supported release (sinceBuild) and the current one.
+    pluginVerification {
+        ides {
+            create("IU", "2025.2.4")
+            if (ideaHome.isPresent) {
+                local(ideaHome.get())
+            } else {
+                create("IU", "2026.2.1")
+            }
+        }
+    }
 }
 
 tasks.withType<JavaCompile>().configureEach {
