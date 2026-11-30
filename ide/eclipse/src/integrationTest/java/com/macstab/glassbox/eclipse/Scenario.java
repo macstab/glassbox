@@ -294,10 +294,45 @@ public final class Scenario implements IApplication {
     check(
         reconciled.stream().anyMatch(m -> m.startsWith("[GB0203] methods pattern \"missing\"")),
         "the declaration problem is reported while typing: " + reconciled);
+    // Find References from the opened field reaches its use in a test, as an exact match.
+    List<String> references = references(calc, "state;");
+    check(
+        references.contains("CalcTest.java:exact"),
+        "find references reaches the test: " + references);
+
     // Like IntelliJ's gutter icon: an info mark on the opened field of the main code.
     List<String> marks = reconcile(calc);
     check(marks.contains("Opened for tests by @GlassBox"), "the opened field is marked: " + marks);
     workspace.save(true, MONITOR);
+  }
+
+  /** The references to the element at a marker, as Find References lists them. */
+  private static List<String> references(IFile file, String marker) throws Exception {
+    ICompilationUnit unit = JavaCore.createCompilationUnitFrom(file);
+    org.eclipse.jdt.core.IJavaElement element =
+        unit.codeSelect(unit.getSource().indexOf(marker), 0)[0];
+    List<String> result = new ArrayList<>();
+    new org.eclipse.jdt.core.search.SearchEngine()
+        .search(
+            org.eclipse.jdt.core.search.SearchPattern.createPattern(
+                element, org.eclipse.jdt.core.search.IJavaSearchConstants.REFERENCES),
+            new org.eclipse.jdt.core.search.SearchParticipant[] {
+              org.eclipse.jdt.core.search.SearchEngine.getDefaultSearchParticipant()
+            },
+            org.eclipse.jdt.core.search.SearchEngine.createWorkspaceScope(),
+            new org.eclipse.jdt.core.search.SearchRequestor() {
+              @Override
+              public void acceptSearchMatch(org.eclipse.jdt.core.search.SearchMatch match) {
+                result.add(
+                    match.getResource().getName()
+                        + ":"
+                        + (match.getAccuracy() == org.eclipse.jdt.core.search.SearchMatch.A_ACCURATE
+                            ? "exact"
+                            : "potential"));
+              }
+            },
+            MONITOR);
+    return result;
   }
 
   /** The problems a reconcile reports, as the editor gets them. */

@@ -60,7 +60,7 @@ final class JdtAccess {
 
   static boolean allows(Object binding, Object scope) {
     Object unit = field(call(scope, "compilationUnitScope"), "referenceContext");
-    String file = unit == null ? null : string(call(unit, "getFileName"));
+    String file = fileOf(unit);
     if (file == null || !isTestCode(file)) {
       return false;
     }
@@ -150,6 +150,22 @@ final class JdtAccess {
         }
       }
     }
+  }
+
+  /**
+   * The path of a compilation unit. The search engine (Find References, Call Hierarchy) names its
+   * units by the file name alone; the path is in the document of its {@code PossibleMatch}.
+   */
+  private static @Nullable String fileOf(@Nullable Object unit) {
+    String file = unit == null ? null : string(call(unit, "getFileName"));
+    if (file != null && !file.contains("/") && !file.contains("\\")) {
+      Object source = field(call(unit, "compilationResult"), "compilationUnit");
+      String path = string(call(field(source, "document"), "getPath"));
+      if (path != null) {
+        return path;
+      }
+    }
+    return file;
   }
 
   static boolean isAllowedPair(Object accessing, Object declaring) {

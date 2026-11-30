@@ -156,6 +156,14 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     assert.deepStrictEqual(opened.map((o) => o.message), ['Opened for tests by @GlassBox']);
     assert.ok(opened[0].uses.some((u) => u.uri.endsWith('CalcTest.java')),
       `the lens counts the use in CalcTest: ${JSON.stringify(opened[0].uses)}`);
+    // Find References (Shift+F12) reaches the use in the test too.
+    const references = await server.request('textDocument/references', {
+      textDocument: { uri: calcUri },
+      position: opened[0].range.start,
+      context: { includeDeclaration: false },
+    });
+    assert.ok((references || []).some((r) => r.uri.endsWith('CalcTest.java')),
+      `find references reaches CalcTest: ${JSON.stringify(references)}`);
 
   } catch (e) {
     if (env.GLASSBOX_IT_LOG) fs.writeFileSync(env.GLASSBOX_IT_LOG, server.log.join(''));
