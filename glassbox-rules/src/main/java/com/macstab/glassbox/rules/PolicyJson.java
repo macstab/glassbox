@@ -48,6 +48,7 @@ public final class PolicyJson {
     root.put("closeExpired", policy.closeExpired());
     root.put("moduleName", policy.moduleName());
     root.put("projectVersion", policy.projectVersion());
+    root.put("testSourceRoots", policy.testSourceRoots());
     return Json.write(root);
   }
 
@@ -102,6 +103,9 @@ public final class PolicyJson {
     }
     if (root.get("projectVersion") instanceof String version) {
       builder.projectVersion(version);
+    }
+    if (root.containsKey("testSourceRoots")) {
+      builder.testSourceRoots(strings(root, "testSourceRoots"));
     }
     return builder.build();
   }

@@ -23,6 +23,8 @@ import java.util.Objects;
  * @param closeExpired whether expired declarations stop opening instead of only being reported
  * @param moduleName value of the {@code {module}} placeholder
  * @param projectVersion the project version used for expiry checks, empty if unknown
+ * @param testSourceRoots the build's test source directories, absolute, with {@code /}; empty if
+ *     the build did not name them (see {@link TestSources})
  */
 public record Policy(
     PatternList denyTargets,
@@ -34,7 +36,8 @@ public record Policy(
     boolean allowAccept,
     boolean closeExpired,
     String moduleName,
-    String projectVersion) {
+    String projectVersion,
+    List<String> testSourceRoots) {
 
   /** Package prefixes of frameworks that treat public members differently from private ones. */
   public static final List<String> DEFAULT_FRAMEWORK_PACKAGES =
@@ -67,6 +70,7 @@ public record Policy(
    * @param closeExpired whether expired declarations stop opening
    * @param moduleName the module name
    * @param projectVersion the project version
+   * @param testSourceRoots the build's test source directories
    */
   public Policy {
     Objects.requireNonNull(denyTargets, "denyTargets");
@@ -77,6 +81,7 @@ public record Policy(
     frameworkPackages = List.copyOf(frameworkPackages);
     Objects.requireNonNull(moduleName, "moduleName");
     Objects.requireNonNull(projectVersion, "projectVersion");
+    testSourceRoots = List.copyOf(testSourceRoots);
   }
 
   /**
@@ -134,8 +139,21 @@ public record Policy(
     private boolean closeExpired;
     private String moduleName = "";
     private String projectVersion = "";
+    private List<String> testSourceRoots = List.of();
 
     private Builder() {}
+
+    /**
+     * Sets the build's test source directories: the single source of truth for which code is test
+     * code (see {@link TestSources}).
+     *
+     * @param roots absolute directories
+     * @return this builder
+     */
+    public Builder testSourceRoots(List<String> roots) {
+      this.testSourceRoots = roots.stream().map(TestSources::normalize).toList();
+      return this;
+    }
 
     /**
      * Sets the denied types.
@@ -264,7 +282,8 @@ public record Policy(
           allowAccept,
           closeExpired,
           moduleName,
-          projectVersion);
+          projectVersion,
+          testSourceRoots);
     }
   }
 }
