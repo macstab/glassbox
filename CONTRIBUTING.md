@@ -3,8 +3,9 @@
 1. Branch from `develop` (`feat/...`, `fix/...`) and open a pull request into `develop`.
 2. Write [Conventional Commits](https://www.conventionalcommits.org): they decide the next version
    and become the changelog ([RELEASE.md](RELEASE.md#commit-message-format-conventional-commits)).
-3. `./gradlew spotlessApply check` must pass; for IDE changes also
-   `./gradlew -p ide/intellij test` and `npm test` in `ide/vscode` ([docs/development.md](docs/development.md)).
+3. `./gradlew spotlessApply checkAll` must pass: `check`, the coverage gate, the IntelliJ plugin's tests and
+   the VS Code extension's tests ([docs/development.md](docs/development.md)). `-Pglassbox.npm=` and
+   `-Pglassbox.node=` name npm and node if the Gradle daemon does not find them.
 4. Every fix comes with a test that fails without it. `./gradlew coverageReport` writes the coverage
    of all modules together to `build/reports/coverage/html`. `./gradlew coverageCheck` (CI runs it on
    Ubuntu) additionally fails if a package's line or branch coverage regresses below the floor in

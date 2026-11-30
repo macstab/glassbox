@@ -107,3 +107,26 @@ tasks.register("coverageCheck") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     dependsOn(coverageReport, coverageVerification)
 }
+
+// Everything a release needs, in one command: the IntelliJ plugin is a build of its own (the
+// IntelliJ Platform plugin needs its own Gradle setup) and the VS Code extension is tested by npm,
+// so neither is part of check.
+val windows = System.getProperty("os.name").lowercase().contains("windows")
+val intellijTest = tasks.register<Exec>("intellijTest") {
+    description = "Runs the tests of the IntelliJ plugin (ide/intellij, a separate build)."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    workingDir = file("ide/intellij")
+    commandLine(if (windows) listOf("cmd", "/c", "..\\..\\gradlew.bat", "test") else listOf("../../gradlew", "test"))
+}
+val vscodeTest = tasks.register<Exec>("vscodeTest") {
+    description = "Runs the unit tests of the VS Code extension (npm test in ide/vscode)."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    workingDir = file("ide/vscode")
+    val npm = providers.gradleProperty("glassbox.npm").orElse(if (windows) "npm.cmd" else "npm")
+    doFirst { commandLine(npm.get(), "test") }
+}
+tasks.register("checkAll") {
+    description = "Runs check, the coverage gate, the IntelliJ plugin tests and the VS Code tests."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    dependsOn("check", "coverageCheck", intellijTest, vscodeTest)
+}
