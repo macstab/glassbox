@@ -125,6 +125,71 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void blackboxTestModulesSeeOpenedElementsOfPackagesTheModuleDoesNotExport() throws IOException {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .file(
+                "src/main/java/module-info.java",
+                """
+                module com.acme.shop {
+                  exports com.acme.shop;
+                  requires static com.macstab.glassbox.annotation;
+                }
+                """)
+            .file(
+                "src/main/java/com/acme/shop/internal/Ledger.java",
+                """
+                package com.acme.shop.internal;
+
+                import com.macstab.glassbox.GlassBox;
+
+                public class Ledger {
+                  @GlassBox private int entries = 3;
+                }
+                """)
+            .file(
+                "src/test/java/module-info.java",
+                """
+                open module com.acme.shop.test {
+                  requires com.acme.shop;
+                  requires org.junit.jupiter.api;
+                }
+                """)
+            .file(
+                "src/test/java/com/acme/shop/pricing/PriceCalculatorTest.java",
+                """
+                package com.acme.shop.pricing;
+
+                import static org.junit.jupiter.api.Assertions.assertEquals;
+
+                import com.acme.shop.internal.Ledger;
+                import org.junit.jupiter.api.Test;
+
+                class PriceCalculatorTest {
+                  @Test
+                  void internalPackage() {
+                    assertEquals(3, new Ledger().entries);
+                    assertEquals(
+                        "com.acme.shop.test", PriceCalculatorTest.class.getModule().getName());
+                  }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").build();
+
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    // The published module keeps its descriptor: the internal package stays unexported.
+    try (ZipFile zip = new ZipFile(dir.resolve("build/libs/shop-1.0.0.jar").toFile())) {
+      try (InputStream in = zip.getInputStream(zip.getEntry("module-info.class"))) {
+        assertThat(in.readAllBytes())
+            .isEqualTo(
+                Files.readAllBytes(dir.resolve("build/classes/java/main/module-info.class")));
+      }
+    }
+  }
+
+  @Test
   void withoutThePluginTheTestsDoNotCompile() {
     FixtureProject project = FixtureProject.in(dir).withoutGlassBox().write();
 
@@ -265,18 +330,20 @@ class GlassBoxPluginFunctionalTest {
     FixtureProject project =
         FixtureProject.in(dir)
             .file(
-                "src/main/java/com/acme/shop/Port.java",
+                "src/main/java/com/acme/shop/Color.java",
                 """
                 package com.acme.shop;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox
-                interface Port {}
+                enum Color {
+                  RED;
+                  @GlassBox Color() {}
+                }
                 """)
             .write();
 
     BuildResult result = project.runner(CURRENT_GRADLE, "compileJava").buildAndFail();
 
-    assertThat(result.getOutput()).contains("Port.java:3: error: [GB0101]");
+    assertThat(result.getOutput()).contains("Color.java:5: error: [GB0101]");
   }
 
   @Test

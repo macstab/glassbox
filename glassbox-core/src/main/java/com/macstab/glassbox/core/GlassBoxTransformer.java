@@ -23,6 +23,7 @@ import com.macstab.glassbox.core.internal.ClassRewriter;
 import com.macstab.glassbox.core.internal.ClassScanner;
 import com.macstab.glassbox.core.internal.DispatchAnalyzer;
 import com.macstab.glassbox.core.internal.FrameworkAnalyzer;
+import com.macstab.glassbox.core.internal.ModuleExports;
 import com.macstab.glassbox.core.internal.Plan;
 import com.macstab.glassbox.core.internal.Planner;
 import com.macstab.glassbox.rules.Diagnostics;
@@ -135,8 +136,18 @@ public final class GlassBoxTransformer {
             write(
                 output.resolve(file.getKey()),
                 ClassRewriter.rewrite(classBytes.get(file.getKey()), plan)));
+    // Blackbox test modules read the module like any other: the opened packages are exported.
+    java.util.SortedSet<String> packages = plan.packages();
+    List<Map.Entry<String, Path>> descriptors =
+        packages.isEmpty()
+            ? List.of()
+            : copy.stream().filter(file -> ModuleExports.isDescriptor(file.getKey())).toList();
+    copy.removeAll(descriptors);
+    for (Map.Entry<String, Path> file : descriptors) {
+      write(output.resolve(file.getKey()), ModuleExports.export(read(file.getValue()), packages));
+    }
     copy.parallelStream().forEach(file -> copy(file.getValue(), output.resolve(file.getKey())));
-    int rewritten = rewrite.size();
+    int rewritten = rewrite.size() + descriptors.size();
     int copied = copy.size();
     return new Report(
         plan.widenings(),

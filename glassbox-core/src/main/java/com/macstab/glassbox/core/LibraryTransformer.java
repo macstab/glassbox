@@ -36,6 +36,7 @@ import com.macstab.glassbox.core.internal.ClassScanner;
 import com.macstab.glassbox.core.internal.DispatchAnalyzer;
 import com.macstab.glassbox.core.internal.ForPlanner;
 import com.macstab.glassbox.core.internal.FrameworkAnalyzer;
+import com.macstab.glassbox.core.internal.ModuleExports;
 import com.macstab.glassbox.core.internal.Plan;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostics;
@@ -214,6 +215,9 @@ public final class LibraryTransformer {
         byte[] stripped = stripDigests(bytes);
         signed |= stripped != bytes;
         bytes = stripped;
+      } else if (ModuleExports.isDescriptor(path)) {
+        // A named library module exports the opened packages to the tests as well.
+        bytes = ModuleExports.export(bytes, entry.plan().packages());
       } else if (path.endsWith(".class") && touches(entry, path)) {
         byte[] rewritten = ClassRewriter.rewrite(bytes, entry.plan());
         if (!path.startsWith("META-INF/")) {

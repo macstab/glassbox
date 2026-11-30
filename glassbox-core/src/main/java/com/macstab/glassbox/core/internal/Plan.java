@@ -164,6 +164,25 @@ public final class Plan {
   }
 
   /**
+   * Returns the packages that contain an opened type or member, as internal names.
+   *
+   * @return the packages, sorted
+   */
+  public java.util.SortedSet<String> packages() {
+    java.util.SortedSet<String> result = new java.util.TreeSet<>();
+    types.keySet().forEach(name -> result.add(packageOf(name)));
+    fields.keySet().forEach(key -> result.add(packageOf(key.owner())));
+    methods.keySet().forEach(key -> result.add(packageOf(key.owner())));
+    result.remove("");
+    return result;
+  }
+
+  private static String packageOf(String internalName) {
+    int slash = internalName.lastIndexOf('/');
+    return slash < 0 ? "" : internalName.substring(0, slash);
+  }
+
+  /**
    * Returns all method changes in a stable order.
    *
    * @return the method changes

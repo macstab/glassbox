@@ -194,8 +194,9 @@ name. Reference: [docs/configuration.md](docs/configuration.md).
 
 - **JaCoCo:** coverage is recorded against the opened bytes; GlassBox points the report and verification tasks
   (Gradle) and goals (Maven) at them. Line coverage is proven identical to a build without GlassBox.
-- **JPMS:** `module-info` is copied unchanged. Whitebox tests work on the class path (Gradle's default) and
-  patched into the module (Maven Surefire's default). Blackbox test modules see exported packages only.
+- **JPMS:** whitebox tests work on the class path (Gradle's default) and patched into the module (Maven
+  Surefire's default). For blackbox test modules the test copy of `module-info` exports every package with an
+  opened element; the published descriptor stays unchanged.
 - **IDEs:** plugins for IntelliJ IDEA, Eclipse, VS Code and NetBeans remove the access errors in test code exactly
   where the build allows the access, offer quick fixes that open a member with `@GlassBox` or `@GlassBoxFor`, and
   rewrite reflection in tests (`ReflectionTestUtils`, `Whitebox`, `FieldUtils`, `getDeclaredField` …) into plain

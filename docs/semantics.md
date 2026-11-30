@@ -38,7 +38,8 @@ What GlassBox opens, how it does it, and why some elements are never opened.
 | Package-private or protected interface member | becomes `public` | the class file format allows interface members only `public` or `private` |
 | Local and anonymous classes | `GB0101` | they cannot be named from a test |
 | Synthetic members, bridges, `lambda$…`, `<clinit>` | never touched | compiler internals |
-| `module-info`, `package-info` | copied unchanged | |
+| `package-info` | copied unchanged | |
+| `module-info` | the copy exports every package with an opened element to all modules (also packages exported only to some); the published descriptor stays unchanged | blackbox test modules read the module like any other |
 
 ## Attributes
 

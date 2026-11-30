@@ -11,7 +11,7 @@ Reported by the javac plugin at the annotation, and again by the transformation.
 
 | Id | Default | Meaning | Fix |
 |---|---|---|---|
-| <a id="gb0101"></a>GB0101 | error | The element cannot be opened: interface, annotation type, their members, enum constructor, local or anonymous class. | Annotate a supported element; see [semantics](semantics.md#not-supported). |
+| <a id="gb0101"></a>GB0101 | error | The element cannot be opened: enum constructor, local or anonymous class, synthetic element. | Annotate a supported element; see [semantics](semantics.md#not-supported). |
 | <a id="gb0102"></a>GB0102 | warn | The element is already at least as visible as requested. | Remove `@GlassBox` or request a wider `visibility`. |
 | <a id="gb0103"></a>GB0103 | error | An attribute has an invalid value (`visibility`, access kind, `accept`, `until`), or a top-level type is opened as `protected`. | Use the constants on `GlassBox`. |
 | <a id="gb0104"></a>GB0104 | error | Attributes are combined invalidly: `all`/`fields`/… on a member, or `accept` while the policy forbids it. | Move the selection to the type, or remove `accept`. |
