@@ -102,6 +102,17 @@ testing {
                         .orElse(providers.environmentVariable("GLASSBOX_JDK_EA"))
                         .orElse("")
                     inputs.property("eaJdk", eaJdk)
+                    // TestKit runs each fixture build in its own Gradle daemon, so the plugin classes
+                    // under test never run in this JVM: the agent goes into the fixture's own
+                    // gradle.properties (FixtureProject.gradleProperties), reusing the same JaCoCo
+                    // agent jar the forked compiler JVMs use (jacocoForkedAgent, see conventions).
+                    val jacocoForkedAgent = tasks.named<Sync>("jacocoForkedAgent")
+                    val functionalTestExec = layout.buildDirectory.file("jacoco/functionalTest.exec")
+                    inputs.files(jacocoForkedAgent).withPropertyName("jacocoForkedAgent")
+                        .withNormalizer(ClasspathNormalizer::class)
+                    outputs.file(functionalTestExec).optional().withPropertyName("jacocoFunctionalTest")
+                    doFirst { functionalTestExec.get().asFile.delete() }
+                    val agentJar = jacocoForkedAgent.map { it.destinationDir.resolve("jacocoagent.jar") }
                     jvmArgumentProviders.add(CommandLineArgumentProvider {
                         listOf(
                             "-Dglassbox.annotationJar=" + annotationJarFiles.singleFile.absolutePath,
@@ -110,6 +121,10 @@ testing {
                             "-Dglassbox.jdkEa=" + eaJdk.get(),
                             "-Dglassbox.examplesDir=" + examplesDir,
                             "-Dglassbox.localRepo=" + localRepo,
+                            "-Dglassbox.functionalTestJacocoAgent=-javaagent:" +
+                                agentJar.get().absolutePath +
+                                "=destfile=" + functionalTestExec.get().asFile.absolutePath +
+                                ",append=true,includes=com.macstab.glassbox.*",
                         ) + jdks.map { (jdk, home) -> "-Dglassbox.jdk$jdk=" + home.get() }
                     })
                     maxParallelForks = 1

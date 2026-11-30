@@ -225,13 +225,18 @@ final class FixtureProject {
 
   /** Daemon JVM and the JDK installations every fixture build may use as toolchains. */
   static String gradleProperties(int daemonJdk) {
+    // The daemon TestKit starts for this build loads the plugin classes under test, so coverage
+    // of the plugin needs the JaCoCo agent on that daemon's JVM args, not on this JVM's.
+    String jacocoAgent = System.getProperty("glassbox.functionalTestJacocoAgent", "");
     return "org.gradle.java.home="
         + jdkHome(daemonJdk)
         + "\norg.gradle.java.installations.paths="
         + String.join(",", toolchains().stream().map(FixtureProject::jdkHome).toList())
         + "\norg.gradle.java.installations.auto-detect=false"
         + "\norg.gradle.java.installations.auto-download=false"
-        + "\norg.gradle.jvmargs=-Xmx512m\n";
+        + "\norg.gradle.jvmargs=-Xmx512m"
+        + (jacocoAgent.isEmpty() ? "" : " " + jacocoAgent)
+        + "\n";
   }
 
   private String buildScript() {

@@ -189,13 +189,21 @@ val eclipseIntegrationTest = tasks.register<JavaExec>("eclipseIntegrationTest") 
     val annotations = files(project(":glassbox-annotation").tasks.named("jar"), project(":glassbox-api").tasks.named("jar"))
     val agent = bundled.filter { it.name.startsWith("glassbox-jdt-") && !it.name.startsWith("glassbox-jdt-fixes") }
     val work = layout.buildDirectory.dir("it/eclipse")
-    inputs.files(runtime, plugin, fragment, library, annotations)
-    dependsOn(bundle, itFragment, itSvgStub, itLibraryJar, annotations)
+    // Classes come from bundle jars, but they are the same class files the module's own
+    // sourceDirectories describe, so the root coverageReport maps this exec file the same way it
+    // maps build/jacoco/test.exec. The JaCoCo runtime needs boot delegation to see them from OSGi.
+    val jacocoForkedAgent = tasks.named<Sync>("jacocoForkedAgent")
+    val jacocoAgentJar = jacocoForkedAgent.map { it.destinationDir.resolve("jacocoagent.jar") }
+    val jacocoExec = layout.buildDirectory.file("jacoco/eclipseIntegrationTest.exec")
+    inputs.files(runtime, plugin, fragment, library, annotations, jacocoForkedAgent)
+    outputs.file(jacocoExec).optional().withPropertyName("jacocoEclipseIntegrationTest")
+    dependsOn(bundle, itFragment, itSvgStub, itLibraryJar, annotations, jacocoForkedAgent)
     classpath(runtime.filter { it.name.startsWith("org.eclipse.osgi-") })
     mainClass = "org.eclipse.core.runtime.adaptor.EclipseStarter"
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
     timeout = Duration.ofMinutes(5)
     doFirst {
+        jacocoExec.get().asFile.delete()
         val dir = work.get().asFile
         dir.deleteRecursively()
         dir.mkdirs()
@@ -215,7 +223,8 @@ val eclipseIntegrationTest = tasks.register<JavaExec>("eclipseIntegrationTest") 
             "osgi.bundles=" + bundles.replace("\\", "/") + "\n" +
                 "osgi.bundles.defaultStartLevel=4\n" +
                 "eclipse.application=com.macstab.glassbox.eclipse.scenario\n" +
-                "eclipse.ignoreApp=false\n",
+                "eclipse.ignoreApp=false\n" +
+                "osgi.compatibility.bootdelegation=true\n",
         )
         args(
             "-configuration", dir.resolve("configuration").toURI().toString(),
@@ -223,6 +232,11 @@ val eclipseIntegrationTest = tasks.register<JavaExec>("eclipseIntegrationTest") 
             "-consoleLog", "-nosplash",
         )
         jvmArgs("-javaagent:" + agent.singleFile.absolutePath)
+        jvmArgs(
+            "-javaagent:" + jacocoAgentJar.get().absolutePath +
+                "=destfile=" + jacocoExec.get().asFile.absolutePath +
+                ",append=true,inclbootstrapclasses=true,includes=com.macstab.glassbox.*",
+        )
         systemProperty("glassbox.it.result", dir.resolve("result.txt").absolutePath)
         systemProperty(
             "glassbox.it.libraries",

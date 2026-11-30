@@ -6,6 +6,10 @@
 3. `./gradlew spotlessApply check` must pass; for IDE changes also
    `./gradlew -p ide/intellij test` and `npm test` in `ide/vscode` ([docs/development.md](docs/development.md)).
 4. Every fix comes with a test that fails without it. `./gradlew coverageReport` writes the coverage
-   of all modules together to `build/reports/coverage/html`.
+   of all modules together to `build/reports/coverage/html`. `./gradlew coverageCheck` (CI runs it on
+   Ubuntu) additionally fails if a package's line or branch coverage regresses below the floor in
+   `packageCoverageFloors` (root `build.gradle.kts`): each floor is the coverage measured when it was
+   set, rounded down to the next 5%. Raise a floor only after `coverageReport` shows the package
+   really covers more, by the same rounding.
 
 `develop` is merged into `main` for a release; every push to `main` that builds green is released.

@@ -19,12 +19,23 @@ val coverageReport = tasks.register<JacocoReport>("coverageReport") {
         xml.required = false
     }
 }
+// Tasks that run the plugin or an agent in a JVM of their own (a TestKit daemon, a headless
+// Eclipse, the jdt.ls started by the VS Code integration test): their JaCoCo agent, wired where
+// that task is defined, writes into the same module's build/jacoco/, so the glob above already
+// picks their data up. They only need to run before coverageReport does.
+val extraCoverageTasks = listOf("functionalTest", "eclipseIntegrationTest", "jdtlsIntegrationTest")
+
 subprojects {
     val module = this
     pluginManager.withPlugin("jacoco") {
         afterEvaluate {
             coverageReport.configure {
                 dependsOn(module.tasks.named("test"))
+                for (taskName in extraCoverageTasks) {
+                    if (module.tasks.names.contains(taskName)) {
+                        dependsOn(module.tasks.named(taskName))
+                    }
+                }
                 executionData.from(
                     module.layout.buildDirectory.dir("jacoco").map { dir ->
                         module.fileTree(dir).include("*.exec")
@@ -38,4 +49,61 @@ subprojects {
             }
         }
     }
+}
+
+// Per-package floors: the line/branch coverage coverageReport measured when this was written,
+// rounded down to the next 5%, so today's build passes and a regression below the rounded value
+// fails. Raise a number only after coverageReport shows the package really covers more (see
+// CONTRIBUTING.md). A null branch floor means the package has no branches to cover.
+val packageCoverageFloors: Map<String, Pair<Int, Int?>> = mapOf(
+    "com.macstab.glassbox.agent" to (90 to 95),
+    "com.macstab.glassbox.api" to (0 to null),
+    "com.macstab.glassbox.core" to (90 to 90),
+    "com.macstab.glassbox.core.internal" to (95 to 80),
+    "com.macstab.glassbox.eclipse" to (60 to 50),
+    "com.macstab.glassbox.gradle" to (90 to 80),
+    "com.macstab.glassbox.javac" to (85 to 70),
+    "com.macstab.glassbox.javac.agent" to (70 to 50),
+    "com.macstab.glassbox.jdt" to (70 to 50),
+    "com.macstab.glassbox.jdt.fixes" to (75 to 55),
+    "com.macstab.glassbox.jdtls" to (30 to 35),
+    "com.macstab.glassbox.netbeans" to (55 to 60),
+    "com.macstab.glassbox.netbeans.hints" to (75 to 60),
+    "com.macstab.glassbox.rules" to (95 to 90),
+)
+
+fun minimumFraction(percent: Int) = percent.toBigDecimal().divide(100.toBigDecimal())
+
+val coverageVerification = tasks.register<JacocoCoverageVerification>("coverageVerification") {
+    description = "Fails if a package's coverage drops below the floors in packageCoverageFloors."
+    executionData.from(coverageReport.map { it.executionData })
+    sourceDirectories.from(coverageReport.map { it.sourceDirectories })
+    classDirectories.from(coverageReport.map { it.classDirectories })
+    violationRules {
+        for ((pkg, floors) in packageCoverageFloors) {
+            val (lineFloor, branchFloor) = floors
+            rule {
+                element = "PACKAGE"
+                includes = listOf(pkg)
+                limit {
+                    counter = "LINE"
+                    minimum = minimumFraction(lineFloor)
+                }
+                if (branchFloor != null) {
+                    limit {
+                        counter = "BRANCH"
+                        minimum = minimumFraction(branchFloor)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Expensive (runs every module's tests plus the TestKit, Eclipse and jdt.ls integration tests), so
+// it is not part of check; CI runs it as its own step.
+tasks.register("coverageCheck") {
+    description = "Runs coverageReport, then fails on a coverage regression in any package."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    dependsOn(coverageReport, coverageVerification)
 }

@@ -61,6 +61,10 @@ jobs:
       - name: Performance (10,000 classes in under 2 s)
         run: ./gradlew performanceTest --no-parallel
 
+      - name: Coverage thresholds (aggregate of all modules, see CONTRIBUTING.md)
+        if: matrix.os == 'ubuntu-latest'
+        run: ./gradlew coverageCheck --stacktrace
+
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4

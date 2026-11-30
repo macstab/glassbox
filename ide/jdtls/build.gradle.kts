@@ -125,8 +125,18 @@ val jdtlsIntegrationTest = tasks.register<Exec>("jdtlsIntegrationTest") {
     val logFile = layout.buildDirectory.file("jdtls/server.log")
     // -Pglassbox.node=/path/to/node where node is not on the PATH of the Gradle daemon.
     val node = providers.gradleProperty("glassbox.node").orElse("node")
+    // GLASSBOX_JACOCO_AGENT: the -javaagent argument for the jdt.ls JVM the test starts (see
+    // ide/vscode/test/integration/jdtls.test.js); writes build/jacoco/jdtlsIntegrationTest.exec,
+    // which the root coverageReport picks up like any other module's build/jacoco/*.exec.
+    val jacocoForkedAgent = tasks.named<Sync>("jacocoForkedAgent")
+    val jacocoAgentJar = jacocoForkedAgent.map { it.destinationDir.resolve("jacocoagent.jar") }
+    val jacocoExec = layout.buildDirectory.file("jacoco/jdtlsIntegrationTest.exec")
+    inputs.files(jacocoForkedAgent)
+    outputs.file(jacocoExec).optional().withPropertyName("jacocoJdtlsIntegrationTest")
+    dependsOn(jacocoForkedAgent)
     commandLine("node", "--test", "test/integration/jdtls.test.js")
     doFirst {
+        jacocoExec.get().asFile.delete()
         executable = node.get()
         environment("GLASSBOX_JDTLS_HOME", server.get().asFile.absolutePath)
         environment("GLASSBOX_BUNDLE", plugin.get().asFile.absolutePath)
@@ -135,5 +145,11 @@ val jdtlsIntegrationTest = tasks.register<Exec>("jdtlsIntegrationTest") {
         environment("JAVA_HOME", java.get().metadata.installationPath.asFile.absolutePath)
         // On a failure the whole LSP conversation lands here.
         environment("GLASSBOX_IT_LOG", logFile.get().asFile.absolutePath)
+        environment(
+            "GLASSBOX_JACOCO_AGENT",
+            "-javaagent:" + jacocoAgentJar.get().absolutePath +
+                "=destfile=" + jacocoExec.get().asFile.absolutePath +
+                ",append=true,includes=com.macstab.glassbox.*",
+        )
     }
 }
