@@ -42,6 +42,11 @@ From 0.1.0 on, semantic-release writes the entries from the commit messages ([RE
   server.
 - javac agent for NetBeans and other javac based editors, and a NetBeans plugin with hints, fixes, the reflection
   rewrite and the agent setup.
+- Interfaces, annotation types and private interface methods can be opened; the dispatch analysis covers
+  implementing classes and conflicting default methods (`GB0301`).
+- `unseal = true` lets tests extend sealed classes and implement sealed interfaces; the published class stays
+  sealed. Supported by the build and by all IDE plugins.
+- JPMS: the test copy of `module-info` exports the packages with opened elements, for blackbox test modules.
 - `GB0212`: the test API (`@GlassBoxFor`, `com.macstab.glassbox.api`) is for test code only.
 - Leak verification of every produced archive, including Spring Boot jars and repackaged copies.
 - Examples for Gradle (basic, multi-module, JPMS) and Maven (basic, JPMS) with golden release tests.

@@ -11,6 +11,7 @@ build allows the access, offers fixes that open a member, and rewrites reflectio
 |---|---|---|---|---|
 | No false access errors in tests | plugin | agent (set up by the plugin) | agent (set up by the extension) | agent (set up by the plugin) |
 | Main code keeps every access error | ✓ | ✓ | ✓ | ✓ |
+| Tests extend sealed types opened with `unseal = true` | ✓ | ✓ (agent) | ✓ (agent) | ✓ (agent) |
 | Quick fix: open with `@GlassBox` / `@GlassBoxFor` | ✓ | ✓ (Ctrl+1) | ✓ (Ctrl+.) | ✓ (Alt+Enter) |
 | Reflection → plain Java, targets opened | ✓ intention + inspection | ✓ quick assist (Ctrl+1) | ✓ *Refactor…* | ✓ hint |
 | Completion of opened members | ✓ | – | – | – |
