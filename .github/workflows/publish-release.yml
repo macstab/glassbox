@@ -132,41 +132,6 @@ jobs:
           ./mvnw -B -ntp -f glassbox-maven-plugin/pom.xml -Prelease "${goal}" \
             -Drevision="${VERSION}" -DskipTests -Dinvoker.skip=true
 
-      # Maven Central through the Central Portal's OSSRH staging API, once the Central user token is
-      # stored as CENTRAL_USERNAME / CENTRAL_PASSWORD; without them this is skipped. Everything is
-      # uploaded first, then handed over to the portal in one deployment that publishes itself.
-      - name: Publish to Maven Central
-        env:
-          VERSION: ${{ steps.version.outputs.VERSION }}
-          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
-          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
-          ORG_GRADLE_PROJECT_ossrhUsername: ${{ secrets.CENTRAL_USERNAME }}
-          ORG_GRADLE_PROJECT_ossrhPassword: ${{ secrets.CENTRAL_PASSWORD }}
-          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.SIGNING_KEY }}
-          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.SIGNING_PASSWORD }}
-          MAVEN_GPG_KEY: ${{ secrets.SIGNING_KEY }}
-          MAVEN_GPG_PASSPHRASE: ${{ secrets.SIGNING_PASSWORD }}
-        run: |
-          if [ -z "${CENTRAL_USERNAME}" ] || [ -z "${CENTRAL_PASSWORD}" ]; then
-            echo "CENTRAL_USERNAME / CENTRAL_PASSWORD not set: Maven Central is skipped."
-            exit 0
-          fi
-          staging=https://ossrh-staging-api.central.sonatype.com
-          ./gradlew publishAllPublicationsToOSSRHRepository --no-daemon --stacktrace
-          settings="$(mktemp)"
-          cat > "${settings}" <<'XML'
-          <settings><servers><server><id>ossrh</id>
-            <username>${env.CENTRAL_USERNAME}</username><password>${env.CENTRAL_PASSWORD}</password>
-          </server></servers></settings>
-          XML
-          ./mvnw -B -ntp -s "${settings}" -f glassbox-maven-plugin/pom.xml -Prelease deploy \
-            -Drevision="${VERSION}" -DskipTests -Dinvoker.skip=true \
-            -DaltDeploymentRepository="ossrh::${staging}/service/local/staging/deploy/maven2/"
-          rm -f "${settings}"
-          token="$(printf '%s:%s' "${CENTRAL_USERNAME}" "${CENTRAL_PASSWORD}" | base64 -w0)"
-          curl -sSf -X POST -H "Authorization: Bearer ${token}" \
-            "${staging}/manual/upload/defaultRepository/com.macstab.glassbox?publishing_type=automatic"
-
       - name: Build the IDE plugins
         run: |
           ./gradlew :glassbox-jdt:shadowJar :glassbox-javac-agent:shadowJar :glassbox-jdtls:bundle \

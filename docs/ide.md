@@ -43,6 +43,29 @@ with `@GlassBox private int state;` in `Calc`.
 **Run tests with Gradle or Maven in every IDE.** The classes an IDE compiles itself are not opened; only the
 GlassBox build plugins produce the opened copies the tests run against.
 
+## Why the integrations differ
+
+An access error is decided by the compiler the IDE runs in the editor, so each integration has to reach
+that compiler.
+
+- **IntelliJ IDEA** analyses code with its own engine and offers an extension point for exactly this:
+  a Java error filter (`JavaErrorFilter`) decides which compiler errors are shown. The plugin removes the
+  access errors the build allows and adds completion, gutter icons, inspections and fixes through the
+  regular plugin APIs. Nothing in the IDE is changed; this is a plain IntelliJ plugin.
+- **Eclipse and VS Code** compile with the Eclipse compiler (ECJ) — VS Code through the Eclipse JDT
+  language server of *Language Support for Java by Red Hat*. **NetBeans** compiles with its own javac
+  (nb-javac). Neither compiler has an extension point for access decisions: they report an access error
+  before any plugin sees it, and a plugin can only hide the marker afterwards, not make the code compile
+  for completion, navigation and quick fixes. So a **Java agent** started with the IDE adds the one
+  missing decision: when the compiler is about to reject an access, it asks the GlassBox rules whether
+  the build allows it. Everything else (fixes, the reflection rewrite, declaration checks, markers) uses
+  the regular plugin APIs of each IDE, and the plugins set up the agent for you, with your consent.
+- The agents change compiler classes as they load (bytecode weaving) and call back into GlassBox through
+  method handles. That is not an official API, so each supported compiler version is covered by the
+  integration tests (ECJ in the Eclipse and language-server tests, javac on JDK 17 to 27). The agent
+  only ever turns a rejected access into an allowed one where the build allows it, and falls back to the
+  compiler's own result on any failure.
+
 ## IntelliJ IDEA
 
 **Install** (IntelliJ IDEA 2025.2 or newer): *Settings → Plugins → ⚙ → Install Plugin from Disk…* and choose
@@ -183,9 +206,12 @@ Compared to the IntelliJ plugin, the compiler agents of this first version:
 - leave access kinds (`allow`, `deny`) to the build; the editor may show fewer errors than the build,
 - Eclipse and VS Code: an **anonymous** subclass of a type opened with `unseal = true` stays an error, because the
   Eclipse compiler replaces the sealed supertype of an anonymous class internally; use a named nested or local
-  class in the test. The agent also guards the Eclipse compiler (3.46 and the current master) against an
-  internal error on local and anonymous subclasses of a sealed type compiled in the same run, so it reports a
-  normal problem instead.
+  class in the test. The agent also guards against a defect of the Eclipse compiler (3.46 and the current
+  master), reported as [eclipse-jdt/eclipse.jdt.core#5821](https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5821):
+  a local or anonymous subclass of a sealed type that was compiled earlier in the same run makes
+  `SourceTypeBinding.setSuperClass` / `setSuperInterfaces` throw a `NullPointerException`. The agent
+  completes the binding instead, so the compiler reports a normal problem and the editor keeps working;
+  functionally nothing is lost. The guard becomes unnecessary once that issue is fixed.
 - the hooks travel from the agent to the woven compiler as method handles in a system property, not as a
   boot-class-path class (OSGi bundles and module class loaders of their own do not see one); `java.util.Properties`
   carries any value, but its own `store`/`list` do not, so do not pass system properties through either of those.

@@ -8,22 +8,28 @@
 ## Build
 
 ```bash
-./gradlew check            # everything except the benchmark
+./gradlew unitTests        # stage 1: compile and every module's unit tests on the default JDK
+./gradlew check            # stage 1, then the matrix (stage 2) in parallel
+./gradlew checkAll         # check, the coverage gate, the IntelliJ plugin and the VS Code extension
+./gradlew coverageReport   # build/reports/coverage/html
 ./gradlew performanceTest  # on an otherwise idle machine
 ```
 
-`check` runs:
+Spotless checks the formatting before any test runs. Stage 2 starts only when stage 1 passed, and all of
+its parts run in parallel: each Maven variant has its own build directory, each Gradle TestKit cell its own
+project directory.
 
-| Part | Where |
+| Stage 2 part | Where |
 |---|---|
-| Unit tests on JDK 25, 17, 21, 27 and the early-access JDK | every library module (`test`, `testJdk17`, `testJdk21`, `testJdk27`, `testJdkEa`) |
+| Unit tests on JDK 17, 21, 27 and the early-access JDK | every library module (`testJdk17`, `testJdk21`, `testJdk27`, `testJdkEa`) |
 | Gradle TestKit tests and the compatibility matrix (Gradle 8.13, 8.14, 9.x × toolchains 17, 21, 25, 27, EA × configuration cache on and off) | `:glassbox-gradle-plugin:functionalTest` |
 | Golden release test of the Gradle examples | `:glassbox-gradle-plugin:functionalTest` |
 | Maven invoker integration tests on Maven 3.9 and Maven 4 × JDK 17, 21, 25, 27, EA | `:glassbox-maven-plugin:mavenIt*` |
 | Golden release test of the Maven examples | `:glassbox-maven-plugin:mavenExamples` |
 | Headless Eclipse with the plugin and the agent on a real workspace | `:glassbox-eclipse:eclipseIntegrationTest` |
-| javac with and without the javac agent on JDK 17, 21, 25, 27 | `:glassbox-javac-agent:test*` |
-| NetBeans hints and fixes with NetBeans' own hint test API | `:glassbox-netbeans:test` |
+
+CI runs the same two stages as separate jobs (`.github/workflows/build.yml`): stage 1 on Ubuntu and
+Windows, then one job per stage 2 part, in parallel, with `-x :unitTests` because stage 1 already passed.
 
 Not in `check`, because it needs Node.js and downloads the Java language server (CI runs it in the VS Code
 job): `./gradlew :glassbox-jdtls:jdtlsIntegrationTest` drives the code actions of the VS Code extension over LSP
@@ -62,7 +68,39 @@ Properties: `-Pglassbox.gradleVersions=8.13,9.9.3`, `-Pglassbox.mavenJdks=17,25`
   (`./gradlew spotlessApply`).
 - Error messages name the class, the member and the reason.
 
+## Trying a build locally
+
+Nothing has to be released or signed to try GlassBox in a real project or IDE.
+
+**Libraries and build plugins** into the local Maven repository (`~/.m2`):
+
+```bash
+./gradlew publishToMavenLocal
+./mvnw -f glassbox-maven-plugin/pom.xml install -Drevision=0.1.0 -DskipTests -Dinvoker.skip=true
+```
+
+- Gradle project: add `mavenLocal()` to `pluginManagement { repositories { ... } }` and to
+  `repositories { ... }`, then `id("com.macstab.glassbox") version "0.1.0"`. The examples need nothing:
+  `./gradlew -p examples/gradle-basic build` uses this repository through a composite build.
+- Maven project: the plugin and the libraries resolve from `~/.m2`, for example
+  `./mvnw -f examples/maven-basic/pom.xml verify -Dglassbox.version=0.1.0`.
+
+**IDE plugins**, installed from the built files:
+
+| IDE | Build | Install |
+|---|---|---|
+| IntelliJ IDEA | `./gradlew -p ide/intellij buildPlugin` | *Settings -> Plugins -> ⚙ -> Install Plugin from Disk*, `ide/intellij/build/distributions/*.zip` |
+| Eclipse | `./gradlew :glassbox-eclipse:updateSiteZip` | *Help -> Install New Software -> Add -> Archive*, `ide/eclipse/build/update-site/*.zip` |
+| VS Code | `./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle`, then `npm run package` in `ide/vscode` | *Extensions -> ... -> Install from VSIX*, `ide/vscode/*.vsix` |
+| NetBeans | `./gradlew :glassbox-netbeans:nbm` | *Tools -> Plugins -> Downloaded -> Add Plugins*, `ide/netbeans/build/nbm/*.nbm` |
+
+Eclipse, VS Code and NetBeans ask once whether they may add the GlassBox agent; restart the IDE
+afterwards. Then open a project that uses GlassBox (one of the `examples/`) and check: no access errors
+on opened members in tests, the quick fix on a private access in a test, the marks on opened members in
+main code, and the reflection rewrite.
+
 ## Release
 
-Releases are automatic: every push to `main` that builds green is released by semantic-release and
-signed with the Macstab release key. See [RELEASE.md](../RELEASE.md).
+Every push to `main` that builds green is tagged and released by semantic-release; the tag publishes to
+GitHub Packages and the GitHub release. Maven Central and the plugin marketplaces are published by hand,
+locally. See [RELEASE.md](../RELEASE.md).

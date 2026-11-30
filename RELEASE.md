@@ -49,50 +49,127 @@ anything is uploaded (`publish*` fails with *Release X.Y.Z must be signed*); the
   signing.password=<passphrase>
   signing.secretKeyRingFile=/path/to/secring.gpg
   ```
-- CI: the ASCII-armoured key and its passphrase as `ORG_GRADLE_PROJECT_signingKey` /
-  `ORG_GRADLE_PROJECT_signingPassword` (Gradle) and `MAVEN_GPG_KEY` / `MAVEN_GPG_PASSPHRASE` (Maven
-  plugin, Bouncy Castle signer: `./mvnw -f glassbox-maven-plugin/pom.xml -Prelease ...`).
+- CI (GitHub Packages and the GitHub release only): the ASCII-armoured key and its passphrase as
+  `ORG_GRADLE_PROJECT_signingKey` / `ORG_GRADLE_PROJECT_signingPassword` (Gradle) and `MAVEN_GPG_KEY` /
+  `MAVEN_GPG_PASSPHRASE` (Maven plugin, Bouncy Castle signer: `./mvnw -f glassbox-maven-plugin/pom.xml
+  -Prelease ...`).
 
 Verify a download with the public key: `gpg --verify glassbox-rules-X.Y.Z.jar.asc glassbox-rules-X.Y.Z.jar`.
 
 ## Publishing
 
-| Artifact | Target |
-|---|---|
-| `glassbox-annotation`, `-api`, `-rules`, `-core`, `-javac`, `glassbox-gradle-plugin` (+ plugin marker) | GitHub Packages (`./gradlew publish`); every publish also lands in `build/staging-deploy` |
-| `glassbox-maven-plugin` | GitHub Packages (`./mvnw -f glassbox-maven-plugin/pom.xml -Prelease deploy -Drevision=X.Y.Z`) |
-| IntelliJ plugin, VS Code extension, Eclipse plugin and update site, NetBeans plugin, JDT agent, javac agent | GitHub release assets with `.asc` signatures and `SHA256SUMS` |
-| Maven Central | `publish-release.yml` when the `CENTRAL_USERNAME` / `CENTRAL_PASSWORD` secrets (a Central Portal user token) exist; otherwise manual, from the tag (below) |
+**Maven Central and the plugin marketplaces are published by hand, on the releasing machine, with keys
+and tokens that exist only there.** No workflow can reach them. A wrong upload to Central cannot be
+undone, so it is done deliberately, step by step, after the release was tested locally.
+
+| Artifact | Target | How |
+|---|---|---|
+| `glassbox-annotation`, `-api`, `-rules`, `-core`, `-javac`, `glassbox-gradle-plugin` (+ plugin marker) | GitHub Packages | `publish-release.yml` on the tag |
+| | Maven Central | by hand, [below](#maven-central) |
+| `glassbox-maven-plugin` | GitHub Packages | `publish-release.yml` on the tag |
+| | Maven Central | by hand, [below](#maven-central) |
+| `glassbox-gradle-plugin` | Gradle Plugin Portal | not set up yet, [below](#gradle-plugin-portal) |
+| IntelliJ plugin, VS Code extension, Eclipse plugin and update site, NetBeans plugin, JDT agent, javac agent | GitHub release assets with `.asc` signatures and `SHA256SUMS` | `publish-release.yml` on the tag |
+| | JetBrains Marketplace, VS Code Marketplace / Open VSX, NetBeans Plugin Portal, Eclipse update site | by hand, [below](#ide-marketplaces) |
 
 `publish-release.yml` runs on the tag push, in the `release` environment, built like the release
 workflow of the Macstab chaos libraries: it checks the tagged commit with `--no-build-cache`, tests the
 IntelliJ plugin, publishes the libraries and the Gradle plugin (`./gradlew publish`) and the Maven
-plugin to GitHub Packages, signs the IDE artifacts (IntelliJ plugin, VS Code extension, Eclipse plugin,
-NetBeans plugin, both compiler agents) with the release key, verifies every signature, attaches them
-with `SHA256SUMS` to the GitHub release and attests the build provenance of everything it published.
-A re-run of a failed release does not upload a version that is already in GitHub Packages again; it
-rebuilds those artifacts (the build is reproducible) and continues with the remaining steps.
+plugin to GitHub Packages, signs the IDE artifacts with the release key, verifies every signature,
+attaches them with `SHA256SUMS` to the GitHub release and attests the build provenance of everything it
+published. A re-run of a failed release does not upload a version that is already in GitHub Packages
+again; it rebuilds those artifacts (the build is reproducible) and continues with the remaining steps.
 
-### Maven Central (manual, without the Central secrets)
+### Where users get the plugins
 
-With a Central Portal user token as `ossrhUsername` / `ossrhPassword` in `~/.gradle/gradle.properties`
-and as server `ossrh` in `~/.m2/settings.xml`:
+- **Maven plugin**: from Maven Central, where Maven looks for plugins by default; users configure
+  nothing.
+- **Gradle plugin**: from Maven Central, as the plugin jar plus the plugin marker
+  `com.macstab.glassbox:com.macstab.glassbox.gradle.plugin`; users add `mavenCentral()` to
+  `pluginManagement { repositories { ... } }` (README). Once it is also on the Gradle Plugin Portal,
+  `plugins { id("com.macstab.glassbox") }` works without that line.
+
+### One-time setup of the releasing machine
+
+1. **Namespace and token.** On https://central.sonatype.com the namespace `com.macstab` is verified
+   (DNS TXT record on macstab.com); `com.macstab.glassbox` belongs to it. Generate a **user token**
+   there (*View Account -> Generate User Token*).
+2. **Public key on the key servers.** Central checks every signature against a public key server:
+   ```bash
+   gpg --list-secret-keys --keyid-format=long          # the release key's id
+   gpg --keyserver keys.openpgp.org --send-keys <KEY-ID>
+   gpg --keyserver keyserver.ubuntu.com --send-keys <KEY-ID>
+   ```
+3. **`~/.gradle/gradle.properties`** (never committed):
+   ```properties
+   signing.keyId=<last 8 characters of the key id>
+   signing.password=<passphrase>
+   signing.secretKeyRingFile=/path/to/secring.gpg
+   ossrhUsername=<token user>
+   ossrhPassword=<token password>
+   ```
+4. **`~/.m2/settings.xml`** (never committed):
+   ```xml
+   <settings><servers><server>
+     <id>ossrh</id><username>TOKEN-USER</username><password>TOKEN-PASSWORD</password>
+   </server></servers></settings>
+   ```
+5. **For the Maven plugin's signature** (Bouncy Castle signer of the `release` profile), in the shell
+   of the release only:
+   ```bash
+   export MAVEN_GPG_KEY="$(gpg --armor --export-secret-keys <KEY-ID>)"
+   export MAVEN_GPG_PASSPHRASE='<passphrase>'
+   ```
+
+### Maven Central
+
+Every release, from the tag, after `publish-release.yml` succeeded:
 
 ```bash
 git fetch --tags && git checkout X.Y.Z
 ./gradlew clean check
-./gradlew publishAllPublicationsToOSSRHRepository        # libraries and Gradle plugin, signed
+
+# 1. Libraries and the Gradle plugin, signed, into the Central staging area
+./gradlew publishAllPublicationsToOSSRHRepository
+
+# 2. The Maven plugin, signed, into the same staging area
 ./gradlew :glassbox-maven-plugin:publishLibraries
 ./mvnw -f glassbox-maven-plugin/pom.xml -Prelease deploy -Drevision=X.Y.Z -DskipTests -Dinvoker.skip=true \
   -DaltDeploymentRepository=ossrh::https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/
-# hand the staged uploads over to the Central Portal
-curl -X POST -H "Authorization: Bearer $(printf '%s:%s' "$OSSRH_USERNAME" "$OSSRH_PASSWORD" | base64)" \
+
+# 3. Hand the staged uploads over to the Central Portal as one deployment
+curl -X POST -H "Authorization: Bearer $(printf '%s:%s' 'TOKEN-USER' 'TOKEN-PASSWORD' | base64)" \
   https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/com.macstab.glassbox
 ```
 
-(`./gradlew publish` would also upload to GitHub Packages when `gpr.user` / `gpr.token` are set, which
-refuses an existing version.) Then publish the deployment at https://central.sonatype.com/ ->
-Deployments.
+4. On https://central.sonatype.com -> *Deployments*: check the files (every jar, POM and `.asc`), then
+   **Publish**. The artifacts appear on Maven Central within about 10 to 30 minutes.
+
+Use `publishAllPublicationsToOSSRHRepository`, not `./gradlew publish`: the latter also uploads to GitHub
+Packages when `gpr.user` / `gpr.token` are set, which refuses an existing version.
+
+### Gradle Plugin Portal
+
+Not set up yet: the build does not apply `com.gradle.plugin-publish`. Until it does, the Gradle plugin
+is consumed from Maven Central. To set it up: create an account and an API key on
+https://plugins.gradle.org, put `gradle.publish.key` / `gradle.publish.secret` into
+`~/.gradle/gradle.properties`, apply `com.gradle.plugin-publish` in `glassbox-gradle-plugin` (website,
+VCS URL, tags), then publish by hand with `./gradlew :glassbox-gradle-plugin:publishPlugins`. The first
+upload of the plugin id `com.macstab.glassbox` is reviewed by the portal.
+
+### IDE marketplaces
+
+The signed files come from the GitHub release of the tag.
+
+- **JetBrains Marketplace**: upload `glassbox-intellij-X.Y.Z.zip` at https://plugins.jetbrains.com
+  (*Upload plugin* for the first version, then *Upload update*).
+- **VS Code Marketplace / Open VSX**: with a personal access token of the publisher,
+  `npx @vscode/vsce publish --packagePath glassbox-X.Y.Z.vsix` and
+  `npx ovsx publish glassbox-X.Y.Z.vsix -p <open-vsx-token>`.
+- **NetBeans Plugin Portal**: upload `com-macstab-glassbox-netbeans-X.Y.Z.nbm` at
+  https://plugins.netbeans.apache.org and request verification.
+- **Eclipse**: serve the content of `glassbox-eclipse-update-site-X.Y.Z.zip` as a p2 update site (for
+  example on GitHub Pages under a versioned path); optionally list it on the Eclipse Marketplace.
 
 ## Required GitHub setup
 
@@ -101,7 +178,6 @@ Deployments.
 | `BOT_GITHUB_TOKEN` | semantic-release | push the release commit and tag, create the release, merge into develop; tags pushed with it start workflows |
 | `BOT_USER_NAME`, `BOT_USER_EMAIL` | semantic-release | git identity of the merge into develop |
 | `SIGNING_KEY`, `SIGNING_PASSWORD` | publishing, secrets of the `release` environment | the ASCII-armoured release key and its passphrase |
-| `CENTRAL_USERNAME`, `CENTRAL_PASSWORD` | publishing, secrets of the `release` environment (optional) | a Central Portal user token for the namespace `com.macstab.glassbox`; without it Maven Central is skipped |
 
 Create the `release` environment (`Settings -> Environments`) with required reviewers: a release
 publish then waits for an approval, and the signing secrets are readable only there.
