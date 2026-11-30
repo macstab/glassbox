@@ -10,3 +10,7 @@ dependencies {
     testImplementation(project(":glassbox-annotation"))
     testImplementation(project(":glassbox-api"))
 }
+
+tasks.withType<Test>().configureEach {
+    systemProperty("glassbox.goldenDeclarations", rootDir.resolve("ide/golden/declarations").absolutePath)
+}

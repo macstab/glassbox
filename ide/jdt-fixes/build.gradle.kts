@@ -18,3 +18,8 @@ tasks.withType<JavaCompile>().configureEach {
 tasks.matching { it.name == "testJdk17" }.configureEach {
     enabled = false
 }
+
+tasks.withType<Test>().configureEach {
+    systemProperty("glassbox.goldenDeclarations", rootDir.resolve("ide/golden/declarations").absolutePath)
+    systemProperty("glassbox.goldenReflection", rootDir.resolve("ide/golden/reflection").absolutePath)
+}

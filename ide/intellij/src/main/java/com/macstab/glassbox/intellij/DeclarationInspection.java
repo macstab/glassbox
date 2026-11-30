@@ -31,6 +31,7 @@ import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
+import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
 
 /**
@@ -72,7 +73,23 @@ public final class DeclarationInspection extends LocalInspectionTool {
     }
     Diagnostics diagnostics = new Diagnostics(OpenedMembers.policy(annotation));
     GlassBoxSpec spec = GlassBoxSpec.parse(values, element, diagnostics);
-    DeclarationValidator.validate(element, spec, diagnostics);
+    boolean openable = DeclarationValidator.validate(element, spec, diagnostics);
+    if (openable
+        && member instanceof PsiClass type
+        && !spec.selectsMembers()
+        && !type.isInterface()
+        && !type.isEnum()
+        && !type.isAnnotationType()
+        && !type.isRecord()
+        && type.getConstructors().length == 0
+        && spec.visibility().isWiderThan(element.visibility())) {
+      diagnostics.report(
+          RuleId.GB0111,
+          element,
+          "the implicit constructor stays "
+              + element.visibility().keyword()
+              + "; add constructors = true to open it as well");
+    }
     for (Diagnostic diagnostic : diagnostics.all()) {
       holder.registerProblem(
           annotation, "[" + diagnostic.rule() + "] " + diagnostic.message(), type(diagnostic));
@@ -81,7 +98,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
 
   private static void glassBoxFor(PsiAnnotation annotation, ProblemsHolder holder) {
     Map<String, Object> values = OpenedMembers.values(annotation);
-    if (values == null) {
+    if (values == null || !literalSyntax(annotation)) {
       holder.registerProblem(
           annotation,
           "[GB0205] @GlassBoxFor attribute values must be literals: GlassBox reads them before the tests compile",
@@ -100,6 +117,42 @@ public final class DeclarationInspection extends LocalInspectionTool {
     check(annotation, holder, spec, target, "fields", spec.fields(), fieldNames(target, false), fieldNames(target, true));
     check(annotation, holder, spec, target, "methods", spec.methods(), methodNames(target, false), methodNames(target, true));
     check(annotation, holder, spec, target, "types", spec.types(), typeNames(target), List.of());
+  }
+
+  /**
+   * Whether every attribute of {@code @GlassBoxFor} is literal syntax, not merely a
+   * compile-time-constant value: GB0205 is about what the pre-compile declaration scan can read,
+   * so a reference to a {@code static final} field is rejected even though it resolves to a
+   * literal value, the same as the javac plugin's {@code TestCodeChecker}.
+   */
+  private static boolean literalSyntax(PsiAnnotation annotation) {
+    for (com.intellij.psi.PsiNameValuePair attribute : annotation.getParameterList().getAttributes()) {
+      String name = attribute.getAttributeName() == null ? "value" : attribute.getAttributeName();
+      com.intellij.psi.PsiAnnotationMemberValue value = attribute.getValue();
+      if (value != null && !literalSyntax(name, value)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean literalSyntax(String attribute, com.intellij.psi.PsiAnnotationMemberValue value) {
+    if (value instanceof com.intellij.psi.PsiArrayInitializerMemberValue array) {
+      for (com.intellij.psi.PsiAnnotationMemberValue item : array.getInitializers()) {
+        if (!literalSyntax(attribute, item)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (value instanceof com.intellij.psi.PsiLiteralExpression) {
+      return true;
+    }
+    if (attribute.equals("type") && value instanceof com.intellij.psi.PsiClassObjectAccessExpression) {
+      return true;
+    }
+    return value instanceof com.intellij.psi.PsiReferenceExpression reference
+        && reference.resolve() instanceof com.intellij.psi.PsiEnumConstant;
   }
 
   private static @org.jetbrains.annotations.Nullable PsiClass target(PsiAnnotation annotation, Map<String, Object> values, ProblemsHolder holder) {

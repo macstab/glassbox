@@ -60,6 +60,8 @@ tasks.test {
     val jar = testLibraryJar.flatMap { it.archiveFile }
     inputs.file(jar).withPropertyName("testLibrary").withNormalizer(ClasspathNormalizer::class)
     systemProperty("glassbox.testLibrary", jar.get().asFile.absolutePath)
+    systemProperty("glassbox.goldenDeclarations", rootDir.resolve("../golden/declarations").absolutePath)
+    systemProperty("glassbox.goldenReflection", rootDir.resolve("../golden/reflection").absolutePath)
 }
 
 intellijPlatform {

@@ -116,7 +116,7 @@ final class AnnotationChecks {
       Policy policy,
       List<DeclarationChecks.Problem> problems) {
     Map<String, Object> values = values(binding);
-    if (values == null) {
+    if (values == null || !literalSyntax(annotation)) {
       problems.add(
           DeclarationChecks.problem(
               annotation,
@@ -158,6 +158,53 @@ final class AnnotationChecks {
         problems);
     patterns(
         annotation, spec, target, "types", spec.types(), nestedTypes(target), Set.of(), problems);
+  }
+
+  /**
+   * Whether every attribute of {@code @GlassBoxFor} is literal syntax, not merely a
+   * compile-time-constant value: GB0205 is about what the pre-compile declaration scan can read, so
+   * a reference to a {@code static final} field is rejected even though it resolves to a literal
+   * value, the same as the javac plugin's {@code TestCodeChecker}.
+   */
+  private static boolean literalSyntax(Annotation annotation) {
+    if (annotation instanceof org.eclipse.jdt.core.dom.NormalAnnotation normal) {
+      for (Object item : normal.values()) {
+        org.eclipse.jdt.core.dom.MemberValuePair pair =
+            (org.eclipse.jdt.core.dom.MemberValuePair) item;
+        if (!literalSyntax(pair.getName().getIdentifier(), pair.getValue())) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (annotation instanceof org.eclipse.jdt.core.dom.SingleMemberAnnotation single) {
+      return literalSyntax("value", single.getValue());
+    }
+    return true;
+  }
+
+  private static boolean literalSyntax(
+      String attribute, org.eclipse.jdt.core.dom.Expression expression) {
+    if (expression instanceof org.eclipse.jdt.core.dom.ArrayInitializer array) {
+      for (Object item : array.expressions()) {
+        if (!literalSyntax(attribute, (org.eclipse.jdt.core.dom.Expression) item)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (expression instanceof org.eclipse.jdt.core.dom.BooleanLiteral
+        || expression instanceof org.eclipse.jdt.core.dom.StringLiteral
+        || expression instanceof org.eclipse.jdt.core.dom.NumberLiteral
+        || expression instanceof org.eclipse.jdt.core.dom.CharacterLiteral) {
+      return true;
+    }
+    if (attribute.equals("type") && expression instanceof org.eclipse.jdt.core.dom.TypeLiteral) {
+      return true;
+    }
+    return expression instanceof org.eclipse.jdt.core.dom.Name name
+        && name.resolveBinding() instanceof IVariableBinding variable
+        && variable.isEnumConstant();
   }
 
   private static @Nullable ITypeBinding target(
