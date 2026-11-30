@@ -13,6 +13,7 @@ import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
 
 /**
  * GB0212: GlassBox's test API ({@code glassbox-api}, {@code @GlassBoxFor}) and its engine ({@code
@@ -77,6 +78,18 @@ public final class TestApiVerifier {
       }
     }
     return diagnostics.all();
+  }
+
+  /**
+   * The findings as warnings, for builds that allow GlassBox in the main code explicitly.
+   *
+   * @param findings the findings of {@link #verify}
+   * @return the same findings with severity {@code WARN}
+   */
+  public static List<Diagnostic> asWarnings(List<Diagnostic> findings) {
+    return findings.stream()
+        .map(d -> new Diagnostic(d.rule(), Severity.WARN, d.element(), d.message()))
+        .toList();
   }
 
   private static List<Library> found(Path entry, boolean nested) {

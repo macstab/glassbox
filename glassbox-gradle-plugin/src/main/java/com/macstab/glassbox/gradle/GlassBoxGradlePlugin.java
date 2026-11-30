@@ -79,6 +79,12 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
   /** Creates the plugin; Gradle instantiates it. */
   public GlassBoxGradlePlugin() {}
 
+  /** Gradle property that allows GlassBox's test API and engine in the main code (GB0212). */
+  static final String ALLOW_IN_MAIN_PROPERTY = "glassbox.allowGlassBoxInMain";
+
+  /** Environment variable with the same effect as {@link #ALLOW_IN_MAIN_PROPERTY}. */
+  static final String ALLOW_IN_MAIN_VARIABLE = "GLASSBOX_ALLOW_GLASSBOX_IN_MAIN";
+
   @Override
   public void apply(Project project) {
     GlassBoxExtension extension =
@@ -86,6 +92,15 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
     extension.getSuites().convention(java.util.List.of(SourceSet.TEST_SOURCE_SET_NAME));
     extension.getSuites().finalizeValueOnRead();
     extension.getFailOnLeak().convention(true);
+    extension
+        .getAllowGlassBoxInMain()
+        .convention(
+            project
+                .getProviders()
+                .gradleProperty(ALLOW_IN_MAIN_PROPERTY)
+                .orElse(project.getProviders().environmentVariable(ALLOW_IN_MAIN_VARIABLE))
+                .map(value -> Boolean.parseBoolean(value.trim()))
+                .orElse(false));
     extension.getJavacPlugin().convention(true);
     extension.getAllowAccept().convention(true);
     extension.getCloseExpired().convention(false);
@@ -181,6 +196,7 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
                   task.getMainArtifact().set(mainJar);
                   task.getPolicyFile().set(policyFile);
                   task.getFailOnLeak().set(extension.getFailOnLeak());
+                  task.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/leaks.json")));
                 });
     project

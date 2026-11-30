@@ -44,6 +44,17 @@ public abstract class GlassBoxExtension {
   public abstract Property<Boolean> getFailOnLeak();
 
   /**
+   * Whether GlassBox's test API and engine may reach the main code (GB0212): on its runtime
+   * classpath or in a produced archive. Default: {@code false}, also settable with the Gradle
+   * property {@code glassbox.allowGlassBoxInMain} or the environment variable {@code
+   * GLASSBOX_ALLOW_GLASSBOX_IN_MAIN}. Setting it to {@code true} turns the findings into warnings
+   * and logs a warning on every build.
+   *
+   * @return the flag
+   */
+  public abstract Property<Boolean> getAllowGlassBoxInMain();
+
+  /**
    * Whether the GlassBox javac plugin checks declarations while compiling. Default: {@code true}.
    *
    * @return the flag

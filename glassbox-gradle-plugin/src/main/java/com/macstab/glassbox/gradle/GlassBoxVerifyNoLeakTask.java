@@ -128,6 +128,15 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
   public abstract Property<Boolean> getFailOnLeak();
 
   /**
+   * Whether GlassBox's test API and engine may reach the main code; their findings (GB0212) are
+   * then warnings.
+   *
+   * @return the flag
+   */
+  @Input
+  public abstract Property<Boolean> getAllowGlassBoxInMain();
+
+  /**
    * The verification report.
    *
    * @return the report file
@@ -160,6 +169,14 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
               paths(getMainRuntimeClasspath()),
               artifacts,
               PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())));
+      if (getAllowGlassBoxInMain().get()) {
+        getLogger()
+            .warn(
+                "GlassBox: [{}] the check that GlassBox's test API and engine stay out of the main"
+                    + " code is disabled (glassbox.allowGlassBoxInMain = true)",
+                RuleId.GB0212);
+        testApi = TestApiVerifier.asWarnings(testApi);
+      }
       if (!testApi.isEmpty()) {
         leaks = new ArrayList<>(leaks);
         leaks.addAll(testApi);

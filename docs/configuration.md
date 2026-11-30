@@ -33,6 +33,7 @@ glassbox {
     allowAccept = true                               // allow @GlassBox(accept = …)
     javacPlugin = true                               // compile-time checks
     failOnLeak = true                                // false logs GB0602 on every build
+    allowGlassBoxInMain = false                      // true: GB0212 findings warn (also -P/env)
 }
 ```
 
@@ -94,6 +95,7 @@ and `jacoco<Suite>CoverageVerification` of those suites read the opened classes.
 | `glassbox.skip` | skips all goals and disables the extension |
 | `glassbox.openedClasses` | directory of the opened classes, default `${project.build.directory}/glassbox-classes` |
 | `glassbox.failOnLeak` | `false` turns leaks into warnings and logs `GB0602` |
+| `glassbox.allowGlassBoxInMain` | `true` allows GlassBox's test API and engine in the main code: the `GB0212` findings become warnings and every build warns that the check is off (also `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN=true`) |
 
 The extension (`<extensions>true</extensions>`) switches `project.build.outputDirectory` to the opened classes, and
 the files of dependencies opened with `@GlassBoxFor` to their copies, only while these goals run, and restores

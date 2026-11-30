@@ -233,6 +233,32 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void glassBoxInTheMainCodeCanBeAllowedExplicitlyAndThenWarns() {
+    FixtureProject misused =
+        project()
+            .build("dependencies { implementation(\"com.macstab.glassbox:glassbox-core:0.1.0\") }")
+            .write();
+
+    BuildResult byProperty =
+        misused
+            .runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak", "-Pglassbox.allowGlassBoxInMain=true")
+            .build();
+    java.util.Map<String, String> environment = new java.util.HashMap<>(System.getenv());
+    environment.put("GLASSBOX_ALLOW_GLASSBOX_IN_MAIN", "true");
+    BuildResult byVariable =
+        misused
+            .runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak", "--rerun-tasks")
+            .withEnvironment(environment)
+            .build();
+
+    for (BuildResult result : java.util.List.of(byProperty, byVariable)) {
+      assertThat(result.getOutput())
+          .contains("[GB0212] the check that GlassBox's test API and engine stay out of the main")
+          .contains("glassbox-core is on the runtime classpath of the main code");
+    }
+  }
+
+  @Test
   void reusesTheConfigurationCache() {
     FixtureProject project = project().write();
 
