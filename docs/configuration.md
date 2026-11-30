@@ -55,7 +55,7 @@ and `jacoco<Suite>CoverageVerification` of those suites read the opened classes.
 <plugin>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-maven-plugin</artifactId>
-  <version>0.1.0</version>
+  <version>X.Y.Z</version>
   <extensions>true</extensions>
   <configuration>
     <denyTargets>

@@ -96,7 +96,7 @@ start the plugin checks whether the agent runs; if not, it offers to add it to `
 it by hand, add below `-vmargs` in `eclipse.ini`:
 
 ```
--javaagent:/path/to/glassbox-jdt-0.1.0.jar
+-javaagent:/path/to/glassbox-jdt-X.Y.Z.jar
 ```
 
 (`glassbox-jdt-<version>.jar`, built with `./gradlew :glassbox-jdt:shadowJar` into `ide/jdt/build/libs`, or the
@@ -131,7 +131,7 @@ VS Code uses the Eclipse JDT language server of *Language Support for Java by Re
   agent yourself, appended to the existing arguments:
 
   ```json
-  "java.jdt.ls.vmargs": "-XX:+UseParallelGC -Xmx2G -javaagent:/path/to/glassbox-jdt-0.1.0.jar"
+  "java.jdt.ls.vmargs": "-XX:+UseParallelGC -Xmx2G -javaagent:/path/to/glassbox-jdt-X.Y.Z.jar"
   ```
 
 - **Quick fixes** (Ctrl+.) on *"… is not visible"* in a test, with the same labels as in Eclipse and IntelliJ.
@@ -152,7 +152,7 @@ whether the agent runs; if not, a notification offers to add it to `netbeans.con
 hand, add to `netbeans_default_options` in `etc/netbeans.conf`:
 
 ```
--J-javaagent:/path/to/glassbox-javac-agent-0.1.0.jar
+-J-javaagent:/path/to/glassbox-javac-agent-X.Y.Z.jar
 ```
 
 (`glassbox-javac-agent-<version>.jar`, built with `./gradlew :glassbox-javac-agent:shadowJar` into

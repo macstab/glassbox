@@ -1,5 +1,7 @@
 # GlassBox
 
+[![Maven Central](https://img.shields.io/maven-central/v/com.macstab.glassbox/glassbox-annotation)](https://central.sonatype.com/namespace/com.macstab.glassbox)
+
 **Test-only access to private members. No reflection. Nothing changes in what you ship.**
 
 ```java
@@ -65,7 +67,7 @@ other member: type-safe, refactoring-safe and checked by `javac`.
 
 ## Setup in 30 seconds
 
-Replace `0.1.0` with the [latest release](https://github.com/macstab/glassbox/releases). Releases are
+`X.Y.Z` is the [latest release](https://github.com/macstab/glassbox/releases), shown in the badge above. Releases are
 published to Maven Central, the Gradle plugin included.
 
 ### Gradle (Kotlin DSL)
@@ -83,12 +85,12 @@ pluginManagement {
 ```kotlin
 plugins {
     java
-    id("com.macstab.glassbox") version "0.1.0"
+    id("com.macstab.glassbox") version "X.Y.Z"
 }
 
 dependencies {
-    compileOnly("com.macstab.glassbox:glassbox-annotation:0.1.0")
-    testImplementation("com.macstab.glassbox:glassbox-api:0.1.0")   // only for @GlassBoxFor
+    compileOnly("com.macstab.glassbox:glassbox-annotation:X.Y.Z")
+    testImplementation("com.macstab.glassbox:glassbox-api:X.Y.Z")   // only for @GlassBoxFor
 }
 ```
 
@@ -101,21 +103,21 @@ That is all. `./gradlew build` compiles your code, opens the annotated elements 
 <dependency>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-annotation</artifactId>
-  <version>0.1.0</version>
+  <version>X.Y.Z</version>
   <scope>provided</scope>
 </dependency>
 
 <dependency>  <!-- only for @GlassBoxFor -->
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-api</artifactId>
-  <version>0.1.0</version>
+  <version>X.Y.Z</version>
   <scope>test</scope>
 </dependency>
 
 <plugin>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-maven-plugin</artifactId>
-  <version>0.1.0</version>
+  <version>X.Y.Z</version>
   <extensions>true</extensions>
   <executions>
     <execution>
