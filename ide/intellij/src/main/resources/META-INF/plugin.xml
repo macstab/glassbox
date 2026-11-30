@@ -36,6 +36,7 @@
         implementationClass="com.macstab.glassbox.intellij.TestApiInMainInspection"/>
     <completion.contributor language="JAVA" order="first"
         implementationClass="com.macstab.glassbox.intellij.OpenedMemberCompletion"/>
+    <useScopeEnlarger implementation="com.macstab.glassbox.intellij.OpenedUseScope"/>
     <codeInsight.lineMarkerProvider language="JAVA"
         implementationClass="com.macstab.glassbox.intellij.GlassBoxLineMarkers"/>
   </extensions>

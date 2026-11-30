@@ -86,6 +86,41 @@ public class EditorSupportTest extends GlassBoxTestCase {
     assertTrue(tooltips.toString(), tooltips.contains("Opened for tests by @GlassBox"));
   }
 
+  public void testTheGutterIconAndFindUsagesReachTheTestsThatUseAnOpenedMember() {
+    myFixture.addFileToProject(
+        "test/com/acme/other/StateTest.java",
+        """
+        package com.acme.other;
+        class StateTest {
+          int read(com.acme.Calc calc) { return calc.state; }
+          int hidden(com.acme.Calc calc) { return calc.hidden; }
+        }
+        """);
+    com.intellij.psi.PsiClass calc = myFixture.findClass("com.acme.Calc");
+
+    // A private member's use scope is its own file; an opened one is used by the tests too.
+    assertEquals(
+        List.of("StateTest.java"),
+        myFixture.findUsages(calc.findFieldByName("state", false)).stream()
+            .map(usage -> usage.getVirtualFile().getName())
+            .toList());
+    // Not opened: IntelliJ's own rule stays.
+    assertTrue(myFixture.findUsages(calc.findFieldByName("hidden", false)).isEmpty());
+
+    myFixture.configureFromTempProjectFile("com/acme/Calc.java");
+    var marker =
+        myFixture.findAllGutters().stream()
+            .filter(gutter -> String.valueOf(gutter.getTooltipText()).contains("reset per scenario"))
+            .map(gutter -> (com.intellij.codeInsight.daemon.LineMarkerInfo.LineMarkerGutterIconRenderer<?>) gutter)
+            .findFirst()
+            .orElseThrow()
+            .getLineMarkerInfo();
+    var targets =
+        ((com.intellij.codeInsight.daemon.RelatedItemLineMarkerInfo<?>) marker).createGotoRelatedItems();
+    assertEquals(1, targets.size());
+    assertEquals("StateTest.java", targets.iterator().next().getElement().getContainingFile().getName());
+  }
+
   public void testDeclarationProblemsShowWithTheirRuleIds() {
     myFixture.enableInspections(new DeclarationInspection());
     myFixture.addFileToProject(

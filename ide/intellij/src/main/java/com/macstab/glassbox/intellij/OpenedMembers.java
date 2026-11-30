@@ -126,6 +126,11 @@ final class OpenedMembers {
 
   // ---------------------------------------------------------------- @GlassBox
 
+  /** Whether {@code @GlassBox} opens the element, by its own annotation or one on its class. */
+  static boolean openedByGlassBox(PsiMember target) {
+    return glassBoxDeclaration(target) != null;
+  }
+
   /** The {@code @GlassBox} that opens the element: its own, or a selection on its class. */
   private static @Nullable Map<String, Object> glassBoxDeclaration(PsiMember target) {
     Map<String, Object> own = values(annotation(target, GLASSBOX));
