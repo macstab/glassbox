@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.eclipse.core.resources.IContainer;
@@ -303,6 +304,34 @@ public final class Scenario implements IApplication {
     // Like IntelliJ's gutter icon: an info mark on the opened field of the main code.
     List<String> marks = reconcile(calc);
     check(marks.contains("Opened for tests by @GlassBox"), "the opened field is marked: " + marks);
+
+    // Like JDT's "N references": the line above the opened field, with its uses in tests.
+    ICompilationUnit calcUnit = JavaCore.createCompilationUnitFrom(calc);
+    List<String> lines = new ArrayList<>();
+    for (com.macstab.glassbox.jdt.fixes.DeclarationChecks.Opened opened :
+        com.macstab.glassbox.jdt.fixes.DeclarationChecks.opened(
+            com.macstab.glassbox.jdt.fixes.JavaModelProject.parse(calcUnit))) {
+      var element = com.macstab.glassbox.jdt.fixes.TestUses.at(calcUnit, opened.start());
+      lines.add(
+          com.macstab.glassbox.jdt.fixes.TestUses.label(
+              opened.message(),
+              com.macstab.glassbox.jdt.fixes.TestUses.of(element, MONITOR).size()));
+    }
+    check(
+        lines.equals(List.of("Opened for tests by @GlassBox · 2 uses in tests")),
+        "the code mining counts the uses in CalcTest and the rewritten ReflectionTest: " + lines);
+    var provider =
+        Arrays.stream(
+                org.eclipse.core.runtime.Platform.getExtensionRegistry()
+                    .getConfigurationElementsFor(
+                        "org.eclipse.ui.workbench.texteditor.codeMiningProviders"))
+            .filter(e -> "com.macstab.glassbox.eclipse.opened".equals(e.getAttribute("id")))
+            .findFirst();
+    check(provider.isPresent(), "the code mining provider is registered");
+    check(
+        provider.get().createExecutableExtension("class")
+            instanceof org.eclipse.jface.text.codemining.ICodeMiningProvider,
+        "the code mining provider is created by the platform");
     workspace.save(true, MONITOR);
   }
 

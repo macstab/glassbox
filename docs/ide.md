@@ -15,7 +15,7 @@ build allows the access, offers fixes that open a member, and rewrites reflectio
 | Quick fix: open with `@GlassBox` / `@GlassBoxFor` | ✓ | ✓ (Ctrl+1) | ✓ (Ctrl+.) | ✓ (Alt+Enter) |
 | Reflection → plain Java, targets opened | ✓ intention + inspection | ✓ quick assist (Ctrl+1) | ✓ *Refactor…* | ✓ hint |
 | Completion of opened members | ✓ | ✓ (agent) | ✓ (agent) | ✓ (agent) |
-| Opened members marked, with their uses in tests | ✓ gutter icons | ✓ info marks | ✓ CodeLens (`N uses in tests`, click shows them) | ✓ glyph in the margin |
+| Opened members marked, with their uses in tests | ✓ gutter icons | ✓ code mining (`N uses in tests`, click shows them) and info marks | ✓ CodeLens (`N uses in tests`, click shows them) | ✓ glyph in the margin |
 | Declaration checks with rule ids while typing (`@GlassBox`, `@GlassBoxFor` patterns, misplaced test API) | ✓ inspections | ✓ problems | ✓ diagnostics | ✓ hints |
 
 All of them recognize the same reflective shapes: Spring `ReflectionTestUtils` (`setField`, `getField`,
@@ -108,6 +108,9 @@ copy inside the plugin, `lib/glassbox-jdt-agent.jar`.)
 - **Quick fix** (Ctrl+1) on *"… is not visible"* in a test: *Open 'Calc.state' for tests with @GlassBox* and *Open
   'Client.reset()' for this test class with @GlassBoxFor*, as in IntelliJ.
 - **Quick assist** (Ctrl+1) on reflective access in a test: rewrites it into plain Java and opens the targets.
+- **Opened members** carry an info mark and, like JDT's *N references*, a line above them: *Opened for tests by
+  @GlassBox · 2 uses in tests*; a click shows the references. The line follows *Preferences → Java → Editor → Code
+  Minings* (*Enable code minings*).
 
 Test sources are the source folders marked as test sources (`test="true"` in `.classpath`, which Buildship and
 m2e set for Gradle and Maven projects). Run tests with Gradle (Buildship) or Maven (m2e: *Run As → Maven test*).

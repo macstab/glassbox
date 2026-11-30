@@ -26,4 +26,28 @@
             class="com.macstab.glassbox.jdt.fixes.GlassBoxParticipant"
             requiredSourceLevel="1.8"/>
    </extension>
+   <!-- The same conditions as JDT's own code minings: a Java editor with code minings on. -->
+   <extension point="org.eclipse.ui.workbench.texteditor.codeMiningProviders">
+      <codeMiningProvider
+            id="com.macstab.glassbox.eclipse.opened"
+            label="GlassBox: opened members"
+            class="com.macstab.glassbox.eclipse.OpenedCodeMinings">
+         <enabledWhen>
+            <and>
+               <with variable="editor">
+                  <instanceof value="org.eclipse.jdt.internal.ui.javaeditor.JavaEditor"/>
+               </with>
+               <test property="org.eclipse.jdt.ui.hasPreference"
+                     value="editor_codemining_enabled"
+                     forcePluginActivation="true"/>
+               <with variable="editorInput">
+                  <adapt type="org.eclipse.core.resources.IFile">
+                     <test property="org.eclipse.core.resources.contentTypeId"
+                           value="org.eclipse.jdt.core.javaSource"/>
+                  </adapt>
+               </with>
+            </and>
+         </enabledWhen>
+      </codeMiningProvider>
+   </extension>
 </plugin>

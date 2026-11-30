@@ -22,6 +22,7 @@ import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.jdt.fixes.GlassBoxParticipant;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
+import com.macstab.glassbox.jdt.fixes.TestUses;
 
 /**
  * The GlassBox command of the Java language server, {@value #FIXES}: the fixes at a place of test
@@ -143,44 +144,24 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
    * test sources, also the ones it calls potential (it may not see the opening).
    */
   private static List<Object> uses(ICompilationUnit unit, int offset) throws Exception {
-    IJavaElement[] elements = unit.codeSelect(offset, 0);
-    if (elements.length == 0) {
+    IJavaElement element = TestUses.at(unit, offset);
+    if (element == null) {
       return List.of();
     }
     List<Object> result = new ArrayList<>();
-    org.eclipse.jdt.core.search.SearchPattern pattern =
-        org.eclipse.jdt.core.search.SearchPattern.createPattern(
-            elements[0], org.eclipse.jdt.core.search.IJavaSearchConstants.REFERENCES);
-    new org.eclipse.jdt.core.search.SearchEngine()
-        .search(
-            pattern,
-            new org.eclipse.jdt.core.search.SearchParticipant[] {
-              org.eclipse.jdt.core.search.SearchEngine.getDefaultSearchParticipant()
-            },
-            org.eclipse.jdt.core.search.SearchEngine.createJavaSearchScope(
-                new IJavaElement[] {unit.getJavaProject()}),
-            new org.eclipse.jdt.core.search.SearchRequestor() {
-              @Override
-              public void acceptSearchMatch(org.eclipse.jdt.core.search.SearchMatch match)
-                  throws org.eclipse.core.runtime.CoreException {
-                if (match.getResource() == null
-                    || !(match.getElement() instanceof IJavaElement element)
-                    || !(element.getAncestor(IJavaElement.COMPILATION_UNIT)
-                        instanceof ICompilationUnit user)
-                    || !JavaModelProject.isTest(user)) {
-                  return;
-                }
-                String text = user.getSource();
-                Map<String, Object> range = new LinkedHashMap<>();
-                range.put("start", LspEdits.position(text, match.getOffset()));
-                range.put("end", LspEdits.position(text, match.getOffset() + match.getLength()));
-                Map<String, Object> location = new LinkedHashMap<>();
-                location.put("uri", lspUri(match.getResource().getLocationURI()));
-                location.put("range", range);
-                result.add(location);
-              }
-            },
-            null);
+    for (org.eclipse.jdt.core.search.SearchMatch match : TestUses.of(element, null)) {
+      ICompilationUnit user =
+          (ICompilationUnit)
+              ((IJavaElement) match.getElement()).getAncestor(IJavaElement.COMPILATION_UNIT);
+      String text = user.getSource();
+      Map<String, Object> range = new LinkedHashMap<>();
+      range.put("start", LspEdits.position(text, match.getOffset()));
+      range.put("end", LspEdits.position(text, match.getOffset() + match.getLength()));
+      Map<String, Object> location = new LinkedHashMap<>();
+      location.put("uri", lspUri(match.getResource().getLocationURI()));
+      location.put("range", range);
+      result.add(location);
+    }
     return result;
   }
 

@@ -13,6 +13,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.eclipse.jdt.core.compiler.IProblem;
 import org.eclipse.jdt.ui.text.java.IQuickAssistProcessor;
 import org.eclipse.jdt.ui.text.java.IQuickFixProcessor;
+import org.eclipse.jface.text.codemining.ICodeMiningProvider;
 import org.eclipse.ui.IStartup;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Element;
@@ -25,7 +26,8 @@ class PluginDescriptorTest {
       Map.of(
           "quickFixProcessor", IQuickFixProcessor.class,
           "quickAssistProcessor", IQuickAssistProcessor.class,
-          "startup", IStartup.class);
+          "startup", IStartup.class,
+          "codeMiningProvider", ICodeMiningProvider.class);
 
   @Test
   void everyExtensionNamesAClassOfItsKind() throws Exception {
@@ -43,7 +45,7 @@ class PluginDescriptorTest {
       assertThat(type.getConstructor()).isNotNull();
       found.add(name);
     }
-    assertThat(found).hasSize(3);
+    assertThat(found).hasSize(4);
   }
 
   @Test
@@ -61,5 +63,25 @@ class PluginDescriptorTest {
   void codeOutsideTestSourcesGetsNoFixes() {
     assertThat(new GlassBoxQuickFixProcessor().hasCorrections(null, IProblem.NotVisibleField))
         .isFalse();
+  }
+
+  @Test
+  void theCodeMiningFollowsJdtsCodeMiningPreference() throws Exception {
+    String descriptor = java.nio.file.Files.readString(Path.of("plugin.xml"));
+    assertThat(descriptor)
+        .contains("org.eclipse.ui.workbench.texteditor.codeMiningProviders")
+        .contains("value=\"editor_codemining_enabled\"")
+        .contains("org.eclipse.jdt.internal.ui.javaeditor.JavaEditor");
+  }
+
+  @Test
+  void theCodeMiningSitsAboveTheAnnotationsNotTheJavadoc() {
+    String source = "class Calc {\n  /** Doc. */\n  @GlassBox private int state;\n}";
+    int start = source.indexOf("/**");
+    int javadocEnd = source.indexOf("*/") + 2;
+    assertThat(OpenedCodeMinings.headerOffset(source, start, javadocEnd))
+        .isEqualTo(source.indexOf("@GlassBox"));
+    assertThat(OpenedCodeMinings.headerOffset(source, source.indexOf("@GlassBox"), -1))
+        .isEqualTo(source.indexOf("@GlassBox"));
   }
 }

@@ -32,6 +32,7 @@ dependencies {
         "org.eclipse.platform:org.eclipse.jface:3.40.0",
         "org.eclipse.platform:org.eclipse.text:3.14.800",
         "org.eclipse.platform:org.eclipse.ui.workbench:3.140.0",
+        "org.eclipse.platform:org.eclipse.ui.workbench.texteditor:3.20.200",
         "org.eclipse.platform:org.eclipse.core.runtime:3.35.0",
         "org.eclipse.platform:org.eclipse.equinox.common:3.20.300",
         "org.eclipse.platform:org.eclipse.core.resources:3.24.100",
@@ -96,6 +97,7 @@ val bundle = tasks.register<Jar>("bundle") {
                 "org.eclipse.text",
                 "org.eclipse.ui",
                 "org.eclipse.ui.workbench",
+                "org.eclipse.ui.workbench.texteditor",
             ).joinToString(","),
         )
     }
