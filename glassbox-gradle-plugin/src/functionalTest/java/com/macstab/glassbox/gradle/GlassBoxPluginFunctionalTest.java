@@ -668,6 +668,45 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void anIdeImportGetsThePlainTestClasspathsARealBuildTheOpenedOnes() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                val testClasspath = tasks.named<JavaCompile>("compileTestJava").map { it.classpath }
+                val runtimeClasspath = tasks.named<Test>("test").map { it.classpath }
+                tasks.register("printClasspaths") {
+                    dependsOn("compileTestJava")
+                    val compile = testClasspath
+                    val runtime = runtimeClasspath
+                    doLast {
+                        println("compile=" + compile.get().files.joinToString(";"))
+                        println("runtime=" + runtime.get().files.joinToString(";"))
+                    }
+                }
+                """)
+            .write();
+
+    // IntelliJ's import, which reads the classpaths without compiling: otherwise the IDE resolves
+    // the tests against the compiled, opened copy and navigation from a test lands in a .class
+    // file instead of the source.
+    String ide =
+        project
+            .runner(
+                CURRENT_GRADLE,
+                "printClasspaths",
+                "-x",
+                "compileTestJava",
+                "-Didea.sync.active=true")
+            .build()
+            .getOutput();
+    assertThat(ide).contains("compile=").doesNotContain("glassbox/classes/main");
+
+    String build = project.runner(CURRENT_GRADLE, "printClasspaths").build().getOutput();
+    assertThat(build).contains("glassbox/classes/main");
+  }
+
+  @Test
   void rejectsAnInvalidConfiguration() {
     FixtureProject project =
         FixtureProject.in(dir)

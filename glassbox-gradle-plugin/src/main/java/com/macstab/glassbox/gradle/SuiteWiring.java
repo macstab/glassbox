@@ -48,6 +48,16 @@ final class SuiteWiring {
       Provider<RegularFile> mainAccess,
       FileCollection mainOutputs) {
     FileCollection javacPluginPath = project.files(javacPluginClasspath());
+    // An IDE import reads the classpaths of these tasks into its project model. With the opened
+    // copies there, the IDE resolves the tests against the compiled copy (where the members are
+    // public) instead of the sources: navigation lands in a .class file. The IDE plugins handle the
+    // access themselves, so an import gets the plain classpaths; real builds get the opened ones.
+    boolean ideImport =
+        project
+            .getProviders()
+            .systemProperty("idea.sync.active")
+            .map(Boolean::parseBoolean)
+            .getOrElse(false);
 
     project
         .getTasks()
@@ -81,8 +91,10 @@ final class SuiteWiring {
                             GlassBoxGradlePlugin.LIBRARIES_TASK
                                 + GlassBoxGradlePlugin.capitalize(name))
                         : List.of()));
-            task.setClasspath(
-                rewire(project, set::getCompileClasspath, opened, mainOutputs, name, isSuite));
+            if (!ideImport) {
+              task.setClasspath(
+                  rewire(project, set::getCompileClasspath, opened, mainOutputs, name, isSuite));
+            }
             // A single, fixed file collection, filtered by isSuite at resolution time: picking
             // between two whole, pre-built providers did not survive the configuration cache on
             // every supported Gradle version.
@@ -118,8 +130,10 @@ final class SuiteWiring {
                           GlassBoxGradlePlugin.LIBRARIES_TASK
                               + GlassBoxGradlePlugin.capitalize(name))
                       : List.of()));
-          task.setClasspath(
-              rewire(project, suite::getRuntimeClasspath, opened, mainOutputs, name, isSuite));
+          if (!ideImport) {
+            task.setClasspath(
+                rewire(project, suite::getRuntimeClasspath, opened, mainOutputs, name, isSuite));
+          }
         });
   }
 
