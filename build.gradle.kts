@@ -23,7 +23,7 @@ val coverageReport = tasks.register<JacocoReport>("coverageReport") {
 // Eclipse, the jdt.ls started by the VS Code integration test): their JaCoCo agent, wired where
 // that task is defined, writes into the same module's build/jacoco/, so the glob above already
 // picks their data up. They only need to run before coverageReport does.
-val extraCoverageTasks = listOf("functionalTest", "eclipseIntegrationTest", "jdtlsIntegrationTest")
+val extraCoverageTasks = listOf("functionalTest", "eclipseIntegrationTest")
 
 subprojects {
     val module = this

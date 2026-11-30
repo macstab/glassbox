@@ -200,8 +200,6 @@ function start(dir) {
     '-Declipse.product=org.eclipse.jdt.ls.core.product',
     '-Xmx1G',
     `-javaagent:${env.GLASSBOX_AGENT}`,
-    // Coverage of the server side, when the build measures it (jdtlsIntegrationTest).
-    ...(env.GLASSBOX_JACOCO_AGENT ? [env.GLASSBOX_JACOCO_AGENT, '-Dosgi.compatibility.bootdelegation=true'] : []),
     '--add-modules=ALL-SYSTEM',
     '--add-opens', 'java.base/java.util=ALL-UNNAMED',
     '--add-opens', 'java.base/java.lang=ALL-UNNAMED',
