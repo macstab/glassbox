@@ -8,8 +8,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -191,6 +193,31 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
         int tab = line.indexOf('\t');
         if (tab > 0) {
           result.add(new File(originals ? line.substring(0, tab) : line.substring(tab + 1)));
+        }
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return result;
+  }
+
+  /**
+   * Reads the original-to-copy pairs listed in a replacements file, so a caller can tell which
+   * classpath an original came from before adding its copy to one.
+   *
+   * @param replacements the file written by this task
+   * @return the pairs, original to copy, in the order of the list
+   */
+  static Map<File, File> readPairs(File replacements) {
+    Map<File, File> result = new LinkedHashMap<>();
+    if (!replacements.isFile()) {
+      return result;
+    }
+    try {
+      for (String line : Files.readAllLines(replacements.toPath(), StandardCharsets.UTF_8)) {
+        int tab = line.indexOf('\t');
+        if (tab > 0) {
+          result.put(new File(line.substring(0, tab)), new File(line.substring(tab + 1)));
         }
       }
     } catch (IOException e) {

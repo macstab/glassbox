@@ -52,14 +52,39 @@ public abstract class JavacPluginArguments implements CommandLineArgumentProvide
   @Input
   public abstract Property<String> getScope();
 
+  /**
+   * Whether GlassBox's test API and engine may reach the main code (GB0212); downgrades the finding
+   * to a warning for {@code scope=main}. Default: {@code false}.
+   *
+   * @return the flag
+   */
+  @Input
+  public abstract Property<Boolean> getAllowGlassBoxInMain();
+
+  /**
+   * Whether the plugin runs at all. Evaluated at execution, after the whole project configured, so
+   * that {@code glassbox { javacPlugin = ... }} and {@code glassbox { suites = ... } } take effect
+   * regardless of when the compile task was realized. Default: {@code true}.
+   *
+   * @return the flag
+   */
+  @Input
+  public abstract Property<Boolean> getEnabled();
+
   @Override
   public Iterable<String> asArguments() {
+    if (!getEnabled().get()) {
+      return List.of();
+    }
     StringBuilder argument =
         new StringBuilder("-Xplugin:GlassBox policy=")
             .append(getPolicyFile().get().getAsFile().toURI());
     argument.append(" scope=").append(getScope().get());
     for (File access : getAccessFiles().getFiles()) {
       argument.append(" access=").append(access.toURI());
+    }
+    if (getAllowGlassBoxInMain().get()) {
+      argument.append(" allowMain=true");
     }
     return List.of(argument.toString());
   }

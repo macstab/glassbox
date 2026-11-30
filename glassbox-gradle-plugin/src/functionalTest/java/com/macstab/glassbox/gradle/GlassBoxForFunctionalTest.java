@@ -259,6 +259,163 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void theDslFormAllowsTheTestApiInMainCodeAndTheJavacPluginOnlyWarns() {
+    String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .settings("include(\"lib\")")
+            .build(
+                """
+                glassbox { allowGlassBoxInMain = true }
+                repositories { maven { url = uri("%s") } }
+                dependencies {
+                    implementation(project(":lib"))
+                    implementation("com.macstab.glassbox:glassbox-api:0.1.0")
+                }
+                """
+                    .formatted(localRepo))
+            .file(
+                "lib/build.gradle.kts",
+                """
+                plugins { `java-library` }
+                java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+                """)
+            .file(
+                "lib/src/main/java/com/acme/lib/Widget.java",
+                """
+                package com.acme.lib;
+
+                public class Widget {
+                  private int value = 1;
+
+                  int value() { return value; }
+                }
+                """)
+            .file(
+                "src/main/java/com/acme/shop/Shop.java",
+                """
+                package com.acme.shop;
+
+                import com.acme.lib.Widget;
+                import com.macstab.glassbox.api.GlassBoxFor;
+
+                public class Shop {
+                  @GlassBoxFor(methods = "value") Widget widget = new Widget();
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "compileJava").build();
+
+    assertThat(result.task(":compileJava").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.getOutput())
+        .contains("warning: [GB0212] com.macstab.glassbox.api.GlassBoxFor");
+  }
+
+  @Test
+  void openedLibraryCopiesOnlyReplaceTheirOriginalOnTheClasspathThatHadThem() {
+    String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .settings("include(\"compileonly-lib\")\ninclude(\"runtimeonly-lib\")")
+            .build(
+                """
+                repositories { maven { url = uri("%s") } }
+                dependencies {
+                    testImplementation("com.macstab.glassbox:glassbox-api:0.1.0")
+                    testCompileOnly(project(":compileonly-lib"))
+                    testRuntimeOnly(project(":runtimeonly-lib"))
+                }
+                tasks.register("printClasspaths") {
+                    val compileCp = tasks.named<JavaCompile>("compileTestJava").map { it.classpath }
+                    val testCp = tasks.named<Test>("test").map { it.classpath }
+                    inputs.files(compileCp).withPropertyName("compileCp")
+                    inputs.files(testCp).withPropertyName("testCp")
+                    doLast {
+                        fun hasClass(cp: FileCollection, name: String): Boolean =
+                            cp.files.any { f ->
+                                if (f.isDirectory) {
+                                    f.walkTopDown().any { it.name == name }
+                                } else if (f.name.endsWith(".jar")) {
+                                    zipTree(f).files.any { it.name == name }
+                                } else {
+                                    false
+                                }
+                            }
+                        println("COMPILE_HAS_COMPILEONLY=" + hasClass(compileCp.get(), "CompileOnlyLib.class"))
+                        println("COMPILE_HAS_RUNTIMEONLY=" + hasClass(compileCp.get(), "RuntimeOnlyLib.class"))
+                        println("TEST_HAS_COMPILEONLY=" + hasClass(testCp.get(), "CompileOnlyLib.class"))
+                        println("TEST_HAS_RUNTIMEONLY=" + hasClass(testCp.get(), "RuntimeOnlyLib.class"))
+                    }
+                }
+                """
+                    .formatted(localRepo))
+            .file(
+                "compileonly-lib/build.gradle.kts",
+                """
+                plugins { `java-library` }
+                java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+                """)
+            .file(
+                "compileonly-lib/src/main/java/com/acme/compileonly/CompileOnlyLib.java",
+                """
+                package com.acme.compileonly;
+
+                public class CompileOnlyLib {
+                  private void hidden() {}
+                }
+                """)
+            .file(
+                "runtimeonly-lib/build.gradle.kts",
+                """
+                plugins { `java-library` }
+                java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+                """)
+            .file(
+                "runtimeonly-lib/src/main/java/com/acme/runtimeonly/RuntimeOnlyLib.java",
+                """
+                package com.acme.runtimeonly;
+
+                public class RuntimeOnlyLib {
+                  private void hidden() {}
+                }
+                """)
+            .file(
+                "src/test/java/com/acme/shop/CompileOnlyLibTest.java",
+                """
+                package com.acme.shop;
+
+                import com.acme.compileonly.CompileOnlyLib;
+                import com.macstab.glassbox.api.GlassBoxFor;
+
+                class CompileOnlyLibTest {
+                  @GlassBoxFor(methods = "hidden") CompileOnlyLib lib = new CompileOnlyLib();
+                }
+                """)
+            .file(
+                "src/test/java/com/acme/shop/RuntimeOnlyLibTest.java",
+                """
+                package com.acme.shop;
+
+                import com.macstab.glassbox.api.GlassBoxFor;
+
+                // Not on the compile classpath: declared by type name, found only when the
+                // task scans the runtime classpath.
+                @GlassBoxFor(typeName = "com.acme.runtimeonly.RuntimeOnlyLib", methods = "hidden")
+                class RuntimeOnlyLibTest {}
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "printClasspaths").build();
+
+    assertThat(result.getOutput())
+        .contains("COMPILE_HAS_COMPILEONLY=true")
+        .contains("COMPILE_HAS_RUNTIMEONLY=false")
+        .contains("TEST_HAS_COMPILEONLY=false")
+        .contains("TEST_HAS_RUNTIMEONLY=true");
+  }
+
+  @Test
   void reusesTheConfigurationCache() {
     FixtureProject project = project().write();
 

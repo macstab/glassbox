@@ -1,5 +1,5 @@
 pluginManagement {
-    // GlassBox from this repository. In your own project: repositories { gradlePluginPortal(); mavenCentral() }
+    // GlassBox from this repository. In your own project: the Gradle Plugin Portal and Maven Central.
     includeBuild("../..")
 }
 

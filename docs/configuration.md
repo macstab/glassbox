@@ -92,7 +92,8 @@ and `jacoco<Suite>CoverageVerification` of those suites read the opened classes.
 
 | Property | Description |
 |---|---|
-| `glassbox.skip` | skips all goals and disables the extension |
+| `glassbox.skip` | skips all goals and disables the extension for the project (command line, project property or `<skip>`) |
+| `glassbox.javacPlugin` | `false` keeps the javac plugin out of the compiler; read by the extension before any goal runs, so set it on the command line, as a project property or in the plugin-level `<configuration>`, not in an `<execution>` |
 | `glassbox.openedClasses` | directory of the opened classes, default `${project.build.directory}/glassbox-classes` |
 | `glassbox.failOnLeak` | `false` turns leaks into warnings and logs `GB0602` |
 | `glassbox.allowGlassBoxInMain` | `true` allows GlassBox's test API and engine in the main code: the `GB0212` findings become warnings and every build warns that the check is off (also `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN=true`) |

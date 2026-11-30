@@ -381,6 +381,15 @@ class GlassBoxPluginFunctionalTest {
     assertThat(result.getOutput())
         .contains("[GB0602] leak verification is disabled")
         .contains("GB0601");
+
+    // The warning is not cached away: every build warns, not only the first one.
+    BuildResult second = project.runner(CURRENT_GRADLE, "check").build();
+
+    assertThat(second.task(":verifyGlassBoxNoLeak").getOutcome())
+        .isNotEqualTo(TaskOutcome.UP_TO_DATE);
+    assertThat(second.getOutput())
+        .contains("[GB0602] leak verification is disabled")
+        .contains("GB0601");
   }
 
   @Test
@@ -470,6 +479,49 @@ class GlassBoxPluginFunctionalTest {
 
     assertThat(ok.task(":integrationTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     assertThat(failed.getOutput()).contains("private access");
+  }
+
+  @Test
+  void suitesAndJavacPluginSetAfterEagerTaskRealizationStillTakeEffect() {
+    // tasks.withType<JavaCompile> { ... } with a trailing action realizes every already
+    // registered JavaCompile task immediately; it must not freeze the suites and javacPlugin
+    // read by those tasks before the glassbox {} block below runs.
+    String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                repositories { maven { url = uri("%s") } }
+                dependencies { implementation("com.macstab.glassbox:glassbox-api:0.1.0") }
+
+                tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
+
+                glassbox {
+                    suites = listOf()
+                    javacPlugin = false
+                }
+                """
+                    .formatted(localRepo))
+            .file(
+                "src/main/java/com/acme/shop/Misuse.java",
+                """
+                package com.acme.shop;
+                public class Misuse {
+                  // Would fail compileJava with [GB0212] if the javac plugin ran.
+                  com.macstab.glassbox.api.Visibility level = com.macstab.glassbox.api.Visibility.PUBLIC;
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "test").buildAndFail();
+
+    // suites = listOf() took effect: the test source set no longer sees the opened classes, so
+    // the private access in the default fixture's test fails to compile.
+    assertThat(result.task(":compileJava").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":compileTestJava").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput()).contains("private access");
+    // javacPlugin = false took effect: otherwise compileJava would have failed with [GB0212].
+    assertThat(result.getOutput()).doesNotContain("GB0212");
   }
 
   @Test

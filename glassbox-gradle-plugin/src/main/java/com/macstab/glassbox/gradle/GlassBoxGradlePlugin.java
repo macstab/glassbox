@@ -90,7 +90,6 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
     GlassBoxExtension extension =
         project.getExtensions().create(EXTENSION, GlassBoxExtension.class);
     extension.getSuites().convention(java.util.List.of(SourceSet.TEST_SOURCE_SET_NAME));
-    extension.getSuites().finalizeValueOnRead();
     extension.getFailOnLeak().convention(true);
     extension
         .getAllowGlassBoxInMain()
@@ -186,7 +185,7 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
                     if (sourceSet != null) {
                       task.getLibraryClasses()
                           .from(
-                              librariesTask(project, sourceSet)
+                              librariesTask(project, suite)
                                   .flatMap(GlassBoxLibrariesTask::getOutputDirectory));
                     }
                   }
@@ -198,6 +197,13 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
                   task.getFailOnLeak().set(extension.getFailOnLeak());
                   task.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/leaks.json")));
+                  // Disabling the check (failOnLeak = false) or allowing GB0212 in the main code
+                  // only logs a warning; without this, the warning would only appear on the first
+                  // build, because every later build would find the task UP_TO_DATE.
+                  task.getOutputs()
+                      .upToDateWhen(t ->
+                          extension.getFailOnLeak().get()
+                              && !extension.getAllowGlassBoxInMain().get());
                 });
     project
         .getTasks()
@@ -218,6 +224,10 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
       }
     });
 
+    // extension.getSuites() and extension.getJavacPlugin() are read lazily, inside providers
+    // evaluated at execution: a compile task may be realized (and this action run) before the
+    // glassbox {} block of the build script, for example by eagerly configuring all JavaCompile
+    // tasks; reading them here directly would freeze the convention value.
     project
         .getTasks()
         .withType(JavaCompile.class)
@@ -226,20 +236,44 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
           if (sourceSet.isEmpty()) {
             return;
           }
-          boolean isMain = sourceSet.get().getName().equals(SourceSet.MAIN_SOURCE_SET_NAME);
-          boolean isSuite = extension.getSuites().get().contains(sourceSet.get().getName());
-          FileCollection access = project.files();
-          if (isSuite) {
-            SourceSet suite = sourceSet.get();
-            TaskProvider<GlassBoxLibrariesTask> libraries = librariesTask(project, suite);
-            task.setClasspath(
-                rewire(project, suite::getCompileClasspath, opened, mainOutputs, libraries));
-            access =
-                project.files(mainAccess, libraries.flatMap(GlassBoxLibrariesTask::getAccessFile));
-          }
-          if ((isMain || isSuite) && extension.getJavacPlugin().get()) {
+          SourceSet set = sourceSet.get();
+          String name = set.getName();
+          if (name.equals(SourceSet.MAIN_SOURCE_SET_NAME)) {
             addJavacPlugin(
-                project, task, javacPluginPath, policyFile, access, isMain ? "main" : "test");
+                project,
+                task,
+                javacPluginPath,
+                policyFile,
+                project.files(),
+                "main",
+                extension.getJavacPlugin(),
+                extension);
+          } else {
+            Provider<Boolean> isSuite = extension.getSuites().map(suites -> suites.contains(name));
+            // Explicit, at task-graph time: a jvm-test-suite may realize this compile task before
+            // every source set is configured (so glassboxLibraries<Suite> may not exist yet) and
+            // before the glassbox {} block sets the configured suites.
+            task.dependsOn(
+                isSuite.map(active ->
+                    active
+                        ? java.util.List.of(LIBRARIES_TASK + capitalize(name))
+                        : java.util.List.of()));
+            task.setClasspath(
+                rewire(project, set::getCompileClasspath, opened, mainOutputs, name, isSuite));
+            // A single, fixed file collection, filtered by isSuite at resolution time: picking
+            // between two whole, pre-built providers did not survive the configuration cache on
+            // every supported Gradle version.
+            FileCollection access =
+                project.files(mainAccess, accessFile(project, name)).filter(file -> isSuite.get());
+            addJavacPlugin(
+                project,
+                task,
+                javacPluginPath,
+                policyFile,
+                access,
+                "test",
+                extension.getJavacPlugin().zip(isSuite, (enabled, active) -> enabled && active),
+                extension);
           }
         });
     project
@@ -247,15 +281,18 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
         .withType(Test.class)
         .configureEach(task -> {
           SourceSet suite = sourceSets.findByName(task.getName());
-          if (suite != null && extension.getSuites().get().contains(task.getName())) {
-            task.setClasspath(
-                rewire(
-                    project,
-                    suite::getRuntimeClasspath,
-                    opened,
-                    mainOutputs,
-                    librariesTask(project, suite)));
+          if (suite == null) {
+            return;
           }
+          String name = suite.getName();
+          Provider<Boolean> isSuite = extension.getSuites().map(suites -> suites.contains(name));
+          task.dependsOn(
+              isSuite.map(active ->
+                  active
+                      ? java.util.List.of(LIBRARIES_TASK + capitalize(name))
+                      : java.util.List.of()));
+          task.setClasspath(
+              rewire(project, suite::getRuntimeClasspath, opened, mainOutputs, name, isSuite));
         });
   }
 
@@ -322,10 +359,19 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
   }
 
   private static TaskProvider<GlassBoxLibrariesTask> librariesTask(
-      Project project, SourceSet suite) {
+      Project project, String suiteName) {
     return project
         .getTasks()
-        .named(LIBRARIES_TASK + capitalize(suite.getName()), GlassBoxLibrariesTask.class);
+        .named(LIBRARIES_TASK + capitalize(suiteName), GlassBoxLibrariesTask.class);
+  }
+
+  /**
+   * The access file of a suite's {@code glassboxLibraries<Suite>} task. Rooted directly in the
+   * task, so the configuration cache fingerprints it only once that task has run, not while the
+   * task graph is still being calculated.
+   */
+  private static Provider<RegularFile> accessFile(Project project, String suiteName) {
+    return librariesTask(project, suiteName).flatMap(GlassBoxLibrariesTask::getAccessFile);
   }
 
   /**
@@ -357,26 +403,48 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
    * Puts the opened classes first, then the opened library copies, and removes the main class
    * directories, the main jar and the replaced library entries. The source-set classpath is read
    * lazily, because suites from {@code jvm-test-suite} set it after their tasks are created.
+   *
+   * <p>A copy only replaces its original on this classpath if the original was part of it: the
+   * {@code glassboxLibraries<Suite>} task scans the suite's compile and runtime classpaths
+   * together, so a {@code testCompileOnly} or {@code testRuntimeOnly} entry must not gain a copy on
+   * the other classpath.
+   *
+   * <p>{@code glassboxLibraries<Suite>} is referenced directly, through the task, so the
+   * configuration cache fingerprints it only once that task has run, not while the task graph is
+   * still being calculated.
+   *
+   * <p>{@code isSuite} is read inside the lazy pieces below, rather than used to pick between two
+   * whole, pre-built file collections: the latter did not survive the configuration cache (the
+   * chosen collection was fixed too early, before {@code glassboxLibraries<Suite>} had run).
    */
   private static FileCollection rewire(
       Project project,
       Callable<FileCollection> original,
       Provider<Directory> opened,
       FileCollection mainOutputs,
-      TaskProvider<GlassBoxLibrariesTask> libraries) {
+      String suiteName,
+      Provider<Boolean> isSuite) {
     Provider<RegularFile> replacements =
-        libraries.flatMap(GlassBoxLibrariesTask::getReplacementsFile);
+        librariesTask(project, suiteName).flatMap(GlassBoxLibrariesTask::getReplacementsFile);
+    FileCollection originalFiles = project.files(original);
+    FileCollection openedPart = project.files(opened).filter(file -> isSuite.get());
     FileCollection copies =
         project.files(
-            replacements.map(file -> GlassBoxLibrariesTask.read(file.getAsFile(), false)));
-    return project
-        .files(opened)
-        .plus(copies)
-        .plus(
-            project
-                .files(original)
-                .filter(new ExcludeFiles(mainOutputs))
-                .filter(new ExcludeReplaced(project.files(replacements))));
+            replacements.map(file ->
+                !isSuite.get()
+                    ? java.util.List.<File>of()
+                    : GlassBoxLibrariesTask.readPairs(file.getAsFile()).entrySet().stream()
+                        .filter(entry -> originalFiles.getFiles().contains(entry.getKey()))
+                        .map(java.util.Map.Entry::getValue)
+                        .toList()));
+    org.gradle.api.specs.Spec<File> excludeMainOutputs = new ExcludeFiles(mainOutputs);
+    org.gradle.api.specs.Spec<File> excludeReplaced =
+        new ExcludeReplaced(project.files(replacements));
+    FileCollection filteredOriginal =
+        originalFiles.filter(file ->
+            !isSuite.get()
+                || (excludeMainOutputs.isSatisfiedBy(file) && excludeReplaced.isSatisfiedBy(file)));
+    return openedPart.plus(copies).plus(filteredOriginal);
   }
 
   private static void addJavacPlugin(
@@ -385,7 +453,9 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
       FileCollection javacPluginPath,
       Provider<RegularFile> policyFile,
       FileCollection accessFiles,
-      String scope) {
+      String scope,
+      Provider<Boolean> enabled,
+      GlassBoxExtension extension) {
     FileCollection processorPath = task.getOptions().getAnnotationProcessorPath();
     task.getOptions()
         .setAnnotationProcessorPath(
@@ -394,6 +464,8 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
     arguments.getPolicyFile().set(policyFile);
     arguments.getAccessFiles().from(accessFiles);
     arguments.getScope().set(scope);
+    arguments.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
+    arguments.getEnabled().set(enabled);
     task.getOptions().getCompilerArgumentProviders().add(arguments);
   }
 
