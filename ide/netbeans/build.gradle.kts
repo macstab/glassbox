@@ -36,6 +36,7 @@ dependencies {
     compileOnly(netbeans("org-netbeans-modules-projectapi"))
     compileOnly(netbeans("org-netbeans-modules-queries"))
     compileOnly(netbeans("org-openide-filesystems"))
+    compileOnly(netbeans("org-openide-loaders"))
     compileOnly(netbeans("org-openide-util"))
     compileOnly(netbeans("org-openide-util-lookup"))
     compileOnly(netbeans("org-openide-modules"))
@@ -93,6 +94,7 @@ val moduleDependencies = listOf(
     "org.netbeans.modules.projectapi/1 > 1.106",
     "org.netbeans.modules.queries/1 > 1.77",
     "org.openide.filesystems > 9.47",
+    "org.openide.loaders > 7.104",
     "org.openide.util > 9.42",
     "org.openide.util.lookup > 8.68",
     "org.openide.modules > 7.82",
@@ -121,7 +123,7 @@ tasks.jar {
             "OpenIDE-Module-Localizing-Bundle" to "com/macstab/glassbox/netbeans/Bundle.properties",
             "OpenIDE-Module-Layer" to "com/macstab/glassbox/netbeans/layer.xml",
             "OpenIDE-Module-Module-Dependencies" to dependenciesForJar,
-            "OpenIDE-Module-Java-Dependencies" to "Java > 17",
+            "OpenIDE-Module-Java-Dependencies" to "Java > 21",
             "Class-Path" to classPath,
         )
     }
@@ -161,7 +163,7 @@ val infoXml = tasks.register("nbmInfoXml") {
                 <?xml version="1.0" encoding="UTF-8"?>
                 <!DOCTYPE module PUBLIC "-//NetBeans//DTD Module Info 2.0//EN" "http://www.netbeans.org/dtds/module-info-2_0.dtd">
                 <module codenamebase="$codeNameBaseForXml" distribution="com-macstab-glassbox-netbeans.nbm" downloadsize="0" homepage="https://github.com/macstab/glassbox" moduleauthor="" needsrestart="false" targetcluster="extra">
-                    <manifest AutoUpdate-Show-In-Client="true" OpenIDE-Module="$codeNameBaseForXml" OpenIDE-Module-Implementation-Version="$version" OpenIDE-Module-Java-Dependencies="Java &gt; 17" OpenIDE-Module-Long-Description="Quick fixes, the reflection rewrite and the agent setup for GlassBox." OpenIDE-Module-Module-Dependencies="$dependenciesForXml" OpenIDE-Module-Name="GlassBox" OpenIDE-Module-Short-Description="GlassBox lets tests access private members." OpenIDE-Module-Specification-Version="$version"/>
+                    <manifest AutoUpdate-Show-In-Client="true" OpenIDE-Module="$codeNameBaseForXml" OpenIDE-Module-Implementation-Version="$version" OpenIDE-Module-Java-Dependencies="Java &gt; 21" OpenIDE-Module-Long-Description="Quick fixes, the reflection rewrite and the agent setup for GlassBox." OpenIDE-Module-Module-Dependencies="$dependenciesForXml" OpenIDE-Module-Name="GlassBox" OpenIDE-Module-Short-Description="GlassBox lets tests access private members." OpenIDE-Module-Specification-Version="$version"/>
                     <license name="Apache-2.0">
                 Licensed under the Apache License, Version 2.0 (the "License");
                 you may not use this file except in compliance with the License.

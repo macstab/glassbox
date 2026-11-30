@@ -10,6 +10,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import javax.swing.text.BadLocationException;
+import javax.swing.text.StyledDocument;
+
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.dom.AST;
 import org.eclipse.jdt.core.dom.ASTParser;
@@ -20,8 +23,12 @@ import org.eclipse.jdt.core.dom.TypeLiteral;
 import org.eclipse.jface.text.Document;
 import org.jspecify.annotations.Nullable;
 import org.netbeans.api.java.classpath.ClassPath;
+import org.netbeans.api.queries.FileEncodingQuery;
+import org.openide.cookies.EditorCookie;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
+import org.openide.loaders.DataObject;
+import org.openide.loaders.DataObjectNotFoundException;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.jdt.fixes.Openers;
@@ -188,7 +195,7 @@ final class StandaloneProject implements GlassBoxFixes.Project {
         file.getPath(),
         path -> {
           try {
-            String text = file.asText("UTF-8");
+            String text = textOf(file);
             CompilationUnit unit = parse(text, file.getNameExt());
             unitFiles.put(unit, file);
             unitSources.put(unit, text);
@@ -197,6 +204,33 @@ final class StandaloneProject implements GlassBoxFixes.Project {
             return null;
           }
         });
+  }
+
+  /**
+   * The text to read a file's bindings from: the open document's current text if the file is open
+   * in an editor (unsaved edits included, since {@code Session}'s rewrite is later applied to the
+   * same editor document), otherwise the file's own bytes decoded with its {@link
+   * FileEncodingQuery} encoding (not hardcoded UTF-8).
+   */
+  private static String textOf(FileObject file) throws IOException {
+    StyledDocument document = openDocument(file);
+    if (document != null) {
+      try {
+        return document.getText(0, document.getLength());
+      } catch (BadLocationException e) {
+        throw new IOException(e);
+      }
+    }
+    return new String(file.asBytes(), FileEncodingQuery.getEncoding(file));
+  }
+
+  private static @Nullable StyledDocument openDocument(FileObject file) {
+    try {
+      EditorCookie cookie = DataObject.find(file).getLookup().lookup(EditorCookie.class);
+      return cookie == null ? null : cookie.getDocument();
+    } catch (DataObjectNotFoundException e) {
+      return null;
+    }
   }
 
   @Override

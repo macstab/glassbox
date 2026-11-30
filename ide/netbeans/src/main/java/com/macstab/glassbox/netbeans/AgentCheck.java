@@ -4,7 +4,13 @@ package com.macstab.glassbox.netbeans;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 
 import org.openide.awt.NotificationDisplayer;
 import org.openide.modules.InstalledFileLocator;
@@ -54,10 +60,11 @@ public final class AgentCheck implements Runnable {
       return;
     }
     try {
+      File stableJar = stableAgentJar(agentJar, new File(System.getProperty("user.home")));
       String updated =
           NetbeansConfEditor.withAgent(
-              Files.readString(conf.toPath(), StandardCharsets.UTF_8), agentJar.getAbsolutePath());
-      Files.writeString(conf.toPath(), updated, StandardCharsets.UTF_8);
+              Files.readString(conf.toPath(), StandardCharsets.UTF_8), stableJar.getAbsolutePath());
+      writeAtomically(conf.toPath(), updated);
       NotificationDisplayer.getDefault()
           .notify(
               "GlassBox: restart to activate the javac agent",
@@ -67,6 +74,70 @@ public final class AgentCheck implements Runnable {
     } catch (IOException e) {
       NotificationDisplayer.getDefault()
           .notify("GlassBox: could not update netbeans.conf", null, e.getMessage(), null);
+    }
+  }
+
+  /**
+   * Copies the agent jar to a stable location outside the module (the module's own {@code
+   * modules/ext} jar disappears if the plugin is ever uninstalled, which would then stop the JVM
+   * from starting with "Error opening zip file"). The copy is named by its content, so an update
+   * never overwrites the jar a running IDE has loaded (Windows locks it), and repeated startups
+   * reuse it.
+   *
+   * @param source the agent jar inside the module
+   * @param homeDir the directory the stable copy lives under (normally the user's home)
+   * @return the stable copy, {@code <homeDir>/.glassbox/agents/glassbox-javac-agent-<hash>.jar}
+   */
+  static File stableAgentJar(File source, File homeDir) throws IOException {
+    File target =
+        new File(
+            new File(homeDir, ".glassbox/agents"),
+            "glassbox-javac-agent-" + contentHash(source.toPath()) + ".jar");
+    if (target.isFile() && Files.mismatch(source.toPath(), target.toPath()) < 0) {
+      return target;
+    }
+    Files.createDirectories(target.getParentFile().toPath());
+    Path tmp =
+        Files.createTempFile(target.getParentFile().toPath(), "glassbox-javac-agent", ".jar.tmp");
+    try {
+      Files.copy(source.toPath(), tmp, StandardCopyOption.REPLACE_EXISTING);
+      move(tmp, target.toPath());
+    } finally {
+      Files.deleteIfExists(tmp);
+    }
+    return target;
+  }
+
+  /** The first 12 hex digits of the SHA-256 of a file. */
+  private static String contentHash(Path file) throws IOException {
+    try {
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));
+      return HexFormat.of().formatHex(digest, 0, 6);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("every JDK has SHA-256", e);
+    }
+  }
+
+  /**
+   * Replaces a file by writing a temporary file next to it first: a crash in between leaves the
+   * original in place, never a half-written {@code netbeans.conf}.
+   */
+  static void writeAtomically(Path target, String content) throws IOException {
+    Path tmp = Files.createTempFile(target.getParent(), target.getFileName().toString(), ".tmp");
+    try {
+      Files.writeString(tmp, content, StandardCharsets.UTF_8);
+      move(tmp, target);
+    } finally {
+      Files.deleteIfExists(tmp);
+    }
+  }
+
+  private static void move(Path source, Path target) throws IOException {
+    try {
+      Files.move(
+          source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    } catch (AtomicMoveNotSupportedException e) {
+      Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
     }
   }
 

@@ -1,11 +1,19 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.netbeans.hints;
 
+import java.io.File;
+import java.lang.reflect.Field;
 import java.net.URL;
 import java.util.Map;
 
+import org.netbeans.api.java.source.JavaSource;
 import org.netbeans.junit.NbTestCase;
 import org.netbeans.modules.java.hints.test.api.HintTest;
+import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
+
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.util.TreePath;
 
 /**
  * Proves {@link ReflectionHint} fires through the real NetBeans hints engine with the right fix
@@ -113,5 +121,107 @@ public class ReflectionHintTest extends NbTestCase {
             Positions.span(test, "ReflectionTestUtils.setField(client, \"retries\", 3)")
                 + ":verifier:Replace reflection with direct access to 'Client.retries' (GlassBox)")
         .assertFixes("Replace reflection with direct access to 'Client.retries' (GlassBox)");
+  }
+
+  public void testTheFixIsLazyAndCarriesNoPrecomputedEdits() throws Exception {
+    // LazyReflectionFix only keeps the label computed when the hint was shown; unlike the old
+    // ApplyFileEditsFix(info, path, newTexts, label) it has no field that could go stale between
+    // the hint firing and the fix being applied.
+    Field[] fields = LazyReflectionFix.class.getDeclaredFields();
+    assertEquals(
+        "LazyReflectionFix.class.getDeclaredFields(): " + java.util.Arrays.toString(fields),
+        1,
+        fields.length);
+    assertEquals(String.class, fields[0].getType());
+  }
+
+  public void testAFileWithoutReflectionMarkersIsNeverParsed() throws Exception {
+    HintTest.create()
+        .input(
+            "src/test/java/com/acme/CalcTest.java",
+            """
+            package com.acme;
+            class CalcTest {
+              Widget widget = new Widget();
+              int test() { return widget.getFoo(); }
+              static class Widget { String getFoo() { return "x"; } }
+            }
+            """);
+    FileObject file = testFile("src/test/java/com/acme/CalcTest.java");
+    int before = ReflectionHint.parseCount;
+
+    HintResult result = compute(file, "widget.getFoo()");
+
+    assertNull(result);
+    assertEquals(
+        "a file with no reflection marker must never reach the Eclipse parser",
+        before,
+        ReflectionHint.parseCount);
+  }
+
+  public void testTwoReflectiveCallsInOneFileShareOneParse() throws Exception {
+    String test =
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          void test(Calc calc) {
+            ReflectionTestUtils.setField(calc, "state", 3);
+            ReflectionTestUtils.setField(calc, "state", 4);
+          }
+        }
+        """;
+    HintTest.create()
+        .input("src/test/java/com/acme/CalcTest.java", test)
+        .input("src/test/java/org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+        .input("src/main/java/com/acme/Calc.java", CALC)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+    FileObject file = testFile("src/test/java/com/acme/CalcTest.java");
+    int before = ReflectionHint.parseCount;
+
+    HintResult first = compute(file, "setField(calc, \"state\", 3)");
+    HintResult second = compute(file, "setField(calc, \"state\", 4)");
+
+    assertNotNull(first);
+    assertNotNull(second);
+    assertEquals(
+        "two triggers on the same unchanged text must share one Eclipse parse",
+        before + 1,
+        ReflectionHint.parseCount);
+  }
+
+  /**
+   * The {@link FileObject} of a file {@code HintTest.input} wrote: under {@code
+   * <getWorkDir()>/src}, the source root {@code HintTest} itself creates.
+   */
+  private FileObject testFile(String fileName) throws Exception {
+    File file = new File(new File(getWorkDir(), "src"), fileName);
+    FileUtil.refreshFor(file.getParentFile());
+    FileObject fileObject = FileUtil.toFileObject(file);
+    assertNotNull("no FileObject for " + file, fileObject);
+    return fileObject;
+  }
+
+  /**
+   * Runs {@link ReflectionHint#compute} directly on a real {@code CompilationInfo}/{@code
+   * TreePath}, the way the javadoc of {@code ReflectionHint.compute} says a test may.
+   */
+  private static HintResult compute(FileObject file, String marker) throws Exception {
+    String source = file.asText("UTF-8");
+    int offset = source.indexOf(marker);
+    assertTrue("marker not found: " + marker, offset >= 0);
+    HintResult[] result = new HintResult[1];
+    JavaSource.forFileObject(file)
+        .runUserActionTask(
+            controller -> {
+              controller.toPhase(JavaSource.Phase.RESOLVED);
+              TreePath path = controller.getTreeUtilities().pathFor(offset + 1);
+              while (path != null && !(path.getLeaf() instanceof MethodInvocationTree)) {
+                path = path.getParentPath();
+              }
+              result[0] = ReflectionHint.compute(controller, path);
+            },
+            true);
+    return result[0];
   }
 }

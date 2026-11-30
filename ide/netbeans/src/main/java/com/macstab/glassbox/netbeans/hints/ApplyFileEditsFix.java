@@ -12,15 +12,12 @@ import javax.swing.text.StyledDocument;
 import org.netbeans.api.java.source.CompilationInfo;
 import org.netbeans.api.java.source.JavaSource;
 import org.netbeans.api.queries.FileEncodingQuery;
-import org.netbeans.spi.java.hints.JavaFix;
 import org.openide.filesystems.FileObject;
 import org.openide.text.NbDocument;
 
-import com.sun.source.util.TreePath;
-
 /**
  * Writes out the new source text of one or more files, already computed (by {@code
- * glassbox-jdt-fixes}) at the time the hint fired.
+ * glassbox-jdt-fixes}) when a lazy fix ({@code LazyOpenFix}, {@code LazyReflectionFix}) is applied.
  *
  * <p>{@code TransformationContext.getResourceOutput}/{@code getResourceContent} explicitly refuse
  * {@code .java} files ({@code "Cannot access Java files"}, checked by MIME type) — confirmed by
@@ -30,32 +27,14 @@ import com.sun.source.util.TreePath;
  * through the {@code WorkingCopy} the fix already has, every other file through a nested, short
  * {@code JavaSource} task just to reach its {@code Document}. A document replace, not a tree
  * rewrite, because the new text already comes fully computed from {@code glassbox-jdt-fixes}; the
- * outer {@code ModificationResult} this fix runs under never touches the tree (no {@code
+ * outer {@code ModificationResult} the lazy fix runs under never touches the tree (no {@code
  * WorkingCopy.rewrite} call happens anywhere here), so its own commit afterwards has nothing to do
  * and cannot clash with this. Falls back to a plain, encoded byte write if a file has no open
  * {@code Document} (for example, a file nobody has looked at yet in a headless test).
  */
-final class ApplyFileEditsFix extends JavaFix {
+final class ApplyFileEditsFix {
 
-  private final Map<FileObject, String> newTexts;
-  private final String text;
-
-  ApplyFileEditsFix(
-      CompilationInfo info, TreePath path, Map<FileObject, String> newTexts, String text) {
-    super(info, path);
-    this.newTexts = newTexts;
-    this.text = text;
-  }
-
-  @Override
-  protected String getText() {
-    return text;
-  }
-
-  @Override
-  protected void performRewrite(TransformationContext ctx) throws Exception {
-    write(ctx.getWorkingCopy(), newTexts);
-  }
+  private ApplyFileEditsFix() {}
 
   /**
    * Writes new texts: the file of the working copy through it, every other file through a short

@@ -4,7 +4,7 @@ package com.macstab.glassbox.netbeans.hints;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.WeakHashMap;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
@@ -17,6 +17,7 @@ import org.netbeans.spi.editor.hints.Severity;
 import org.netbeans.spi.java.hints.Hint;
 import org.netbeans.spi.java.hints.HintContext;
 import org.netbeans.spi.java.hints.TriggerTreeKind;
+import org.openide.filesystems.FileObject;
 
 import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
 import com.macstab.glassbox.rules.Policy;
@@ -39,8 +40,12 @@ public final class DeclarationHint {
   private static final String GLASSBOX = "com.macstab.glassbox.GlassBox";
   private static final String GLASSBOX_FOR = "com.macstab.glassbox.api.GlassBoxFor";
 
-  /** The problems of the last text of each file. */
-  private static final Map<String, Checked> CHECKED = new ConcurrentHashMap<>();
+  /**
+   * The problems of the last text of each file, keyed by {@link FileObject} in a {@link
+   * WeakHashMap} so a file nobody holds onto any more (closed, deleted, its project unloaded) can
+   * be collected instead of staying here for the rest of the IDE session.
+   */
+  private static final Map<FileObject, Checked> CHECKED = new WeakHashMap<>();
 
   /** Not a record: the annotation processor of the hints SPI does not handle record components. */
   private static final class Checked {
@@ -103,20 +108,23 @@ public final class DeclarationHint {
   }
 
   private static Checked checked(CompilationInfo info) {
-    String text = info.getText();
-    String key = info.getFileObject().getPath();
-    Checked checked = CHECKED.get(key);
+    return checked(info.getFileObject(), info.getText());
+  }
+
+  /** For tests: the same lookup, without needing a {@link CompilationInfo}. */
+  static synchronized Checked checked(FileObject file, String text) {
+    Checked checked = CHECKED.get(file);
     if (checked != null && checked.text.equals(text)) {
       return checked;
     }
-    StandaloneProject project = new StandaloneProject(info.getFileObject());
-    CompilationUnit unit = project.parseAnchor(info.getFileObject(), text);
+    StandaloneProject project = new StandaloneProject(file);
+    CompilationUnit unit = project.parseAnchor(file, text);
     checked =
         new Checked(
             text,
-            DeclarationChecks.check(unit, TestCode.isTestFile(info), project, Policy.defaults()),
+            DeclarationChecks.check(unit, TestCode.isTestFile(file), project, Policy.defaults()),
             DeclarationChecks.opened(unit));
-    CHECKED.put(key, checked);
+    CHECKED.put(file, checked);
     return checked;
   }
 

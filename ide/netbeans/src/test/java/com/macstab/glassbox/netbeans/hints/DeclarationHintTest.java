@@ -1,11 +1,16 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.netbeans.hints;
 
+import java.lang.reflect.Field;
 import java.net.URL;
+import java.nio.file.Files;
 import java.util.Map;
+import java.util.WeakHashMap;
 
 import org.netbeans.junit.NbTestCase;
 import org.netbeans.modules.java.hints.test.api.HintTest;
+import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
 
 /** The declaration checks of the build as NetBeans hints, through the real hints engine. */
 public class DeclarationHintTest extends NbTestCase {
@@ -92,5 +97,32 @@ public class DeclarationHintTest extends NbTestCase {
         .assertWarnings(
             Positions.span(test, "@GlassBoxFor(methods = \"missing\")")
                 + ":error:[GB0203] methods pattern \"missing\" matches nothing in Client");
+  }
+
+  public void testTheCacheIsBoundedByFileObjectInsteadOfGrowingForever() throws Exception {
+    HintTest.create(); // bootstraps the filesystem FileUtil.toFileObject needs
+    java.nio.file.Path file = getWorkDir().toPath().resolve("Color.java");
+    Files.writeString(file, "package com.acme; class Color {}");
+    FileUtil.refreshFor(file.getParent().toFile());
+    FileObject fileObject = FileUtil.toFileObject(file.toFile());
+
+    Field field = DeclarationHint.class.getDeclaredField("CHECKED");
+    field.setAccessible(true);
+    Map<?, ?> cache = (Map<?, ?>) field.get(null);
+    assertTrue(
+        "the cache must be bounded by a WeakHashMap, not keep every file forever",
+        cache instanceof WeakHashMap);
+
+    int before = cache.size();
+    DeclarationHint.checked(fileObject, "package com.acme; class Color {}");
+    int afterFirst = cache.size();
+    DeclarationHint.checked(fileObject, "package com.acme; class Color { int x; }");
+    int afterSecond = cache.size();
+
+    assertEquals("a new file gets a new entry", before + 1, afterFirst);
+    assertEquals(
+        "the same file rechecked with new text replaces, not accumulates, its entry",
+        afterFirst,
+        afterSecond);
   }
 }

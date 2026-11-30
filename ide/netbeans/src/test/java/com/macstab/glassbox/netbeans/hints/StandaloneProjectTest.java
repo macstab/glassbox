@@ -4,11 +4,14 @@ package com.macstab.glassbox.netbeans.hints;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.File;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+
+import javax.swing.text.StyledDocument;
 
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.junit.jupiter.api.Test;
@@ -16,8 +19,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.netbeans.api.java.classpath.ClassPath;
 import org.netbeans.modules.java.hints.test.api.HintTest;
 import org.netbeans.spi.java.classpath.support.ClassPathSupport;
+import org.openide.cookies.EditorCookie;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
+import org.openide.loaders.DataObject;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 
@@ -505,5 +510,69 @@ class StandaloneProjectTest {
     assertThat(result)
         .contains("client.retries = 3;")
         .contains("@GlassBoxFor(fields = \"retries\") Client client = new Client();");
+  }
+
+  @Test
+  void sessionForReadsTheOpenDocumentInsteadOfTheDiskCopy() throws Exception {
+    Project project = project();
+    FileObject calcFile = toFileObject(src.resolve("main/com/acme/Calc.java"));
+    EditorCookie cookie = DataObject.find(calcFile).getLookup().lookup(EditorCookie.class);
+    StyledDocument document = cookie.openDocument();
+    String text = document.getText(0, document.getLength());
+    int offset = text.indexOf("private int state;") + "private int state;".length();
+    // An edit that never reaches disk: sessionFor must still see it.
+    document.insertString(offset, "\n  private int extra;", null);
+    write(
+        "test/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+
+    Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
+
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox private int state;")
+        .contains("private int extra;");
+  }
+
+  @Test
+  void sessionForDecodesWithTheFilesOwnEncodingInsteadOfHardcodedUtf8() throws Exception {
+    Project project = project();
+    String calcCp1252 =
+        "package com.acme;\n"
+            + "// café\n"
+            + "public class Calc {\n"
+            + "  private int state;\n"
+            + "  private Calc(int state) { this.state = state; }\n"
+            + "  public Calc() {}\n"
+            + "}\n";
+    Path calcFile = src.resolve("main/com/acme/Calc.java");
+    Files.write(calcFile, calcCp1252.getBytes(Charset.forName("windows-1252")));
+    FixedEncodingQueryImplementation.fileName = "Calc.java";
+    FixedEncodingQueryImplementation.encoding = Charset.forName("windows-1252");
+    write(
+        "test/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+
+    Map<String, String> result;
+    try {
+      result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
+    } finally {
+      FixedEncodingQueryImplementation.fileName = null;
+      FixedEncodingQueryImplementation.encoding = null;
+    }
+
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("// café")
+        .contains("@GlassBox private int state;")
+        .doesNotContain("�");
   }
 }

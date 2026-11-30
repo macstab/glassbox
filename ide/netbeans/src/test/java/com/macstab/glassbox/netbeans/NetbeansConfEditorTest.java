@@ -87,4 +87,46 @@ class NetbeansConfEditorTest {
                 "netbeans_default_options=\"-J-javaagent:/opt/glassbox-javac-agent.jar\""))
         .isTrue();
   }
+
+  @Test
+  void quotesAPathWithSpacesSoTheLauncherDoesNotSplitIt() {
+    String conf = "netbeans_default_options=\"-J-Xms24m\"\n";
+    String path = "/Users/dev/Library/Application Support/NetBeans/glassbox-javac-agent.jar";
+
+    String result = NetbeansConfEditor.withAgent(conf, path);
+
+    assertThat(result)
+        .isEqualTo("netbeans_default_options=\"-J-Xms24m -J-javaagent:\\\"" + path + "\\\"\"\n");
+  }
+
+  @Test
+  void hasAgentRecognizesAQuotedPath() {
+    String path = "/Users/dev/Library/Application Support/NetBeans/glassbox-javac-agent.jar";
+    assertThat(
+            NetbeansConfEditor.hasAgent(
+                "netbeans_default_options=\"-J-javaagent:\\\"" + path + "\\\"\""))
+        .isTrue();
+  }
+
+  @Test
+  void replacesAQuotedPathWithAnUnquotedOne() {
+    String path = "/Users/dev/Library/Application Support/NetBeans/glassbox-javac-agent.jar";
+    String conf = "netbeans_default_options=\"-J-javaagent:\\\"" + path + "\\\"\"\n";
+
+    String result = NetbeansConfEditor.withAgent(conf, "/opt/glassbox-javac-agent.jar");
+
+    assertThat(result)
+        .isEqualTo("netbeans_default_options=\"-J-javaagent:/opt/glassbox-javac-agent.jar\"\n");
+  }
+
+  @Test
+  void isIdempotentWithASpacedPath() {
+    String conf = "netbeans_default_options=\"-J-Xms24m\"\n";
+    String path = "/Users/dev/Library/Application Support/NetBeans/glassbox-javac-agent.jar";
+
+    String once = NetbeansConfEditor.withAgent(conf, path);
+    String twice = NetbeansConfEditor.withAgent(once, path);
+
+    assertThat(twice).isEqualTo(once);
+  }
 }

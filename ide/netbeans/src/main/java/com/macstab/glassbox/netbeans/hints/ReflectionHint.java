@@ -2,6 +2,9 @@
 package com.macstab.glassbox.netbeans.hints;
 
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.regex.Pattern;
 
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.netbeans.api.java.source.CompilationInfo;
@@ -11,6 +14,7 @@ import org.netbeans.spi.java.hints.ErrorDescriptionFactory;
 import org.netbeans.spi.java.hints.Hint;
 import org.netbeans.spi.java.hints.HintContext;
 import org.netbeans.spi.java.hints.TriggerTreeKind;
+import org.openide.filesystems.FileObject;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.sun.source.tree.MemberSelectTree;
@@ -30,6 +34,37 @@ import com.sun.source.util.TreePath;
     category = "glassbox")
 public final class ReflectionHint {
 
+  // The same markers the VS Code plugin tests the whole document against (ide/vscode/fixes.js,
+  // the REFLECTION regex): cheaper than a per-call name check, and lets a file with none of these
+  // skip the Eclipse compiler entirely.
+  private static final Pattern REFLECTION_MARKERS =
+      Pattern.compile(
+          "getDeclared(Field|Method|Constructor)|setAccessible|ReflectionTestUtils|Whitebox"
+              + "|FieldUtils|MethodUtils|getField\\(|invokeMethod|setInternalState"
+              + "|getInternalState");
+
+  /**
+   * The project and parsed unit of the last text of a file, shared by every trigger of one hint
+   * pass over that file, so ECJ parses it at most once.
+   */
+  private static final Map<FileObject, Parsed> PARSED = new WeakHashMap<>();
+
+  /** For tests: how many times {@link #parsed} actually reparsed (a cache miss). */
+  static int parseCount;
+
+  /** Not a record: the annotation processor of the hints SPI does not handle record components. */
+  private static final class Parsed {
+    final String text;
+    final StandaloneProject project;
+    final CompilationUnit unit;
+
+    Parsed(String text, StandaloneProject project, CompilationUnit unit) {
+      this.text = text;
+      this.project = project;
+      this.unit = unit;
+    }
+  }
+
   private ReflectionHint() {}
 
   @TriggerTreeKind(Tree.Kind.METHOD_INVOCATION)
@@ -39,15 +74,16 @@ public final class ReflectionHint {
       return null;
     }
     Fix editorFix =
-        new ApplyFileEditsFix(ctx.getInfo(), ctx.getPath(), result.newTexts(), result.label())
-            .toEditorFix();
+        new LazyReflectionFix(ctx.getInfo(), ctx.getPath(), result.label()).toEditorFix();
     return ErrorDescriptionFactory.forTree(ctx, ctx.getPath(), result.label(), editorFix);
   }
 
   /**
    * The detection and the fix computation, without anything that needs a {@link HintContext}: a
    * test can call this directly, with a {@link CompilationInfo} and {@link TreePath} from a real
-   * {@code JavaSource}, to then run the resulting fix for real.
+   * {@code JavaSource}, to then run the resulting fix for real. Always runs on the current text of
+   * {@code info}, so a fix applied later (see {@link LazyReflectionFix}) never overwrites edits
+   * made since the hint was shown.
    *
    * @param info the parsed test file
    * @param path a method invocation to check
@@ -64,6 +100,10 @@ public final class ReflectionHint {
     if (name == null || !maybeReflective(name)) {
       return null;
     }
+    String source = info.getText();
+    if (!REFLECTION_MARKERS.matcher(source).find()) {
+      return null;
+    }
     var positions = info.getTrees().getSourcePositions();
     int offset = (int) positions.getStartPosition(info.getCompilationUnit(), call);
     if (offset < 0) {
@@ -71,16 +111,32 @@ public final class ReflectionHint {
     }
 
     var file = info.getFileObject();
-    String source = info.getText();
-    StandaloneProject project = new StandaloneProject(file);
-    CompilationUnit unit = project.parseAnchor(file, source);
-    List<GlassBoxFixes.Fix> fixes = GlassBoxFixes.forReflection(unit, source, offset, project);
+    Parsed parsed = parsed(file, source);
+    List<GlassBoxFixes.Fix> fixes =
+        GlassBoxFixes.forReflection(parsed.unit, source, offset, parsed.project);
     if (fixes.isEmpty()) {
       return null;
     }
     GlassBoxFixes.Fix fix = fixes.get(0);
-    var newTexts = project.apply(fix);
+    var newTexts = parsed.project.apply(fix);
     return newTexts.isEmpty() ? null : new HintResult(fix.label(), newTexts);
+  }
+
+  /**
+   * The project and parse of {@code source}, reused for {@code file} while its text does not
+   * change.
+   */
+  private static synchronized Parsed parsed(FileObject file, String source) {
+    Parsed cached = PARSED.get(file);
+    if (cached != null && cached.text.equals(source)) {
+      return cached;
+    }
+    StandaloneProject project = new StandaloneProject(file);
+    CompilationUnit unit = project.parseAnchor(file, source);
+    Parsed fresh = new Parsed(source, project, unit);
+    PARSED.put(file, fresh);
+    parseCount++;
+    return fresh;
   }
 
   private static String methodName(MethodInvocationTree call) {
