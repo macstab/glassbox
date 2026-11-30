@@ -31,6 +31,7 @@ include(
     "glassbox-jdt-fixes",
     "glassbox-eclipse",
     "glassbox-jdtls",
+    "glassbox-agent-core",
     "glassbox-javac-agent",
     "glassbox-netbeans",
 )
@@ -43,6 +44,9 @@ project(":glassbox-jdt-fixes").projectDir = file("ide/jdt-fixes")
 project(":glassbox-eclipse").projectDir = file("ide/eclipse")
 // The extension bundle of the Java language server, for the code actions of the VS Code extension.
 project(":glassbox-jdtls").projectDir = file("ide/jdtls")
+// Compiler-independent logic shared by the Eclipse and javac agents: policy caching, reflective
+// lookups and the shape of the access decisions.
+project(":glassbox-agent-core").projectDir = file("ide/agent-core")
 // The javac agent for NetBeans (nb-javac) and other javac based editors.
 project(":glassbox-javac-agent").projectDir = file("ide/javac-agent")
 // The NetBeans plugin: quick fixes, the reflection rewrite and the agent setup.

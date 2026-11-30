@@ -1,0 +1,102 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.agent;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Reflective access to no-argument methods and fields of compiler-internal objects (ECJ bindings,
+ * javac symbols), with the found {@link Method} or {@link Field} cached per declaring class and
+ * name: both agents probe the same handful of members on every access they see.
+ */
+public final class Reflection {
+
+  /** Methods and fields found by name, per class; a miss is cached too. */
+  private static final Map<String, Optional<Method>> METHODS = new ConcurrentHashMap<>();
+
+  private static final Map<String, Optional<Field>> FIELDS = new ConcurrentHashMap<>();
+
+  private Reflection() {}
+
+  /**
+   * Invokes a no-argument method by name, walking up the class hierarchy for a declared one.
+   *
+   * @param target the receiver, or {@code null}
+   * @param name the method's name
+   * @return the result, or {@code null} if the target is {@code null}, no such method exists, or
+   *     the call fails
+   */
+  public static @Nullable Object call(@Nullable Object target, String name) {
+    if (target == null) {
+      return null;
+    }
+    try {
+      Method method = findMethod(target.getClass(), name);
+      return method == null ? null : method.invoke(target);
+    } catch (ReflectiveOperationException | RuntimeException e) {
+      return null;
+    }
+  }
+
+  /**
+   * Reads a field by name, walking up the class hierarchy for a declared one.
+   *
+   * @param target the instance, or {@code null}
+   * @param name the field's name
+   * @return the value, or {@code null} if the target is {@code null}, no such field exists, or the
+   *     read fails
+   */
+  public static @Nullable Object field(@Nullable Object target, String name) {
+    if (target == null) {
+      return null;
+    }
+    try {
+      Field field = findField(target.getClass(), name);
+      return field == null ? null : field.get(target);
+    } catch (ReflectiveOperationException | RuntimeException e) {
+      return null;
+    }
+  }
+
+  private static @Nullable Method findMethod(Class<?> type, String name) {
+    return METHODS
+        .computeIfAbsent(type.getName() + "#" + name, k -> lookupMethod(type, name))
+        .orElse(null);
+  }
+
+  private static Optional<Method> lookupMethod(Class<?> type, String name) {
+    for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+      for (Method method : current.getDeclaredMethods()) {
+        if (method.getName().equals(name) && method.getParameterCount() == 0) {
+          method.setAccessible(true);
+          return Optional.of(method);
+        }
+      }
+    }
+    return Optional.empty();
+  }
+
+  private static @Nullable Field findField(Class<?> type, String name) {
+    return FIELDS
+        .computeIfAbsent(type.getName() + "#" + name, k -> lookupField(type, name))
+        .orElse(null);
+  }
+
+  private static Optional<Field> lookupField(Class<?> type, String name) {
+    for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+      try {
+        Field field = current.getDeclaredField(name);
+        field.setAccessible(true);
+        return Optional.of(field);
+      } catch (NoSuchFieldException e) {
+        // Try the superclass.
+      }
+    }
+    return Optional.empty();
+  }
+}

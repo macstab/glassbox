@@ -22,12 +22,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class JavacAgent {
 
-  /**
-   * For the test suite only: skips publishing the hooks, so the woven classes find the system
-   * property missing and exercise their pass-through fallback instead of the real decision.
-   */
-  private static final boolean SKIP_HOOKS = Boolean.getBoolean("glassbox.test.skipHookPublish");
-
   private static final List<String> COMPILER_PACKAGES =
       List.of(
           "com.sun.tools.javac.code",
@@ -63,9 +57,7 @@ public final class JavacAgent {
    */
   private static void install(Instrumentation instrumentation) {
     openCompiler(instrumentation, JavacAgent.class.getModule());
-    if (!SKIP_HOOKS) {
-      JavacHook.publish();
-    }
+    JavacHook.publish();
     instrumentation.addTransformer(new JavacTransformer());
   }
 

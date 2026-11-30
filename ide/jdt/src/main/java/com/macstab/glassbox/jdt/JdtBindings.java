@@ -1,0 +1,221 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.jdt;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.jspecify.annotations.Nullable;
+
+import com.macstab.glassbox.agent.Reflection;
+import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.ElementKind;
+import com.macstab.glassbox.rules.Visibility;
+
+/**
+ * Reflective access to the bindings of the Eclipse compiler: ECJ's internal classes are not a
+ * stable API, so every read goes through {@link Reflection} instead of a compile-time dependency.
+ * {@link JdtAccess} reads this data; it does not read bindings itself.
+ */
+final class JdtBindings {
+
+  private static final int ACC_PUBLIC = 0x0001;
+  private static final int ACC_PRIVATE = 0x0002;
+  private static final int ACC_PROTECTED = 0x0004;
+
+  private JdtBindings() {}
+
+  static @Nullable Object call(@Nullable Object target, String name) {
+    return Reflection.call(target, name);
+  }
+
+  static @Nullable Object field(@Nullable Object target, String name) {
+    return Reflection.field(target, name);
+  }
+
+  /** Invokes a one-argument method by name; used only for the ECJ defect workaround. */
+  static void invoke(@Nullable Object target, String name, Object argument) {
+    if (target == null) {
+      return;
+    }
+    for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+      for (Method method : type.getDeclaredMethods()) {
+        if (method.getName().equals(name) && method.getParameterCount() == 1) {
+          try {
+            method.setAccessible(true);
+            method.invoke(target, argument);
+          } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("GlassBox: cannot call " + name, e);
+          }
+          return;
+        }
+      }
+    }
+  }
+
+  static boolean isType(Object binding) {
+    return binding.getClass().getSimpleName().endsWith("TypeBinding")
+        || binding.getClass().getSimpleName().endsWith("ReferenceBinding");
+  }
+
+  static String binaryName(Object type) {
+    String constantPoolName = string(call(type, "constantPoolName"));
+    return constantPoolName == null ? "" : constantPoolName.replace('/', '.');
+  }
+
+  static String packageName(Object type) {
+    String name = string(call(type, "qualifiedPackageName"));
+    return name == null ? "" : name;
+  }
+
+  /**
+   * The path of a compilation unit. The search engine (Find References, Call Hierarchy) names its
+   * units by the file name alone; the path is in the document of its {@code PossibleMatch}.
+   */
+  static @Nullable String fileOf(@Nullable Object unit) {
+    String file = unit == null ? null : string(call(unit, "getFileName"));
+    if (file != null && !file.contains("/") && !file.contains("\\")) {
+      Object source = field(call(unit, "compilationResult"), "compilationUnit");
+      String path = string(call(field(source, "document"), "getPath"));
+      if (path != null) {
+        return path;
+      }
+    }
+    return file;
+  }
+
+  static ElementInfo describe(Object binding, Object owner) {
+    String ownerName = binaryName(owner);
+    int modifiers = field(binding, "modifiers") instanceof Integer value ? value : 0;
+    Visibility visibility =
+        (modifiers & ACC_PUBLIC) != 0
+            ? Visibility.PUBLIC
+            : (modifiers & ACC_PROTECTED) != 0
+                ? Visibility.PROTECTED
+                : (modifiers & ACC_PRIVATE) != 0 ? Visibility.PRIVATE : Visibility.PACKAGE;
+    if (isType(binding)) {
+      return new ElementInfo(
+          ElementKind.CLASS,
+          ownerName,
+          string(call(binding, "sourceName")),
+          "",
+          visibility,
+          null,
+          Set.of());
+    }
+    if (binding.getClass().getSimpleName().contains("FieldBinding")) {
+      return new ElementInfo(
+          ElementKind.FIELD,
+          ownerName,
+          string(field(binding, "name")),
+          "",
+          visibility,
+          ElementKind.CLASS,
+          Set.of());
+    }
+    boolean constructor = Boolean.TRUE.equals(call(binding, "isConstructor"));
+    return new ElementInfo(
+        constructor ? ElementKind.CONSTRUCTOR : ElementKind.METHOD,
+        ownerName,
+        constructor ? "<init>" : string(field(binding, "selector")),
+        "",
+        visibility,
+        ElementKind.CLASS,
+        Set.of());
+  }
+
+  static String parameters(Object method) {
+    List<String> names = new ArrayList<>();
+    if (field(method, "parameters") instanceof Object[] parameters) {
+      for (Object parameter : parameters) {
+        names.add(string(call(call(parameter, "erasure"), "readableName")));
+      }
+    }
+    return String.join(", ", names);
+  }
+
+  static @Nullable Object annotation(Object binding, String type) {
+    if (call(binding, "getAnnotations") instanceof Object[] annotations) {
+      for (Object annotation : annotations) {
+        if (type.equals(annotationName(annotation))) {
+          return annotation;
+        }
+      }
+    }
+    return null;
+  }
+
+  static @Nullable String annotationName(Object annotation) {
+    Object type = call(annotation, "getAnnotationType");
+    return type == null ? null : string(call(type, "readableName"));
+  }
+
+  static Map<String, Object> rawValues(Object annotation) {
+    Map<String, Object> values = new LinkedHashMap<>();
+    if (call(annotation, "getElementValuePairs") instanceof Object[] pairs) {
+      for (Object pair : pairs) {
+        String name = string(call(pair, "getName"));
+        Object value = call(pair, "getValue");
+        if (name != null && value != null) {
+          values.put(name, value);
+        }
+      }
+    }
+    return values;
+  }
+
+  /** Values as the rule engine expects them; {@code null} if one cannot be read. */
+  static @Nullable Map<String, Object> values(@Nullable Object annotation) {
+    if (annotation == null) {
+      return null;
+    }
+    Map<String, Object> values = new LinkedHashMap<>();
+    for (Map.Entry<String, Object> entry : rawValues(annotation).entrySet()) {
+      Object value = convert(entry.getValue());
+      if (value == null) {
+        return null;
+      }
+      values.put(entry.getKey(), value);
+    }
+    return values;
+  }
+
+  private static @Nullable Object convert(Object value) {
+    if (value instanceof Object[] array) {
+      List<String> items = new ArrayList<>();
+      for (Object item : array) {
+        Object converted = convert(item);
+        if (!(converted instanceof String text)) {
+          return null;
+        }
+        items.add(text);
+      }
+      return items;
+    }
+    String type = value.getClass().getSimpleName();
+    if (type.equals("BooleanConstant")) {
+      return call(value, "booleanValue");
+    }
+    if (type.endsWith("Constant")) {
+      Object text = call(value, "stringValue");
+      return text instanceof String ? text : null;
+    }
+    if (type.contains("FieldBinding")) {
+      return string(field(value, "name"));
+    }
+    if (type.endsWith("TypeBinding") || type.endsWith("ReferenceBinding")) {
+      return string(call(call(value, "erasure"), "readableName"));
+    }
+    return null;
+  }
+
+  static @Nullable String string(@Nullable Object value) {
+    if (value instanceof char[] chars) {
+      return new String(chars);
+    }
+    return value instanceof String text ? text : null;
+  }
+}

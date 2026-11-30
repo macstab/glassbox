@@ -13,6 +13,13 @@ import java.util.List;
  * <p>If javac already allows an access, nothing happens. Otherwise {@link JavacAccess} decides; any
  * failure keeps javac's answer. The woven class reaches the hooks through method handles in the
  * system properties, under {@link #KEY}, in the order of {@link #HOOKS}.
+ *
+ * <p>A boot-class-path class would not reliably reach the woven compiler either: tools that run
+ * javac inside a module or plugin system of their own, such as NetBeans's module class loaders,
+ * restrict boot delegation the same way OSGi does for Eclipse, so a class an agent only appended to
+ * the bootstrap search path is not guaranteed to be visible there. {@code java.util.Properties},
+ * like every other {@code java.*} type, is visible to every loader, so the system properties are
+ * the one channel both sides can rely on.
  */
 public final class JavacHook {
 

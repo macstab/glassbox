@@ -73,9 +73,9 @@ class JdtAccessAllowedPairsTest {
 
   /** Adds an entry the way {@link JdtAccess#allows} does, through the real {@code binaryName}. */
   private static void putAllowed(Object accessing, Object declaring) throws Exception {
-    Method allows = JdtAccess.class.getDeclaredMethod("binaryName", Object.class);
-    allows.setAccessible(true);
-    String name = (String) allows.invoke(null, declaring);
+    Method binaryName = JdtBindings.class.getDeclaredMethod("binaryName", Object.class);
+    binaryName.setAccessible(true);
+    String name = (String) binaryName.invoke(null, declaring);
     Field field = JdtAccess.class.getDeclaredField("ALLOWED_PAIRS");
     field.setAccessible(true);
     @SuppressWarnings("unchecked")

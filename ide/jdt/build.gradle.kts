@@ -11,6 +11,7 @@ val ecj: Configuration = configurations.create("ecj") {
 
 dependencies {
     implementation(project(":glassbox-rules"))
+    implementation(project(":glassbox-agent-core"))
     implementation(libs.asm)
     ecj("org.eclipse.jdt:ecj:3.46.100")
     testImplementation(project(":glassbox-annotation"))
@@ -47,7 +48,8 @@ tasks.withType<Test>().configureEach {
     })
 }
 
-// The tests run the shaded agent (relocated ASM): coverage maps onto its classes, not the plain ones.
+// The tests run the shaded agent (relocated ASM): coverage maps onto its classes, not the plain
+// ones. glassbox-agent-core is shaded in too, so its package is included here as well.
 extra["coverageClasses"] = tasks.shadowJar.map { jar ->
-    zipTree(jar.archiveFile).matching { include("com/macstab/glassbox/jdt/**") }
+    zipTree(jar.archiveFile).matching { include("com/macstab/glassbox/jdt/**", "com/macstab/glassbox/agent/**") }
 }

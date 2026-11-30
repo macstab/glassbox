@@ -10,10 +10,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The {@code policy.json} files the build plugins write, as the IDEs read them: found from a source
- * file upwards and parsed once per version of the file, since editors ask for the policy on every
- * reconcile and search match.
+ * file upwards and parsed once per version of the file, since editors and the compiler agents ask
+ * for the policy on every reconcile, search match and access check.
  */
 public final class PolicyFiles {
 
@@ -21,9 +23,15 @@ public final class PolicyFiles {
   public static final List<String> LOCATIONS =
       List.of("build/glassbox/policy.json", "target/glassbox/policy.json");
 
+  /** How long a directory's lookup result is reused: compilers ask on every access check. */
+  private static final long LOOKUP_MILLIS = 2_000;
+
   private static final Map<Path, Cached> CACHE = new ConcurrentHashMap<>();
+  private static final Map<Path, Lookup> LOOKUPS = new ConcurrentHashMap<>();
 
   private record Cached(FileTime modified, long size, Policy policy) {}
+
+  private record Lookup(@Nullable Path file, long at) {}
 
   private PolicyFiles() {}
 
@@ -35,15 +43,30 @@ public final class PolicyFiles {
    * @return the policy, or the defaults before the first build
    */
   public static Policy near(Path file) {
-    for (Path dir = file.toAbsolutePath().getParent(); dir != null; dir = dir.getParent()) {
+    Path start = file.toAbsolutePath().getParent();
+    if (start == null) {
+      return Policy.defaults();
+    }
+    long now = System.currentTimeMillis();
+    Lookup lookup = LOOKUPS.get(start);
+    if (lookup == null || now - lookup.at() > LOOKUP_MILLIS) {
+      // Not cached for good: the first build writes the policy while the IDE is running.
+      lookup = new Lookup(locate(start), now);
+      LOOKUPS.put(start, lookup);
+    }
+    return lookup.file() == null ? Policy.defaults() : read(lookup.file());
+  }
+
+  private static @Nullable Path locate(Path start) {
+    for (Path dir = start; dir != null; dir = dir.getParent()) {
       for (String candidate : LOCATIONS) {
         Path policy = dir.resolve(candidate);
         if (Files.isRegularFile(policy)) {
-          return read(policy);
+          return policy;
         }
       }
     }
-    return Policy.defaults();
+    return null;
   }
 
   /**

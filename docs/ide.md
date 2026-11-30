@@ -112,8 +112,9 @@ copy inside the plugin, `lib/glassbox-jdt-agent.jar`.)
   @GlassBox · 2 uses in tests*; a click shows the references. The line follows *Preferences → Java → Editor → Code
   Minings* (*Enable code minings*).
 
-Test sources are the source folders marked as test sources (`test="true"` in `.classpath`, which Buildship and
-m2e set for Gradle and Maven projects). Run tests with Gradle (Buildship) or Maven (m2e: *Run As → Maven test*).
+Test sources are the test source directories the build names (in `build/glassbox/policy.json` or
+`target/glassbox/policy.json`, written on every build); before the first build, the folders marked as test
+sources (`test="true"` in `.classpath`, which Buildship and m2e set for Gradle and Maven projects). Run tests with Gradle (Buildship) or Maven (m2e: *Run As → Maven test*).
 
 ## VS Code
 
@@ -171,9 +172,12 @@ Run tests with Gradle or Maven, NetBeans' default for both project types.
 
 ## Limits of the agents (Eclipse, VS Code, NetBeans)
 
+Every editor and agent decides which code is test code the way the build does: by the test source directories the
+build wrote into its policy (the configured suites in Gradle, the test source roots in Maven). Before the first build
+they fall back to the Gradle and Maven layout: `src/<set>/(java|kotlin|groovy|scala)/` with `<set>` other than `main`.
+
 Compared to the IntelliJ plugin, the compiler agents of this first version:
 
-- recognize test code by its path: a source root below `src/` other than `src/main/` (Maven and Gradle layout),
 - read `@GlassBoxFor` from fields and from the test class (`type`, `typeName`, container), not from parameters
   and local variables,
 - leave access kinds (`allow`, `deny`) to the build; the editor may show fewer errors than the build,
@@ -182,6 +186,9 @@ Compared to the IntelliJ plugin, the compiler agents of this first version:
   class in the test. The agent also guards the Eclipse compiler (3.46 and the current master) against an
   internal error on local and anonymous subclasses of a sealed type compiled in the same run, so it reports a
   normal problem instead.
+- the hooks travel from the agent to the woven compiler as method handles in a system property, not as a
+  boot-class-path class (OSGi bundles and module class loaders of their own do not see one); `java.util.Properties`
+  carries any value, but its own `store`/`list` do not, so do not pass system properties through either of those.
 
 ## Troubleshooting
 

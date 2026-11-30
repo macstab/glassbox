@@ -41,4 +41,17 @@ class PolicyFilesTest {
     assertThat(PolicyFiles.near(source).testSourceRoots()).containsExactly("/app/src/test/java");
     assertThat(PolicyFiles.near(dir.resolve("other/A.java"))).isEqualTo(Policy.defaults());
   }
+
+  @Test
+  void aPolicyTheFirstBuildWritesIsFoundWithoutARestart(@TempDir Path dir) throws Exception {
+    Path source = dir.resolve("app/src/test/java/a/ATest.java");
+    assertThat(PolicyFiles.near(source)).isEqualTo(Policy.defaults());
+
+    Path policy = dir.resolve("app/build/glassbox/policy.json");
+    Files.createDirectories(policy.getParent());
+    Files.writeString(policy, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
+    Thread.sleep(2_100); // the lookup of a directory is reused for two seconds
+
+    assertThat(PolicyFiles.near(source).testSourceRoots()).containsExactly("/app/src/test/java");
+  }
 }

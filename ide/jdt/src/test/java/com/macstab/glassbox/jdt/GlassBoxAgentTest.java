@@ -11,13 +11,23 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import javax.tools.JavaCompiler;
+import javax.tools.ToolProvider;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyJson;
 
 /**
  * Runs the Eclipse batch compiler, the compiler of Eclipse and of the JDT language server, with and
@@ -86,6 +96,50 @@ class GlassBoxAgentTest {
     assertThat(with)
         .containsExactlyInAnyOrder(
             "Main.java:3", "CalcTest.java:5", "CalcTest.java:5", "PricingTest.java:3");
+  }
+
+  @Test
+  void thePolicysTestSourceRootsOverrideTheDefaultLayout() throws Exception {
+    // Without a policy, src/testFixtures/java is test code (any source set but main is); the
+    // build names its test roots, so a policy that only lists src/test/java makes it main code.
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox private int state;
+        }
+        """);
+    write(
+        "src/testFixtures/java/com/acme/other/CalcProbe.java",
+        """
+        package com.acme.other;
+        class CalcProbe {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+    // The configured root, for comparison: GlassBox still opens the field for it.
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+    Path policyDir = Files.createDirectories(dir.resolve("build/glassbox"));
+    // ECJ reports a compilation unit's path resolved of symlinks (e.g. /private/var on macOS);
+    // the configured root must match that, like a build's absolute path would.
+    Policy policy =
+        Policy.builder()
+            .testSourceRoots(List.of(dir.resolve("src/test/java").toRealPath().toString()))
+            .build();
+    Files.writeString(policyDir.resolve("policy.json"), PolicyJson.write(policy));
+
+    List<String> with = compile(true, List.of());
+
+    assertThat(with).containsExactly("CalcProbe.java:3");
   }
 
   @Test
@@ -260,7 +314,7 @@ class GlassBoxAgentTest {
   }
 
   private List<String> compileSources(
-      boolean agent, boolean skipHooks, List<Path> roots, Path out, List<Path> classpath)
+      boolean agent, boolean removeHooks, List<Path> roots, Path out, List<Path> classpath)
       throws Exception {
     List<String> sources = new ArrayList<>();
     for (Path root : roots) {
@@ -274,8 +328,10 @@ class GlassBoxAgentTest {
     if (agent) {
       command.add("-javaagent:" + System.getProperty("glassbox.jdtAgent"));
     }
-    if (skipHooks) {
-      command.add("-Dglassbox.test.skipHookPublish=true");
+    if (removeHooks) {
+      // Listed after the GlassBox agent: its premain runs after JdtHook.publish, but before ECJ's
+      // woven classes initialize and read the system property.
+      command.add("-javaagent:" + hookRemoverAgent());
     }
     command.addAll(
         List.of(
@@ -314,6 +370,42 @@ class GlassBoxAgentTest {
     Path file = dir.resolve(path);
     Files.createDirectories(file.getParent());
     Files.writeString(file, source);
+  }
+
+  /**
+   * Builds a tiny second agent, compiled on the fly, whose {@code premain} removes the hooks {@link
+   * JdtHook#publish} put into the system properties: the only way to see the woven pass-through
+   * fallback without a test-only switch in production code.
+   */
+  private Path hookRemoverAgent() throws Exception {
+    Path work = Files.createDirectories(dir.resolve("hook-remover"));
+    Path source = work.resolve("HookRemover.java");
+    Files.writeString(
+        source,
+        """
+        import java.lang.instrument.Instrumentation;
+        public final class HookRemover {
+          public static void premain(String arguments, Instrumentation instrumentation) {
+            System.getProperties().remove("%s");
+          }
+        }
+        """
+            .formatted(JdtHook.KEY));
+    JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+    int result = compiler.run(null, null, null, "-d", work.toString(), source.toString());
+    if (result != 0) {
+      throw new IllegalStateException("GlassBox: cannot compile the test's hook remover agent");
+    }
+    Path jarFile = work.resolve("hook-remover.jar");
+    Manifest manifest = new Manifest();
+    manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+    manifest.getMainAttributes().put(new Attributes.Name("Premain-Class"), "HookRemover");
+    try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(jarFile), manifest)) {
+      jar.putNextEntry(new JarEntry("HookRemover.class"));
+      jar.write(Files.readAllBytes(work.resolve("HookRemover.class")));
+      jar.closeEntry();
+    }
+    return jarFile;
   }
 
   /** The build's coverage agent for the forked compiler, when the build measures coverage. */

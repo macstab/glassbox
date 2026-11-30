@@ -15,6 +15,12 @@ import java.util.List;
  *
  * <p>The woven classes reach the hooks through method handles in the system properties, under
  * {@link #KEY}, in the order of {@link #HOOKS}; see {@link VisibilityWeaver}.
+ *
+ * <p>A boot-class-path class would not reach the woven compiler either: Eclipse and the Java
+ * language server of VS Code run the compiler in an OSGi bundle, whose class loader restricts boot
+ * delegation to {@code java.*} and does not see classes an agent only appended to the bootstrap
+ * search path. {@code java.util.Properties}, like every other {@code java.*} type, is visible to
+ * every loader, so the system properties are the one channel both sides can rely on.
  */
 public final class JdtHook {
 

@@ -29,12 +29,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class GlassBoxAgent {
 
-  /**
-   * For the test suite only: skips publishing the hooks, so the woven classes find the system
-   * property missing and exercise their pass-through fallback instead of the real decision.
-   */
-  private static final boolean SKIP_HOOKS = Boolean.getBoolean("glassbox.test.skipHookPublish");
-
   private GlassBoxAgent() {}
 
   /**
@@ -69,13 +63,10 @@ public final class GlassBoxAgent {
     }
     try {
       // The transformer, the weaver and ASM come from the bootstrap loader, like the hook: classes
-      // of
-      // one package must share a loader.
-      if (!SKIP_HOOKS) {
-        Class.forName("com.macstab.glassbox.jdt.JdtHook", true, null)
-            .getMethod("publish")
-            .invoke(null);
-      }
+      // of one package must share a loader.
+      Class.forName("com.macstab.glassbox.jdt.JdtHook", true, null)
+          .getMethod("publish")
+          .invoke(null);
       Class<?> type = Class.forName("com.macstab.glassbox.jdt.WeavingTransformer", true, null);
       instrumentation.addTransformer(
           (ClassFileTransformer) type.getDeclaredConstructor().newInstance());

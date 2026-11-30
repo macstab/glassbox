@@ -7,6 +7,7 @@ description = "Java agent for NetBeans and other javac based editors: javac sees
 
 dependencies {
     implementation(project(":glassbox-rules"))
+    implementation(project(":glassbox-agent-core"))
     implementation(libs.asm)
     testImplementation(project(":glassbox-annotation"))
     testImplementation(project(":glassbox-api"))
@@ -38,7 +39,8 @@ tasks.withType<Test>().configureEach {
     })
 }
 
-// The tests run the shaded agent (relocated ASM): coverage maps onto its classes, not the plain ones.
+// The tests run the shaded agent (relocated ASM): coverage maps onto its classes, not the plain
+// ones. glassbox-agent-core is shaded in too, so its package is included here as well.
 extra["coverageClasses"] = tasks.shadowJar.map { jar ->
-    zipTree(jar.archiveFile).matching { include("com/macstab/glassbox/javac/agent/**") }
+    zipTree(jar.archiveFile).matching { include("com/macstab/glassbox/javac/agent/**", "com/macstab/glassbox/agent/**") }
 }

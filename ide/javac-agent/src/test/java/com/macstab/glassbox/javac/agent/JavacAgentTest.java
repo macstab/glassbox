@@ -10,9 +10,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+
+import javax.tools.JavaCompiler;
+import javax.tools.ToolProvider;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -265,7 +272,7 @@ class JavacAgentTest {
   }
 
   private List<String> compileSources(
-      boolean agent, boolean skipHooks, List<Path> roots, Path out, List<Path> classpath)
+      boolean agent, boolean removeHooks, List<Path> roots, Path out, List<Path> classpath)
       throws Exception {
     List<String> sources = new ArrayList<>();
     for (Path root : roots) {
@@ -279,8 +286,10 @@ class JavacAgentTest {
     if (agent) {
       command.add("-javaagent:" + System.getProperty("glassbox.javacAgent"));
     }
-    if (skipHooks) {
-      command.add("-Dglassbox.test.skipHookPublish=true");
+    if (removeHooks) {
+      // Listed after the GlassBox agent: its premain runs after JavacHook.publish, but before
+      // javac's woven classes initialize and read the system property.
+      command.add("-javaagent:" + hookRemoverAgent());
     }
     command.addAll(
         List.of(
@@ -317,6 +326,42 @@ class JavacAgentTest {
     Path file = dir.resolve(path);
     Files.createDirectories(file.getParent());
     Files.writeString(file, source);
+  }
+
+  /**
+   * Builds a tiny second agent, compiled on the fly, whose {@code premain} removes the hooks {@link
+   * JavacHook#publish} put into the system properties: the only way to see the woven pass-through
+   * fallback without a test-only switch in production code.
+   */
+  private Path hookRemoverAgent() throws Exception {
+    Path work = Files.createDirectories(dir.resolve("hook-remover"));
+    Path source = work.resolve("HookRemover.java");
+    Files.writeString(
+        source,
+        """
+        import java.lang.instrument.Instrumentation;
+        public final class HookRemover {
+          public static void premain(String arguments, Instrumentation instrumentation) {
+            System.getProperties().remove("%s");
+          }
+        }
+        """
+            .formatted(JavacHook.KEY));
+    JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+    int result = compiler.run(null, null, null, "-d", work.toString(), source.toString());
+    if (result != 0) {
+      throw new IllegalStateException("GlassBox: cannot compile the test's hook remover agent");
+    }
+    Path jarFile = work.resolve("hook-remover.jar");
+    Manifest manifest = new Manifest();
+    manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+    manifest.getMainAttributes().put(new Attributes.Name("Premain-Class"), "HookRemover");
+    try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(jarFile), manifest)) {
+      jar.putNextEntry(new JarEntry("HookRemover.class"));
+      jar.write(Files.readAllBytes(work.resolve("HookRemover.class")));
+      jar.closeEntry();
+    }
+    return jarFile;
   }
 
   /** The build's coverage agent for the forked compiler, when the build measures coverage. */
