@@ -62,7 +62,7 @@ Verify a download with the public key: `gpg --verify glassbox-rules-X.Y.Z.jar.as
 | `glassbox-annotation`, `-api`, `-rules`, `-core`, `-javac`, `glassbox-gradle-plugin` (+ plugin marker) | GitHub Packages (`./gradlew publish`); every publish also lands in `build/staging-deploy` |
 | `glassbox-maven-plugin` | GitHub Packages (`./mvnw -f glassbox-maven-plugin/pom.xml -Prelease deploy -Drevision=X.Y.Z`) |
 | IntelliJ plugin, VS Code extension, Eclipse plugin and update site, NetBeans plugin, JDT agent, javac agent | GitHub release assets with `.asc` signatures and `SHA256SUMS` |
-| Maven Central | manual, from the tag (below) |
+| Maven Central | `publish-release.yml` when the `CENTRAL_USERNAME` / `CENTRAL_PASSWORD` secrets (a Central Portal user token) exist; otherwise manual, from the tag (below) |
 
 `publish-release.yml` runs on the tag push, in the `release` environment, built like the release
 workflow of the Macstab chaos libraries: it checks the tagged commit with `--no-build-cache`, tests the
@@ -73,7 +73,7 @@ with `SHA256SUMS` to the GitHub release and attests the build provenance of ever
 A re-run of a failed release does not upload a version that is already in GitHub Packages again; it
 rebuilds those artifacts (the build is reproducible) and continues with the remaining steps.
 
-### Maven Central (manual)
+### Maven Central (manual, without the Central secrets)
 
 With a Central Portal user token as `ossrhUsername` / `ossrhPassword` in `~/.gradle/gradle.properties`
 and as server `ossrh` in `~/.m2/settings.xml`:
@@ -101,6 +101,7 @@ Deployments.
 | `BOT_GITHUB_TOKEN` | semantic-release | push the release commit and tag, create the release, merge into develop; tags pushed with it start workflows |
 | `BOT_USER_NAME`, `BOT_USER_EMAIL` | semantic-release | git identity of the merge into develop |
 | `SIGNING_KEY`, `SIGNING_PASSWORD` | publishing, secrets of the `release` environment | the ASCII-armoured release key and its passphrase |
+| `CENTRAL_USERNAME`, `CENTRAL_PASSWORD` | publishing, secrets of the `release` environment (optional) | a Central Portal user token for the namespace `com.macstab.glassbox`; without it Maven Central is skipped |
 
 Create the `release` environment (`Settings -> Environments`) with required reviewers: a release
 publish then waits for an approval, and the signing secrets are readable only there.
