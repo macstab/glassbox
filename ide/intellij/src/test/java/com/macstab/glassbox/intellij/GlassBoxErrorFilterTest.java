@@ -264,4 +264,18 @@ public class GlassBoxErrorFilterTest extends LightJavaCodeInsightFixtureTestCase
         .map(info -> text.substring(info.getStartOffset(), info.getEndOffset()))
         .toList();
   }
+
+  public void testPolicyTestSourceRootsOverrideTheProjectsOwnTestRoots() {
+    // src/testFixtures/java is not named by the policy: main, even though the project's own
+    // source roots (set by the IDE's import of the Gradle java-test-fixtures plugin) mark it test.
+    assertFalse(
+        GlassBoxErrorFilter.isTestCode(
+            List.of("/p/src/test/java"), "/p/src/testFixtures/java/a/Fixture.java", true));
+    // Named by the policy: test, regardless of what the project's own source roots say.
+    assertTrue(
+        GlassBoxErrorFilter.isTestCode(
+            List.of("/p/src/test/java"), "/p/src/test/java/a/ATest.java", false));
+    // Without a policy: the project's own notion of test code decides.
+    assertTrue(GlassBoxErrorFilter.isTestCode(List.of(), "/p/src/main/java/a/A.java", true));
+  }
 }

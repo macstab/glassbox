@@ -208,9 +208,12 @@ async function javaServerReady() {
  */
 class GlassBoxCodeLenses {
   async provideCodeLenses(document) {
-    if (!document.getText().includes('GlassBox') || fixes.isTestPath(document.uri.fsPath)) {
+    if (!document.getText().includes('GlassBox')) {
       return [];
     }
+    // No path check here: the server already decides test code from the build's policy
+    // (glassbox.opened returns nothing for a test unit), so a client-side guess could disagree
+    // with it; the content check above already saves the request for the common case.
     let opened;
     try {
       opened = await vscode.commands.executeCommand(

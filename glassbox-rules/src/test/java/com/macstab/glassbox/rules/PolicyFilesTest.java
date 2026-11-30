@@ -1,0 +1,44 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.rules;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class PolicyFilesTest {
+
+  @Test
+  void aRewrittenPolicyIsReadAgainAndABrokenOneIsNotCached(@TempDir Path dir) throws Exception {
+    Path file = dir.resolve("policy.json");
+    Files.writeString(file, "{\"testSourceRoots\": [\"/p/src/test/java\"]}");
+    assertThat(PolicyFiles.read(file).testSourceRoots()).containsExactly("/p/src/test/java");
+
+    Files.writeString(file, "{\"testSourceRoots\": [\"/p/src/it/java\", \"/p/src/test/java\"]}");
+    Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() + 2000));
+    assertThat(PolicyFiles.read(file).testSourceRoots()).hasSize(2);
+
+    Files.writeString(file, "{ broken");
+    Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() + 4000));
+    assertThat(PolicyFiles.read(file).testSourceRoots()).isEmpty();
+
+    Files.writeString(file, "{\"testSourceRoots\": [\"/p/src/test/java\"]}");
+    Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() + 6000));
+    assertThat(PolicyFiles.read(file).testSourceRoots()).containsExactly("/p/src/test/java");
+  }
+
+  @Test
+  void theNearestPolicyAboveAFileIsUsed(@TempDir Path dir) throws Exception {
+    Path policy = dir.resolve("app/build/glassbox/policy.json");
+    Files.createDirectories(policy.getParent());
+    Files.writeString(policy, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
+    Path source = dir.resolve("app/src/test/java/a/ATest.java");
+
+    assertThat(PolicyFiles.near(source).testSourceRoots()).containsExactly("/app/src/test/java");
+    assertThat(PolicyFiles.near(dir.resolve("other/A.java"))).isEqualTo(Policy.defaults());
+  }
+}

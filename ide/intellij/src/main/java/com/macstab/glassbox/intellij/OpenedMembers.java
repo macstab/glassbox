@@ -56,7 +56,7 @@ import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.Policy;
-import com.macstab.glassbox.rules.PolicyJson;
+import com.macstab.glassbox.rules.PolicyFiles;
 import com.macstab.glassbox.rules.Visibility;
 
 /**
@@ -484,14 +484,10 @@ final class OpenedMembers {
       return Policy.defaults();
     }
     for (VirtualFile root : ModuleRootManager.getInstance(module).getContentRoots()) {
-      for (String candidate : List.of("build/glassbox/policy.json", "target/glassbox/policy.json")) {
+      for (String candidate : PolicyFiles.LOCATIONS) {
         Path file = Path.of(root.getPath(), candidate);
         if (Files.isRegularFile(file)) {
-          try {
-            return PolicyJson.read(Files.readString(file, StandardCharsets.UTF_8));
-          } catch (IOException | IllegalArgumentException e) {
-            return Policy.defaults();
-          }
+          return PolicyFiles.read(file);
         }
       }
     }

@@ -73,15 +73,14 @@ final class Openers {
       return Way.NONE;
     }
     VirtualFile file = PsiUtil.getVirtualFile(target);
-    PsiFile placeFile = place.getContainingFile();
-    if (file == null || placeFile == null) {
+    PsiFile targetFile = target.getContainingFile();
+    if (file == null || targetFile == null) {
       return Way.NONE;
     }
-    ProjectFileIndex index = ProjectFileIndex.getInstance(place.getProject());
-    if (index.isInSourceContent(file) && !index.isInTestSourceContent(file)) {
-      return Way.GLASSBOX;
+    if (!ProjectFileIndex.getInstance(place.getProject()).isInSourceContent(file)) {
+      return Way.GLASSBOX_FOR;
     }
-    return index.isInTestSourceContent(file) ? Way.NONE : Way.GLASSBOX_FOR;
+    return GlassBoxErrorFilter.isTestCode(targetFile) ? Way.NONE : Way.GLASSBOX;
   }
 
   /** Puts {@code @GlassBox} on an element of the main code, unless it has one. */

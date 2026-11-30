@@ -1,10 +1,6 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.jdt.fixes;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 
 import org.eclipse.core.runtime.IPath;
@@ -19,7 +15,7 @@ import org.eclipse.jdt.core.dom.AST;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 
 import com.macstab.glassbox.rules.Policy;
-import com.macstab.glassbox.rules.PolicyJson;
+import com.macstab.glassbox.rules.PolicyFiles;
 import com.macstab.glassbox.rules.Severity;
 
 /**
@@ -86,24 +82,7 @@ public final class GlassBoxParticipant extends CompilationParticipant {
    */
   public static Policy policy(ICompilationUnit unit) {
     IPath location = unit.getResource() == null ? null : unit.getResource().getLocation();
-
-    if (location == null) {
-      return Policy.defaults();
-    }
-    for (Path dir = location.toPath().getParent(); dir != null; dir = dir.getParent()) {
-      for (String candidate :
-          List.of("build/glassbox/policy.json", "target/glassbox/policy.json")) {
-        Path policy = dir.resolve(candidate);
-        if (Files.isRegularFile(policy)) {
-          try {
-            return PolicyJson.read(Files.readString(policy, StandardCharsets.UTF_8));
-          } catch (IOException | IllegalArgumentException e) {
-            return Policy.defaults();
-          }
-        }
-      }
-    }
-    return Policy.defaults();
+    return location == null ? Policy.defaults() : PolicyFiles.near(location.toPath());
   }
 
   /** A GlassBox problem as JDT reports it. */

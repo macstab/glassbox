@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.intellij;
 
+import java.util.List;
 import java.util.Optional;
 
 import com.intellij.java.codeserver.highlighting.JavaErrorFilter;
@@ -16,6 +17,7 @@ import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiMember;
+import com.macstab.glassbox.rules.TestSources;
 
 /**
  * Suppresses the access errors that GlassBox makes go away in the build: test code using an
@@ -92,7 +94,24 @@ public final class GlassBoxErrorFilter implements JavaErrorFilter {
 
   static boolean isTestCode(PsiFile file) {
     VirtualFile virtualFile = file.getOriginalFile().getVirtualFile();
-    return virtualFile != null
-        && ProjectFileIndex.getInstance(file.getProject()).isInTestSourceContent(virtualFile);
+    if (virtualFile == null) {
+      return false;
+    }
+    boolean indexTest =
+        ProjectFileIndex.getInstance(file.getProject()).isInTestSourceContent(virtualFile);
+    List<String> roots = OpenedMembers.policy(file).testSourceRoots();
+    return isTestCode(roots, virtualFile.getPath(), indexTest);
+  }
+
+  /**
+   * Decides from the policy's test source roots if given, the project's own test roots otherwise.
+   *
+   * @param testSourceRoots the policy's test source directories, empty if it names none
+   * @param location the file's absolute path
+   * @param indexTest the project's own notion of test code, used without a policy
+   * @return {@code true} for test code
+   */
+  static boolean isTestCode(List<String> testSourceRoots, String location, boolean indexTest) {
+    return testSourceRoots.isEmpty() ? indexTest : TestSources.isTest(location, testSourceRoots);
   }
 }

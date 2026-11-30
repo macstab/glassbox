@@ -1,12 +1,20 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.netbeans.hints;
 
+import java.io.File;
+
 import org.netbeans.api.java.source.CompilationInfo;
 import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
+
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyFiles;
+import com.macstab.glassbox.rules.TestSources;
 
 /**
- * Tells test code from main code: a source root below {@code src/} other than {@code src/main/},
- * the same rule the agents use.
+ * Tells test code from main code: the build's policy ({@link Policy#testSourceRoots()}) if it names
+ * test source directories, otherwise a source root below {@code src/} other than {@code src/main/},
+ * the same rule the other agents use without a policy yet.
  */
 final class TestCode {
 
@@ -30,12 +38,12 @@ final class TestCode {
    * @return {@code true} if it is test code
    */
   static boolean isTestFile(FileObject file) {
-    String path = file.getPath().replace('\\', '/');
-    int src = path.lastIndexOf("/src/");
-    if (src < 0) {
-      return false;
-    }
-    String afterSrc = path.substring(src + "/src/".length());
-    return !afterSrc.equals("main") && !afterSrc.startsWith("main/");
+    return TestSources.isTest(file.getPath(), policy(file).testSourceRoots());
+  }
+
+  /** The GlassBox policy of the file's project, as the build wrote it, or the defaults. */
+  private static Policy policy(FileObject file) {
+    File local = FileUtil.toFile(file);
+    return local == null ? Policy.defaults() : PolicyFiles.near(local.toPath());
   }
 }
