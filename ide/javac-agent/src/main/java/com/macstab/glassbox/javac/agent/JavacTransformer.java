@@ -6,7 +6,7 @@ import java.security.ProtectionDomain;
 
 import org.jspecify.annotations.Nullable;
 
-/** Hands the class {@code Resolve} of javac to {@link ResolveWeaver}. */
+/** Hands the classes {@code Resolve} and {@code Log} of javac to their weavers. */
 public final class JavacTransformer implements ClassFileTransformer {
 
   /** Creates the transformer; {@link JavacAgent} installs it. */
@@ -21,7 +21,8 @@ public final class JavacTransformer implements ClassFileTransformer {
       @Nullable ProtectionDomain protectionDomain,
       byte[] classfileBuffer) {
     try {
-      return ResolveWeaver.weave(className, classfileBuffer);
+      byte[] woven = ResolveWeaver.weave(className, classfileBuffer);
+      return woven != null ? woven : LogWeaver.weave(className, classfileBuffer);
     } catch (RuntimeException e) {
       // Never break the compiler: without the hook it reports the usual access errors.
       System.err.println("GlassBox: cannot instrument " + className + ": " + e);

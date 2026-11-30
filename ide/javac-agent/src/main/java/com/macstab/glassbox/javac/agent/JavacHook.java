@@ -20,7 +20,7 @@ public final class JavacHook {
   public static final String KEY = "com.macstab.glassbox.javac.hooks";
 
   /** The hooks, in the order of their handles. */
-  static final List<String> HOOKS = List.of("type", "member");
+  static final List<String> HOOKS = List.of("type", "member", "report");
 
   /** {@code -Dglassbox.debug=true} prints every decision and failure to standard error. */
   private static final boolean DEBUG = Boolean.getBoolean("glassbox.debug");
@@ -64,6 +64,29 @@ public final class JavacHook {
    */
   public static boolean member(boolean visible, Object symbol, Object env) {
     return visible || decide(symbol, env);
+  }
+
+  /**
+   * A diagnostic javac is about to report.
+   *
+   * @param unused always {@code false}; keeps the signature of the other hooks
+   * @param diagnostic the {@code JCDiagnostic}
+   * @param log the {@code Log}
+   * @return {@code true} to drop the diagnostic
+   */
+  public static boolean report(boolean unused, Object diagnostic, Object log) {
+    try {
+      boolean dropped = JavacAccess.dropsDiagnostic(diagnostic);
+      if (DEBUG && dropped) {
+        System.err.println("GlassBox: dropped " + diagnostic);
+      }
+      return dropped;
+    } catch (RuntimeException | LinkageError e) {
+      if (DEBUG) {
+        e.printStackTrace();
+      }
+      return false;
+    }
   }
 
   private static boolean decide(Object symbol, Object env) {

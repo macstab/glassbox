@@ -86,6 +86,64 @@ final class JavacAccess {
         || glassBoxFor(element, owner, accessing, testClass, info, policy);
   }
 
+  // ------------------------------------------------------------------ unseal
+
+  private static final Set<String> SEALED_ERRORS =
+      Set.of(
+          "compiler.err.cant.inherit.from.sealed",
+          "compiler.err.local.classes.cant.extend.sealed",
+          "compiler.err.non.sealed.sealed.or.final.expected",
+          "compiler.err.non.sealed.or.sealed.expected");
+
+  /**
+   * Tells whether a diagnostic is an error that forbids test code to extend a sealed type the build
+   * unseals for tests ({@code @GlassBox(unseal = true)}).
+   */
+  static boolean dropsDiagnostic(Object diagnostic) {
+    if (!(diagnostic instanceof javax.tools.Diagnostic<?> report)
+        || !SEALED_ERRORS.contains(report.getCode())
+        || !(report.getSource() instanceof JavaFileObject source)) {
+      return false;
+    }
+    URI uri = source.toUri();
+    String file = "file".equals(uri.getScheme()) ? Path.of(uri).toString() : source.getName();
+    if (!isTestCode(file)) {
+      return false;
+    }
+    if (call(diagnostic, "getArgs") instanceof Object[] args
+        && args.length > 0
+        && args[0] instanceof TypeElement sealed) {
+      return unsealed(sealed);
+    }
+    // Local and anonymous classes: the diagnostic points at the class.
+    Object position = call(diagnostic, "getDiagnosticPosition");
+    Object tree = call(position, "getTree");
+    Object type = field(tree, "sym");
+    if (type == null) {
+      type = field(field(tree, "def"), "sym");
+    }
+    if (!(type instanceof TypeElement local)) {
+      return false;
+    }
+    TypeElement superclass = superclass(local);
+    if (superclass != null && unsealed(superclass)) {
+      return true;
+    }
+    for (TypeMirror implemented : local.getInterfaces()) {
+      if (implemented instanceof DeclaredType declared
+          && declared.asElement() instanceof TypeElement element
+          && unsealed(element)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean unsealed(TypeElement type) {
+    Map<String, Object> values = values(annotation(type, GLASSBOX));
+    return values != null && Boolean.TRUE.equals(values.get("unseal"));
+  }
+
   // ---------------------------------------------------------------- @GlassBox
 
   private static boolean glassBox(
