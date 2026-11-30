@@ -19,7 +19,9 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  *       dependency copies to test compilation, Surefire, Failsafe and JaCoCo only, for the duration
  *       of each of those mojo executions.
  *   <li>It adds the GlassBox javac plugin to the compiler plugin of every project that uses
- *       GlassBox, unless {@code <javacPlugin>false</javacPlugin>} is configured.
+ *       GlassBox, unless {@code javacPlugin} is {@code false}; with {@code allowGlassBoxInMain} it
+ *       reports test API uses in main code as warnings (GB0212).
+ *   <li>A project with {@code skip} set ({@code glassbox.skip}) is left alone.
  * </ul>
  */
 @Named("glassbox")
@@ -46,20 +48,20 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
 
   @Override
   public void afterProjectsRead(MavenSession session) {
-    if (Boolean.parseBoolean(session.getUserProperties().getProperty("glassbox.skip"))
-        || Boolean.parseBoolean(session.getSystemProperties().getProperty("glassbox.skip"))) {
-      return;
-    }
     boolean used = false;
     for (MavenProject project : session.getProjects()) {
       Plugin plugin = project.getPlugin(PLUGIN_KEY);
-      if (plugin == null) {
+      if (plugin == null || "true".equals(setting(session, project, plugin, "skip"))) {
         continue;
       }
       used = true;
       project.setContextValue(ACTIVE, Boolean.TRUE);
-      if (!"false".equals(configValue(plugin, "javacPlugin"))) {
-        JavacPluginInjector.inject(project, plugin.getVersion());
+      if (!"false".equals(setting(session, project, plugin, "javacPlugin"))) {
+        boolean allowMain =
+            "true".equals(setting(session, project, plugin, "allowGlassBoxInMain"))
+                || Boolean.parseBoolean(
+                    String.valueOf(System.getenv("GLASSBOX_ALLOW_GLASSBOX_IN_MAIN")).trim());
+        JavacPluginInjector.inject(project, plugin.getVersion(), allowMain);
       }
     }
     if (used) {
@@ -68,6 +70,29 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
         session.getRequest().setExecutionListener(new OutputDirectorySwitch(current));
       }
     }
+  }
+
+  /**
+   * A setting of the plugin as its mojos see it: {@code -Dglassbox.<name>} on the command line, the
+   * project property {@code glassbox.<name>}, or {@code <name>} in the plugin's configuration, in
+   * this order of precedence.
+   *
+   * @return the value, or {@code null} if it is not set
+   */
+  static String setting(MavenSession session, MavenProject project, Plugin plugin, String name) {
+    String property = "glassbox." + name;
+    for (String value :
+        new String[] {
+          session.getUserProperties().getProperty(property),
+          session.getSystemProperties().getProperty(property),
+          project.getProperties().getProperty(property),
+          configValue(plugin, name),
+        }) {
+      if (value != null && !value.isBlank()) {
+        return value.trim();
+      }
+    }
+    return null;
   }
 
   static String configValue(Plugin plugin, String name) {

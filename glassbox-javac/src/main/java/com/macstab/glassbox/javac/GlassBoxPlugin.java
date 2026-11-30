@@ -32,7 +32,9 @@ import com.sun.source.util.TaskListener;
  *       compilation ({@link OpenedElements}); every access to them is checked. Missing files are
  *       skipped,
  *   <li>{@code scope=main} or {@code scope=test} tells which code is compiled; main code must not
- *       use the test API (GB0212).
+ *       use the test API (GB0212),
+ *   <li>{@code allowMain=true} downgrades GB0212 to a warning for {@code scope=main}; the opt-out
+ *       applies to every use of the test API in main code, including {@code @GlassBoxFor}.
  * </ul>
  *
  * <p>Build plugins pass {@code file:} URIs so that paths with spaces survive javac's argument
@@ -65,7 +67,9 @@ public final class GlassBoxPlugin implements Plugin {
             : new AccessChecker(task, arguments.policy(), arguments.opened());
     TestCodeChecker testCode = new TestCodeChecker(task, arguments.policy(), arguments.opened());
     TestApiChecker testApi =
-        arguments.scope() == Scope.MAIN ? new TestApiChecker(task, arguments.policy()) : null;
+        arguments.scope() == Scope.MAIN
+            ? new TestApiChecker(task, arguments.policy(), arguments.allowMain())
+            : null;
     task.addTaskListener(
         new TaskListener() {
           @Override
@@ -99,12 +103,13 @@ public final class GlassBoxPlugin implements Plugin {
   }
 
   /** The parsed plugin arguments. */
-  record Arguments(Policy policy, OpenedElements opened, Scope scope) {
+  record Arguments(Policy policy, OpenedElements opened, Scope scope, boolean allowMain) {
 
     static Arguments parse(String... args) {
       Policy policy = Policy.defaults();
       List<OpenedElements> opened = new ArrayList<>();
       Scope scope = Scope.UNKNOWN;
+      boolean allowMain = false;
       for (String arg : args) {
         if (arg.startsWith("policy=")) {
           Path file = path(arg.substring("policy=".length()));
@@ -118,14 +123,17 @@ public final class GlassBoxPlugin implements Plugin {
         } else if (arg.startsWith("scope=")) {
           scope =
               Scope.valueOf(arg.substring("scope=".length()).toUpperCase(java.util.Locale.ROOT));
+        } else if (arg.startsWith("allowMain=")) {
+          allowMain = Boolean.parseBoolean(arg.substring("allowMain=".length()));
         } else if (!arg.isBlank()) {
           throw new IllegalArgumentException(
               "GlassBox: unknown plugin argument \""
                   + arg
-                  + "\"; supported: policy=<path>, access=<path>, scope=main|test");
+                  + "\"; supported: policy=<path>, access=<path>, scope=main|test,"
+                  + " allowMain=true|false");
         }
       }
-      return new Arguments(policy, OpenedElements.merge(opened), scope);
+      return new Arguments(policy, OpenedElements.merge(opened), scope, allowMain);
     }
 
     private static Path path(String value) {

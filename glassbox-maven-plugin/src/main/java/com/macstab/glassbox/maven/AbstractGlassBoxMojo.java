@@ -42,6 +42,14 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
   @Parameter(property = "glassbox.skip", defaultValue = "false")
   protected boolean skip;
 
+  /**
+   * Whether the build extension adds the GlassBox javac plugin to the compiler. Read by the build
+   * extension before any mojo runs, from {@code -Dglassbox.javacPlugin}, the project property or
+   * the plugin-level configuration; declared here so Maven knows the parameter.
+   */
+  @Parameter(property = "glassbox.javacPlugin", defaultValue = "true")
+  protected boolean javacPlugin;
+
   /** Types that must never be opened: regular expressions on source names, full match. */
   @Parameter protected List<String> denyTargets = List.of();
 

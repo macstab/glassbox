@@ -28,7 +28,7 @@ import com.sun.source.util.Trees;
 /**
  * GB0212: main code must not use the test API ({@code com.macstab.glassbox.api},
  * {@code @GlassBoxFor}). It is test-only: in main code it would ship with the product and open
- * nothing.
+ * nothing. {@code allowMain} downgrades the finding to a warning, for projects that opted out.
  */
 final class TestApiChecker {
 
@@ -37,12 +37,14 @@ final class TestApiChecker {
   private final Trees trees;
   private final Elements elements;
   private final Policy policy;
+  private final boolean allowMain;
   private final Set<Tree> checked = Collections.newSetFromMap(new IdentityHashMap<>());
 
-  TestApiChecker(JavacTask task, Policy policy) {
+  TestApiChecker(JavacTask task, Policy policy, boolean allowMain) {
     this.trees = Trees.instance(task);
     this.elements = task.getElements();
     this.policy = policy;
+    this.allowMain = allowMain;
   }
 
   void check(CompilationUnitTree unit, TypeElement type) {
@@ -86,7 +88,7 @@ final class TestApiChecker {
             "is GlassBox's test API; use it in test code only, main code ships with the product");
         for (Diagnostic diagnostic : diagnostics.all()) {
           trees.printMessage(
-              diagnostic.severity() == com.macstab.glassbox.rules.Severity.ERROR
+              diagnostic.severity() == com.macstab.glassbox.rules.Severity.ERROR && !allowMain
                   ? Kind.ERROR
                   : Kind.WARNING,
               diagnostic.format(),

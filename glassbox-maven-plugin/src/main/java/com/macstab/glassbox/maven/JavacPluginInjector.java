@@ -28,7 +28,7 @@ final class JavacPluginInjector {
 
   private JavacPluginInjector() {}
 
-  static void inject(MavenProject project, String version) {
+  static void inject(MavenProject project, String version, boolean allowMain) {
     Plugin compiler = project.getPlugin(COMPILER);
     if (compiler == null) {
       return;
@@ -41,7 +41,8 @@ final class JavacPluginInjector {
             + new File(work, "access/opened-main.json").toURI()
             + " access="
             + new File(work, "access/opened-test.json").toURI()
-            // The build extension switches it to scope=test for testCompile.
+            + (allowMain ? " allowMain=true" : "")
+            // The build extension switches it to scope=test for testCompile; it stays last.
             + " scope=main";
     // Maven has already merged the plugin-level configuration into every execution while building
     // the model, so the executions are changed; the plugin level only if there are none. Changing

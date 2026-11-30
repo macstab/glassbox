@@ -44,6 +44,32 @@ class TestApiCheckerTest {
             tuple(8L, "[GB0212] com.macstab.glassbox.api.Visibility: is G"));
   }
 
+  private static final Map<String, String> VALID_SOURCES =
+      Map.of(
+          "com/acme/Shop.java",
+          """
+          package com.acme;
+
+          import com.macstab.glassbox.api.Visibility;
+
+          class Shop {
+            Visibility level = Visibility.PUBLIC;
+          }
+          """);
+
+  @Test
+  void allowMainDowngradesTheFindingsToWarnings() {
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("allowed"), 17, VALID_SOURCES, true, "scope=main", "allowMain=true");
+
+    assertThat(result.success()).isTrue();
+    assertThat(result.glassBox())
+        .filteredOn(f -> f.message().startsWith("[GB0212]"))
+        .isNotEmpty()
+        .allMatch(f -> f.kind() == javax.tools.Diagnostic.Kind.WARNING);
+  }
+
   @Test
   void testCodeAndUnknownScopesMayUseIt() {
     assertThat(
