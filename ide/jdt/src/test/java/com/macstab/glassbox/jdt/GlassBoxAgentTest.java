@@ -144,6 +144,53 @@ class GlassBoxAgentTest {
     assertThat(with).containsExactlyInAnyOrder("ClientTest.java:10", "OtherTest.java:3");
   }
 
+  @Test
+  void testCodeExtendsSealedTypesOpenedWithUnsealAndMainCodeDoesNot() throws Exception {
+    write(
+        "src/main/java/com/acme/Shape.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        @GlassBox(unseal = true)
+        public abstract sealed class Shape permits Circle {}
+        """);
+    write(
+        "src/main/java/com/acme/Circle.java",
+        "package com.acme; public final class Circle extends Shape {}\n");
+    write(
+        "src/main/java/com/acme/Kept.java",
+        "package com.acme; public sealed interface Kept permits Only {}\n");
+    write(
+        "src/main/java/com/acme/Only.java",
+        "package com.acme; public final class Only implements Kept {}\n");
+    write(
+        "src/main/java/com/acme/Rogue.java",
+        "package com.acme; final class Rogue extends Shape {}\n");
+    // No anonymous subclass: ECJ 3.46 fails with an internal error on one, with or without
+    // GlassBox.
+    write(
+        "src/test/java/com/acme/t/ShapeTest.java",
+        """
+        package com.acme.t;
+        class ShapeTest {
+          static final class Square extends com.acme.Shape {}
+          static class Open extends com.acme.Shape {}
+          Object local() {
+            class Local extends com.acme.Shape {}
+            return new Local();
+          }
+          static final class Sneaky implements com.acme.Kept {}
+        }
+        """);
+
+    List<String> without = compile(false, List.of());
+    List<String> with = compile(true, List.of());
+
+    assertThat(without).contains("ShapeTest.java:3", "ShapeTest.java:4", "Rogue.java:1");
+    // Main code and types without unseal keep their errors.
+    assertThat(with).containsOnly("Rogue.java:1", "ShapeTest.java:9");
+  }
+
   private List<String> compile(boolean agent, List<Path> classpath) throws Exception {
     Path out = Files.createDirectories(dir.resolve(agent ? "with" : "without"));
     return compileSources(agent, List.of(dir.resolve("src")), out, classpath);

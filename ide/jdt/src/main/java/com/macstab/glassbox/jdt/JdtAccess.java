@@ -86,6 +86,20 @@ final class JdtAccess {
     return allowed;
   }
 
+  /**
+   * Tells whether a problem about extending a sealed type is dropped: in test code, for a type
+   * opened with {@code @GlassBox(unseal = true)}, which the build's test copy does not seal.
+   */
+  static boolean dropsSealedProblem(Object sealed, Object reporter) {
+    Object result = call(field(reporter, "referenceContext"), "compilationResult");
+    String file = string(call(result, "getFileName"));
+    if (file == null || !isTestCode(file)) {
+      return false;
+    }
+    Map<String, Object> values = values(annotation(call(sealed, "erasure"), GLASSBOX));
+    return values != null && Boolean.TRUE.equals(values.get("unseal"));
+  }
+
   static boolean isAllowedPair(Object accessing, Object declaring) {
     Set<Object> owners = ALLOWED_PAIRS.get(accessing);
     return owners != null && owners.contains(declaring);

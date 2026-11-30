@@ -22,7 +22,7 @@ public final class JdtHook {
   public static final String KEY = "com.macstab.glassbox.jdt.hooks";
 
   /** The hooks, in the order of their handles. */
-  static final List<String> HOOKS = List.of("field", "method", "type", "nestmate");
+  static final List<String> HOOKS = List.of("field", "method", "type", "nestmate", "sealed");
 
   private JdtHook() {}
 
@@ -89,6 +89,25 @@ public final class JdtHook {
    */
   public static boolean nestmate(boolean nestmates, Object self, Object other) {
     return nestmates || JdtAccess.isAllowedPair(self, other);
+  }
+
+  /**
+   * A problem about extending a sealed type.
+   *
+   * @param unused always {@code false}; keeps the signature of the other hooks
+   * @param sealed the {@code TypeBinding} of the sealed type
+   * @param reporter the {@code ProblemReporter}
+   * @return {@code true} to drop the problem
+   */
+  public static boolean sealed(boolean unused, Object sealed, Object reporter) {
+    try {
+      return JdtAccess.dropsSealedProblem(sealed, reporter);
+    } catch (RuntimeException | LinkageError e) {
+      if (DEBUG) {
+        e.printStackTrace();
+      }
+      return false;
+    }
   }
 
   /** {@code -Dglassbox.debug=true} prints every decision and failure to standard error. */

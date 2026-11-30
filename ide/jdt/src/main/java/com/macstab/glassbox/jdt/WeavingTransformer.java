@@ -20,7 +20,8 @@ public final class WeavingTransformer implements ClassFileTransformer {
       @Nullable ProtectionDomain protectionDomain,
       byte[] classfileBuffer) {
     try {
-      return VisibilityWeaver.weave(className, classfileBuffer);
+      byte[] woven = VisibilityWeaver.weave(className, classfileBuffer);
+      return woven != null ? woven : ProblemWeaver.weave(className, classfileBuffer);
     } catch (RuntimeException e) {
       // Never break the compiler: without the hook it reports the usual access errors.
       System.err.println("GlassBox: cannot instrument " + className + ": " + e);
