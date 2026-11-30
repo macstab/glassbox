@@ -42,6 +42,11 @@ From 0.1.0 on, semantic-release writes the entries from the commit messages ([RE
   server.
 - javac agent for NetBeans and other javac based editors, and a NetBeans plugin with hints, fixes, the reflection
   rewrite and the agent setup.
+- Native editor support in every IDE: completion offers opened members in test code, declaration checks with rule
+  ids while typing, opened members marked with their uses in tests (IntelliJ gutter icons, Eclipse info marks, VS
+  Code CodeLens, NetBeans hints), Find References reaches uses in tests, quick fixes for private interface methods.
+- VS Code asks before adding the agent, for all projects or one workspace; NetBeans computes fixes when they are
+  applied; Eclipse installs from an update site (p2 repository with the category GlassBox).
 - Interfaces, annotation types and private interface methods can be opened; the dispatch analysis covers
   implementing classes and conflicting default methods (`GB0301`).
 - `unseal = true` lets tests extend sealed classes and implement sealed interfaces; the published class stays
