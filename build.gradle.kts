@@ -132,3 +132,17 @@ tasks.register("checkAll") {
     dependsOn(subprojects.map { "${it.path}:check" })
     dependsOn("coverageCheck", intellijTest, vscodeTest)
 }
+
+// Stage 1: compile and every module's unit tests once, on the default JDK. Stage 2, the matrix,
+// starts only when stage 1 passed: the other JDKs, the Maven and Gradle variants and the IDE
+// integration tests, all in parallel.
+val matrixTasks = Regex("testJdk.*|mavenIt.*|mavenExamples|functionalTest|eclipseIntegrationTest|jdtlsIntegrationTest")
+gradle.projectsEvaluated {
+    val unitTests = allprojects.mapNotNull { it.tasks.findByName("test") }
+    allprojects {
+        tasks.matching { matrixTasks.matches(it.name) }.configureEach {
+            dependsOn(unitTests)
+        }
+    }
+    listOf(intellijTest, vscodeTest).forEach { it.configure { dependsOn(unitTests) } }
+}
