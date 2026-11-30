@@ -105,6 +105,56 @@ class GlassBoxCodeActions {
   }
 }
 
+/**
+ * GlassBox's declaration problems as diagnostics of the document, like the build reports them:
+ * computed by the language server (glassbox.declarations) when a Java document opens or changes.
+ */
+function watchDeclarations(context) {
+  const collection = vscode.languages.createDiagnosticCollection('glassbox');
+  const pending = new Map();
+  const refresh = async (document) => {
+    if (document.languageId !== 'java' || document.uri.scheme !== 'file') {
+      return;
+    }
+    if (!document.getText().includes('GlassBox')) {
+      collection.delete(document.uri);
+      return;
+    }
+    let problems;
+    try {
+      problems = await vscode.commands.executeCommand(
+        'java.execute.workspaceCommand', fixes.DECLARATIONS, document.uri.toString());
+    } catch (e) {
+      return; // the language server is not ready yet
+    }
+    collection.set(document.uri, (problems || []).map((problem) => {
+      const { start, end } = problem.range;
+      const diagnostic = new vscode.Diagnostic(
+        new vscode.Range(start.line, start.character, end.line, end.character),
+        problem.message,
+        problem.severity === 1
+          ? vscode.DiagnosticSeverity.Error
+          : problem.severity === 2
+            ? vscode.DiagnosticSeverity.Warning
+            : vscode.DiagnosticSeverity.Information);
+      diagnostic.source = 'GlassBox';
+      return diagnostic;
+    }));
+  };
+  // While typing: at most one request per document every half second.
+  const later = (document) => {
+    clearTimeout(pending.get(document.uri.toString()));
+    pending.set(document.uri.toString(), setTimeout(() => refresh(document), 500));
+  };
+  context.subscriptions.push(
+    collection,
+    vscode.workspace.onDidOpenTextDocument(refresh),
+    vscode.workspace.onDidSaveTextDocument(refresh),
+    vscode.workspace.onDidChangeTextDocument((event) => later(event.document)),
+    vscode.workspace.onDidCloseTextDocument((document) => collection.delete(document.uri)));
+  vscode.workspace.textDocuments.forEach(refresh);
+}
+
 function toAction(fix, kind, diagnostics) {
   const action = new vscode.CodeAction(
     fix.title,
@@ -135,6 +185,7 @@ async function activate(context) {
       { language: 'java', scheme: 'file' },
       new GlassBoxCodeActions(),
       { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorRewrite] }));
+  watchDeclarations(context);
   const decision = setup.plan(settings(), agent, context.globalState.get(DECLINED, false));
   if (decision.action === 'refresh') {
     await write(decision.scope, decision.vmargs);

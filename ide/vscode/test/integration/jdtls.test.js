@@ -112,6 +112,25 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       `completion offers the opened field: ${JSON.stringify(labels)}`);
     server.notify('textDocument/didClose', { textDocument: { uri: completionFile } });
 
+    // Declaration problems arrive as diagnostics while typing.
+    const badFile = uri('src/test/java/com/acme/BadTest.java');
+    const badText =
+      'package com.acme;\n\nimport com.acme.sdk.Client;\nimport com.macstab.glassbox.api.GlassBoxFor;\n\n'
+      + 'class BadTest {\n  @GlassBoxFor(methods = "missing") Client client;\n}\n';
+    fs.writeFileSync(new URL(badFile), badText);
+    server.notify('textDocument/didOpen', {
+      textDocument: { uri: badFile, languageId: 'java', version: 1, text: badText },
+    });
+    // What the extension asks when the document opens or changes (glassbox.declarations).
+    const declared = await server.request('workspace/executeCommand', {
+      command: fixes.DECLARATIONS,
+      arguments: [badFile],
+    });
+    assert.deepStrictEqual(
+      declared.map((d) => [d.severity, d.range.start.line, d.message.slice(0, 40)]),
+      [[1, 6, '[GB0203] methods pattern "missing" match']]);
+    server.notify('textDocument/didClose', { textDocument: { uri: badFile } });
+
     // With the agent the opened members compile. Closed, the files get the diagnostics of the build
     // (markers); open, those of the editor buffer, which the server does not revalidate after a
     // change on disk of another file.
@@ -127,6 +146,7 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
         `no errors in ${file}: ${JSON.stringify(errors(diagnostics, file))}`);
     }
   } catch (e) {
+    if (env.GLASSBOX_IT_LOG) fs.writeFileSync(env.GLASSBOX_IT_LOG, server.log.join(''));
     e.message += `\ndiagnostics: ${JSON.stringify([...diagnostics], null, 1).slice(0, 4000)}` +
       `\nserver: ${server.log.join('').slice(-6000)}`;
     throw e;

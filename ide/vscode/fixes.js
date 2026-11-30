@@ -16,6 +16,7 @@ const REFLECTION =
   /getDeclared(Field|Method|Constructor)|setAccessible|ReflectionTestUtils|Whitebox|FieldUtils|MethodUtils|getField\(|invokeMethod|setInternalState|getInternalState/;
 
 const COMMAND = 'glassbox.fixes';
+const DECLARATIONS = 'glassbox.declarations';
 
 /**
  * The requests for the code actions at a place.
@@ -93,4 +94,4 @@ function offsetAt(text, position) {
   return i + position.character;
 }
 
-module.exports = { NOT_VISIBLE, COMMAND, requests, commandArguments, apply, offsetAt };
+module.exports = { NOT_VISIBLE, COMMAND, DECLARATIONS, requests, commandArguments, apply, offsetAt };

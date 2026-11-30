@@ -18,7 +18,9 @@ import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.ls.core.internal.IDelegateCommandHandler;
 import org.jspecify.annotations.Nullable;
 
+import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.jdt.fixes.GlassBoxParticipant;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 
 /**
@@ -32,6 +34,7 @@ import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
 
   static final String FIXES = "glassbox.fixes";
+  static final String DECLARATIONS = "glassbox.declarations";
   static final String ACCESS = "access";
   static final String REFLECTION = "reflection";
 
@@ -41,6 +44,9 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
   @Override
   public Object executeCommand(String commandId, List<Object> arguments, IProgressMonitor monitor)
       throws Exception {
+    if (DECLARATIONS.equals(commandId) && !arguments.isEmpty()) {
+      return declarations(String.valueOf(arguments.get(0)));
+    }
     if (!FIXES.equals(commandId) || arguments.size() < 4) {
       return List.of();
     }
@@ -65,6 +71,44 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
       if (converted != null) {
         result.add(converted);
       }
+    }
+    return result;
+  }
+
+  /**
+   * The declaration problems of a document, as LSP diagnostics: {@code range}, {@code severity} (1
+   * error, 2 warning, 3 information) and {@code message}.
+   */
+  private static List<Object> declarations(String uri) throws Exception {
+    ICompilationUnit unit = unit(uri);
+    if (unit == null) {
+      return List.of();
+    }
+    String source = unit.getSource();
+    if (source == null || !source.contains("GlassBox")) {
+      return List.of();
+    }
+    List<Object> result = new ArrayList<>();
+    for (DeclarationChecks.Problem problem :
+        DeclarationChecks.check(
+            JavaModelProject.parse(unit),
+            JavaModelProject.isTest(unit),
+            new JavaModelProject(unit.getJavaProject()),
+            GlassBoxParticipant.policy(unit))) {
+      Map<String, Object> range = new LinkedHashMap<>();
+      range.put("start", LspEdits.position(source, problem.start()));
+      range.put("end", LspEdits.position(source, problem.start() + problem.length()));
+      Map<String, Object> diagnostic = new LinkedHashMap<>();
+      diagnostic.put("range", range);
+      diagnostic.put(
+          "severity",
+          switch (problem.severity()) {
+            case ERROR -> 1;
+            case WARN -> 2;
+            default -> 3;
+          });
+      diagnostic.put("message", problem.message());
+      result.add(diagnostic);
     }
     return result;
   }

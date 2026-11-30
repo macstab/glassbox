@@ -12,6 +12,11 @@ function fakeVscode({ answers, global, workspace, folders = true }) {
     CodeActionKind: { QuickFix: 'quickfix', RefactorRewrite: 'refactor.rewrite' },
     workspace: {
       workspaceFolders: folders ? [{}] : undefined,
+      textDocuments: [],
+      onDidOpenTextDocument: () => ({}),
+      onDidSaveTextDocument: () => ({}),
+      onDidChangeTextDocument: () => ({}),
+      onDidCloseTextDocument: () => ({}),
       getConfiguration: () => ({
         inspect: () => ({ globalValue: state.global, workspaceValue: state.workspace }),
         update: async (key, value, target) => {
@@ -32,7 +37,10 @@ function fakeVscode({ answers, global, workspace, folders = true }) {
         if (command === 'workbench.action.reloadWindow') state.reloads++;
       },
     },
-    languages: { registerCodeActionsProvider: () => ({}) },
+    languages: {
+      registerCodeActionsProvider: () => ({}),
+      createDiagnosticCollection: () => ({ set() {}, delete() {}, dispose() {} }),
+    },
   };
   return { api, state };
 }

@@ -20,4 +20,10 @@
    <extension point="org.eclipse.ui.startup">
       <startup class="com.macstab.glassbox.eclipse.AgentSetup"/>
    </extension>
+   <extension point="org.eclipse.jdt.core.compilationParticipant">
+      <compilationParticipant
+            id="com.macstab.glassbox.declarations"
+            class="com.macstab.glassbox.jdt.fixes.GlassBoxParticipant"
+            requiredSourceLevel="1.8"/>
+   </extension>
 </plugin>

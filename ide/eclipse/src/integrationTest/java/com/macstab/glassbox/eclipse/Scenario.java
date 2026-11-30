@@ -274,7 +274,67 @@ public final class Scenario implements IApplication {
             """);
     List<String> mainProposals = complete(mainCompletion, "calc.sta");
     check(!mainProposals.contains("state"), "main code is not offered it: " + mainProposals);
+
+    // Declaration problems appear while typing, as the compiler's own problems do.
+    IFile badDeclaration =
+        write(
+            project,
+            "src/test/java/com/acme/BadTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class BadTest {
+              @GlassBoxFor(methods = "missing") Client client;
+            }
+            """);
+    List<String> reconciled = reconcile(badDeclaration);
+    check(
+        reconciled.stream().anyMatch(m -> m.startsWith("[GB0203] methods pattern \"missing\"")),
+        "the declaration problem is reported while typing: " + reconciled);
     workspace.save(true, MONITOR);
+  }
+
+  /** The problems a reconcile reports, as the editor gets them. */
+  private static List<String> reconcile(IFile file) throws Exception {
+    List<String> messages = new ArrayList<>();
+    org.eclipse.jdt.core.IProblemRequestor requestor =
+        new org.eclipse.jdt.core.IProblemRequestor() {
+          @Override
+          public void acceptProblem(org.eclipse.jdt.core.compiler.IProblem problem) {
+            messages.add(problem.getMessage());
+          }
+
+          @Override
+          public void beginReporting() {}
+
+          @Override
+          public void endReporting() {}
+
+          @Override
+          public boolean isActive() {
+            return true;
+          }
+        };
+    ICompilationUnit copy =
+        JavaCore.createCompilationUnitFrom(file)
+            .getWorkingCopy(
+                new org.eclipse.jdt.core.WorkingCopyOwner() {
+                  @Override
+                  public org.eclipse.jdt.core.IProblemRequestor getProblemRequestor(
+                      ICompilationUnit unit) {
+                    return requestor;
+                  }
+                },
+                MONITOR);
+    try {
+      copy.reconcile(org.eclipse.jdt.core.dom.AST.getJLSLatest(), true, null, MONITOR);
+    } finally {
+      copy.discardWorkingCopy();
+    }
+    return messages;
   }
 
   /** The completions at the end of the marker text. */

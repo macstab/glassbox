@@ -37,7 +37,17 @@ final class Workspace implements GlassBoxFixes.Project {
   static final String ANNOTATIONS =
       """
       package com.macstab.glassbox;
-      public @interface GlassBox { String value() default ""; }
+      public @interface GlassBox {
+        String PACKAGE = "package";
+        String value() default "";
+        String visibility() default "public";
+        boolean all() default false;
+        boolean fields() default false;
+        boolean methods() default false;
+        boolean constructors() default false;
+        boolean types() default false;
+        boolean unseal() default false;
+      }
       """;
 
   static final String API =
@@ -50,6 +60,7 @@ final class Workspace implements GlassBoxFixes.Project {
         String[] fields() default {};
         String[] constructors() default {};
         String[] types() default {};
+        boolean inherited() default false;
         String reason() default "";
       }
       """;

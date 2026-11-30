@@ -16,7 +16,7 @@ build allows the access, offers fixes that open a member, and rewrites reflectio
 | Reflection → plain Java, targets opened | ✓ intention + inspection | ✓ quick assist (Ctrl+1) | ✓ *Refactor…* | ✓ hint |
 | Completion of opened members | ✓ | ✓ (agent) | ✓ (agent) | ✓ (agent) |
 | Gutter icons on opened members | ✓ | – | – | – |
-| Declaration checks (`@GlassBoxFor` patterns, misplaced test API) | ✓ inspections | build | build | build |
+| Declaration checks with rule ids while typing (`@GlassBox`, `@GlassBoxFor` patterns, misplaced test API) | ✓ inspections | ✓ problems | ✓ diagnostics | build |
 
 All of them recognize the same reflective shapes: Spring `ReflectionTestUtils` (`setField`, `getField`,
 `invokeMethod`), commons-lang3 `FieldUtils`, `MethodUtils`, `ConstructorUtils`, Mockito's and PowerMock's

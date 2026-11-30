@@ -122,6 +122,7 @@ val jdtlsIntegrationTest = tasks.register<Exec>("jdtlsIntegrationTest") {
     workingDir = rootProject.file("ide/vscode")
     // The language server $jdtlsVersion runs on Java 25 and newer.
     val java = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    val logFile = layout.buildDirectory.file("jdtls/server.log")
     // -Pglassbox.node=/path/to/node where node is not on the PATH of the Gradle daemon.
     val node = providers.gradleProperty("glassbox.node").orElse("node")
     commandLine("node", "--test", "test/integration/jdtls.test.js")
@@ -132,5 +133,7 @@ val jdtlsIntegrationTest = tasks.register<Exec>("jdtlsIntegrationTest") {
         environment("GLASSBOX_AGENT", agent.singleFile.absolutePath)
         environment("GLASSBOX_LIBRARIES", libraries.files.joinToString(File.pathSeparator) { it.absolutePath })
         environment("JAVA_HOME", java.get().metadata.installationPath.asFile.absolutePath)
+        // On a failure the whole LSP conversation lands here.
+        environment("GLASSBOX_IT_LOG", logFile.get().asFile.absolutePath)
     }
 }
