@@ -2,17 +2,11 @@
 package com.macstab.glassbox.jdt.fixes;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
 import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.ASTVisitor;
-import org.eclipse.jdt.core.dom.ArrayCreation;
-import org.eclipse.jdt.core.dom.Block;
-import org.eclipse.jdt.core.dom.CastExpression;
-import org.eclipse.jdt.core.dom.CatchClause;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.ExpressionStatement;
@@ -20,29 +14,24 @@ import org.eclipse.jdt.core.dom.IBinding;
 import org.eclipse.jdt.core.dom.IMethodBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jdt.core.dom.IVariableBinding;
-import org.eclipse.jdt.core.dom.ImportDeclaration;
 import org.eclipse.jdt.core.dom.MethodInvocation;
-import org.eclipse.jdt.core.dom.Modifier;
 import org.eclipse.jdt.core.dom.ParenthesizedExpression;
 import org.eclipse.jdt.core.dom.SimpleName;
 import org.eclipse.jdt.core.dom.Statement;
 import org.eclipse.jdt.core.dom.StringLiteral;
-import org.eclipse.jdt.core.dom.TryStatement;
-import org.eclipse.jdt.core.dom.Type;
 import org.eclipse.jdt.core.dom.TypeLiteral;
-import org.eclipse.jdt.core.dom.UnionType;
 import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
 import org.eclipse.jdt.core.dom.VariableDeclarationStatement;
-import org.eclipse.jdt.core.dom.rewrite.ListRewrite;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Turns reflective access to private members into plain Java on the Eclipse DOM, the same shapes as
- * the IntelliJ plugin: Spring's {@code ReflectionTestUtils}, the {@code FieldUtils}, {@code
+ * Recognizes reflective access to private members on the Eclipse DOM, the same shapes as the
+ * IntelliJ plugin: Spring's {@code ReflectionTestUtils}, the {@code FieldUtils}, {@code
  * MethodUtils} and {@code ConstructorUtils} of commons-lang3, the {@code Whitebox} of Mockito and
  * PowerMock, and the JDK pattern ({@code getDeclaredField}, {@code getDeclaredMethod}, {@code
  * getDeclaredConstructor}, {@code Class.forName} with {@code setAccessible(true)}) for fields,
- * methods, constructors, private nested classes and enums.
+ * methods, constructors, private nested classes and enums. Turning a recognized use into the {@link
+ * Rewrite} that replaces it is {@link ReflectionEdits}.
  */
 public final class ReflectionRewriter {
 
@@ -70,14 +59,13 @@ public final class ReflectionRewriter {
   public record Rewrite(
       List<IBinding> targets, ASTNode anchor, @Nullable Expression receiver, Runnable apply) {}
 
-  private static final String SPRING = "org.springframework.test.util.ReflectionTestUtils";
-  private static final String FIELD_UTILS = "org.apache.commons.lang3.reflect.FieldUtils";
-  private static final String METHOD_UTILS = "org.apache.commons.lang3.reflect.MethodUtils";
-  private static final String CONSTRUCTOR_UTILS =
-      "org.apache.commons.lang3.reflect.ConstructorUtils";
-  private static final Set<String> WHITEBOX =
+  static final String SPRING = "org.springframework.test.util.ReflectionTestUtils";
+  static final String FIELD_UTILS = "org.apache.commons.lang3.reflect.FieldUtils";
+  static final String METHOD_UTILS = "org.apache.commons.lang3.reflect.MethodUtils";
+  static final String CONSTRUCTOR_UTILS = "org.apache.commons.lang3.reflect.ConstructorUtils";
+  static final Set<String> WHITEBOX =
       Set.of("org.mockito.internal.util.reflection.Whitebox", "org.powermock.reflect.Whitebox");
-  private static final Set<String> HANDLES =
+  static final Set<String> HANDLES =
       Set.of(
           "java.lang.reflect.Field",
           "java.lang.reflect.Method",
@@ -85,18 +73,10 @@ public final class ReflectionRewriter {
           "java.lang.reflect.AccessibleObject",
           "java.lang.reflect.Executable",
           "java.lang.Class");
-  private static final Set<String> REFLECTIVE_EXCEPTIONS =
-      Set.of(
-          "java.lang.ReflectiveOperationException",
-          "java.lang.NoSuchFieldException",
-          "java.lang.NoSuchMethodException",
-          "java.lang.IllegalAccessException",
-          "java.lang.InstantiationException",
-          "java.lang.ClassNotFoundException",
-          "java.lang.reflect.InvocationTargetException");
 
   private final Session session;
   private final Types types;
+  private final ReflectionEdits edits;
 
   /**
    * Creates a rewriter for one unit.
@@ -107,6 +87,7 @@ public final class ReflectionRewriter {
   public ReflectionRewriter(Session session, Types types) {
     this.session = session;
     this.types = types;
+    this.edits = new ReflectionEdits(session, types);
   }
 
   /**
@@ -126,11 +107,14 @@ public final class ReflectionRewriter {
     if (owner.equals(SPRING)) {
       return switch (name) {
         case "setField" ->
-            args.size() >= 3 ? write(call, args.get(0), string(args.get(1)), args.get(2)) : null;
-        case "getField" -> args.size() == 2 ? read(call, args.get(0), string(args.get(1))) : null;
+            args.size() >= 3
+                ? edits.write(call, args.get(0), string(args.get(1)), args.get(2))
+                : null;
+        case "getField" ->
+            args.size() == 2 ? edits.read(call, args.get(0), string(args.get(1))) : null;
         case "invokeMethod" ->
             args.size() >= 2
-                ? invoke(call, args.get(0), string(args.get(1)), args.subList(2, args.size()))
+                ? edits.invoke(call, args.get(0), string(args.get(1)), args.subList(2, args.size()))
                 : null;
         default -> null;
       };
@@ -138,16 +122,18 @@ public final class ReflectionRewriter {
     if (owner.equals(FIELD_UTILS)) {
       return switch (name) {
         case "readField", "readDeclaredField", "readStaticField", "readDeclaredStaticField" ->
-            args.size() >= 2 ? read(call, args.get(0), string(args.get(1))) : null;
+            args.size() >= 2 ? edits.read(call, args.get(0), string(args.get(1))) : null;
         case "writeField", "writeDeclaredField", "writeStaticField", "writeDeclaredStaticField" ->
-            args.size() >= 3 ? write(call, args.get(0), string(args.get(1)), args.get(2)) : null;
+            args.size() >= 3
+                ? edits.write(call, args.get(0), string(args.get(1)), args.get(2))
+                : null;
         default -> null;
       };
     }
     if (owner.equals(METHOD_UTILS) && name.startsWith("invoke")) {
       int nameIndex = args.size() > 2 && isBoolean(args.get(1)) ? 2 : 1;
       return args.size() > nameIndex
-          ? invoke(
+          ? edits.invoke(
               call,
               args.get(0),
               string(args.get(nameIndex)),
@@ -155,20 +141,24 @@ public final class ReflectionRewriter {
           : null;
     }
     if (owner.equals(CONSTRUCTOR_UTILS) && name.equals("invokeConstructor") && !args.isEmpty()) {
-      return construct(call, args.get(0), args.subList(1, args.size()));
+      return edits.construct(call, args.get(0), args.subList(1, args.size()));
     }
     if (WHITEBOX.contains(owner)) {
       return switch (name) {
         case "setInternalState" ->
-            args.size() == 3 ? write(call, args.get(0), string(args.get(1)), args.get(2)) : null;
+            args.size() == 3
+                ? edits.write(call, args.get(0), string(args.get(1)), args.get(2))
+                : null;
         case "getInternalState" ->
-            args.size() == 2 ? read(call, args.get(0), string(args.get(1))) : null;
+            args.size() == 2 ? edits.read(call, args.get(0), string(args.get(1))) : null;
         case "invokeMethod" ->
             args.size() >= 2 && string(args.get(1)) != null
-                ? invoke(call, args.get(0), string(args.get(1)), args.subList(2, args.size()))
+                ? edits.invoke(call, args.get(0), string(args.get(1)), args.subList(2, args.size()))
                 : null;
         case "invokeConstructor" ->
-            !args.isEmpty() ? construct(call, args.get(0), args.subList(1, args.size())) : null;
+            !args.isEmpty()
+                ? edits.construct(call, args.get(0), args.subList(1, args.size()))
+                : null;
         default -> null;
       };
     }
@@ -178,10 +168,10 @@ public final class ReflectionRewriter {
   // ------------------------------------------------------------------ JDK
 
   /** A member found by name through the JDK reflection API. */
-  private record Found(IBinding member, ITypeBinding owner) {}
+  record Found(IBinding member, ITypeBinding owner) {}
 
   /** One use of a reflective handle and the plain Java that replaces it. */
-  private record Use(Expression node, String text, IBinding target) {}
+  record Use(Expression node, String text, IBinding target) {}
 
   private @Nullable Rewrite jdk(MethodInvocation call) {
     VariableDeclarationFragment variable = null;
@@ -209,7 +199,7 @@ public final class ReflectionRewriter {
       return replaceAllUses(variable, found);
     }
     Use use = useOf(call, found);
-    return use == null ? null : rewrite(List.of(use), List.of(), call);
+    return use == null ? null : edits.rewrite(List.of(use), List.of(), call);
   }
 
   private @Nullable Found lookup(MethodInvocation lookup) {
@@ -220,7 +210,7 @@ public final class ReflectionRewriter {
       ITypeBinding type = binary == null ? null : types.find(binary);
       return type == null ? null : new Found(type, type);
     }
-    ITypeBinding owner = classOf(lookup.getExpression());
+    ITypeBinding owner = classOf(lookup.getExpression(), types);
     if (owner == null) {
       return null;
     }
@@ -291,7 +281,7 @@ public final class ReflectionRewriter {
     if (declaration.fragments().size() == 1) {
       all.add(declaration);
     }
-    return rewrite(uses, all, variable);
+    return edits.rewrite(uses, all, variable);
   }
 
   private @Nullable Use useOf(MethodInvocation use, Found found) {
@@ -300,14 +290,18 @@ public final class ReflectionRewriter {
     IBinding member = found.member();
     if (member instanceof IVariableBinding field) {
       if (name.startsWith("get") && args.size() == 1) {
-        return new Use(use, target(field, args.get(0)) + "." + field.getName(), field);
+        return new Use(use, edits.target(field, args.get(0)) + "." + field.getName(), field);
       }
       if (name.startsWith("set")
           && args.size() == 2
           && use.getParent() instanceof ExpressionStatement) {
         return new Use(
             use,
-            target(field, args.get(0)) + "." + field.getName() + " = " + session.text(args.get(1)),
+            edits.target(field, args.get(0))
+                + "."
+                + field.getName()
+                + " = "
+                + session.text(args.get(1)),
             field);
       }
       return null;
@@ -316,7 +310,7 @@ public final class ReflectionRewriter {
       return name.equals("newInstance")
           ? new Use(
               use,
-              "new " + session.typeName(found.owner()) + "(" + spread(method, args, 0) + ")",
+              "new " + session.typeName(found.owner()) + "(" + edits.spread(method, args, 0) + ")",
               method)
           : null;
     }
@@ -324,11 +318,11 @@ public final class ReflectionRewriter {
       return name.equals("invoke") && !args.isEmpty()
           ? new Use(
               use,
-              target(method, args.get(0))
+              edits.target(method, args.get(0))
                   + "."
                   + method.getName()
                   + "("
-                  + spread(method, args, 1)
+                  + edits.spread(method, args, 1)
                   + ")",
               method)
           : null;
@@ -345,7 +339,7 @@ public final class ReflectionRewriter {
         if (constructor != null) {
           return new Use(
               creation,
-              "new " + session.typeName(type) + "(" + texts(arguments(creation)) + ")",
+              "new " + session.typeName(type) + "(" + edits.texts(arguments(creation)) + ")",
               constructor);
         }
       }
@@ -353,268 +347,9 @@ public final class ReflectionRewriter {
     return null;
   }
 
-  // ---------------------------------------------------------- one call
-
-  private @Nullable Rewrite read(MethodInvocation call, Expression target, @Nullable String name) {
-    ITypeBinding owner = classOf(target);
-    IVariableBinding field = owner == null || name == null ? null : field(owner, name, true);
-    return field == null
-        ? null
-        : rewrite(
-            List.of(new Use(call, target(field, target) + "." + name, field)), List.of(), call);
-  }
-
-  private @Nullable Rewrite write(
-      MethodInvocation call, Expression target, @Nullable String name, Expression value) {
-    ITypeBinding owner = classOf(target);
-    IVariableBinding field = owner == null || name == null ? null : field(owner, name, true);
-    if (field == null
-        || Modifier.isFinal(field.getModifiers())
-        || !(call.getParent() instanceof ExpressionStatement)) {
-      return null;
-    }
-    String text = target(field, target) + "." + name + " = " + session.text(value);
-    return rewrite(List.of(new Use(call, text, field)), List.of(), call);
-  }
-
-  private @Nullable Rewrite invoke(
-      MethodInvocation call, Expression target, @Nullable String name, List<Expression> args) {
-    ITypeBinding owner = classOf(target);
-    IMethodBinding method =
-        owner == null || name == null ? null : methodByCount(owner, name, args.size());
-    if (method == null) {
-      return null;
-    }
-    String text = target(method, target) + "." + name + "(" + texts(args) + ")";
-    return rewrite(List.of(new Use(call, text, method)), List.of(), call);
-  }
-
-  private @Nullable Rewrite construct(
-      MethodInvocation call, Expression type, List<Expression> args) {
-    ITypeBinding owner = classOf(type);
-    IMethodBinding constructor = null;
-    if (owner != null) {
-      for (IMethodBinding candidate : owner.getDeclaredMethods()) {
-        if (candidate.isConstructor() && candidate.getParameterTypes().length == args.size()) {
-          if (constructor != null) {
-            return null;
-          }
-          constructor = candidate;
-        }
-      }
-    }
-    if (constructor == null) {
-      return null;
-    }
-    String text = "new " + session.typeName(owner) + "(" + texts(args) + ")";
-    return rewrite(List.of(new Use(call, text, constructor)), List.of(), call);
-  }
-
-  // ------------------------------------------------------------- the edit
-
-  private Rewrite rewrite(List<Use> uses, List<Statement> removals, ASTNode anchor) {
-    Expression receiver = null;
-    if (anchor instanceof MethodInvocation call && !call.arguments().isEmpty()) {
-      receiver = (Expression) call.arguments().get(0);
-    }
-    List<IBinding> targets = new ArrayList<>();
-    for (Use use : uses) {
-      for (IBinding target : withClasses(use.target())) {
-        if (targets.stream().noneMatch(t -> t.isEqualTo(target))) {
-          targets.add(target);
-        }
-      }
-    }
-    return new Rewrite(
-        targets,
-        anchor,
-        receiver,
-        () -> {
-          Set<ASTNode> replaced = Collections.newSetFromMap(new IdentityHashMap<>());
-          for (Use use : uses) {
-            ASTNode node = outer(use.node(), use.target());
-            replaced.add(use.node());
-            Expression created =
-                (Expression)
-                    session
-                        .rewrite()
-                        .createStringPlaceholder(use.text(), ASTNode.METHOD_INVOCATION);
-            session.rewrite().replace(node, created, null);
-          }
-          for (Statement statement : removals) {
-            replaced.add(statement);
-            session.rewrite().remove(statement, null);
-          }
-          unwrapTry(anchor, replaced);
-          dropImports(replaced);
-        });
-  }
-
-  /** The node to replace: the call, or a cast around it that the direct access makes redundant. */
-  private static ASTNode outer(Expression node, IBinding target) {
-    ASTNode current = node;
-    while (current.getParent() instanceof ParenthesizedExpression parenthesized) {
-      current = parenthesized;
-    }
-    if (current.getParent() instanceof CastExpression cast) {
-      ITypeBinding castType = cast.getType().resolveBinding();
-      ITypeBinding valueType =
-          target instanceof IVariableBinding field
-              ? field.getType()
-              : target instanceof IMethodBinding method && !method.isConstructor()
-                  ? method.getReturnType()
-                  : null;
-      if (castType != null
-          && valueType != null
-          && (castType.getErasure().isEqualTo(valueType.getErasure())
-              || (valueType.isPrimitive()
-                  && castType.getQualifiedName().equals(boxed(valueType.getName()))))) {
-        return cast;
-      }
-    }
-    return node;
-  }
-
-  /** A {@code try} that only caught reflection exceptions and no longer can is unwrapped. */
-  private void unwrapTry(ASTNode anchor, Set<ASTNode> replaced) {
-    TryStatement tryStatement = null;
-    for (ASTNode current = anchor; current != null; current = current.getParent()) {
-      if (current instanceof TryStatement found) {
-        tryStatement = found;
-        break;
-      }
-    }
-    if (tryStatement == null
-        || tryStatement.getFinally() != null
-        || !tryStatement.resources().isEmpty()
-        || !(tryStatement.getParent() instanceof Block parent)) {
-      return;
-    }
-    for (Object item : tryStatement.catchClauses()) {
-      Type type = ((CatchClause) item).getException().getType();
-      List<Type> caught = new ArrayList<>();
-      if (type instanceof UnionType union) {
-        for (Object alternative : union.types()) {
-          caught.add((Type) alternative);
-        }
-      } else {
-        caught.add(type);
-      }
-      for (Type alternative : caught) {
-        ITypeBinding binding = alternative.resolveBinding();
-        if (binding == null || !REFLECTIVE_EXCEPTIONS.contains(binding.getQualifiedName())) {
-          return;
-        }
-      }
-    }
-    if (containsOtherReflection(tryStatement.getBody(), replaced)) {
-      return;
-    }
-    ListRewrite statements = session.rewrite().getListRewrite(parent, Block.STATEMENTS_PROPERTY);
-    for (Object item : tryStatement.getBody().statements()) {
-      Statement statement = (Statement) item;
-      if (!replaced.contains(statement)) {
-        statements.insertBefore(session.rewrite().createMoveTarget(statement), tryStatement, null);
-      }
-    }
-    statements.remove(tryStatement, null);
-  }
-
-  private static boolean containsOtherReflection(Block body, Set<ASTNode> replaced) {
-    boolean[] found = {false};
-    body.accept(
-        new ASTVisitor() {
-          @Override
-          public boolean preVisit2(ASTNode node) {
-            return !replaced.contains(node);
-          }
-
-          @Override
-          public boolean visit(MethodInvocation call) {
-            IMethodBinding method = call.resolveMethodBinding();
-            String owner =
-                method == null ? "" : method.getDeclaringClass().getErasure().getQualifiedName();
-            if (owner.startsWith("java.lang.reflect.") || owner.equals("java.lang.Class")) {
-              found[0] = true;
-            }
-            return true;
-          }
-        });
-    return found[0];
-  }
-
-  /** Imports of the reflection utilities that no remaining code uses are dropped. */
-  private void dropImports(Set<ASTNode> replaced) {
-    CompilationUnit unit = session.unit();
-    for (Object item : unit.imports()) {
-      ImportDeclaration declaration = (ImportDeclaration) item;
-      if (declaration.isStatic() || declaration.isOnDemand()) {
-        continue;
-      }
-      String name = declaration.getName().getFullyQualifiedName();
-      if (!name.equals(SPRING)
-          && !name.equals(FIELD_UTILS)
-          && !name.equals(METHOD_UTILS)
-          && !name.equals(CONSTRUCTOR_UTILS)
-          && !WHITEBOX.contains(name)
-          && !HANDLES.contains(name)) {
-        continue;
-      }
-      String simple = name.substring(name.lastIndexOf('.') + 1);
-      boolean[] used = {false};
-      unit.accept(
-          new ASTVisitor() {
-            @Override
-            public boolean preVisit2(ASTNode node) {
-              return !replaced.contains(node) && !(node instanceof ImportDeclaration);
-            }
-
-            @Override
-            public boolean visit(SimpleName simpleName) {
-              if (simpleName.getIdentifier().equals(simple)) {
-                used[0] = true;
-              }
-              return true;
-            }
-          });
-      if (!used[0]) {
-        session.removeImport(name);
-      }
-    }
-  }
-
   // ------------------------------------------------------------- helpers
 
-  /** The member and the non-public classes around it, which a test must be able to name. */
-  private static List<IBinding> withClasses(IBinding target) {
-    List<IBinding> result = new ArrayList<>();
-    result.add(target);
-    ITypeBinding owner = target instanceof ITypeBinding type ? type : Openers.owner(target);
-    for (ITypeBinding current = owner; current != null; current = current.getDeclaringClass()) {
-      if (current != target && !Modifier.isPublic(current.getModifiers())) {
-        result.add(current.getErasure());
-      }
-    }
-    return result;
-  }
-
-  private String target(IBinding member, Expression target) {
-    ITypeBinding owner = Openers.owner(member);
-    if (Modifier.isStatic(member.getModifiers()) || isClassValue(target)) {
-      return owner == null ? session.text(target) : session.typeName(owner);
-    }
-    return target instanceof SimpleName || target instanceof MethodInvocation
-        ? session.text(target)
-        : "(" + session.text(target) + ")";
-  }
-
-  private static boolean isClassValue(Expression expression) {
-    ITypeBinding type = expression.resolveTypeBinding();
-    return expression instanceof TypeLiteral
-        || (type != null && type.getErasure().getQualifiedName().equals("java.lang.Class"));
-  }
-
-  private @Nullable ITypeBinding classOf(@Nullable Expression expression) {
+  static @Nullable ITypeBinding classOf(@Nullable Expression expression, Types types) {
     Expression stripped = expression;
     while (stripped instanceof ParenthesizedExpression parenthesized) {
       stripped = parenthesized.getExpression();
@@ -646,8 +381,7 @@ public final class ReflectionRewriter {
     return type;
   }
 
-  private static @Nullable IVariableBinding field(
-      ITypeBinding owner, String name, boolean inherited) {
+  static @Nullable IVariableBinding field(ITypeBinding owner, String name, boolean inherited) {
     for (ITypeBinding current = owner;
         current != null;
         current = inherited ? current.getSuperclass() : null) {
@@ -699,8 +433,7 @@ public final class ReflectionRewriter {
     return true;
   }
 
-  private static @Nullable IMethodBinding methodByCount(
-      ITypeBinding owner, String name, int count) {
+  static @Nullable IMethodBinding methodByCount(ITypeBinding owner, String name, int count) {
     IMethodBinding single = null;
     for (ITypeBinding current = owner; current != null; current = current.getSuperclass()) {
       for (IMethodBinding method : current.getDeclaredMethods()) {
@@ -727,28 +460,6 @@ public final class ReflectionRewriter {
     return result;
   }
 
-  private String spread(IMethodBinding method, List<Expression> args, int from) {
-    if (args.size() == from + 1
-        && args.get(from) instanceof ArrayCreation creation
-        && creation.getInitializer() != null
-        && method.getParameterTypes().length != 1) {
-      List<Expression> items = new ArrayList<>();
-      for (Object item : creation.getInitializer().expressions()) {
-        items.add((Expression) item);
-      }
-      return texts(items);
-    }
-    return texts(args.subList(Math.min(from, args.size()), args.size()));
-  }
-
-  private String texts(List<Expression> args) {
-    List<String> texts = new ArrayList<>();
-    for (Expression arg : args) {
-      texts.add(session.text(arg));
-    }
-    return String.join(", ", texts);
-  }
-
   private static List<Expression> arguments(MethodInvocation call) {
     List<Expression> result = new ArrayList<>();
     for (Object arg : call.arguments()) {
@@ -770,13 +481,5 @@ public final class ReflectionRewriter {
 
   private static @Nullable ASTNode declarationOf(ASTNode node, IVariableBinding binding) {
     return node.getRoot() instanceof CompilationUnit unit ? unit.findDeclaringNode(binding) : null;
-  }
-
-  private static String boxed(String primitive) {
-    return switch (primitive) {
-      case "int" -> "java.lang.Integer";
-      case "char" -> "java.lang.Character";
-      default -> "java.lang." + Character.toUpperCase(primitive.charAt(0)) + primitive.substring(1);
-    };
   }
 }
