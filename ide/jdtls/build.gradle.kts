@@ -106,6 +106,7 @@ val extractJdtls = tasks.register<Sync>("extractJdtls") {
 }
 
 val jdtlsIntegrationTest = tasks.register<Exec>("jdtlsIntegrationTest") {
+    dependsOn(":unitTests")
     group = "verification"
     description = "Runs the VS Code code actions against the real Java language server with the agent."
     val server = layout.buildDirectory.dir("jdtls/server")

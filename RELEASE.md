@@ -108,10 +108,13 @@ publish then waits for an approval, and the signing secrets are readable only th
 
 ## Workflows
 
-- `build.yml` (*Build & Test*) - pushes to `main`, `develop`, `feat/**`, `fix/**` and pull requests:
-  `./gradlew check` on Ubuntu and Windows (JDK 17, 21, 25, 27 and early access, Gradle matrix,
-  Maven 3 and 4, golden release tests), the performance benchmark, the IntelliJ plugin against
-  IntelliJ IDEA 2026.2 and the VS Code extension. Nightly, to catch new early-access JDKs.
+- `build.yml` (*Build & Test*) - pushes to `main`, `develop`, `feat/**`, `fix/**` and pull requests,
+  in two stages on Ubuntu and Windows. Stage 1: formatting, compilation, every module's unit tests on the
+  default JDK and the static checks. Stage 2 starts only when stage 1 passed, one job per part, all in
+  parallel: the other JDKs (17, 21, 27, early access), the Maven 3 and Maven 4 integration tests, the
+  Gradle TestKit matrix, the Eclipse integration test, the performance benchmark, the coverage
+  thresholds, the IntelliJ plugin against IntelliJ IDEA 2026.2 and the VS Code extension. Nightly, to
+  catch new early-access JDKs.
 - `publish-release.yml` - on a release tag; see *Publishing*. A wrong `SIGNING_KEY` or
   `SIGNING_PASSWORD` fails the run before anything is uploaded.
 - `semantic-release.yml` - after a successful *Build & Test* of a push to `main`; the release image

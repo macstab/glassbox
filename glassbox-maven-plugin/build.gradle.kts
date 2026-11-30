@@ -75,7 +75,7 @@ val integrationTests = buildList {
             add(tasks.register<Exec>(name) {
                 group = LifecycleBasePlugin.VERIFICATION_GROUP
                 description = "Builds the Maven plugin and runs its integration tests on Maven $maven and JDK $jdk."
-                dependsOn(publishLibraries, cleanMavenRepository)
+                dependsOn(publishLibraries, cleanMavenRepository, ":unitTests")
                 if (maven == "4") {
                     dependsOn(maven4Home)
                 }
@@ -128,7 +128,7 @@ tasks.named("check") {
 val mavenExamples = tasks.register<MavenGoldenTest>("mavenExamples") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     description = "Builds the Maven examples with and without GlassBox and requires identical jars."
-    dependsOn(publishLibraries, cleanMavenRepository)
+    dependsOn(publishLibraries, cleanMavenRepository, ":unitTests")
     examples = rootProject.layout.projectDirectory.dir("examples")
     exampleNames = listOf("maven-basic", "maven-jpms")
     glassboxVersion = project.version.toString()

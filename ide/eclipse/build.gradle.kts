@@ -179,6 +179,7 @@ val itSvgStub = tasks.register<Jar>("itSvgStub") {
 }
 
 val eclipseIntegrationTest = tasks.register<JavaExec>("eclipseIntegrationTest") {
+    dependsOn(":unitTests")
     group = "verification"
     description = "Runs the plugin in a headless Eclipse with the agent on a real workspace."
     val runtime = files(eclipseRuntime, eclipseRuntimeExtra)

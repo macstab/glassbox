@@ -81,7 +81,7 @@ testing {
             }
             targets.all {
                 testTask.configure {
-                    shouldRunAfter(tasks.test)
+                    dependsOn(":unitTests")
                     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
                     // Test classes marked @Execution(CONCURRENT) (the Gradle/JDK matrix, the golden
                     // examples) run their builds in parallel; each build is a TestKit daemon, so half the

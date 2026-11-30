@@ -133,16 +133,13 @@ tasks.register("checkAll") {
     dependsOn("coverageCheck", intellijTest, vscodeTest)
 }
 
-// Stage 1: compile and every module's unit tests once, on the default JDK. Stage 2, the matrix,
-// starts only when stage 1 passed: the other JDKs, the Maven and Gradle variants and the IDE
-// integration tests, all in parallel.
-val matrixTasks = Regex("testJdk.*|mavenIt.*|mavenExamples|functionalTest|eclipseIntegrationTest|jdtlsIntegrationTest")
-gradle.projectsEvaluated {
-    val unitTests = allprojects.mapNotNull { it.tasks.findByName("test") }
-    allprojects {
-        tasks.matching { matrixTasks.matches(it.name) }.configureEach {
-            dependsOn(unitTests)
-        }
-    }
-    listOf(intellijTest, vscodeTest).forEach { it.configure { dependsOn(unitTests) } }
+// Stage 1: compile and every module's unit tests once, on the default JDK. Stage 2, the matrix (the
+// other JDKs, the Maven and Gradle variants, the IDE integration tests), starts only when stage 1
+// passed: each matrix task depends on ":unitTests" in its own module's build file, and they all run
+// in parallel. CI runs the stages as separate jobs and skips the gate there with -x :unitTests.
+val unitTests = tasks.register("unitTests") {
+    description = "Compiles every module and runs its unit tests on the default JDK."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    dependsOn(subprojects.map { "${it.path}:test" })
 }
+listOf(intellijTest, vscodeTest).forEach { it.configure { dependsOn(unitTests) } }

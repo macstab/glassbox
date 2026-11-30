@@ -23,13 +23,67 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build (${{ matrix.os }})
+  # Stage 1: formatting, compilation and every module's unit tests once, on the default JDK, plus the
+  # quick static checks. Everything else waits for it.
+  unit:
+    name: Unit tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: Set up JDKs 17, 21, 27 and 25 (25 runs Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+            27
+            25
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Formatting, compilation, unit tests, static checks
+        run: >-
+          ./gradlew spotlessCheck unitTests :glassbox-gradle-plugin:validatePlugins
+          :glassbox-eclipse:updateSiteVerification :glassbox-netbeans:nbm --stacktrace
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-reports-${{ matrix.os }}
+          path: "**/build/reports/"
+
+  # Stage 2: the matrix, only after stage 1 passed, one job per part, all in parallel. -x :unitTests
+  # skips the local gate of the build: here stage 1 is the gate.
+  matrix:
+    name: ${{ matrix.part }} (${{ matrix.os }})
+    needs: unit
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        part: [jdks, maven, gradle, eclipse]
+        include:
+          - part: jdks
+            tasks: testJdk17 testJdk21 testJdk27 testJdkEa -Pglassbox.requireEaJdk=true
+          - part: maven
+            tasks: ":glassbox-maven-plugin:check"
+          - part: gradle
+            tasks: ":glassbox-gradle-plugin:functionalTest"
+          - part: eclipse
+            tasks: ":glassbox-eclipse:eclipseIntegrationTest"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,26 +108,65 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build and test on JDK 17, 21, 25, 27 and early access
-        # Unit tests, Gradle TestKit matrix, Maven 3.9 and Maven 4 integration tests, golden release tests.
-        run: ./gradlew check -Pglassbox.requireEaJdk=true --stacktrace
-
-      - name: Performance (10,000 classes in under 2 s)
-        run: ./gradlew performanceTest --no-parallel
-
-      - name: Coverage thresholds (aggregate of all modules, see CONTRIBUTING.md)
-        if: matrix.os == 'ubuntu-latest'
-        run: ./gradlew coverageCheck --stacktrace
+      - name: ${{ matrix.part }}
+        run: ./gradlew ${{ matrix.tasks }} -x :unitTests --stacktrace
 
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: reports-${{ matrix.os }}
+          name: reports-${{ matrix.part }}-${{ matrix.os }}
           path: "**/build/reports/"
+
+  performance:
+    name: Performance (10,000 classes in under 2 s)
+    needs: unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+            27
+            25
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Benchmark, alone on its runner
+        run: ./gradlew performanceTest --no-parallel
+
+  coverage:
+    name: Coverage thresholds
+    needs: unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+            27
+            25
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Aggregate of all modules (see CONTRIBUTING.md)
+        run: ./gradlew coverageCheck --stacktrace
 
   intellij:
     name: IntelliJ plugin
+    needs: unit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -101,6 +194,7 @@ jobs:
 
   vscode:
     name: VS Code extension
+    needs: unit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -126,7 +220,7 @@ jobs:
         run: ./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle
 
       - name: Code actions against the real Java language server
-        run: ./gradlew :glassbox-jdtls:jdtlsIntegrationTest
+        run: ./gradlew :glassbox-jdtls:jdtlsIntegrationTest -x :unitTests
 
       - name: Test and package the extension
         working-directory: ide/vscode

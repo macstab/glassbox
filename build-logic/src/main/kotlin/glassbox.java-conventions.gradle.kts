@@ -90,6 +90,7 @@ val jdkTests = testJdks.drop(1).map { jdk ->
         testClassesDirs = testSourceSet.get().output.classesDirs
         classpath = testSourceSet.get().runtimeClasspath
         configureCommon(jdk)
+        dependsOn(":unitTests")
     }
 }
 
@@ -103,6 +104,7 @@ val eaTest = if (eaJdkHome.isPresent) {
         executable = eaJdkHome.get() + "/bin/java" + if (windows) ".exe" else ""
         useJUnitPlatform { excludeTags("performance") }
         systemProperty("glassbox.test.jdk", "ea")
+        dependsOn(":unitTests")
         testLogging {
             events("failed", "skipped")
             exceptionFormat = TestExceptionFormat.FULL
