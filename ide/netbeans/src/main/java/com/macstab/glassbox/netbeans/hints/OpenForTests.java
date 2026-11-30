@@ -39,14 +39,107 @@ public final class OpenForTests {
     Tree.Kind.NEW_CLASS,
   })
   public static ErrorDescription run(HintContext ctx) {
-    HintResult result = compute(ctx.getInfo(), ctx.getPath());
-    if (result == null) {
+    // Cheap: the label comes from javac's element; the fix itself is computed when it is applied.
+    String label = label(ctx.getInfo(), ctx.getPath());
+    if (label == null) {
       return null;
     }
-    Fix editorFix =
-        new ApplyFileEditsFix(ctx.getInfo(), ctx.getPath(), result.newTexts(), result.label())
-            .toEditorFix();
-    return ErrorDescriptionFactory.forTree(ctx, ctx.getPath(), result.label(), editorFix);
+    Fix editorFix = new LazyOpenFix(ctx.getInfo(), ctx.getPath(), label).toEditorFix();
+    return ErrorDescriptionFactory.forTree(ctx, ctx.getPath(), label, editorFix);
+  }
+
+  /**
+   * The label of the fix for an access error at a place of test code, from javac's element alone,
+   * with the same decision and wording as the fix engine ({@code Openers.way}, {@code
+   * GlassBoxFixes.describe}); {@code null} if there is no fix.
+   */
+  static String label(CompilationInfo info, TreePath path) {
+    if (!TestCode.isTestFile(info) || isInsideNewClassType(path)) {
+      return null;
+    }
+    var positions = info.getTrees().getSourcePositions();
+    long start = positions.getStartPosition(info.getCompilationUnit(), path.getLeaf());
+    long end = positions.getEndPosition(info.getCompilationUnit(), path.getLeaf());
+    if (start < 0 || end < 0 || !AccessErrors.at(info, start, end)) {
+      return null;
+    }
+    javax.lang.model.element.Element target = info.getTrees().getElement(path);
+    javax.lang.model.element.TypeElement owner;
+    boolean constructor;
+    if (path.getLeaf() instanceof NewClassTree newClass) {
+      // javac answers an inaccessible constructor with an error symbol: the type names the owner.
+      constructor = true;
+      owner =
+          info.getTrees().getElement(new TreePath(path, newClass.getIdentifier()))
+                  instanceof javax.lang.model.element.TypeElement type
+              ? type
+              : null;
+    } else {
+      if (target == null) {
+        return null;
+      }
+      constructor = target.getKind() == javax.lang.model.element.ElementKind.CONSTRUCTOR;
+      owner =
+          target instanceof javax.lang.model.element.TypeElement type
+              ? type
+              : enclosingType(target);
+    }
+    if (owner == null) {
+      return null;
+    }
+    String qualified = owner.getQualifiedName().toString();
+    if (qualified.startsWith("java.")
+        || qualified.startsWith("javax.")
+        || qualified.startsWith("jdk.")) {
+      return null;
+    }
+    if (constructor && owner.getKind() == javax.lang.model.element.ElementKind.ENUM) {
+      return null;
+    }
+    javax.lang.model.element.TypeElement topLevel = owner;
+    while (enclosingType(topLevel) != null) {
+      topLevel = enclosingType(topLevel);
+    }
+    FileObject declaring =
+        new StandaloneProject(info.getFileObject())
+            .declaringFile(topLevel.getQualifiedName().toString());
+    boolean main = declaring != null && !TestCode.isTestFile(declaring);
+    if (declaring != null && !main) {
+      return null; // test sources: nothing to open
+    }
+    String name;
+    if (constructor) {
+      name = "'" + owner.getSimpleName() + "." + owner.getSimpleName() + "()'";
+    } else if (target instanceof javax.lang.model.element.TypeElement) {
+      name = "'" + owner.getSimpleName() + "'";
+    } else {
+      boolean executable = target instanceof javax.lang.model.element.ExecutableElement;
+      name =
+          "'"
+              + owner.getSimpleName()
+              + "."
+              + target.getSimpleName()
+              + (executable ? "()" : "")
+              + "'";
+    }
+    return main
+        ? "Open " + name + " for tests with @GlassBox"
+        : "Open " + name + " for this test class with @GlassBoxFor";
+  }
+
+  private static javax.lang.model.element.TypeElement enclosingType(
+      javax.lang.model.element.Element element) {
+    for (javax.lang.model.element.Element e = element.getEnclosingElement();
+        e != null;
+        e = e.getEnclosingElement()) {
+      if (e instanceof javax.lang.model.element.TypeElement type) {
+        return type;
+      }
+      if (e instanceof javax.lang.model.element.PackageElement) {
+        return null;
+      }
+    }
+    return null;
   }
 
   /**

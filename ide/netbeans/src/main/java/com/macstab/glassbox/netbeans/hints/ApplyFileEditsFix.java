@@ -54,12 +54,20 @@ final class ApplyFileEditsFix extends JavaFix {
 
   @Override
   protected void performRewrite(TransformationContext ctx) throws Exception {
-    FileObject currentFile = ctx.getWorkingCopy().getFileObject();
+    write(ctx.getWorkingCopy(), newTexts);
+  }
+
+  /**
+   * Writes new texts: the file of the working copy through it, every other file through a short
+   * modification task of its own.
+   */
+  static void write(CompilationInfo current, Map<FileObject, String> newTexts) throws Exception {
+    FileObject currentFile = current.getFileObject();
     for (Map.Entry<FileObject, String> entry : newTexts.entrySet()) {
       FileObject file = entry.getKey();
       String newText = entry.getValue();
       if (file.equals(currentFile)) {
-        replace(ctx.getWorkingCopy(), newText);
+        replace(current, newText);
       } else {
         JavaSource.forFileObject(file).runModificationTask(copy -> replace(copy, newText)).commit();
       }

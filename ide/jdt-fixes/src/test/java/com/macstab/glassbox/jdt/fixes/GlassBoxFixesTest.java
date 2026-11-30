@@ -101,6 +101,38 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void opensAPrivateInterfaceMethodOfTheMainCodeWithGlassBox() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Port.java",
+                """
+                package com.acme;
+                public interface Port {
+                  private int twice(int value) { return 2 * value; }
+                }
+                """)
+            .test(
+                "com/acme/other/PortTest.java",
+                """
+                package com.acme.other;
+                class PortTest {
+                  int use(com.acme.Port port) { return port.twice(1); }
+                }
+                """)
+            .parse();
+    String test = "test/com/acme/other/PortTest.java";
+
+    List<GlassBoxFixes.Fix> fixes = accessFix(workspace, test, "twice(1)");
+
+    assertThat(fixes)
+        .extracting(GlassBoxFixes.Fix::label)
+        .containsExactly("Open 'Port.twice()' for tests with @GlassBox");
+    assertThat(workspace.apply(fixes.get(0)).get("main/com/acme/Port.java"))
+        .contains("@GlassBox private int twice(int value)");
+  }
+
+  @Test
   void opensALibraryMemberOnTheFieldItIsReachedThrough() {
     Workspace workspace =
         new Workspace(dir)

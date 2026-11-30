@@ -220,7 +220,7 @@ final class StandaloneProject implements GlassBoxFixes.Project {
   }
 
   /** The file that declares a type, by its expected location on the source path. */
-  private @Nullable FileObject declaringFile(String qualifiedName) {
+  @Nullable FileObject declaringFile(String qualifiedName) {
     if (sourcePath == null) {
       return null;
     }

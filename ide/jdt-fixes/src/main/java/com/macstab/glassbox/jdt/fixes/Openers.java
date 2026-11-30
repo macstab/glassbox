@@ -73,7 +73,7 @@ public final class Openers {
    */
   public static Way way(IBinding target, Origin origin) {
     ITypeBinding owner = owner(target);
-    if (owner == null || owner.isInterface() || owner.isAnnotation()) {
+    if (owner == null) {
       return Way.NONE;
     }
     String name = owner.getErasure().getQualifiedName();
