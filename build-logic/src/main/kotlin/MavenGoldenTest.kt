@@ -1,6 +1,8 @@
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.file.FileTree
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
@@ -34,9 +36,17 @@ abstract class MavenGoldenTest : DefaultTask() {
     abstract val glassboxVersion: Property<String>
 
     /** The Maven plugin project, installed before the examples are built. */
-    @get:InputDirectory
-    @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:Internal
     abstract val pluginProject: DirectoryProperty
+
+    /**
+     * The plugin's sources, the input of this task: only {@code pom.xml} and {@code src/}, not the
+     * build directories the integration tests write in parallel.
+     */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    val pluginSources: FileTree
+        get() = pluginProject.asFileTree.matching { include("pom.xml", "src/**") }
 
     /** The repository with the GlassBox libraries published by Gradle. */
     @get:Internal
@@ -86,7 +96,12 @@ abstract class MavenGoldenTest : DefaultTask() {
         )
         maven(
             pluginProject.get().asFile,
-            common + listOf("install", "-DskipTests", "-Dinvoker.skip=true", "-Dglassbox.localRepo=${libraryRepository.get().asFile.absolutePath}"),
+            common + listOf(
+                "install", "-DskipTests", "-Dinvoker.skip=true",
+                "-Dglassbox.localRepo=${libraryRepository.get().asFile.absolutePath}",
+                // Its own build directory, so it runs in parallel with the integration tests.
+                "-Dglassbox.buildDirectory=${File(workDirectory.get().asFile, "plugin-target").absolutePath}",
+            ),
             File(work, "plugin.log"),
         )
         for (name in exampleNames.get()) {

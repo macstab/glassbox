@@ -15,7 +15,7 @@ const fixes = require('../../fixes');
 const env = process.env;
 const ready = env.GLASSBOX_JDTLS_HOME && env.GLASSBOX_AGENT && env.GLASSBOX_BUNDLE;
 
-test('the GlassBox code actions in the Java language server', { skip: !ready, timeout: 600000 }, async () => {
+test('the GlassBox code actions in the Java language server', { skip: !ready, timeout: 120000 }, async () => {
   // The real path: the server reports /private/var/..., not the /var/... link of macOS.
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'glassbox-jdtls-')));
   const project = path.join(dir, 'demo');
@@ -284,7 +284,8 @@ function errors(diagnostics, uri) {
   return (diagnostics.get(uri) || []).filter((d) => d.severity === 1);
 }
 
-async function until(condition, what, timeout = 120000) {
+// A wait fails fast: a green run of the whole test takes about ten seconds.
+async function until(condition, what, timeout = 20000) {
   const end = Date.now() + timeout;
   while (!condition()) {
     if (Date.now() > end) throw new Error(`Timed out: ${what}`);

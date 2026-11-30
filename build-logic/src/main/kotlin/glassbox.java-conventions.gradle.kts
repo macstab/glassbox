@@ -62,6 +62,12 @@ dependencies {
     testRuntimeOnly(libs.findLibrary("junit-platform-launcher").get())
 }
 
+// The only ordering in a build: formatting is checked before any test runs. Everything else runs in
+// parallel.
+tasks.withType<Test>().configureEach {
+    mustRunAfter("spotlessCheck")
+}
+
 fun Test.configureCommon(jdk: Int) {
     useJUnitPlatform { excludeTags("performance") }
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(jdk) }

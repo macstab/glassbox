@@ -83,6 +83,13 @@ testing {
                 testTask.configure {
                     shouldRunAfter(tasks.test)
                     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+                    // Test classes marked @Execution(CONCURRENT) (the Gradle/JDK matrix, the golden
+                    // examples) run their builds in parallel; each build is a TestKit daemon, so half the
+                    // cores at a time.
+                    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+                    systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
+                    systemProperty("junit.jupiter.execution.parallel.config.strategy", "dynamic")
+                    systemProperty("junit.jupiter.execution.parallel.config.dynamic.factor", "0.5")
                     val jdks = listOf(17, 21, 25, 27).associateWith { jdk ->
                         javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(jdk) }
                             .map { it.metadata.installationPath.asFile.absolutePath }

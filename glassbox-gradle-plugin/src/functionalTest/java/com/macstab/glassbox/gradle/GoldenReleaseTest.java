@@ -14,6 +14,8 @@ import java.util.stream.Stream;
 
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -21,6 +23,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * Builds every Gradle example with and without GlassBox: the main, sources and javadoc jars must be
  * byte-identical. With GlassBox the tests must pass as well.
  */
+@Execution(ExecutionMode.CONCURRENT)
 class GoldenReleaseTest {
 
   @TempDir Path dir;

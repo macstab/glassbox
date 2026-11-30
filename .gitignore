@@ -31,4 +31,4 @@ dependency-reduced-pom.xml
 
 # IntelliJ Platform Gradle plugin cache
 .intellijPlatform/
-.flattened-pom.xml
+.flattened-pom*.xml

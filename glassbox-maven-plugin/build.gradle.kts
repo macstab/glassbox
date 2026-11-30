@@ -59,16 +59,23 @@ fun jdkHome(jdk: String): Provider<String> =
     else javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(jdk.toInt()) }
         .map { it.metadata.installationPath.asFile.absolutePath }
 
+// GlassBox artifacts leave the shared Maven repository once, before all variants: each variant then
+// resolves them from build/local-repo again, and the variants never delete under each other's feet.
+val cleanMavenRepository = tasks.register("cleanMavenRepository") {
+    description = "Removes the GlassBox artifacts from the Maven repository of the integration tests."
+    val m2 = mavenRepository
+    doLast { File(m2, "com/macstab/glassbox").deleteRecursively() }
+}
+
 val integrationTests = buildList {
     val jdks = itJdks + if (eaJdk.isPresent) listOf("ea") else emptyList()
     for (maven in listOf("3", "4")) {
         for (jdk in jdks) {
             val name = "mavenIt${maven}Jdk${jdk.replaceFirstChar { it.uppercase() }}"
-            val previous = toList()
             add(tasks.register<Exec>(name) {
                 group = LifecycleBasePlugin.VERIFICATION_GROUP
                 description = "Builds the Maven plugin and runs its integration tests on Maven $maven and JDK $jdk."
-                dependsOn(publishLibraries)
+                dependsOn(publishLibraries, cleanMavenRepository)
                 if (maven == "4") {
                     dependsOn(maven4Home)
                 }
@@ -84,18 +91,24 @@ val integrationTests = buildList {
                 inputs.property("itJavaHome", itJavaHome)
                 inputs.property("version", glassboxVersion)
                 val reports = layout.buildDirectory.dir("it/$name")
+                val buildDirectory = layout.buildDirectory.dir("mvn/$name")
+                val variant = name
                 outputs.dir(reports)
                 // Locals only: the argument provider must not capture the build script.
                 val repository = localRepo
                 val revision = glassboxVersion
                 val m2 = mavenRepository
-                doFirst { File(m2, "com/macstab/glassbox").deleteRecursively() }
                 workingDir = projectDir
                 executable = mvnw
                 environment("JAVA_HOME", buildJdk.get())
                 argumentProviders.add(CommandLineArgumentProvider {
                     buildList {
                         addAll(listOf("-B", "-ntp", "verify", "-Dglassbox.localRepo=$repository", "-Drevision=$revision", "-Dmaven.repo.local=$m2"))
+                        // Own build directory per variant; the shared repository with file locks, safe
+                        // for several Maven processes at once.
+                        add("-Dglassbox.buildDirectory=${buildDirectory.get().asFile.absolutePath}")
+                        add("-Dglassbox.flattenedPom=.flattened-pom-$variant.xml")
+                        addAll(listOf("-Daether.syncContext.named.factory=file-lock", "-Daether.syncContext.named.nameMapper=file-gav"))
                         add("-Dglassbox.itJavaHome=${itJavaHome.get()}")
                         add("-Dinvoker.reportsDirectory=${reports.get().asFile.absolutePath}")
                         if (itMavenHome.get().isNotEmpty()) {
@@ -103,8 +116,6 @@ val integrationTests = buildList {
                         }
                     }
                 })
-                // The Maven builds share target/, so they run one after the other.
-                mustRunAfter(previous)
             })
         }
     }
@@ -117,8 +128,7 @@ tasks.named("check") {
 val mavenExamples = tasks.register<MavenGoldenTest>("mavenExamples") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     description = "Builds the Maven examples with and without GlassBox and requires identical jars."
-    dependsOn(publishLibraries)
-    mustRunAfter(integrationTests)
+    dependsOn(publishLibraries, cleanMavenRepository)
     examples = rootProject.layout.projectDirectory.dir("examples")
     exampleNames = listOf("maven-basic", "maven-jpms")
     glassboxVersion = project.version.toString()

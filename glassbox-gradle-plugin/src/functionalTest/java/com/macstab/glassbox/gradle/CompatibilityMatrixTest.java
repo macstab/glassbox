@@ -10,6 +10,8 @@ import java.util.List;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -23,6 +25,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * (Java 21 for Gradle 8.x, Java 25 for Gradle 9.x); newer toolchains only compile and run the
  * consumer's code.
  */
+@Execution(ExecutionMode.CONCURRENT)
 class CompatibilityMatrixTest {
 
   static List<Arguments> matrix() {
