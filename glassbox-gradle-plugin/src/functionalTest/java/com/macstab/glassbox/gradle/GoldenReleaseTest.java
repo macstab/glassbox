@@ -63,9 +63,19 @@ class GoldenReleaseTest {
       for (Path file : files.filter(Files::isRegularFile).toList()) {
         String relative = source.relativize(file).toString();
         String unixPath = relative.replace('\\', '/');
+        // Build output and what an IDE or a wrapper run leaves in the example are not part of it.
         if (unixPath.startsWith("build/")
             || unixPath.contains("/build/")
-            || unixPath.startsWith(".gradle/")) {
+            || unixPath.startsWith(".gradle/")
+            || unixPath.startsWith(".idea/")
+            || unixPath.contains("/.idea/")) {
+          continue;
+        }
+        Path destination = target.resolve(relative);
+        Files.createDirectories(destination.getParent());
+        if (!relative.endsWith(".kts")) {
+          // Copied as they are: only the build scripts are changed, and not every file is text.
+          Files.copy(file, destination);
           continue;
         }
         String content = Files.readString(file);
@@ -80,8 +90,6 @@ class GoldenReleaseTest {
         if (!withGlassBox && relative.endsWith("build.gradle.kts")) {
           content = content.replace("id(\"com.macstab.glassbox\")", "");
         }
-        Path destination = target.resolve(relative);
-        Files.createDirectories(destination.getParent());
         Files.writeString(destination, content);
       }
     }
