@@ -87,8 +87,11 @@ GlassBox build plugins produce the opened copies the tests run against.
 Eclipse (2025-03 or newer) compiles with the Eclipse compiler. The GlassBox plugin brings the fixes; the
 **GlassBox JDT agent** it contains teaches the compiler the GlassBox rules.
 
-**Install**: copy `com.macstab.glassbox.eclipse-<version>.jar` (built with `./gradlew :glassbox-eclipse:bundle`
-into `ide/eclipse/build/bundle`) into the `dropins` folder of your Eclipse installation and restart. At the next
+**Install**: *Help → Install New Software… → Add… → Archive…* and choose
+`glassbox-eclipse-update-site-<version>.zip` (attached to every GitHub release; built with
+`./gradlew :glassbox-eclipse:updateSiteZip` into `ide/eclipse/build/update-site`), check *GlassBox* and finish the
+wizard; Eclipse asks to restart. (The plugin jar alone, `com.macstab.glassbox.eclipse-<version>.jar`, also works in the
+`dropins` folder.) At the next
 start the plugin checks whether the agent runs; if not, it offers to add it to `eclipse.ini` and to restart. To do
 it by hand, add below `-vmargs` in `eclipse.ini`:
 

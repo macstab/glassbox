@@ -1,3 +1,5 @@
+import java.io.FileOutputStream
+import java.util.zip.ZipFile
 import java.time.Duration
 
 plugins {
@@ -234,3 +236,205 @@ val eclipseIntegrationTest = tasks.register<JavaExec>("eclipseIntegrationTest") 
     }
 }
 tasks.named("check") { dependsOn(eclipseIntegrationTest) }
+
+// ------------------------------------------------------------------ update site
+// The p2 repository Eclipse installs from (Help > Install New Software): the GlassBox feature
+// with the plugin, published by Eclipse's own p2 publisher in a headless Equinox, in the category
+// "GlassBox". updateSiteVerification lets the p2 director read it back.
+
+val p2Runtime: Configuration = configurations.create("p2Runtime") {
+    exclude(group = "org.eclipse.platform", module = "org.eclipse.swt.\${osgi.platform}")
+}
+dependencies {
+    p2Runtime("org.eclipse.platform:org.eclipse.equinox.p2.publisher.eclipse:1.6.900")
+    p2Runtime("org.eclipse.platform:org.eclipse.equinox.p2.director.app:1.3.1000")
+    p2Runtime("org.eclipse.platform:org.eclipse.equinox.p2.updatesite:1.3.900")
+    p2Runtime("org.eclipse.platform:org.eclipse.core.runtime:3.35.0")
+    p2Runtime("org.apache.felix:org.apache.felix.scr:2.2.12")
+    p2Runtime("org.osgi:org.osgi.service.component:1.5.1")
+    p2Runtime("org.osgi:org.osgi.util.promise:1.3.0")
+    p2Runtime("org.osgi:org.osgi.util.function:1.2.0")
+}
+
+val bundleVersion = project.version.toString().replace("-SNAPSHOT", ".qualifier")
+val FEATURE = "com.macstab.glassbox.eclipse.feature"
+
+val featureJar = tasks.register<Jar>("featureJar") {
+    archiveFileName = "${FEATURE}_$bundleVersion.jar"
+    destinationDirectory = layout.buildDirectory.dir("update-site/source/features")
+    val version = bundleVersion
+    val feature = FEATURE
+    val xml = layout.buildDirectory.file("update-site/feature.xml")
+    inputs.property("version", version)
+    doFirst {
+        xml.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <feature id="$feature" label="GlassBox" version="$version" provider-name="Macstab GmbH">
+                   <description url="https://github.com/macstab/glassbox">Tests access private members opened by @GlassBox and @GlassBoxFor: no false access errors in test code, quick fixes that open a member, the reflection rewrite, declaration checks and the setup of the GlassBox agent.</description>
+                   <copyright>Macstab GmbH</copyright>
+                   <license url="https://www.apache.org/licenses/LICENSE-2.0">Apache License, Version 2.0</license>
+                   <plugin id="com.macstab.glassbox.eclipse" version="$version" download-size="0" install-size="0" unpack="false"/>
+                </feature>
+                """.trimIndent() + "\n",
+            )
+        }
+    }
+    from(layout.buildDirectory.file("update-site/feature.xml"))
+}
+
+val updateSiteSource = tasks.register<Copy>("updateSiteSource") {
+    dependsOn(featureJar)
+    val pluginName = "com.macstab.glassbox.eclipse_$bundleVersion.jar"
+    from(bundle) {
+        rename { pluginName }
+        into("plugins")
+    }
+    into(layout.buildDirectory.dir("update-site/source"))
+}
+
+// Starts an Equinox application and ends the JVM when it returns.
+val p2Launcher = sourceSets.create("p2Launcher") {
+    compileClasspath += files(p2Runtime).filter { it.name.startsWith("org.eclipse.osgi-") }
+}
+tasks.named<JavaCompile>("compileP2LauncherJava") { options.release = 21 }
+
+/** Runs an Equinox application of the p2 runtime. */
+fun JavaExec.equinox(name: String, application: String, arguments: () -> List<String>) {
+    val runtime = files(p2Runtime)
+    val work = layout.buildDirectory.dir("update-site/$name")
+    inputs.files(runtime)
+    classpath(runtime.filter { it.name.startsWith("org.eclipse.osgi-") }, p2Launcher.output)
+    mainClass = "com.macstab.glassbox.eclipse.p2.P2Launcher"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    timeout = Duration.ofMinutes(5)
+    doFirst {
+        val dir = work.get().asFile
+        dir.deleteRecursively()
+        dir.resolve("configuration").mkdirs()
+        val bundles = runtime.files.filter { !it.name.startsWith("org.eclipse.osgi-") }
+            .joinToString(",") { file ->
+                val start = when {
+                    file.name.startsWith("org.eclipse.equinox.common-") -> "@2:start"
+                    file.name.startsWith("org.apache.felix.scr-") -> "@1:start"
+                    file.name.startsWith("org.eclipse.core.runtime-") -> "@start"
+                    else -> ""
+                }
+                "reference:" + file.toURI() + start
+            }
+        dir.resolve("configuration/config.ini").writeText(
+            "osgi.bundles=" + bundles.replace("\\", "/") + "\n" +
+                "osgi.bundles.defaultStartLevel=4\n" +
+                "eclipse.application=$application\n" +
+                "eclipse.ignoreApp=false\n",
+        )
+        // EclipseStarter.main keeps the framework running unless this is a system property.
+        systemProperty("osgi.noShutdown", "false")
+        // As the config.ini of an Eclipse installation: JDK packages such as org.xml.sax.
+        systemProperty("osgi.compatibility.bootdelegation", "true")
+        args(
+            listOf(
+                "-configuration", dir.resolve("configuration").toURI().toString(),
+                "-data", dir.resolve("workspace").absolutePath,
+                "-consoleLog",
+            ) + arguments(),
+        )
+    }
+}
+
+val updateSiteRepository = layout.buildDirectory.dir("update-site/repository")
+
+val updateSite = tasks.register<JavaExec>("updateSite") {
+    group = "build"
+    description = "Builds the Eclipse update site (p2 repository) with the GlassBox feature."
+    dependsOn(updateSiteSource)
+    val source = layout.buildDirectory.dir("update-site/source")
+    val repository = updateSiteRepository
+    val category = layout.buildDirectory.file("update-site/category.xml")
+    val version = bundleVersion
+    val feature = FEATURE
+    inputs.dir(source)
+    outputs.dir(repository)
+    equinox("publish", "org.eclipse.equinox.p2.publisher.FeaturesAndBundlesPublisher") {
+        repository.get().asFile.deleteRecursively()
+        listOf(
+            "-metadataRepository", repository.get().asFile.toURI().toString(),
+            "-artifactRepository", repository.get().asFile.toURI().toString(),
+            "-source", source.get().asFile.absolutePath,
+            "-compress", "-publishArtifacts",
+        )
+    }
+    doLast {
+        category.get().asFile.writeText(
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <site>
+               <feature id="$feature" version="$version"><category name="glassbox"/></feature>
+               <category-def name="glassbox" label="GlassBox"/>
+            </site>
+            """.trimIndent() + "\n",
+        )
+    }
+}
+
+val updateSiteCategory = tasks.register<JavaExec>("updateSiteCategory") {
+    description = "Puts the GlassBox feature into the category GlassBox of the update site."
+    dependsOn(updateSite)
+    val repository = updateSiteRepository
+    val category = layout.buildDirectory.file("update-site/category.xml")
+    equinox("category", "org.eclipse.equinox.p2.publisher.CategoryPublisher") {
+        listOf(
+            "-metadataRepository", repository.get().asFile.toURI().toString(),
+            "-categoryDefinition", category.get().asFile.toURI().toString(),
+            // A stable id for the category, not one made from the path of category.xml.
+            "-categoryQualifier", "com.macstab.glassbox",
+            "-compress",
+        )
+    }
+}
+
+val updateSiteZip = tasks.register<Zip>("updateSiteZip") {
+    group = "build"
+    description = "Packs the Eclipse update site as an archive for Install New Software."
+    dependsOn(updateSiteCategory)
+    archiveFileName = "glassbox-eclipse-update-site-${project.version}.zip"
+    destinationDirectory = layout.buildDirectory.dir("update-site")
+    from(updateSiteRepository)
+}
+
+val updateSiteVerification = tasks.register<JavaExec>("updateSiteVerification") {
+    group = "verification"
+    description = "Reads the update site with the p2 director, as Eclipse does when it installs."
+    dependsOn(updateSiteCategory)
+    val repository = updateSiteRepository
+    val listing = layout.buildDirectory.file("update-site/listing.txt")
+    val version = bundleVersion
+    val feature = FEATURE
+    equinox("director", "org.eclipse.equinox.p2.director") {
+        listOf("-repository", repository.get().asFile.toURI().toString(), "-list")
+    }
+    doFirst {
+        listing.get().asFile.parentFile.mkdirs()
+        standardOutput = FileOutputStream(listing.get().asFile)
+    }
+    doLast {
+        standardOutput.close()
+        val text = listing.get().asFile.readText()
+        for (unit in listOf("$feature.feature.group=$version", "com.macstab.glassbox.eclipse=$version")) {
+            if (!text.contains(unit)) {
+                throw GradleException("The update site does not offer $unit:\n$text")
+            }
+        }
+        // The feature is listed under "GlassBox" in Install New Software.
+        val content = ZipFile(repository.get().asFile.resolve("content.jar")).use { zip ->
+            zip.getInputStream(zip.getEntry("content.xml")).readAllBytes().decodeToString()
+        }
+        if (!content.contains("org.eclipse.equinox.p2.type.category") || !content.contains("GlassBox")) {
+            throw GradleException("The update site has no category GlassBox")
+        }
+    }
+}
+tasks.named("check") { dependsOn(updateSiteVerification) }
+tasks.named("assemble") { dependsOn(updateSiteZip) }

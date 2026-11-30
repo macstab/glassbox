@@ -105,7 +105,8 @@ jobs:
       - name: Build the IDE plugins
         run: |
           ./gradlew :glassbox-jdt:shadowJar :glassbox-javac-agent:shadowJar :glassbox-jdtls:bundle \
-            :glassbox-eclipse:bundle :glassbox-netbeans:nbm --no-daemon --stacktrace
+            :glassbox-eclipse:bundle :glassbox-eclipse:updateSiteZip :glassbox-netbeans:nbm \
+            --no-daemon --stacktrace
           ./gradlew -p ide/intellij buildPlugin --no-daemon --stacktrace
           (cd ide/vscode && npm run package)
 
@@ -120,6 +121,7 @@ jobs:
           cp "ide/intellij/build/distributions/glassbox-intellij-${VERSION}.zip" \
              "ide/vscode/glassbox-${VERSION}.vsix" \
              ide/eclipse/build/bundle/com.macstab.glassbox.eclipse-"${VERSION}".jar \
+             ide/eclipse/build/update-site/glassbox-eclipse-update-site-"${VERSION}".zip \
              ide/netbeans/build/nbm/com-macstab-glassbox-netbeans-"${VERSION}".nbm \
              "ide/jdt/build/libs/glassbox-jdt-${VERSION}.jar" \
              "ide/javac-agent/build/libs/glassbox-javac-agent-${VERSION}.jar" \
