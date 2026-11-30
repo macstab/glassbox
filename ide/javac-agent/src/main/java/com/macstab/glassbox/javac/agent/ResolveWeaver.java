@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
@@ -15,8 +16,10 @@ import org.objectweb.asm.Type;
  * Wraps the visibility checks of javac, {@code Resolve.isAccessible} for types and for members.
  *
  * <p>Each wrapped method is renamed to {@code isAccessible$glassbox} and replaced by a method that
- * calls it and passes the result, the symbol and the environment to {@link JavacHook}. The new
- * method has no branches, so it needs no stack map frames; the original code is not changed.
+ * calls it and passes the result, the symbol and the environment to {@link JavacHook}; the original
+ * code is not changed. If the hooks were not published, the new method falls back to the renamed
+ * method's own result instead of dereferencing the missing array, which needs one stack map frame,
+ * written by hand.
  *
  * <p>The woven class does not name {@code JavacHook}: javac lives in the module {@code
  * jdk.compiler} or, in NetBeans, in a module class loader; neither sees the bootstrap class path.
@@ -143,16 +146,17 @@ final class ResolveWeaver {
       MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
       method.visitCode();
       Type[] arguments = Type.getArgumentTypes(descriptor);
+      // If the hooks were not published, fall back to the original result instead of
+      // dereferencing a null array.
+      Label fallback = new Label();
+      method.visitFieldInsn(Opcodes.GETSTATIC, RESOLVE, HOOKS, HANDLES);
+      method.visitJumpInsn(Opcodes.IFNULL, fallback);
       // glassbox$hooks[hook].invokeExact(original(...), symbol, env)
       method.visitFieldInsn(Opcodes.GETSTATIC, RESOLVE, HOOKS, HANDLES);
       method.visitLdcInsn(JavacHook.HOOKS.indexOf(target.hook()));
       method.visitInsn(Opcodes.AALOAD);
       method.visitVarInsn(Opcodes.ALOAD, 0);
-      int slot = 1;
-      for (Type argument : arguments) {
-        method.visitVarInsn(argument.getOpcode(Opcodes.ILOAD), slot);
-        slot += argument.getSize();
-      }
+      loadArguments(method, arguments);
       method.visitMethodInsn(Opcodes.INVOKESPECIAL, RESOLVE, name + SUFFIX, descriptor, false);
       // All arguments before the boolean are references, one slot each.
       method.visitVarInsn(Opcodes.ALOAD, target.symbol());
@@ -164,8 +168,22 @@ final class ResolveWeaver {
           "(ZLjava/lang/Object;Ljava/lang/Object;)Z",
           false);
       method.visitInsn(Opcodes.IRETURN);
+      method.visitLabel(fallback);
+      method.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
+      method.visitVarInsn(Opcodes.ALOAD, 0);
+      loadArguments(method, arguments);
+      method.visitMethodInsn(Opcodes.INVOKESPECIAL, RESOLVE, name + SUFFIX, descriptor, false);
+      method.visitInsn(Opcodes.IRETURN);
       method.visitMaxs(0, 0);
       method.visitEnd();
+    }
+
+    private static void loadArguments(MethodVisitor method, Type[] arguments) {
+      int slot = 1;
+      for (Type argument : arguments) {
+        method.visitVarInsn(argument.getOpcode(Opcodes.ILOAD), slot);
+        slot += argument.getSize();
+      }
     }
   }
 }

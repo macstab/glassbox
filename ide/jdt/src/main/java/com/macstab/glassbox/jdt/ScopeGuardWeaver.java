@@ -184,6 +184,10 @@ final class ScopeGuardWeaver {
       method.visitFrame(
           Opcodes.F_FULL, 2, new Object[] {BINDING, frameType}, 1, new Object[] {NPE});
       method.visitVarInsn(Opcodes.ASTORE, 2);
+      // If the hooks were not published, rethrow the original defect instead of risking another
+      // NullPointerException on the missing array.
+      method.visitFieldInsn(Opcodes.GETSTATIC, BINDING, HOOKS, HANDLES);
+      method.visitJumpInsn(Opcodes.IFNULL, rethrow);
       method.visitFieldInsn(Opcodes.GETSTATIC, BINDING, HOOKS, HANDLES);
       method.visitLdcInsn(JdtHook.HOOKS.indexOf("superTypes"));
       method.visitInsn(Opcodes.AALOAD);

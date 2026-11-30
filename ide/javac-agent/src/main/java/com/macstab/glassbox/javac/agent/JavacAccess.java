@@ -8,12 +8,15 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.lang.model.element.AnnotationMirror;
@@ -57,7 +60,7 @@ final class JavacAccess {
   private static final String GLASSBOX_FOR = "com.macstab.glassbox.api.GlassBoxFor";
   private static final String GLASSBOX_FOR_LIST = "com.macstab.glassbox.api.GlassBoxFor.List";
 
-  private static final Map<Path, Policy> POLICIES = new ConcurrentHashMap<>();
+  private static final Map<PolicyVersion, Policy> POLICIES = new ConcurrentHashMap<>();
 
   private JavacAccess() {}
 
@@ -382,14 +385,18 @@ final class JavacAccess {
     return modifiers.contains(Modifier.PRIVATE) ? Visibility.PRIVATE : Visibility.PACKAGE;
   }
 
+  /** The Gradle/Maven source-set layout: {@code .../src/<set>/(java|kotlin|groovy|scala)/...}. */
+  private static final Pattern SOURCE_SET =
+      Pattern.compile("(?:^|/)src/([^/]+)/(?:java|kotlin|groovy|scala)/");
+
   static boolean isTestCode(String file) {
     String path = file.replace('\\', '/');
-    int src = path.lastIndexOf("/src/");
-    if (src < 0) {
-      return false;
+    String set = null;
+    Matcher matcher = SOURCE_SET.matcher(path);
+    while (matcher.find()) {
+      set = matcher.group(1);
     }
-    int next = path.indexOf('/', src + 5);
-    return next > 0 && !path.substring(src + 5, next).equals("main");
+    return set != null && !set.equals("main");
   }
 
   private static @Nullable String file(Object env) {
@@ -533,24 +540,48 @@ final class JavacAccess {
 
   // ---------------------------------------------------------------- policy
 
+  /** A policy file's content, keyed by its path and last modification, so a rewrite is noticed. */
+  private record PolicyVersion(Path file, FileTime lastModified, long size) {}
+
   private static Policy policy(Path file) {
     for (Path dir = file.toAbsolutePath().getParent(); dir != null; dir = dir.getParent()) {
       for (String candidate :
           List.of("build/glassbox/policy.json", "target/glassbox/policy.json")) {
         Path policy = dir.resolve(candidate);
         if (Files.isRegularFile(policy)) {
-          return POLICIES.computeIfAbsent(policy, JavacAccess::read);
+          return policyAt(policy);
         }
       }
     }
     return Policy.defaults();
   }
 
-  private static Policy read(Path file) {
+  private static Policy policyAt(Path file) {
+    PolicyVersion version;
+    try {
+      BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
+      version = new PolicyVersion(file, attributes.lastModifiedTime(), attributes.size());
+    } catch (IOException e) {
+      return Policy.defaults();
+    }
+    Policy cached = POLICIES.get(version);
+    if (cached != null) {
+      return cached;
+    }
+    Policy policy = read(file);
+    if (policy == null) {
+      // A transient read failure is not cached: the next access tries again.
+      return Policy.defaults();
+    }
+    POLICIES.put(version, policy);
+    return policy;
+  }
+
+  private static @Nullable Policy read(Path file) {
     try {
       return PolicyJson.read(Files.readString(file, StandardCharsets.UTF_8));
     } catch (IOException | IllegalArgumentException e) {
-      return Policy.defaults();
+      return null;
     }
   }
 

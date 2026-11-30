@@ -2,7 +2,9 @@
 package com.macstab.glassbox.jdt.fixes;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.Annotation;
@@ -98,7 +100,7 @@ public final class Openers {
    * @return {@code false} if the declaration is not in the unit or is annotated already
    */
   public static boolean openWithGlassBox(Session session, IBinding target) {
-    ASTNode declaration = session.unit().findDeclaringNode(target.getKey());
+    ASTNode declaration = session.unit().findDeclaringNode(declarationBinding(target).getKey());
     if (declaration instanceof VariableDeclarationFragment fragment
         && fragment.getParent() instanceof FieldDeclaration field) {
       declaration = field;
@@ -140,14 +142,48 @@ public final class Openers {
    */
   public static boolean openWithGlassBoxFor(
       Session session, ASTNode place, IBinding target, @Nullable Expression receiver) {
-    ITypeBinding owner =
-        target instanceof ITypeBinding type ? declaringOrSelf(type) : owner(target);
+    return openWithGlassBoxFor(session, place, List.of(target), receiver);
+  }
+
+  /**
+   * Declares {@code @GlassBoxFor} for one or more elements reached through {@code receiver}, for
+   * example the member a reflective call opens and the non-public classes around it. Targets that
+   * share the same declaring type are merged into one declaration, so opening several of them
+   * (reflection adds every non-public enclosing class) writes one annotation instead of several
+   * competing ones.
+   *
+   * @param session the changes of the test unit
+   * @param place where the elements are used
+   * @param targets the bindings of the elements, grouped internally by their declaring type
+   * @param receiver the object the access goes through, if known
+   * @return {@code false} if nothing needs to change
+   */
+  public static boolean openWithGlassBoxFor(
+      Session session, ASTNode place, List<IBinding> targets, @Nullable Expression receiver) {
+    Map<String, List<IBinding>> groups = new LinkedHashMap<>();
+    for (IBinding target : targets) {
+      ITypeBinding owner =
+          target instanceof ITypeBinding type ? declaringOrSelf(type) : owner(target);
+      if (owner != null) {
+        groups.computeIfAbsent(owner.getErasure().getKey(), k -> new ArrayList<>()).add(target);
+      }
+    }
+    boolean changed = false;
+    for (List<IBinding> group : groups.values()) {
+      changed |= openGroupWithGlassBoxFor(session, place, receiver, group);
+    }
+    return changed;
+  }
+
+  /** Writes one merged {@code @GlassBoxFor} declaration for the targets of one declaring type. */
+  private static boolean openGroupWithGlassBoxFor(
+      Session session, ASTNode place, @Nullable Expression receiver, List<IBinding> group) {
+    IBinding first = group.get(0);
+    ITypeBinding owner = first instanceof ITypeBinding type ? declaringOrSelf(type) : owner(first);
     TypeDeclaration testClass = enclosingNamedClass(place);
     if (owner == null || testClass == null) {
       return false;
     }
-    String attribute = attributeFor(target);
-    String pattern = patternFor(target);
     ASTNode declaring = qualifierDeclaration(place, receiver, owner, testClass);
     boolean onClass = declaring == null;
     if (onClass) {
@@ -157,18 +193,25 @@ public final class Openers {
     GlassBoxForSource.Declaration declaration = new GlassBoxForSource.Declaration();
     if (existing != null) {
       read(existing, declaration, session);
-      if (declaration.selectsAll() && pattern != null) {
-        return false;
-      }
     } else if (onClass) {
       declaration.attribute("type", session.typeName(owner) + ".class");
     }
-    if (attribute != null && pattern != null) {
-      declaration.pattern(attribute, pattern);
+    boolean changed = existing == null;
+    for (IBinding target : group) {
+      String attribute = attributeFor(target);
+      String pattern = patternFor(target);
+      if (attribute != null && pattern != null && !(existing != null && declaration.selectsAll())) {
+        declaration.pattern(attribute, pattern);
+        changed = true;
+      }
+      if (target instanceof ITypeBinding nested
+          && !nested.getErasure().isEqualTo(owner.getErasure())) {
+        declaration.pattern("types", GlassBoxForSource.exactly(nested.getName()));
+        changed = true;
+      }
     }
-    if (target instanceof ITypeBinding nested
-        && !nested.getErasure().isEqualTo(owner.getErasure())) {
-      declaration.pattern("types", GlassBoxForSource.exactly(nested.getName()));
+    if (!changed) {
+      return false;
     }
     String text = declaration.toSource(session.typeName(GLASSBOX_FOR));
     if (existing != null) {
@@ -193,6 +236,24 @@ public final class Openers {
       return type.getDeclaringClass() != null ? type.getDeclaringClass() : type;
     }
     return null;
+  }
+
+  /**
+   * The declaration binding: for a member of a parameterized type or a generic method invocation,
+   * {@code findDeclaringNode} only recognizes the key of the generic declaration, not of the
+   * parameterized or inferred binding resolved at the place of use.
+   */
+  private static IBinding declarationBinding(IBinding target) {
+    if (target instanceof IVariableBinding variable) {
+      return variable.getVariableDeclaration();
+    }
+    if (target instanceof IMethodBinding method) {
+      return method.getMethodDeclaration();
+    }
+    if (target instanceof ITypeBinding type) {
+      return type.getTypeDeclaration();
+    }
+    return target;
   }
 
   private static ITypeBinding declaringOrSelf(ITypeBinding type) {

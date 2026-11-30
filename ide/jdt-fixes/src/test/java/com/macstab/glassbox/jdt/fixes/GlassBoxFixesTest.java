@@ -45,6 +45,28 @@ class GlassBoxFixesTest {
           }
           """);
 
+  private static final Map<String, String> PACKAGE_PRIVATE_LIBRARY =
+      Map.of(
+          "com/acme/sdk/Client.java",
+          """
+          package com.acme.sdk;
+          class Client {
+            private int x;
+          }
+          """);
+
+  private static final Map<String, String> NESTED_LIBRARY =
+      Map.of(
+          "com/acme/sdk/Outer.java",
+          """
+          package com.acme.sdk;
+          public class Outer {
+            static class Inner {
+              private int secret;
+            }
+          }
+          """);
+
   private static final String SPRING =
       """
       package org.springframework.test.util;
@@ -205,6 +227,49 @@ class GlassBoxFixesTest {
             .parse();
 
     assertThat(accessFix(workspace, "test/com/acme/JdkTest.java", "value")).isEmpty();
+  }
+
+  @Test
+  void opensAFieldOfAParameterizedTypeAndAGenericMethodWithGlassBox() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Box.java",
+                """
+                package com.acme;
+                public class Box<T> {
+                  private T secret;
+                  private <U> U identity(U value) { return value; }
+                }
+                """)
+            .test(
+                "com/acme/other/BoxTest.java",
+                """
+                package com.acme.other;
+                import com.acme.Box;
+                class BoxTest {
+                  Object field(Box<String> b) { return b.secret; }
+                  Object call(Box<String> b) { return b.identity("x"); }
+                }
+                """)
+            .parse();
+    String test = "test/com/acme/other/BoxTest.java";
+
+    // b.secret resolves to a field binding parameterized to String, and b.identity("x") to a
+    // method binding with U inferred to String; findDeclaringNode needs the generic declaration.
+    List<GlassBoxFixes.Fix> fieldFix = accessFix(workspace, test, "secret;");
+    List<GlassBoxFixes.Fix> methodFix = accessFix(workspace, test, "identity(\"x\")");
+
+    assertThat(fieldFix)
+        .extracting(GlassBoxFixes.Fix::label)
+        .containsExactly("Open 'Box.secret' for tests with @GlassBox");
+    assertThat(workspace.apply(fieldFix.get(0)).get("main/com/acme/Box.java"))
+        .contains("@GlassBox private T secret;");
+    assertThat(methodFix)
+        .extracting(GlassBoxFixes.Fix::label)
+        .containsExactly("Open 'Box.identity()' for tests with @GlassBox");
+    assertThat(workspace.apply(methodFix.get(0)).get("main/com/acme/Box.java"))
+        .contains("@GlassBox private <U> U identity(U value)");
   }
 
   @Test
@@ -413,6 +478,67 @@ class GlassBoxFixesTest {
     assertThat(result)
         .contains("client.retries = 3;")
         .contains("@GlassBoxFor(fields = \"retries\") Client client = new Client();");
+  }
+
+  @Test
+  void mergesTheMemberAndItsPackagePrivateLibraryClassIntoOneGlassBoxForDeclaration() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(PACKAGE_PRIVATE_LIBRARY)
+            .test("org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+            .test(
+                "com/acme/sdk/ClientTest.java",
+                """
+                package com.acme.sdk;
+                import org.springframework.test.util.ReflectionTestUtils;
+                class ClientTest {
+                  Client client = new Client();
+                  void test() {
+                    ReflectionTestUtils.setField(client, "x", 1);
+                  }
+                }
+                """)
+            .parse("com.acme.sdk.Client");
+    String test = "test/com/acme/sdk/ClientTest.java";
+
+    // The reflective target is the field "x" and, since Client itself is package-private, the
+    // class around it too: both must land in one declaration, not two competing ones.
+    String result = workspace.apply(workspace(workspace, test, "setField")).get(test);
+
+    assertThat(result).contains("client.x = 1;").containsOnlyOnce("@GlassBoxFor");
+    assertThat(result).contains("@GlassBoxFor(fields = \"x\") Client client = new Client();");
+  }
+
+  @Test
+  void opensANestedNonPublicLibraryClassAndItsMemberWithSeparateDeclarations() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(NESTED_LIBRARY)
+            .test(
+                "com/acme/sdk/OuterTest.java",
+                """
+                package com.acme.sdk;
+                import java.lang.reflect.Field;
+                class OuterTest {
+                  int test() throws Exception {
+                    Outer.Inner inner = new Outer.Inner();
+                    Field field = Outer.Inner.class.getDeclaredField("secret");
+                    field.setAccessible(true);
+                    return field.getInt(inner);
+                  }
+                }
+                """)
+            .parse("com.acme.sdk.Outer$Inner");
+    String test = "test/com/acme/sdk/OuterTest.java";
+
+    // The field's owner (Inner) and the nested class's owner (Outer) differ, so this needs two
+    // declarations; grouping by owner must not merge them nor lose either one.
+    String result = workspace.apply(workspace(workspace, test, "getDeclaredField")).get(test);
+
+    assertThat(result)
+        .contains("return inner.secret;")
+        .contains("@GlassBoxFor(type = Outer.Inner.class, fields = \"secret\")")
+        .contains("@GlassBoxFor(type = Outer.class, types = \"Inner\")");
   }
 
   private Workspace reflection(String test) {

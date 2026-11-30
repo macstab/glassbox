@@ -89,6 +89,36 @@ class GlassBoxAgentTest {
   }
 
   @Test
+  void woventMethodsFallBackToTheCompilersOwnAnswerWhenTheHooksAreNotPublished() throws Exception {
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox private int state;
+        }
+        """);
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+
+    List<String> without = compile(false, List.of());
+    Path out = Files.createDirectories(dir.resolve("skip-hooks"));
+    List<String> withoutHooksPublished =
+        compileSources(true, true, List.of(dir.resolve("src")), out, List.of());
+
+    // The agent is woven in, but the hooks are missing: every decision falls back to the
+    // compiler's own answer, with no crash, so the result is the same as without the agent.
+    assertThat(withoutHooksPublished).isEqualTo(without);
+  }
+
+  @Test
   void glassBoxForOpensLibraryClassesForTheDeclaringClassAndItsSubclasses() throws Exception {
     Path library = dir.resolve("library");
     Files.createDirectories(library);
@@ -221,11 +251,17 @@ class GlassBoxAgentTest {
 
   private List<String> compile(boolean agent, List<Path> classpath) throws Exception {
     Path out = Files.createDirectories(dir.resolve(agent ? "with" : "without"));
-    return compileSources(agent, List.of(dir.resolve("src")), out, classpath);
+    return compileSources(agent, false, List.of(dir.resolve("src")), out, classpath);
   }
 
   private List<String> compileSources(
       boolean agent, List<Path> roots, Path out, List<Path> classpath) throws Exception {
+    return compileSources(agent, false, roots, out, classpath);
+  }
+
+  private List<String> compileSources(
+      boolean agent, boolean skipHooks, List<Path> roots, Path out, List<Path> classpath)
+      throws Exception {
     List<String> sources = new ArrayList<>();
     for (Path root : roots) {
       try (Stream<Path> files = Files.walk(root)) {
@@ -237,6 +273,9 @@ class GlassBoxAgentTest {
     forkedJvmArgs(command);
     if (agent) {
       command.add("-javaagent:" + System.getProperty("glassbox.jdtAgent"));
+    }
+    if (skipHooks) {
+      command.add("-Dglassbox.test.skipHookPublish=true");
     }
     command.addAll(
         List.of(

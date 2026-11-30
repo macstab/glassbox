@@ -7,15 +7,18 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
@@ -50,10 +53,15 @@ final class JdtAccess {
   private static final int ACC_PRIVATE = 0x0002;
   private static final int ACC_PROTECTED = 0x0004;
 
-  private static final Map<Path, Policy> POLICIES = new ConcurrentHashMap<>();
+  private static final Map<PolicyVersion, Policy> POLICIES = new ConcurrentHashMap<>();
 
-  /** Accessing type to the declaring types it may access directly, by identity. */
-  private static final Map<Object, Set<Object>> ALLOWED_PAIRS =
+  /**
+   * Accessing type to the binary names of the declaring types it may access directly. The value
+   * holds names, not bindings: a binding reaches its {@code LookupEnvironment}, which reaches every
+   * type of the compile, so holding one here would keep the whole weakly-keyed map alive across
+   * reconciles instead of letting it shrink with the keys.
+   */
+  private static final Map<Object, Set<String>> ALLOWED_PAIRS =
       Collections.synchronizedMap(new WeakHashMap<>());
 
   private JdtAccess() {}
@@ -80,8 +88,8 @@ final class JdtAccess {
             || glassBoxFor(binding, owner, accessing, testClass, element, policy);
     if (allowed && !isType(binding)) {
       ALLOWED_PAIRS
-          .computeIfAbsent(accessing, k -> Collections.newSetFromMap(new IdentityHashMap<>()))
-          .add(owner);
+          .computeIfAbsent(accessing, k -> ConcurrentHashMap.newKeySet())
+          .add(binaryName(owner));
     }
     return allowed;
   }
@@ -169,8 +177,8 @@ final class JdtAccess {
   }
 
   static boolean isAllowedPair(Object accessing, Object declaring) {
-    Set<Object> owners = ALLOWED_PAIRS.get(accessing);
-    return owners != null && owners.contains(declaring);
+    Set<String> owners = ALLOWED_PAIRS.get(accessing);
+    return owners != null && owners.contains(binaryName(declaring));
   }
 
   // ---------------------------------------------------------------- @GlassBox
@@ -401,14 +409,18 @@ final class JdtAccess {
         Set.of());
   }
 
-  private static boolean isTestCode(String file) {
+  /** The Gradle/Maven source-set layout: {@code .../src/<set>/(java|kotlin|groovy|scala)/...}. */
+  private static final Pattern SOURCE_SET =
+      Pattern.compile("(?:^|/)src/([^/]+)/(?:java|kotlin|groovy|scala)/");
+
+  static boolean isTestCode(String file) {
     String path = file.replace('\\', '/');
-    int src = path.lastIndexOf("/src/");
-    if (src < 0) {
-      return false;
+    String set = null;
+    Matcher matcher = SOURCE_SET.matcher(path);
+    while (matcher.find()) {
+      set = matcher.group(1);
     }
-    int next = path.indexOf('/', src + 5);
-    return next > 0 && !path.substring(src + 5, next).equals("main");
+    return set != null && !set.equals("main");
   }
 
   private static boolean isType(Object binding) {
@@ -511,28 +523,69 @@ final class JdtAccess {
     return null;
   }
 
+  /** The policy file a directory resolves to, or {@code Optional.empty()}; found once per run. */
+  private static final Map<Path, Optional<Path>> POLICY_LOCATIONS = new ConcurrentHashMap<>();
+
+  /** A policy file's content, keyed by its path and last modification, so a rewrite is noticed. */
+  private record PolicyVersion(Path file, FileTime lastModified, long size) {}
+
   private static Policy policy(Path file) {
-    for (Path dir = file.toAbsolutePath().getParent(); dir != null; dir = dir.getParent()) {
+    Path dir = file.toAbsolutePath().getParent();
+    if (dir == null) {
+      return Policy.defaults();
+    }
+    Optional<Path> location = POLICY_LOCATIONS.computeIfAbsent(dir, JdtAccess::locate);
+    return location.isEmpty() ? Policy.defaults() : policyAt(location.get());
+  }
+
+  private static Optional<Path> locate(Path start) {
+    for (Path dir = start; dir != null; dir = dir.getParent()) {
       for (String candidate :
           List.of("build/glassbox/policy.json", "target/glassbox/policy.json")) {
         Path policy = dir.resolve(candidate);
         if (Files.isRegularFile(policy)) {
-          return POLICIES.computeIfAbsent(policy, JdtAccess::read);
+          return Optional.of(policy);
         }
       }
     }
-    return Policy.defaults();
+    return Optional.empty();
   }
 
-  private static Policy read(Path file) {
+  private static Policy policyAt(Path file) {
+    PolicyVersion version;
+    try {
+      BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
+      version = new PolicyVersion(file, attributes.lastModifiedTime(), attributes.size());
+    } catch (IOException e) {
+      return Policy.defaults();
+    }
+    Policy cached = POLICIES.get(version);
+    if (cached != null) {
+      return cached;
+    }
+    Policy policy = read(file);
+    if (policy == null) {
+      // A transient read failure is not cached: the next access tries again.
+      return Policy.defaults();
+    }
+    POLICIES.put(version, policy);
+    return policy;
+  }
+
+  private static @Nullable Policy read(Path file) {
     try {
       return PolicyJson.read(Files.readString(file, StandardCharsets.UTF_8));
     } catch (IOException | IllegalArgumentException e) {
-      return Policy.defaults();
+      return null;
     }
   }
 
   // -------------------------------------------------------------- reflection
+
+  /** Methods and fields found by name, per class; {@code canBeSeenBy} probes them repeatedly. */
+  private static final Map<String, Optional<Method>> METHODS = new ConcurrentHashMap<>();
+
+  private static final Map<String, Optional<Field>> FIELDS = new ConcurrentHashMap<>();
 
   private static @Nullable Object call(@Nullable Object target, String name) {
     if (target == null) {
@@ -559,28 +612,40 @@ final class JdtAccess {
   }
 
   private static @Nullable Method findMethod(Class<?> type, String name) {
+    return METHODS
+        .computeIfAbsent(type.getName() + "#" + name, k -> lookupMethod(type, name))
+        .orElse(null);
+  }
+
+  private static Optional<Method> lookupMethod(Class<?> type, String name) {
     for (Class<?> current = type; current != null; current = current.getSuperclass()) {
       for (Method method : current.getDeclaredMethods()) {
         if (method.getName().equals(name) && method.getParameterCount() == 0) {
           method.setAccessible(true);
-          return method;
+          return Optional.of(method);
         }
       }
     }
-    return null;
+    return Optional.empty();
   }
 
   private static @Nullable Field findField(Class<?> type, String name) {
+    return FIELDS
+        .computeIfAbsent(type.getName() + "#" + name, k -> lookupField(type, name))
+        .orElse(null);
+  }
+
+  private static Optional<Field> lookupField(Class<?> type, String name) {
     for (Class<?> current = type; current != null; current = current.getSuperclass()) {
       try {
         Field field = current.getDeclaredField(name);
         field.setAccessible(true);
-        return field;
+        return Optional.of(field);
       } catch (NoSuchFieldException e) {
         // Try the superclass.
       }
     }
-    return null;
+    return Optional.empty();
   }
 
   private static @Nullable String string(@Nullable Object value) {

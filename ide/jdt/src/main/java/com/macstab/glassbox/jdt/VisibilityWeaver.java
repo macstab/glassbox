@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
@@ -16,8 +17,10 @@ import org.objectweb.asm.Type;
  *
  * <p>Each wrapped method, {@code canBeSeenBy(…)} and {@code SourceTypeBinding.isNestmateOf}, is
  * renamed to {@code <name>$glassbox} and replaced by a method that calls it and passes the result,
- * the binding and the last argument to {@link JdtHook}. The new method has no branches, so it needs
- * no stack map frames; the original code is not changed.
+ * the binding and the last argument to {@link JdtHook}; the original code is not changed. If the
+ * hooks were not published, the new method falls back to the renamed method's own result instead of
+ * dereferencing the missing array, which needs one stack map frame, written by hand like {@link
+ * ProblemWeaver}'s.
  *
  * <p>The woven class does not name {@code JdtHook}: in Eclipse and in the Java language server the
  * compiler is an OSGi bundle, whose class loader does not see the bootstrap class path. The class
@@ -209,6 +212,11 @@ final class VisibilityWeaver {
       MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
       method.visitCode();
       Type[] arguments = Type.getArgumentTypes(descriptor);
+      // If the hooks were not published (the agent's system property is missing), fall back to
+      // the original result instead of dereferencing a null array.
+      Label fallback = new Label();
+      method.visitFieldInsn(Opcodes.GETSTATIC, owner, HOOKS, HANDLES);
+      method.visitJumpInsn(Opcodes.IFNULL, fallback);
       // glassbox$hooks[hook].invokeExact(original(...), this, last)
       method.visitFieldInsn(Opcodes.GETSTATIC, owner, HOOKS, HANDLES);
       method.visitLdcInsn(JdtHook.HOOKS.indexOf(hook));
@@ -227,6 +235,14 @@ final class VisibilityWeaver {
           "invokeExact",
           "(ZLjava/lang/Object;Ljava/lang/Object;)Z",
           false);
+      method.visitInsn(Opcodes.IRETURN);
+      method.visitLabel(fallback);
+      method.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
+      method.visitVarInsn(Opcodes.ALOAD, 0);
+      for (int i = 0; i < arguments.length; i++) {
+        method.visitVarInsn(Opcodes.ALOAD, i + 1);
+      }
+      method.visitMethodInsn(Opcodes.INVOKESPECIAL, owner, name + SUFFIX, descriptor, false);
       method.visitInsn(Opcodes.IRETURN);
       method.visitMaxs(0, 0);
       method.visitEnd();

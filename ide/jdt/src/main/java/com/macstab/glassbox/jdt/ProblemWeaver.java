@@ -156,7 +156,10 @@ final class ProblemWeaver {
       method.visitFieldInsn(Opcodes.PUTSTATIC, REPORTER, HOOKS, HANDLES);
     }
 
-    /** {@code if (glassbox$hooks[sealed].invokeExact(false, sealedType, this)) return; …}. */
+    /**
+     * {@code if (glassbox$hooks != null && glassbox$hooks[sealed].invokeExact(false, sealedType,
+     * this)) return; …}.
+     */
     private void writeWrapper(
         int access,
         String name,
@@ -166,6 +169,10 @@ final class ProblemWeaver {
         int sealed) {
       MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
       method.visitCode();
+      Label report = new Label();
+      // If the hooks were not published, keep the original behaviour (report the problem).
+      method.visitFieldInsn(Opcodes.GETSTATIC, REPORTER, HOOKS, HANDLES);
+      method.visitJumpInsn(Opcodes.IFNULL, report);
       method.visitFieldInsn(Opcodes.GETSTATIC, REPORTER, HOOKS, HANDLES);
       method.visitLdcInsn(JdtHook.HOOKS.indexOf("sealed"));
       method.visitInsn(Opcodes.AALOAD);
@@ -178,7 +185,6 @@ final class ProblemWeaver {
           "invokeExact",
           "(ZLjava/lang/Object;Ljava/lang/Object;)Z",
           false);
-      Label report = new Label();
       method.visitJumpInsn(Opcodes.IFEQ, report);
       method.visitInsn(Opcodes.RETURN);
       method.visitLabel(report);

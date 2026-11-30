@@ -136,6 +136,7 @@ public final class GlassBoxFixes {
     }
     rewrite.apply().run();
     Map<CompilationUnit, Session> others = new LinkedHashMap<>();
+    List<IBinding> glassBoxFor = new ArrayList<>();
     for (IBinding target : rewrite.targets()) {
       ITypeBinding owner = target instanceof ITypeBinding type ? type : Openers.owner(target);
       if (owner == null) {
@@ -149,10 +150,14 @@ public final class GlassBoxFixes {
             Openers.openWithGlassBox(shared, target);
           }
         }
-        case GLASSBOX_FOR ->
-            Openers.openWithGlassBoxFor(session, rewrite.anchor(), target, rewrite.receiver());
+        case GLASSBOX_FOR -> glassBoxFor.add(target);
         case NONE -> {}
       }
+    }
+    if (!glassBoxFor.isEmpty()) {
+      // Targets sharing a declaring type (the member and the non-public classes around it) are
+      // merged into one declaration; writing one per target would duplicate or overwrite it.
+      Openers.openWithGlassBoxFor(session, rewrite.anchor(), glassBoxFor, rewrite.receiver());
     }
     List<Change> changes = new ArrayList<>();
     changes.add(new Change(unit, session.edit()));

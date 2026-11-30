@@ -116,13 +116,17 @@ final class LogWeaver {
     }
 
     /**
-     * {@code if (glassbox$hooks[report].invokeExact(false, diagnostic, this)) return;
-     * report$glassbox(diagnostic);}
+     * {@code if (glassbox$hooks != null && glassbox$hooks[report].invokeExact(false, diagnostic,
+     * this)) return; report$glassbox(diagnostic);}
      */
     private void writeWrapper(
         int access, @Nullable String signature, String @Nullable [] exceptions) {
       MethodVisitor method = super.visitMethod(access, REPORT, DESCRIPTOR, signature, exceptions);
       method.visitCode();
+      Label report = new Label();
+      // If the hooks were not published, keep the original behaviour (report the diagnostic).
+      method.visitFieldInsn(Opcodes.GETSTATIC, LOG, HOOKS, HANDLES);
+      method.visitJumpInsn(Opcodes.IFNULL, report);
       method.visitFieldInsn(Opcodes.GETSTATIC, LOG, HOOKS, HANDLES);
       method.visitLdcInsn(JavacHook.HOOKS.indexOf("report"));
       method.visitInsn(Opcodes.AALOAD);
@@ -135,7 +139,6 @@ final class LogWeaver {
           "invokeExact",
           "(ZLjava/lang/Object;Ljava/lang/Object;)Z",
           false);
-      Label report = new Label();
       method.visitJumpInsn(Opcodes.IFEQ, report);
       method.visitInsn(Opcodes.RETURN);
       method.visitLabel(report);
