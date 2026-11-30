@@ -5,13 +5,17 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 
 import org.eclipse.core.runtime.FileLocator;
 import org.eclipse.core.runtime.Platform;
+import org.eclipse.core.runtime.URIUtil;
 import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.IStartup;
 import org.eclipse.ui.PlatformUI;
 import org.jspecify.annotations.Nullable;
@@ -36,7 +40,7 @@ public final class AgentSetup implements IStartup {
     }
     Path ini = eclipseIni();
     Path agent = agentJar();
-    if (ini == null || agent == null) {
+    if (ini == null || agent == null || alreadyConfigured(ini, agent)) {
       return;
     }
     PlatformUI.getWorkbench()
@@ -44,7 +48,7 @@ public final class AgentSetup implements IStartup {
         .asyncExec(() -> {
           boolean add =
               MessageDialog.openQuestion(
-                  PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(),
+                  Display.getCurrent().getActiveShell(),
                   "GlassBox",
                   "The GlassBox agent is not active, so the compiler reports members opened by"
                       + " @GlassBox and @GlassBoxFor as not visible in tests.\n\nAdd it to "
@@ -61,14 +65,53 @@ public final class AgentSetup implements IStartup {
     return System.getProperties().get("com.macstab.glassbox.jdt.hooks") != null;
   }
 
+  /** Whether {@code eclipse.ini} already names this agent; only a restart is missing then. */
+  private static boolean alreadyConfigured(Path ini, Path agent) {
+    try {
+      return EclipseIni.hasAgent(Files.readAllLines(ini, StandardCharsets.UTF_8), agent.toString());
+    } catch (IOException e) {
+      return false;
+    }
+  }
+
+  /**
+   * Rewrites {@code eclipse.ini} with the agent, keeping its line separator; a crash during the
+   * write leaves the original file in place, since the new content lands in a temporary file that
+   * replaces it only once it is complete.
+   */
   static boolean install(Path ini, Path agent) {
     try {
-      List<String> lines = Files.readAllLines(ini, StandardCharsets.UTF_8);
-      Files.write(ini, EclipseIni.withAgent(lines, agent.toString()), StandardCharsets.UTF_8);
+      String text = Files.readString(ini, StandardCharsets.UTF_8);
+      String separator = text.contains("\r\n") ? "\r\n" : "\n";
+      List<String> lines = List.of(text.split("\r\n|\n", -1));
+      boolean trailingNewline = !lines.isEmpty() && lines.get(lines.size() - 1).isEmpty();
+      List<String> body = trailingNewline ? lines.subList(0, lines.size() - 1) : lines;
+      List<String> withAgent = EclipseIni.withAgent(body, agent.toString());
+      String content = String.join(separator, withAgent) + (trailingNewline ? separator : "");
+      writeAtomically(ini, content);
       return true;
     } catch (IOException e) {
       Platform.getLog(AgentSetup.class).error("GlassBox: cannot update " + ini, e);
       return false;
+    }
+  }
+
+  private static void writeAtomically(Path target, String content) throws IOException {
+    Path tmp = Files.createTempFile(target.getParent(), target.getFileName().toString(), ".tmp");
+    try {
+      Files.writeString(tmp, content, StandardCharsets.UTF_8);
+      move(tmp, target);
+    } finally {
+      Files.deleteIfExists(tmp);
+    }
+  }
+
+  private static void move(Path source, Path target) throws IOException {
+    try {
+      Files.move(
+          source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    } catch (AtomicMoveNotSupportedException e) {
+      Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
     }
   }
 
@@ -87,13 +130,46 @@ public final class AgentSetup implements IStartup {
     return null;
   }
 
+  /**
+   * Copies the agent bundled with the plugin to a stable location outside the OSGi bundle cache, so
+   * {@code eclipse.ini} keeps working after an uninstall, an update or a cache clean.
+   */
   private static @Nullable Path agentJar() {
     Bundle bundle = Platform.getBundle("com.macstab.glassbox.eclipse");
     URL entry = bundle == null ? null : bundle.getEntry(AGENT);
-    try {
-      return entry == null ? null : Path.of(FileLocator.toFileURL(entry).toURI());
-    } catch (IOException | URISyntaxException e) {
+    if (entry == null) {
       return null;
     }
+    try {
+      Path bundled = Path.of(URIUtil.toURI(FileLocator.toFileURL(entry)));
+      Path home = Path.of(System.getProperty("user.home"));
+      String fileName = "glassbox-jdt-agent-" + bundle.getVersion() + ".jar";
+      return stableAgentPath(home, bundled, fileName);
+    } catch (IOException | URISyntaxException e) {
+      Platform.getLog(AgentSetup.class).error("GlassBox: cannot locate the agent jar", e);
+      return null;
+    }
+  }
+
+  /**
+   * Copies {@code bundled} to {@code <home>/.glassbox/agents/<fileName>} (temp file + atomic move);
+   * reuses the file already there if it is identical, so a restart does not copy again.
+   */
+  static Path stableAgentPath(Path home, Path bundled, String fileName) throws IOException {
+    Path target = home.resolve(".glassbox").resolve("agents").resolve(fileName);
+    if (Files.isRegularFile(target)
+        && Files.size(target) == Files.size(bundled)
+        && Files.mismatch(target, bundled) < 0) {
+      return target;
+    }
+    Files.createDirectories(target.getParent());
+    Path tmp = Files.createTempFile(target.getParent(), fileName, ".tmp");
+    try {
+      Files.copy(bundled, tmp, StandardCopyOption.REPLACE_EXISTING);
+      move(tmp, target);
+    } finally {
+      Files.deleteIfExists(tmp);
+    }
+    return target;
   }
 }

@@ -59,6 +59,20 @@ class EclipseIniTest {
   }
 
   @Test
+  void trailingWhitespaceOnVmargsStillCounts() {
+    assertThat(
+            EclipseIni.withAgent(
+                List.of("-startup", "launcher.jar", "-vmargs ", "-Xmx2G"),
+                "/a/glassbox-jdt-agent.jar"))
+        .containsExactly(
+            "-startup",
+            "launcher.jar",
+            "-vmargs ",
+            "-javaagent:/a/glassbox-jdt-agent.jar",
+            "-Xmx2G");
+  }
+
+  @Test
   void windowsPathsUseForwardSlashes() {
     assertThat(EclipseIni.withAgent(List.of("-vmargs"), "C:\\eclipse\\glassbox-jdt-agent.jar"))
         .containsExactly("-vmargs", "-javaagent:C:/eclipse/glassbox-jdt-agent.jar");

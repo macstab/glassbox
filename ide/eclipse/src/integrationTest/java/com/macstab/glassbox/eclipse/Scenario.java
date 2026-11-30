@@ -305,21 +305,21 @@ public final class Scenario implements IApplication {
     List<String> marks = reconcile(calc);
     check(marks.contains("Opened for tests by @GlassBox"), "the opened field is marked: " + marks);
 
-    // Like JDT's "N references": the line above the opened field, with its uses in tests.
+    // Like JDT's "N references": the line above the opened field, with its uses in tests; the
+    // same computation the code mining provider runs in the editor, on a plain document here.
     ICompilationUnit calcUnit = JavaCore.createCompilationUnitFrom(calc);
-    List<String> lines = new ArrayList<>();
-    for (com.macstab.glassbox.jdt.fixes.DeclarationChecks.Opened opened :
-        com.macstab.glassbox.jdt.fixes.DeclarationChecks.opened(
-            com.macstab.glassbox.jdt.fixes.JavaModelProject.parse(calcUnit))) {
-      var element = com.macstab.glassbox.jdt.fixes.TestUses.at(calcUnit, opened.start());
-      lines.add(
-          com.macstab.glassbox.jdt.fixes.TestUses.label(
-              opened.message(),
-              com.macstab.glassbox.jdt.fixes.TestUses.of(element, MONITOR).size()));
-    }
+    String calcSource = calcUnit.getSource();
+    org.eclipse.jface.text.Document calcDocument = new org.eclipse.jface.text.Document(calcSource);
+    List<OpenedCodeMinings.Entry> minings =
+        OpenedCodeMinings.minings(calcUnit, calcDocument, MONITOR);
+    List<String> labels = minings.stream().map(OpenedCodeMinings.Entry::label).toList();
     check(
-        lines.equals(List.of("Opened for tests by @GlassBox · 2 uses in tests")),
-        "the code mining counts the uses in CalcTest and the rewritten ReflectionTest: " + lines);
+        labels.equals(List.of("Opened for tests by @GlassBox · 2 uses in tests")),
+        "the code mining counts the uses in CalcTest and the rewritten ReflectionTest: " + labels);
+    check(
+        minings.get(0).line()
+            == calcDocument.getLineOfOffset(calcSource.indexOf("@GlassBox private int state")),
+        "the code mining sits above the field: " + minings.get(0).line());
     var provider =
         Arrays.stream(
                 org.eclipse.core.runtime.Platform.getExtensionRegistry()

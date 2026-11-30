@@ -41,26 +41,38 @@ public final class OpenedCodeMinings extends AbstractCodeMiningProvider {
     IDocument document = viewer.getDocument();
     return CompletableFuture.supplyAsync(() -> {
       try {
-        return editor == null || document == null ? List.of() : minings(editor, document, monitor);
+        if (editor == null
+            || document == null
+            || !(JavaUI.getEditorInputJavaElement(editor.getEditorInput())
+                instanceof ICompilationUnit unit)) {
+          return List.of();
+        }
+        List<ICodeMining> result = new ArrayList<>();
+        for (Entry entry : minings(unit, document, monitor)) {
+          result.add(
+              new Mining(entry.line(), document, this, entry.label(), editor, entry.element()));
+        }
+        return result;
       } catch (CoreException | BadLocationException e) {
         return List.of(); // the unit changed meanwhile; the next reconcile asks again
       }
     });
   }
 
-  private List<ICodeMining> minings(
-      ITextEditor editor, IDocument document, IProgressMonitor monitor)
+  /**
+   * The members a unit's {@code @GlassBox} opens: the line of each member's header, the label with
+   * its uses in tests, and the element a click shows the references of.
+   */
+  static List<Entry> minings(ICompilationUnit unit, IDocument document, IProgressMonitor monitor)
       throws CoreException, BadLocationException {
-    if (!(JavaUI.getEditorInputJavaElement(editor.getEditorInput())
-            instanceof ICompilationUnit unit)
-        || JavaModelProject.isTest(unit)) {
+    if (JavaModelProject.isTest(unit)) {
       return List.of();
     }
     String source = unit.getSource();
     if (source == null || !source.contains("GlassBox")) {
       return List.of();
     }
-    List<ICodeMining> result = new ArrayList<>();
+    List<Entry> result = new ArrayList<>();
     for (DeclarationChecks.Opened opened : DeclarationChecks.opened(JavaModelProject.parse(unit))) {
       if (monitor.isCanceled()) {
         return List.of();
@@ -71,12 +83,13 @@ public final class OpenedCodeMinings extends AbstractCodeMiningProvider {
       }
       int uses = TestUses.of(element, monitor).size();
       int line = document.getLineOfOffset(headerOffset(source, element, opened.start()));
-      result.add(
-          new Mining(
-              line, document, this, TestUses.label(opened.message(), uses), editor, element));
+      result.add(new Entry(line, TestUses.label(opened.message(), uses), element));
     }
     return result;
   }
+
+  /** An opened member, at the line where its mining goes, with its label. */
+  record Entry(int line, String label, IJavaElement element) {}
 
   /** Where the member starts: its annotations, after its Javadoc, like JDT's own lines. */
   private static int headerOffset(String source, IJavaElement element, int name)

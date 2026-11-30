@@ -15,7 +15,7 @@ final class EclipseIni {
   static List<String> withAgent(List<String> lines, String agentPath) {
     List<String> result = withoutAgent(lines);
     String line = "-javaagent:" + agentPath.replace('\\', '/');
-    int vmargs = result.indexOf("-vmargs");
+    int vmargs = indexOfVmargs(result);
     if (vmargs < 0) {
       result.add("-vmargs");
       result.add(line);
@@ -23,6 +23,15 @@ final class EclipseIni {
       result.add(vmargs + 1, line);
     }
     return result;
+  }
+
+  private static int indexOfVmargs(List<String> lines) {
+    for (int i = 0; i < lines.size(); i++) {
+      if (lines.get(i).trim().equals("-vmargs")) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   static List<String> withoutAgent(List<String> lines) {
