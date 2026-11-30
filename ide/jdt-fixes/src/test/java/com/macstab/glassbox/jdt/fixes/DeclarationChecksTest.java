@@ -115,6 +115,32 @@ class DeclarationChecksTest {
     assertThat(messages(workspace, "test/com/acme/Helper.java", true)).isEmpty();
   }
 
+  @Test
+  void opensMembersMarkedLikeIntelliJsGutterIcons() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                class Calc {
+                  @GlassBox("the cache is reset per test") private int state;
+                  @GlassBox private int step() { return 1; }
+                  private int hidden;
+                }
+                """)
+            .parse();
+    String source = workspace.source("main/com/acme/Calc.java");
+
+    assertThat(DeclarationChecks.opened(workspace.unit("main/com/acme/Calc.java")))
+        .extracting(o -> source.substring(o.start(), o.start() + o.length()), o -> o.message())
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                "state", "Opened for tests by @GlassBox: the cache is reset per test"),
+            org.assertj.core.groups.Tuple.tuple("step", "Opened for tests by @GlassBox"));
+  }
+
   private static List<String> messages(Workspace workspace, String path, boolean test) {
     return DeclarationChecks.check(workspace.unit(path), test, workspace, Policy.defaults())
         .stream()

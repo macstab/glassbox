@@ -17,6 +17,7 @@ const REFLECTION =
 
 const COMMAND = 'glassbox.fixes';
 const DECLARATIONS = 'glassbox.declarations';
+const OPENED = 'glassbox.opened';
 
 /**
  * The requests for the code actions at a place.
@@ -94,4 +95,21 @@ function offsetAt(text, position) {
   return i + position.character;
 }
 
-module.exports = { NOT_VISIBLE, COMMAND, DECLARATIONS, requests, commandArguments, apply, offsetAt };
+/**
+ * Tells whether a file is test code: a source root below src/ other than src/main/, the rule of
+ * the GlassBox build and of the compiler agents.
+ */
+function isTestPath(path) {
+  const normalized = path.replace(/\\/g, '/');
+  const src = normalized.lastIndexOf('/src/');
+  if (src < 0) return false;
+  const next = normalized.indexOf('/', src + 5);
+  return next > 0 && normalized.substring(src + 5, next) !== 'main';
+}
+
+/** The title of the lens over an opened member, with its uses in tests. */
+function lensTitle(message, uses) {
+  return `${message} · ${uses === 1 ? '1 use' : `${uses} uses`} in tests`;
+}
+
+module.exports = { NOT_VISIBLE, COMMAND, DECLARATIONS, OPENED, isTestPath, lensTitle, requests, commandArguments, apply, offsetAt };

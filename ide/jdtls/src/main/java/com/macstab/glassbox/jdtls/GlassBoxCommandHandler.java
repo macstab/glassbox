@@ -35,6 +35,7 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
 
   static final String FIXES = "glassbox.fixes";
   static final String DECLARATIONS = "glassbox.declarations";
+  static final String OPENED = "glassbox.opened";
   static final String ACCESS = "access";
   static final String REFLECTION = "reflection";
 
@@ -44,6 +45,9 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
   @Override
   public Object executeCommand(String commandId, List<Object> arguments, IProgressMonitor monitor)
       throws Exception {
+    if (OPENED.equals(commandId) && !arguments.isEmpty()) {
+      return opened(String.valueOf(arguments.get(0)));
+    }
     if (DECLARATIONS.equals(commandId) && !arguments.isEmpty()) {
       return declarations(String.valueOf(arguments.get(0)));
     }
@@ -110,6 +114,73 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
       diagnostic.put("message", problem.message());
       result.add(diagnostic);
     }
+    return result;
+  }
+
+  /** The members of a document {@code @GlassBox} opens: {@code range} of the name and message. */
+  private static List<Object> opened(String uri) throws Exception {
+    ICompilationUnit unit = unit(uri);
+    String source = unit == null ? null : unit.getSource();
+    if (source == null || !source.contains("GlassBox") || JavaModelProject.isTest(unit)) {
+      return List.of();
+    }
+    List<Object> result = new ArrayList<>();
+    for (DeclarationChecks.Opened opened : DeclarationChecks.opened(JavaModelProject.parse(unit))) {
+      Map<String, Object> range = new LinkedHashMap<>();
+      range.put("start", LspEdits.position(source, opened.start()));
+      range.put("end", LspEdits.position(source, opened.start() + opened.length()));
+      Map<String, Object> entry = new LinkedHashMap<>();
+      entry.put("range", range);
+      entry.put("message", opened.message());
+      entry.put("uses", uses(unit, opened.start()));
+      result.add(entry);
+    }
+    return result;
+  }
+
+  /**
+   * The uses of the element at an offset in test code: every reference the search engine finds in
+   * test sources, also the ones it calls potential (it may not see the opening).
+   */
+  private static List<Object> uses(ICompilationUnit unit, int offset) throws Exception {
+    IJavaElement[] elements = unit.codeSelect(offset, 0);
+    if (elements.length == 0) {
+      return List.of();
+    }
+    List<Object> result = new ArrayList<>();
+    org.eclipse.jdt.core.search.SearchPattern pattern =
+        org.eclipse.jdt.core.search.SearchPattern.createPattern(
+            elements[0], org.eclipse.jdt.core.search.IJavaSearchConstants.REFERENCES);
+    new org.eclipse.jdt.core.search.SearchEngine()
+        .search(
+            pattern,
+            new org.eclipse.jdt.core.search.SearchParticipant[] {
+              org.eclipse.jdt.core.search.SearchEngine.getDefaultSearchParticipant()
+            },
+            org.eclipse.jdt.core.search.SearchEngine.createJavaSearchScope(
+                new IJavaElement[] {unit.getJavaProject()}),
+            new org.eclipse.jdt.core.search.SearchRequestor() {
+              @Override
+              public void acceptSearchMatch(org.eclipse.jdt.core.search.SearchMatch match)
+                  throws org.eclipse.core.runtime.CoreException {
+                if (match.getResource() == null
+                    || !(match.getElement() instanceof IJavaElement element)
+                    || !(element.getAncestor(IJavaElement.COMPILATION_UNIT)
+                        instanceof ICompilationUnit user)
+                    || !JavaModelProject.isTest(user)) {
+                  return;
+                }
+                String text = user.getSource();
+                Map<String, Object> range = new LinkedHashMap<>();
+                range.put("start", LspEdits.position(text, match.getOffset()));
+                range.put("end", LspEdits.position(text, match.getOffset() + match.getLength()));
+                Map<String, Object> location = new LinkedHashMap<>();
+                location.put("uri", lspUri(match.getResource().getLocationURI()));
+                location.put("range", range);
+                result.add(location);
+              }
+            },
+            null);
     return result;
   }
 

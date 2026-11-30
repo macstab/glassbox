@@ -155,6 +155,50 @@ function watchDeclarations(context) {
   vscode.workspace.textDocuments.forEach(refresh);
 }
 
+/**
+ * Like IntelliJ's gutter icon: a lens over every member @GlassBox opens, with its uses in tests;
+ * a click shows them.
+ */
+class GlassBoxCodeLenses {
+  async provideCodeLenses(document) {
+    if (!document.getText().includes('GlassBox') || fixes.isTestPath(document.uri.fsPath)) {
+      return [];
+    }
+    let opened;
+    try {
+      opened = await vscode.commands.executeCommand(
+        'java.execute.workspaceCommand', fixes.OPENED, document.uri.toString());
+    } catch (e) {
+      return [];
+    }
+    return (opened || []).map((entry) => {
+      const { start, end } = entry.range;
+      const lens = new vscode.CodeLens(
+        new vscode.Range(start.line, start.character, end.line, end.character));
+      lens.message = entry.message;
+      lens.uses = entry.uses || [];
+      lens.uri = document.uri;
+      return lens;
+    });
+  }
+
+  resolveCodeLens(lens) {
+    // The server lists the uses in tests itself: the language server's own reference search
+    // drops uses it cannot prove visible, which opened members are without the build.
+    const uses = lens.uses.map((use) => new vscode.Location(
+      vscode.Uri.parse(use.uri),
+      new vscode.Range(
+        use.range.start.line, use.range.start.character,
+        use.range.end.line, use.range.end.character)));
+    lens.command = {
+      title: fixes.lensTitle(lens.message, uses.length),
+      command: 'editor.action.showReferences',
+      arguments: [lens.uri, lens.range.start, uses],
+    };
+    return lens;
+  }
+}
+
 function toAction(fix, kind, diagnostics) {
   const action = new vscode.CodeAction(
     fix.title,
@@ -186,6 +230,9 @@ async function activate(context) {
       new GlassBoxCodeActions(),
       { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorRewrite] }));
   watchDeclarations(context);
+  context.subscriptions.push(
+    vscode.languages.registerCodeLensProvider(
+      { language: 'java', scheme: 'file' }, new GlassBoxCodeLenses()));
   const decision = setup.plan(settings(), agent, context.globalState.get(DECLINED, false));
   if (decision.action === 'refresh') {
     await write(decision.scope, decision.vmargs);

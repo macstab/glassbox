@@ -15,7 +15,7 @@ build allows the access, offers fixes that open a member, and rewrites reflectio
 | Quick fix: open with `@GlassBox` / `@GlassBoxFor` | ✓ | ✓ (Ctrl+1) | ✓ (Ctrl+.) | ✓ (Alt+Enter) |
 | Reflection → plain Java, targets opened | ✓ intention + inspection | ✓ quick assist (Ctrl+1) | ✓ *Refactor…* | ✓ hint |
 | Completion of opened members | ✓ | ✓ (agent) | ✓ (agent) | ✓ (agent) |
-| Gutter icons on opened members | ✓ | – | – | – |
+| Opened members marked, with their uses in tests | ✓ gutter icons | ✓ info marks | ✓ CodeLens (`N uses in tests`, click shows them) | ✓ hints |
 | Declaration checks with rule ids while typing (`@GlassBox`, `@GlassBoxFor` patterns, misplaced test API) | ✓ inspections | ✓ problems | ✓ diagnostics | ✓ hints |
 
 All of them recognize the same reflective shapes: Spring `ReflectionTestUtils` (`setField`, `getField`,

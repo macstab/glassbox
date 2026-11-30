@@ -294,6 +294,9 @@ public final class Scenario implements IApplication {
     check(
         reconciled.stream().anyMatch(m -> m.startsWith("[GB0203] methods pattern \"missing\"")),
         "the declaration problem is reported while typing: " + reconciled);
+    // Like IntelliJ's gutter icon: an info mark on the opened field of the main code.
+    List<String> marks = reconcile(calc);
+    check(marks.contains("Opened for tests by @GlassBox"), "the opened field is marked: " + marks);
     workspace.save(true, MONITOR);
   }
 

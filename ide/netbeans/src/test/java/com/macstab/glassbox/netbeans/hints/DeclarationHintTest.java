@@ -49,6 +49,22 @@ public class DeclarationHintTest extends NbTestCase {
                 + " enums");
   }
 
+  public void testOpenedMembersAreMarkedLikeIntelliJsGutterIcons() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        class Calc { @GlassBox("reset per test") private int state; }
+        """;
+
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", calc)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .run(DeclarationHint.class)
+        .assertWarnings(
+            Positions.span(calc, "state") + ":hint:Opened for tests by @GlassBox: reset per test");
+  }
+
   public void testGlassBoxForInTestCodeIsCheckedAgainstTheTarget() throws Exception {
     HintTest.create(); // bootstraps the filesystem FileUtil.toFileObject needs
     URL library =

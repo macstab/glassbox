@@ -39,6 +39,7 @@ function fakeVscode({ answers, global, workspace, folders = true }) {
     },
     languages: {
       registerCodeActionsProvider: () => ({}),
+      registerCodeLensProvider: () => ({}),
       createDiagnosticCollection: () => ({ set() {}, delete() {}, dispose() {} }),
     },
   };

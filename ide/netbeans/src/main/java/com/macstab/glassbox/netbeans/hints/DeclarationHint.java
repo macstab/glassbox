@@ -46,10 +46,15 @@ public final class DeclarationHint {
   private static final class Checked {
     final String text;
     final List<DeclarationChecks.Problem> problems;
+    final List<DeclarationChecks.Opened> opened;
 
-    Checked(String text, List<DeclarationChecks.Problem> problems) {
+    Checked(
+        String text,
+        List<DeclarationChecks.Problem> problems,
+        List<DeclarationChecks.Opened> opened) {
       this.text = text;
       this.problems = problems;
+      this.opened = opened;
     }
   }
 
@@ -75,6 +80,20 @@ public final class DeclarationHint {
             .getSourcePositions()
             .getStartPosition(info.getCompilationUnit(), annotation);
     List<ErrorDescription> result = new ArrayList<>();
+    if (element.getQualifiedName().contentEquals(GLASSBOX) && !TestCode.isTestFile(info)) {
+      // Like IntelliJ's gutter icon: the opened member's name says so.
+      for (DeclarationChecks.Opened opened : opened(info)) {
+        if (opened.start() > start && opened.start() < end(info, path)) {
+          result.add(
+              ErrorDescriptionFactory.createErrorDescription(
+                  Severity.HINT,
+                  opened.message(),
+                  info.getFileObject(),
+                  opened.start(),
+                  opened.start() + opened.length()));
+        }
+      }
+    }
     for (DeclarationChecks.Problem problem : problems(info)) {
       if (problem.start() == start) {
         result.add(
@@ -89,19 +108,41 @@ public final class DeclarationHint {
     return result;
   }
 
+  /** The end of the declaration the annotation is on. */
+  private static long end(CompilationInfo info, TreePath path) {
+    TreePath declaration =
+        path.getParentPath() == null ? path : path.getParentPath().getParentPath();
+    return info.getTrees()
+        .getSourcePositions()
+        .getEndPosition(
+            info.getCompilationUnit(),
+            declaration == null ? path.getLeaf() : declaration.getLeaf());
+  }
+
   private static List<DeclarationChecks.Problem> problems(CompilationInfo info) {
+    return checked(info).problems;
+  }
+
+  private static List<DeclarationChecks.Opened> opened(CompilationInfo info) {
+    return checked(info).opened;
+  }
+
+  private static Checked checked(CompilationInfo info) {
     String text = info.getText();
     String key = info.getFileObject().getPath();
     Checked checked = CHECKED.get(key);
     if (checked != null && checked.text.equals(text)) {
-      return checked.problems;
+      return checked;
     }
     StandaloneProject project = new StandaloneProject(info.getFileObject());
     CompilationUnit unit = project.parseAnchor(info.getFileObject(), text);
-    List<DeclarationChecks.Problem> problems =
-        DeclarationChecks.check(unit, TestCode.isTestFile(info), project, Policy.defaults());
-    CHECKED.put(key, new Checked(text, problems));
-    return problems;
+    checked =
+        new Checked(
+            text,
+            DeclarationChecks.check(unit, TestCode.isTestFile(info), project, Policy.defaults()),
+            DeclarationChecks.opened(unit));
+    CHECKED.put(key, checked);
+    return checked;
   }
 
   private static Severity severity(com.macstab.glassbox.rules.Severity severity) {

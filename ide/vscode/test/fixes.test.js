@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { requests, commandArguments, apply, offsetAt } = require('../fixes');
+const { requests, commandArguments, apply, offsetAt, isTestPath, lensTitle } = require('../fixes');
 
 test('asks about the not visible problems only', () => {
   const diagnostics = [
@@ -62,3 +62,18 @@ test('positions count line ends like the language server', () => {
 function range(l1, c1, l2, c2) {
   return { start: { line: l1, character: c1 }, end: { line: l2, character: c2 } };
 }
+
+test('test code is a source root below src/ other than src/main/', () => {
+  assert.strictEqual(isTestPath('/p/src/test/java/a/B.java'), true);
+  assert.strictEqual(isTestPath('/p/src/integrationTest/java/a/B.java'), true);
+  assert.strictEqual(isTestPath('/p/src/main/java/a/B.java'), false);
+  assert.strictEqual(isTestPath('C:\\p\\src\\test\\java\\B.java'), true);
+  assert.strictEqual(isTestPath('/p/lib/B.java'), false);
+});
+
+test('the lens names the uses in tests', () => {
+  assert.strictEqual(lensTitle('Opened for tests by @GlassBox', 1),
+    'Opened for tests by @GlassBox · 1 use in tests');
+  assert.strictEqual(lensTitle('Opened for tests by @GlassBox: why', 3),
+    'Opened for tests by @GlassBox: why · 3 uses in tests');
+});

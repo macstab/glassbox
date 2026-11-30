@@ -5,6 +5,7 @@
       <delegateCommandHandler class="com.macstab.glassbox.jdtls.GlassBoxCommandHandler">
          <command id="glassbox.fixes"/>
          <command id="glassbox.declarations"/>
+         <command id="glassbox.opened"/>
       </delegateCommandHandler>
    </extension>
 </plugin>

@@ -145,6 +145,18 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
         () => (file === reflectionTest || diagnostics.has(file)) && errors(diagnostics, file).length === 0,
         `no errors in ${file}: ${JSON.stringify(errors(diagnostics, file))}`);
     }
+
+    // The lens over the opened field, once the tests compile: the server finds the field, the
+    // references count the test's use.
+    const calcUri = uri('src/main/java/com/acme/Calc.java');
+    const opened = await server.request('workspace/executeCommand', {
+      command: fixes.OPENED,
+      arguments: [calcUri],
+    });
+    assert.deepStrictEqual(opened.map((o) => o.message), ['Opened for tests by @GlassBox']);
+    assert.ok(opened[0].uses.some((u) => u.uri.endsWith('CalcTest.java')),
+      `the lens counts the use in CalcTest: ${JSON.stringify(opened[0].uses)}`);
+
   } catch (e) {
     if (env.GLASSBOX_IT_LOG) fs.writeFileSync(env.GLASSBOX_IT_LOG, server.log.join(''));
     e.message += `\ndiagnostics: ${JSON.stringify([...diagnostics], null, 1).slice(0, 4000)}` +

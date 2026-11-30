@@ -51,12 +51,19 @@ public final class GlassBoxParticipant extends CompilationParticipant {
       if (ast == null) {
         return;
       }
+      boolean test = JavaModelProject.isTest(unit);
       List<DeclarationChecks.Problem> problems =
-          DeclarationChecks.check(
-              ast,
-              JavaModelProject.isTest(unit),
-              new JavaModelProject(unit.getJavaProject()),
-              policy(unit));
+          new java.util.ArrayList<>(
+              DeclarationChecks.check(
+                  ast, test, new JavaModelProject(unit.getJavaProject()), policy(unit)));
+      if (!test) {
+        // Like IntelliJ's gutter icon: an info mark on every member @GlassBox opens.
+        for (DeclarationChecks.Opened opened : DeclarationChecks.opened(ast)) {
+          problems.add(
+              new DeclarationChecks.Problem(
+                  opened.start(), opened.length(), Severity.INFO, opened.message()));
+        }
+      }
       if (problems.isEmpty()) {
         return;
       }
