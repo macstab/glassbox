@@ -38,8 +38,8 @@ message, not by editing the changelog.
 ## Signing
 
 Every release artifact is signed with the Macstab release key: the jars, their `-sources` and
-`-javadoc` jars, the POMs and the Gradle module metadata each get a `.asc` signature, published next
-to them; the IDE artifacts are signed the same way. A release without a key is refused before
+`-javadoc` jars, the POMs and the Gradle module metadata (all modules but the Gradle plugin, which
+publishes none) each get a `.asc` signature, published next to them; the IDE artifacts are signed the same way. A release without a key is refused before
 anything is uploaded (`publish*` fails with *Release X.Y.Z must be signed*); the internal
 `build/local-repo` of the integration tests is exempt.
 
@@ -61,7 +61,7 @@ Verify a download with the public key: `gpg --verify glassbox-rules-X.Y.Z.jar.as
 |---|---|
 | `glassbox-annotation`, `-api`, `-rules`, `-core`, `-javac`, `glassbox-gradle-plugin` (+ plugin marker) | GitHub Packages (`./gradlew publish`); every publish also lands in `build/staging-deploy` |
 | `glassbox-maven-plugin` | GitHub Packages (`./mvnw -f glassbox-maven-plugin/pom.xml -Prelease deploy -Drevision=X.Y.Z`) |
-| IntelliJ plugin, VS Code extension, JDT agent | GitHub release assets with `.asc` signatures and `SHA256SUMS` |
+| IntelliJ plugin, VS Code extension, Eclipse plugin and update site, NetBeans plugin, JDT agent, javac agent | GitHub release assets with `.asc` signatures and `SHA256SUMS` |
 | Maven Central | manual, from the tag (below) |
 
 `publish-release.yml` runs on the tag push, in the `release` environment, built like the release
@@ -70,16 +70,29 @@ IntelliJ plugin, publishes the libraries and the Gradle plugin (`./gradlew publi
 plugin to GitHub Packages, signs the IDE artifacts (IntelliJ plugin, VS Code extension, Eclipse plugin,
 NetBeans plugin, both compiler agents) with the release key, verifies every signature, attaches them
 with `SHA256SUMS` to the GitHub release and attests the build provenance of everything it published.
+A re-run of a failed release does not upload a version that is already in GitHub Packages again; it
+rebuilds those artifacts (the build is reproducible) and continues with the remaining steps.
 
 ### Maven Central (manual)
+
+With a Central Portal user token as `ossrhUsername` / `ossrhPassword` in `~/.gradle/gradle.properties`
+and as server `ossrh` in `~/.m2/settings.xml`:
 
 ```bash
 git fetch --tags && git checkout X.Y.Z
 ./gradlew clean check
-./gradlew publish        # with ossrhUsername / ossrhPassword in ~/.gradle/gradle.properties
+./gradlew publishAllPublicationsToOSSRHRepository        # libraries and Gradle plugin, signed
+./gradlew :glassbox-maven-plugin:publishLibraries
+./mvnw -f glassbox-maven-plugin/pom.xml -Prelease deploy -Drevision=X.Y.Z -DskipTests -Dinvoker.skip=true \
+  -DaltDeploymentRepository=ossrh::https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/
+# hand the staged uploads over to the Central Portal
+curl -X POST -H "Authorization: Bearer $(printf '%s:%s' "$OSSRH_USERNAME" "$OSSRH_PASSWORD" | base64)" \
+  https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/com.macstab.glassbox
 ```
 
-Then publish the staged deployment at https://central.sonatype.com/ -> Deployments.
+(`./gradlew publish` would also upload to GitHub Packages when `gpr.user` / `gpr.token` are set, which
+refuses an existing version.) Then publish the deployment at https://central.sonatype.com/ ->
+Deployments.
 
 ## Required GitHub setup
 

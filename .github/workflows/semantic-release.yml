@@ -56,7 +56,6 @@ jobs:
         uses: docker://macstab/semantic-release-maven-gradle-nodejs-python-git-jq@sha256:9416a77355c013996df7bef6dd6825160b093bfca818337bf6a0a8797b6278f3 # 1.5.2-slim
         with:
           entrypoint: /bin/sh
-          workdir: /home/runner/work/${{ github.repository }}/${{ github.repository }}
           args: -c "pwd && cp /configs/$CONFIG_FILE .releaserc && git config --global --add safe.directory $GITHUB_WORKSPACE && npx semantic-release --branches $RELEASE_BRANCH"
         env:
           GITHUB_TOKEN: ${{ secrets.BOT_GITHUB_TOKEN }}
@@ -70,7 +69,6 @@ jobs:
         uses: docker://macstab/semantic-release-maven-gradle-nodejs-python-git-jq@sha256:9416a77355c013996df7bef6dd6825160b093bfca818337bf6a0a8797b6278f3 # 1.5.2-slim
         with:
           entrypoint: /bin/sh
-          workdir: /home/runner/work/${{ github.repository }}/${{ github.repository }}
           # A release commit (tagged HEAD of main) is merged; develop takes the released version
           # into gradle.properties, and any other conflict fails the job.
           args: .github/scripts/back-merge.sh

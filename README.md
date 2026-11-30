@@ -32,7 +32,7 @@ other member: type-safe, refactoring-safe and checked by `javac`.
   make at the source line.
 - **Gradle and Maven.** Gradle 8.13, 8.14 and 9.x; Maven 3.9 and Maven 4. Java 17, 21, 25, the latest release
   and early-access builds.
-- **Fast.** 10,000 classes in about 1.2 seconds; Gradle build cache and configuration cache compatible.
+- **Fast.** 10,000 classes in under 2 seconds (checked by a benchmark in the build); Gradle build cache and configuration cache compatible.
 
 ## Why GlassBox
 
@@ -48,7 +48,7 @@ other member: type-safe, refactoring-safe and checked by `javac`.
 - **Refactoring is safe.** A renamed private method breaks the test at compile time, at the right line, instead
   of failing silently at runtime as reflection does.
 
-> Status: `0.1.0`. See the [changelog](CHANGELOG.md) and the [roadmap](#roadmap).
+> See the [changelog](CHANGELOG.md) for the current release and the [roadmap](#roadmap).
 
 ## Contents
 
@@ -65,7 +65,20 @@ other member: type-safe, refactoring-safe and checked by `javac`.
 
 ## Setup in 30 seconds
 
+Replace `0.1.0` with the [latest release](https://github.com/macstab/glassbox/releases). Releases are
+published to Maven Central, the Gradle plugin included.
+
 ### Gradle (Kotlin DSL)
+
+```kotlin
+// settings.gradle.kts: the plugin comes from Maven Central
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+```
 
 ```kotlin
 plugins {
@@ -135,8 +148,7 @@ JPMS).
 | `@GlassBox(all = true)` on a type | the type and all declared fields, methods, constructors and direct nested types |
 | `visibility = GlassBox.PACKAGE` / `PROTECTED` | opens only that far; javac enforces it for your tests |
 
-Rejected at compile time: interfaces, annotation types and their members, enum constructors, local and anonymous
-classes. Synthetic members, bridges and lambda bodies are never touched; `module-info` only gains exports in the test copy. Opening a type does not
+Rejected at compile time: enum constructors, local and anonymous classes. Synthetic members, bridges and lambda bodies are never touched; `module-info` only gains exports in the test copy. Opening a type does not
 open its implicit constructor; add `constructors = true`.
 
 Details: [docs/semantics.md](docs/semantics.md).
@@ -230,7 +242,7 @@ changing the compiler's AST (as Lombok does) ties a build to compiler internals.
 untouched: it copies the compiled classes and changes only access flags in the copy. Code, constant pool and
 stack maps stay byte for byte the same.
 
-**Does it slow down the build?** 10,000 classes take about 1.2 seconds; the Gradle task is cacheable and
+**Does it slow down the build?** 10,000 classes take under 2 seconds (`TransformerPerformanceTest`); the Gradle task is cacheable and
 up-to-date checked.
 
 ## Documentation
