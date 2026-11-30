@@ -75,6 +75,13 @@ public final class Plan {
      */
     public Change {
       grants = List.copyOf(grants);
+      // Members of interfaces and annotation types can only be public or private in a class file.
+      if (!element.kind().isType()
+          && element.ownerKind() != null
+          && element.ownerKind().isInterfaceLike()
+          && target != Visibility.PRIVATE) {
+        target = Visibility.PUBLIC;
+      }
     }
 
     /**

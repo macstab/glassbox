@@ -28,7 +28,7 @@ class DeclarationValidatorTest {
   }
 
   @Test
-  void rejectsInterfacesAndTheirMembers() {
+  void acceptsInterfacesAnnotationTypesAndTheirMembers() {
     Diagnostics diagnostics = new Diagnostics(Policy.defaults());
     ElementInfo iface = type(ElementKind.INTERFACE, "com.acme.Port", Visibility.PACKAGE, null);
     ElementInfo ifaceMethod =
@@ -40,9 +40,13 @@ class DeclarationValidatorTest {
             Visibility.PRIVATE,
             ElementKind.INTERFACE);
 
-    assertThat(validate(iface, Map.of(), diagnostics)).isFalse();
-    assertThat(validate(ifaceMethod, Map.of(), diagnostics)).isFalse();
-    assertThat(rules(diagnostics)).containsExactly(RuleId.GB0101, RuleId.GB0101);
+    ElementInfo annotation =
+        type(ElementKind.ANNOTATION_TYPE, "com.acme.Marker", Visibility.PACKAGE, null);
+
+    assertThat(validate(iface, Map.of(), diagnostics)).isTrue();
+    assertThat(validate(ifaceMethod, Map.of(), diagnostics)).isTrue();
+    assertThat(validate(annotation, Map.of(), diagnostics)).isTrue();
+    assertThat(rules(diagnostics)).isEmpty();
   }
 
   @Test

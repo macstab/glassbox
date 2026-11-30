@@ -91,7 +91,9 @@ class GlassBoxPluginTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 @GlassBox
-                interface Port {}
+                interface Port {
+                  @GlassBox private int id() { return 1; }
+                }
                 """,
                 "com/acme/Color.java",
                 """
@@ -119,7 +121,6 @@ class GlassBoxPluginTest {
     assertThat(result.glassBox())
         .extracting(PluginCompiler.Finding::kind, PluginCompiler.Finding::line)
         .containsExactlyInAnyOrder(
-            org.assertj.core.groups.Tuple.tuple(Kind.ERROR, 3L),
             org.assertj.core.groups.Tuple.tuple(Kind.ERROR, 5L),
             org.assertj.core.groups.Tuple.tuple(Kind.ERROR, 5L));
     assertThat(result.glassBox())

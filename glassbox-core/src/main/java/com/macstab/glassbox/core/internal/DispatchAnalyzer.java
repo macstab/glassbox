@@ -29,7 +29,11 @@ import com.macstab.glassbox.rules.Visibility;
  *   <li>a subclass declares the method, and the opened method was private, or package-private while
  *       the subclass lives in another package; existing virtual call sites must exist,
  *   <li>a subclass inherits a {@code default} method with the same signature from an interface the
- *       opened class does not implement; the opened method then wins over the default method.
+ *       opened class does not implement; the opened method then wins over the default method,
+ *   <li>a private instance method of an interface: opened, it is a {@code default} method. A class
+ *       implementing the interface that declares or inherits a method with the same signature then
+ *       overrides it, and a second interface of that class with a {@code default} method of the
+ *       same signature makes the two conflict.
  * </ol>
  */
 public final class DispatchAnalyzer {
@@ -65,7 +69,13 @@ public final class DispatchAnalyzer {
       if (candidate) {
         index
             .local(entry.getKey().owner())
-            .ifPresent(owner -> analyze(owner, entry.getKey(), change));
+            .ifPresent(owner -> {
+              if (owner.isInterface()) {
+                analyzeInterface(owner, entry.getKey(), change);
+              } else {
+                analyze(owner, entry.getKey(), change);
+              }
+            });
       }
     }
   }
@@ -102,6 +112,71 @@ public final class DispatchAnalyzer {
         }
       }
     }
+  }
+
+  private void analyzeInterface(ClassInfo owner, Plan.MemberKey key, Plan.Change change) {
+    for (ClassInfo implementer : index.classes()) {
+      if (implementer.name().equals(owner.name())
+          || index.allInterfaces(implementer.name()).stream()
+              .noneMatch(i -> i.name().equals(owner.name()))) {
+        continue;
+      }
+      String name = Names.sourceName(Names.binaryName(implementer.name()));
+      Optional<String> declaring = declaringInHierarchy(implementer, key);
+      if (declaring.isPresent()) {
+        report(
+            change,
+            name
+                + (declaring.get().equals(implementer.name())
+                    ? " declares"
+                    : " inherits from " + Names.sourceName(Names.binaryName(declaring.get())))
+                + " a method with the same signature, which overrides it once it is opened as a"
+                + " default method");
+        continue;
+      }
+      for (ClassInfo other : index.allInterfaces(implementer.name())) {
+        if (!other.name().equals(owner.name())
+            && !extendsInterface(other, owner)
+            && !extendsInterface(owner, other)
+            && hasDefaultMethod(other, key)) {
+          report(
+              change,
+              name
+                  + " also inherits the default method "
+                  + Names.sourceName(Names.binaryName(other.name()))
+                  + "."
+                  + key.name()
+                  + "("
+                  + Descriptors.toJavaParameters(key.descriptor())
+                  + "); opened, the two default methods conflict");
+          break;
+        }
+      }
+    }
+  }
+
+  /** The class in the superclass chain (the class included) that declares an instance method. */
+  private Optional<String> declaringInHierarchy(ClassInfo type, Plan.MemberKey key) {
+    String current = type.name();
+    Set<String> seen = new LinkedHashSet<>();
+    while (current != null && seen.add(current)) {
+      Optional<ClassInfo> info = index.resolve(current);
+      if (info.isEmpty()) {
+        return Optional.empty();
+      }
+      Optional<ClassInfo.MethodInfo> method = info.get().method(key.name(), key.descriptor());
+      if (method.isPresent()
+          && method.get().isInstanceMethod()
+          && (method.get().access() & Opcodes.ACC_PRIVATE) == 0) {
+        return Optional.of(current);
+      }
+      current = info.get().superName();
+    }
+    return Optional.empty();
+  }
+
+  private boolean extendsInterface(ClassInfo sub, ClassInfo sup) {
+    return index.allInterfaces(sub.name()).stream().anyMatch(i -> i.name().equals(sup.name()));
   }
 
   private boolean overridesOnlyAfterOpening(

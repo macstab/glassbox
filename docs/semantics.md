@@ -26,15 +26,16 @@ What GlassBox opens, how it does it, and why some elements are never opened.
 | Field (instance or static, final or not) | `public`; `final` and `static` stay |
 | Method (instance or static) | `public`; see [dispatch](#dispatch) |
 | Constructor | `public` |
-| Already visible enough | no change, warning `GB0102` |
+| Interface, annotation type (top-level or nested) | `public` |
+| Private interface method (instance or static) | `public`; an instance method becomes a `default` method, see [dispatch](#dispatch) |
+| Already visible enough | no change, warning `GB0102` (for example fields, abstract methods and member types of interfaces, which are public anyway) |
 
 ### Not supported
 
 | Element | Diagnostic | Reason |
 |---|---|---|
-| Interface, annotation type | `GB0101` | their members follow fixed language rules |
-| Members of interfaces | `GB0101` | a public non-abstract interface method is a `default` method |
 | Enum constructor | `GB0101` | the JVM forbids creating enums |
+| Package-private or protected interface member | becomes `public` | the class file format allows interface members only `public` or `private` |
 | Local and anonymous classes | `GB0101` | they cannot be named from a test |
 | Synthetic members, bridges, `lambda$…`, `<clinit>` | never touched | compiler internals |
 | `module-info`, `package-info` | copied unchanged | |
@@ -86,6 +87,8 @@ GlassBox checks this across all classes and fails with `GB0301`:
 | package-private `m()` in `A`, subclass in another package declares `m()` | no override | override |
 | subclass inherits a `default m()` from an interface `A` does not implement | `I.m` runs | `A.m` runs |
 | `protected` → `public` | virtual already | no change |
+| private instance `m()` in interface `I`, an implementing class declares or inherits `m()` | `I.m` runs | the class's `m` runs |
+| private instance `m()` in interface `I`, an implementing class also has a `default m()` from interface `J` | `I.m` runs | the two default methods conflict |
 
 No conflict is reported when no existing call can change: the subclass method is private or static, the opened
 method is static, there is no virtual call site, or the class files are older than Java 11 (`invokespecial`).

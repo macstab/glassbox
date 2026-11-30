@@ -138,6 +138,15 @@ public record ClassInfo(
   }
 
   /**
+   * Tells whether this class file is an interface or an annotation type.
+   *
+   * @return {@code true} for interfaces and annotation types
+   */
+  public boolean isInterface() {
+    return (access & Opcodes.ACC_INTERFACE) != 0;
+  }
+
+  /**
    * Returns the kind of this class.
    *
    * @return the element kind

@@ -58,6 +58,73 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void testsUseOpenedInterfacesAnnotationTypesAndPrivateInterfaceMethods() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .file(
+                "src/main/java/com/acme/shop/Port.java",
+                """
+                package com.acme.shop;
+
+                import com.macstab.glassbox.GlassBox;
+
+                @GlassBox
+                interface Port {
+                  default int send(int value) {
+                    return twice(value);
+                  }
+
+                  @GlassBox
+                  private int twice(int value) {
+                    return 2 * value;
+                  }
+
+                  @GlassBox
+                  private static int scale(int value) {
+                    return 10 * value;
+                  }
+                }
+                """)
+            .file(
+                "src/main/java/com/acme/shop/Marker.java",
+                """
+                package com.acme.shop;
+
+                import com.macstab.glassbox.GlassBox;
+
+                @GlassBox
+                @interface Marker {}
+                """)
+            .file(
+                "src/test/java/com/acme/shop/pricing/PortTest.java",
+                """
+                package com.acme.shop.pricing;
+
+                import static org.junit.jupiter.api.Assertions.assertEquals;
+
+                import com.acme.shop.Port;
+                import org.junit.jupiter.api.Test;
+
+                class PortTest {
+                  @com.acme.shop.Marker
+                  @Test
+                  void privateInterfaceMethods() {
+                    Port port = new Port() {};
+                    assertEquals(6, port.twice(3));
+                    assertEquals(6, port.send(3));
+                    assertEquals(30, Port.scale(3));
+                  }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").build();
+
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
   void withoutThePluginTheTestsDoNotCompile() {
     FixtureProject project = FixtureProject.in(dir).withoutGlassBox().write();
 

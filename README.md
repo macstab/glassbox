@@ -203,7 +203,8 @@ name. Reference: [docs/configuration.md](docs/configuration.md).
 
 ## Limitations
 
-- **Interfaces** and their members cannot be opened; a public non-abstract interface method is a default method.
+- **Private interface methods** become `default` methods when opened; GlassBox fails the build (`GB0301`) if an
+  implementing class would override them or a second default method would conflict.
 - **Enum constructors** cannot be opened; the JVM forbids instantiating enums.
 - **Dispatch:** if a subclass declares a method with the same signature, opening the private method makes the
   subclass override it. GlassBox fails the build (`GB0301`) unless you accept it explicitly.
