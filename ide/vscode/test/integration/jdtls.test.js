@@ -135,16 +135,18 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     // (markers); open, those of the editor buffer, which the server does not revalidate after a
     // change on disk of another file.
     for (const file of [calcTest, clientTest, reflectionTest]) {
-      diagnostics.delete(file);
       server.notify('textDocument/didClose', { textDocument: { uri: file } });
     }
     await server.request('java/buildWorkspace', true);
-    // The files with errors before get new diagnostics; the reflection test never had errors.
+    // The last diagnostics each file got are the truth: jdt.ls publishes only when markers change,
+    // and the automatic build after the fixes may have cleared them before this build ran.
     for (const file of [calcTest, clientTest, reflectionTest]) {
       await until(
-        () => (file === reflectionTest || diagnostics.has(file)) && errors(diagnostics, file).length === 0,
+        () => errors(diagnostics, file).length === 0,
         `no errors in ${file}: ${JSON.stringify(errors(diagnostics, file))}`);
     }
+    // The files had errors before the fixes, so a clean state was published for them.
+    assert.ok(diagnostics.has(calcTest) && diagnostics.has(clientTest));
 
     // The lens over the opened field, once the tests compile: the server finds the field, the
     // references count the test's use.
