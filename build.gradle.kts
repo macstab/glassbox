@@ -128,5 +128,7 @@ val vscodeTest = tasks.register<Exec>("vscodeTest") {
 tasks.register("checkAll") {
     description = "Runs check, the coverage gate, the IntelliJ plugin tests and the VS Code tests."
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    dependsOn("check", "coverageCheck", intellijTest, vscodeTest)
+    // "check" here would only name the root project's own (empty) check task.
+    dependsOn(subprojects.map { "${it.path}:check" })
+    dependsOn("coverageCheck", intellijTest, vscodeTest)
 }
