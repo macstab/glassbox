@@ -18,6 +18,10 @@ import org.objectweb.asm.Type;
  * ({@link JdtAccess#dropsSealedProblem}), as the build's test copy is not sealed; the compiler's
  * own analysis stays unchanged.
  *
+ * <p>Anonymous classes are left out: after reporting one, ECJ replaces its sealed supertype with
+ * {@code Object}, so dropping the problem would leave an inconsistent class; tests use a named
+ * nested or local class instead.
+ *
  * <p>The new method calls the hook through a method handle, like {@link VisibilityWeaver}, and
  * needs one stack map frame, which it writes itself.
  */
@@ -54,8 +58,6 @@ final class ProblemWeaver {
                   + LOOKUP
                   + "TypeBinding;)V",
               3),
-          "anonymousClassCannotExtendSealedType",
-          Map.of("(" + AST + "TypeReference;" + LOOKUP + "TypeBinding;)V", 2),
           "localTypeMayNotBePermittedType",
           Map.of(
               "("

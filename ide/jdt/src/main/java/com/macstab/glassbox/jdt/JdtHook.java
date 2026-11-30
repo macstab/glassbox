@@ -22,7 +22,8 @@ public final class JdtHook {
   public static final String KEY = "com.macstab.glassbox.jdt.hooks";
 
   /** The hooks, in the order of their handles. */
-  static final List<String> HOOKS = List.of("field", "method", "type", "nestmate", "sealed");
+  static final List<String> HOOKS =
+      List.of("field", "method", "type", "nestmate", "sealed", "superTypes");
 
   private JdtHook() {}
 
@@ -102,6 +103,26 @@ public final class JdtHook {
   public static boolean sealed(boolean unused, Object sealed, Object reporter) {
     try {
       return JdtAccess.dropsSealedProblem(sealed, reporter);
+    } catch (RuntimeException | LinkageError e) {
+      if (DEBUG) {
+        e.printStackTrace();
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Completes {@code setSuperClass} or {@code setSuperInterfaces} after the defect of ECJ described
+   * in {@link ScopeGuardWeaver}.
+   *
+   * @param unused always {@code false}; keeps the signature of the other hooks
+   * @param superTypes the {@code ReferenceBinding} or {@code ReferenceBinding[]} being set
+   * @param binding the {@code SourceTypeBinding}
+   * @return {@code true} if the defect caused the failure and the rest of the method was done
+   */
+  public static boolean superTypes(boolean unused, Object superTypes, Object binding) {
+    try {
+      return JdtAccess.completeSuperTypes(superTypes, binding);
     } catch (RuntimeException | LinkageError e) {
       if (DEBUG) {
         e.printStackTrace();

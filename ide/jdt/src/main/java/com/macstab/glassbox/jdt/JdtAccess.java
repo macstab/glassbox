@@ -100,6 +100,58 @@ final class JdtAccess {
     return values != null && Boolean.TRUE.equals(values.get("unseal"));
   }
 
+  /**
+   * After a {@code NullPointerException} in {@code setSuperClass}/{@code setSuperInterfaces}: if a
+   * sealed supertype has no scope any more (the ECJ defect), registers the binding as implicitly
+   * permitted with the sealed supertypes that still have a scope and no {@code permits} clause, as
+   * the original method would, and returns {@code true}; the wrapper then sets the field.
+   */
+  static boolean completeSuperTypes(Object superTypes, Object binding) {
+    Object[] types = superTypes instanceof Object[] array ? array : new Object[] {superTypes};
+    boolean defect = false;
+    for (Object type : types) {
+      Object actual = call(type, "actualType");
+      if (actual != null
+          && actual.getClass().getSimpleName().equals("SourceTypeBinding")
+          && Boolean.TRUE.equals(call(actual, "isSealed"))
+          && field(actual, "scope") == null) {
+        defect = true;
+      }
+    }
+    if (!defect) {
+      return false;
+    }
+    for (Object type : types) {
+      Object actual = call(type, "actualType");
+      Object scope = field(actual, "scope");
+      if (scope != null
+          && Boolean.TRUE.equals(call(actual, "isSealed"))
+          && field(field(scope, "referenceContext"), "permittedTypes") == null) {
+        invoke(actual, "setImplicitPermittedType", binding);
+      }
+    }
+    return true;
+  }
+
+  private static void invoke(@Nullable Object target, String name, Object argument) {
+    if (target == null) {
+      return;
+    }
+    for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+      for (Method method : type.getDeclaredMethods()) {
+        if (method.getName().equals(name) && method.getParameterCount() == 1) {
+          try {
+            method.setAccessible(true);
+            method.invoke(target, argument);
+          } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("GlassBox: cannot call " + name, e);
+          }
+          return;
+        }
+      }
+    }
+  }
+
   static boolean isAllowedPair(Object accessing, Object declaring) {
     Set<Object> owners = ALLOWED_PAIRS.get(accessing);
     return owners != null && owners.contains(declaring);

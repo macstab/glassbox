@@ -177,7 +177,7 @@ class GlassBoxAgentTest {
           static class Open extends com.acme.Shape {}
           Object local() {
             class Local extends com.acme.Shape {}
-            return new Local();
+            return new com.acme.Shape() {};
           }
           static final class Sneaky implements com.acme.Kept {}
         }
@@ -186,9 +186,37 @@ class GlassBoxAgentTest {
     List<String> without = compile(false, List.of());
     List<String> with = compile(true, List.of());
 
-    assertThat(without).contains("ShapeTest.java:3", "ShapeTest.java:4", "Rogue.java:1");
-    // Main code and types without unseal keep their errors.
-    assertThat(with).containsOnly("Rogue.java:1", "ShapeTest.java:9");
+    // Without the agent ECJ fails on ShapeTest with an internal error; main code is reported.
+    assertThat(without).contains("Rogue.java:1");
+    // Main code and types without unseal keep their errors; so do anonymous subclasses, which ECJ
+    // cannot compile against a sealed type (it replaces the supertype after the problem).
+    assertThat(with).containsOnly("Rogue.java:1", "ShapeTest.java:7", "ShapeTest.java:9");
+  }
+
+  @Test
+  void localAndAnonymousSubclassesOfSealedTypesAreReportedInsteadOfCrashingTheCompiler()
+      throws Exception {
+    // ECJ fails with an internal error (NullPointerException in SourceTypeBinding.setSuperClass)
+    // when the sealed type was compiled earlier in the same run; the agent guards against it.
+    write(
+        "src/main/java/com/acme/Shape.java",
+        "package com.acme; public sealed class Shape permits Circle {}\n");
+    write(
+        "src/main/java/com/acme/Circle.java",
+        "package com.acme; public final class Circle extends Shape {}\n");
+    write(
+        "src/main/java/com/acme/Use.java",
+        """
+        package com.acme;
+        class Use {
+          Object anonymous() { return new Shape() {}; }
+          Object local() { class Named extends Shape {} return new Named(); }
+        }
+        """);
+
+    List<String> with = compile(true, List.of());
+
+    assertThat(with).containsExactlyInAnyOrder("Use.java:3", "Use.java:4");
   }
 
   private List<String> compile(boolean agent, List<Path> classpath) throws Exception {
@@ -230,7 +258,10 @@ class GlassBoxAgentTest {
     Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
     String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     process.waitFor();
-    assertThat(output).doesNotContain("Exception", "GlassBox: cannot instrument");
+    if (agent) {
+      // Without the agent, ECJ itself may fail with an internal error (see the sealed tests).
+      assertThat(output).doesNotContain("Exception", "GlassBox: cannot instrument");
+    }
     List<String> errors = new ArrayList<>();
     Matcher matcher = ERROR.matcher(output);
     while (matcher.find()) {

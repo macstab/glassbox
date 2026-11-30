@@ -166,7 +166,12 @@ Compared to the IntelliJ plugin, the compiler agents of this first version:
 - recognize test code by its path: a source root below `src/` other than `src/main/` (Maven and Gradle layout),
 - read `@GlassBoxFor` from fields and from the test class (`type`, `typeName`, container), not from parameters
   and local variables,
-- leave access kinds (`allow`, `deny`) to the build; the editor may show fewer errors than the build.
+- leave access kinds (`allow`, `deny`) to the build; the editor may show fewer errors than the build,
+- Eclipse and VS Code: an **anonymous** subclass of a type opened with `unseal = true` stays an error, because the
+  Eclipse compiler replaces the sealed supertype of an anonymous class internally; use a named nested or local
+  class in the test. The agent also guards the Eclipse compiler (3.46 and the current master) against an
+  internal error on local and anonymous subclasses of a sealed type compiled in the same run, so it reports a
+  normal problem instead.
 
 ## Troubleshooting
 
