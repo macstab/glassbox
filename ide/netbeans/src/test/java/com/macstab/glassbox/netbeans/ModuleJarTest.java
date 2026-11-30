@@ -73,6 +73,43 @@ class ModuleJarTest {
   }
 
   @Test
+  void theGlyphOfOpenedMembersIsRegistered() throws Exception {
+    try (JarFile jar = moduleJar()) {
+      Attributes attributes = jar.getManifest().getMainAttributes();
+      assertThat(attributes.getValue("OpenIDE-Module-Layer"))
+          .isEqualTo("com/macstab/glassbox/netbeans/layer.xml");
+      String layer = text(jar, "com/macstab/glassbox/netbeans/layer.xml");
+      assertThat(layer)
+          .contains("<folder name=\"AnnotationTypes\">")
+          .contains("url=\"opened-annotation.xml\"");
+      String type = text(jar, "com/macstab/glassbox/netbeans/opened-annotation.xml");
+      assertThat(type)
+          .contains("name=\"com-macstab-glassbox-opened\"")
+          .contains("glyph=\"nbresloc:/com/macstab/glassbox/netbeans/opened.png\"");
+      assertThat(jar.getEntry("com/macstab/glassbox/netbeans/opened.png")).isNotNull();
+      assertThat(text(jar, "com/macstab/glassbox/netbeans/Bundle.properties")).contains("opened=");
+      assertThat(text(jar, "META-INF/services/org.netbeans.api.java.source.JavaSourceTaskFactory"))
+          .contains("com.macstab.glassbox.netbeans.hints.OpenedAnnotations");
+      // Both documents are well-formed XML.
+      var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+      factory.setValidating(false);
+      factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+      for (String xml : java.util.List.of(layer, type)) {
+        factory
+            .newDocumentBuilder()
+            .parse(new java.io.ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+      }
+    }
+  }
+
+  private static String text(JarFile jar, String entry) throws java.io.IOException {
+    assertThat(jar.getEntry(entry)).as(entry).isNotNull();
+    try (var in = jar.getInputStream(jar.getEntry(entry))) {
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    }
+  }
+
+  @Test
   void theNbmBundlesEveryJarTheModuleClassPathNames() throws Exception {
     try (JarFile jar = moduleJar();
         ZipFile nbm = nbm()) {

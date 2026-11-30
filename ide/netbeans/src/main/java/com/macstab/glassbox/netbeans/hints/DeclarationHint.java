@@ -80,20 +80,6 @@ public final class DeclarationHint {
             .getSourcePositions()
             .getStartPosition(info.getCompilationUnit(), annotation);
     List<ErrorDescription> result = new ArrayList<>();
-    if (element.getQualifiedName().contentEquals(GLASSBOX) && !TestCode.isTestFile(info)) {
-      // Like IntelliJ's gutter icon: the opened member's name says so.
-      for (DeclarationChecks.Opened opened : opened(info)) {
-        if (opened.start() > start && opened.start() < end(info, path)) {
-          result.add(
-              ErrorDescriptionFactory.createErrorDescription(
-                  Severity.HINT,
-                  opened.message(),
-                  info.getFileObject(),
-                  opened.start(),
-                  opened.start() + opened.length()));
-        }
-      }
-    }
     for (DeclarationChecks.Problem problem : problems(info)) {
       if (problem.start() == start) {
         result.add(
@@ -108,22 +94,11 @@ public final class DeclarationHint {
     return result;
   }
 
-  /** The end of the declaration the annotation is on. */
-  private static long end(CompilationInfo info, TreePath path) {
-    TreePath declaration =
-        path.getParentPath() == null ? path : path.getParentPath().getParentPath();
-    return info.getTrees()
-        .getSourcePositions()
-        .getEndPosition(
-            info.getCompilationUnit(),
-            declaration == null ? path.getLeaf() : declaration.getLeaf());
-  }
-
   private static List<DeclarationChecks.Problem> problems(CompilationInfo info) {
     return checked(info).problems;
   }
 
-  private static List<DeclarationChecks.Opened> opened(CompilationInfo info) {
+  static List<DeclarationChecks.Opened> opened(CompilationInfo info) {
     return checked(info).opened;
   }
 

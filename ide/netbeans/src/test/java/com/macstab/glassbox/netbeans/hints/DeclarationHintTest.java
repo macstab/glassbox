@@ -49,7 +49,7 @@ public class DeclarationHintTest extends NbTestCase {
                 + " enums");
   }
 
-  public void testOpenedMembersAreMarkedLikeIntelliJsGutterIcons() throws Exception {
+  public void testOpenedMembersGetNoHintTheirGlyphMarksThem() throws Exception {
     String calc =
         """
         package com.acme;
@@ -61,8 +61,8 @@ public class DeclarationHintTest extends NbTestCase {
         .input("src/main/java/com/acme/Calc.java", calc)
         .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
         .run(DeclarationHint.class)
-        .assertWarnings(
-            Positions.span(calc, "state") + ":hint:Opened for tests by @GlassBox: reset per test");
+        // OpenedAnnotations puts a glyph in the margin; the hint adds nothing for a valid one.
+        .assertWarnings();
   }
 
   public void testGlassBoxForInTestCodeIsCheckedAgainstTheTarget() throws Exception {

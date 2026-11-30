@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE type PUBLIC "-//NetBeans//DTD annotation type 1.1//EN" "http://www.netbeans.org/dtds/annotation-type-1_1.dtd">
+<type name="com-macstab-glassbox-opened"
+      description_key="opened"
+      localizing_bundle="com.macstab.glassbox.netbeans.Bundle"
+      visible="true"
+      glyph="nbresloc:/com/macstab/glassbox/netbeans/opened.png"
+      type="line"
+      severity="ok"
+      browseable="false"/>

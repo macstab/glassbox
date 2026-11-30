@@ -42,8 +42,10 @@ dependencies {
     compileOnly(netbeans("org-openide-awt"))
     compileOnly(netbeans("org-openide-text"))
     compileOnly(netbeans("org-netbeans-spi-editor-hints"))
+    compileOnly(netbeans("org-netbeans-modules-java-source"))
 
     testImplementation(netbeans("org-netbeans-modules-java-hints-test"))
+    testImplementation(netbeans("org-openide-text"))
     testImplementation(netbeans("org-netbeans-modules-nbjunit"))
     testImplementation(netbeans("org-netbeans-libs-junit4"))
     testImplementation("junit:junit:4.13.2")
@@ -97,6 +99,7 @@ val moduleDependencies = listOf(
     "org.openide.awt > 7.102",
     "org.openide.text > 6.80",
     "org.netbeans.spi.editor.hints/0 > 1.76",
+    "org.netbeans.modules.java.source > 0.199",
 )
 
 tasks.jar {
@@ -116,6 +119,7 @@ tasks.jar {
             "OpenIDE-Module-Specification-Version" to version,
             "OpenIDE-Module-Implementation-Version" to version,
             "OpenIDE-Module-Localizing-Bundle" to "com/macstab/glassbox/netbeans/Bundle.properties",
+            "OpenIDE-Module-Layer" to "com/macstab/glassbox/netbeans/layer.xml",
             "OpenIDE-Module-Module-Dependencies" to dependenciesForJar,
             "OpenIDE-Module-Java-Dependencies" to "Java > 17",
             "Class-Path" to classPath,
