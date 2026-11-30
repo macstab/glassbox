@@ -134,10 +134,12 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     // With the agent the opened members compile. Closed, the files get the diagnostics of the build
     // (markers); open, those of the editor buffer, which the server does not revalidate after a
     // change on disk of another file.
-    for (const file of [calcTest, clientTest, reflectionTest]) {
+    for (const file of [calcTest, clientTest, reflectionTest, uri('src/main/java/com/acme/Calc.java')]) {
       server.notify('textDocument/didClose', { textDocument: { uri: file } });
     }
-    await server.request('java/buildWorkspace', true);
+    // Incremental, as after a save in the editor: the tests that use the newly opened member must
+    // be recompiled although only the main class changed.
+    await server.request('java/buildWorkspace', false);
     // The last diagnostics each file got are the truth: jdt.ls publishes only when markers change,
     // and the automatic build after the fixes may have cleared them before this build ran.
     for (const file of [calcTest, clientTest, reflectionTest]) {
@@ -257,17 +259,22 @@ function apply(server, project, texts, fix) {
     texts[uri] = next[uri];
     const file = new URL(uri);
     fs.writeFileSync(file, next[uri]);
-    if (uri.includes('/src/test/')) {
-      const version = (versions.get(uri) || 1) + 1;
-      versions.set(uri, version);
-      server.notify('textDocument/didChange', {
-        textDocument: { uri, version },
-        contentChanges: [{ text: next[uri] }],
+    // As the editor does: a file the fix changes is opened if needed, changed and saved through the
+    // server, so the server knows the new content before any build (a change reported only as a
+    // watched file is picked up asynchronously, which raced with the build under load).
+    if (!versions.has(uri) && !uri.includes('/src/test/')) {
+      versions.set(uri, 1);
+      server.notify('textDocument/didOpen', {
+        textDocument: { uri, languageId: 'java', version: 1, text: next[uri] },
       });
-      server.notify('textDocument/didSave', { textDocument: { uri } });
-    } else {
-      server.notify('workspace/didChangeWatchedFiles', { changes: [{ uri, type: 2 }] });
     }
+    const version = (versions.get(uri) || 1) + 1;
+    versions.set(uri, version);
+    server.notify('textDocument/didChange', {
+      textDocument: { uri, version },
+      contentChanges: [{ text: next[uri] }],
+    });
+    server.notify('textDocument/didSave', { textDocument: { uri } });
   }
 }
 
