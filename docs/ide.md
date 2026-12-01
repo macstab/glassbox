@@ -69,6 +69,13 @@ that compiler.
 
 ## IntelliJ IDEA
 
+**Try it from the repository**: IntelliJ IDEA with the plugin in a sandbox (downloaded once), then *File → Open*
+and choose `examples/gradle-basic`:
+
+```bash
+./gradlew -p ide/intellij runIde
+```
+
 **Install** (IntelliJ IDEA 2025.2 or newer): *Settings → Plugins → ⚙ → Install Plugin from Disk…* and choose
 `glassbox-intellij-<version>.zip` (built with `./gradlew -p ide/intellij buildPlugin`).
 
@@ -118,6 +125,14 @@ that compiler.
 Eclipse (2025-03 or newer) compiles with the Eclipse compiler. The GlassBox plugin brings the fixes; the
 **GlassBox JDT agent** it contains teaches the compiler the GlassBox rules.
 
+**Try it from the repository**: Eclipse with the plugin and the agent in a sandbox (downloaded once; workspace
+`~/.glassbox/sandbox/eclipse-workspace`), then *File → Import → Gradle → Existing Gradle Project* and choose
+`examples/gradle-basic`:
+
+```bash
+./gradlew :glassbox-eclipse:runEclipse
+```
+
 **Install**: *Help → Install New Software… → Add… → Archive…* and choose
 `glassbox-eclipse-update-site-<version>.zip` (attached to every GitHub release; built with
 `./gradlew :glassbox-eclipse:updateSiteZip` into `ide/eclipse/build/update-site`), check *GlassBox* and finish the
@@ -151,6 +166,14 @@ sources (`test="true"` in `.classpath`, which Buildship and m2e set for Gradle a
 
 VS Code uses the Eclipse JDT language server of *Language Support for Java by Red Hat*.
 
+**Try it from the repository**: VS Code with the packaged extension and the Red Hat Java extension in a sandbox
+profile, opening `examples/gradle-basic` (needs `code` and `npm` on the PATH, or `-Pglassbox.code=…`
+`-Pglassbox.npm=…`):
+
+```bash
+./gradlew :glassbox-jdtls:runVsCode
+```
+
 **Install** the GlassBox extension: `glassbox-<version>.vsix`, built with `npm run package` in `ide/vscode` after
 `./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle`; *Extensions → … → Install from VSIX…*.
 
@@ -183,6 +206,13 @@ Gradle and Maven support of the language server mark as test sources.
 
 NetBeans (32 or newer) compiles in the editor with javac (nb-javac). The **GlassBox javac agent** teaches it the
 GlassBox rules; the GlassBox plugin brings the fixes and the agent setup.
+
+**Try it from the repository**: NetBeans with the plugin and the agent in a sandbox (downloaded once), then *File
+→ Open Project* and choose `examples/gradle-basic`:
+
+```bash
+./gradlew :glassbox-netbeans:runNetBeans
+```
 
 **Install**: *Tools → Plugins → Downloaded → Add Plugins…* and choose `com-macstab-glassbox-netbeans-<version>.nbm`
 (built with `./gradlew :glassbox-netbeans:nbm` into `ide/netbeans/build/nbm`). At the next start the plugin checks

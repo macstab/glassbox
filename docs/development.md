@@ -94,8 +94,44 @@ Nothing has to be released or signed to try GlassBox in a real project or IDE.
 | VS Code | `./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle`, then `npm run package` in `ide/vscode` | *Extensions -> ... -> Install from VSIX*, `ide/vscode/*.vsix` |
 | NetBeans | `./gradlew :glassbox-netbeans:nbm` | *Tools -> Plugins -> Downloaded -> Add Plugins*, `ide/netbeans/build/nbm/*.nbm` |
 
-Eclipse, VS Code and NetBeans ask once whether they may add the GlassBox agent; restart the IDE
-afterwards. Then open a project that uses GlassBox (one of the `examples/`) and check: no access errors
+**Start an IDE with the plugin straight from Gradle**, without installing anything: each task builds the
+plugin, starts the IDE with it in a sandbox of its own (your installed IDE and its settings are not touched)
+and needs JDK 25 for Gradle, like the build.
+
+IntelliJ IDEA (downloads the IDE once):
+
+```bash
+./gradlew -p ide/intellij runIde
+```
+
+Eclipse (downloads Eclipse once into the Gradle user home; workspace `~/.glassbox/sandbox/eclipse-workspace`):
+
+```bash
+./gradlew :glassbox-eclipse:runEclipse
+./gradlew :glassbox-eclipse:runEclipse -Pglassbox.eclipseRelease=2026-09   # another Eclipse release
+```
+
+VS Code (needs `code` and `npm` on the PATH; installs Language Support for Java by Red Hat into the sandbox
+and opens `examples/gradle-basic`):
+
+```bash
+./gradlew :glassbox-jdtls:runVsCode
+./gradlew :glassbox-jdtls:runVsCode -Pglassbox.code=/path/to/code -Pglassbox.npm=/path/to/npm
+```
+
+NetBeans (downloads Apache NetBeans once into the Gradle user home):
+
+```bash
+./gradlew :glassbox-netbeans:runNetBeans
+./gradlew :glassbox-netbeans:runNetBeans -Pglassbox.netbeansRelease=32   # another NetBeans release
+```
+
+Then open `examples/gradle-basic`: IntelliJ *File → Open*; Eclipse *File → Import → Gradle → Existing Gradle
+Project*; NetBeans *File → Open Project*; VS Code opens it itself. The sandboxes (`ide/<ide>/.sandbox`,
+`~/.glassbox/sandbox`) survive `clean`, so the next start is fast; delete them for a fresh start.
+
+When installed from the built files, Eclipse, VS Code and NetBeans ask once whether they may add the GlassBox
+agent; restart the IDE afterwards. Then open a project that uses GlassBox (one of the `examples/`) and check: no access errors
 on opened members in tests, the quick fix on a private access in a test, the marks on opened members in
 main code, and the reflection rewrite.
 
