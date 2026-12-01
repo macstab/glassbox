@@ -1,3 +1,6 @@
+import java.net.URI
+import java.util.zip.ZipFile
+
 plugins {
     id("glassbox.java-conventions")
 }
@@ -227,3 +230,82 @@ val nbm = tasks.register<Zip>("nbm") {
     from(moduleConfig) { into("netbeans/config/Modules") }
 }
 tasks.named("assemble") { dependsOn(nbm) }
+
+// ./gradlew :glassbox-netbeans:runNetBeans: like runIde for IntelliJ. Downloads the Apache NetBeans IDE once
+// per machine (Gradle user home, caches/glassbox-ides), unpacks it into .sandbox (kept by `clean`, as IntelliJ's
+// sandbox), installs this module into a user directory of its own, and starts it on JDK 25 with the javac
+// agent; an installed NetBeans is not touched. -Pglassbox.netbeansRelease=32
+val netbeansRelease = providers.gradleProperty("glassbox.netbeansRelease").orElse("32")
+tasks.register("runNetBeans") {
+    group = "run"
+    description = "Starts a sandbox NetBeans with the GlassBox module and agent (downloaded once)."
+    dependsOn(nbm)
+    val release = netbeansRelease
+    val module = nbm.flatMap { it.archiveFile }
+    val agent: FileCollection = bundled.filter { it.name.startsWith("glassbox-javac-agent") }
+    val sandbox = layout.projectDirectory.dir(".sandbox")
+    val downloads = File(gradle.gradleUserHomeDir, "caches/glassbox-ides")
+    val codeName = codeNameBase
+    val jdk = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+        .map { it.metadata.installationPath.asFile.absolutePath }
+    doLast {
+        val root = sandbox.asFile.also { it.mkdirs() }
+        val home = File(root, "netbeans")
+        if (!File(home, "bin").isDirectory) {
+            val archive = File(downloads, "netbeans-${release.get()}-bin.zip")
+            if (!archive.isFile) {
+                logger.lifecycle("Downloading ${archive.name} (once per machine)…")
+                downloads.mkdirs()
+                // Into a temporary file first: an interrupted download is never taken for a complete one.
+                val partial = File(downloads, "${archive.name}.part")
+                URI("https://archive.apache.org/dist/netbeans/netbeans/${release.get()}/${archive.name}")
+                    .toURL().openStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
+                check(partial.renameTo(archive)) { "Cannot move $partial to $archive" }
+            }
+            check(ProcessBuilder("unzip", "-q", "-o", archive.absolutePath, "-d", root.absolutePath).inheritIO().start().waitFor() == 0)
+        }
+        // The module, fresh from this build: an NBM's netbeans/ folder is a cluster; the user directory is one too.
+        val userdir = File(root, "userdir")
+        ZipFile(module.get().asFile).use { zip ->
+            zip.entries().asSequence().filter { !it.isDirectory && it.name.startsWith("netbeans/") }.forEach { entry ->
+                val target = File(userdir, entry.name.removePrefix("netbeans/"))
+                target.parentFile.mkdirs()
+                zip.getInputStream(entry).use { input -> target.outputStream().use { input.copyTo(it) } }
+            }
+        }
+        // What the plugin manager writes on installation: the module is enabled.
+        val moduleJar = module.get().asFile.let { ZipFile(it) }.use { zip ->
+            zip.entries().asSequence().map { it.name }.first { it.startsWith("netbeans/modules/") && it.endsWith(".jar") && !it.contains("/ext/") }
+                .removePrefix("netbeans/")
+        }
+        File(userdir, "config/Modules").apply {
+            mkdirs()
+            File(this, "${codeName.replace('.', '-')}.xml").writeText(
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE module PUBLIC "-//NetBeans//DTD Module Status 1.0//EN" "http://www.netbeans.org/dtds/module-status-1_0.dtd">
+                <module name="$codeName">
+                    <param name="autoload">false</param>
+                    <param name="eager">false</param>
+                    <param name="enabled">true</param>
+                    <param name="jar">$moduleJar</param>
+                    <param name="reloadable">false</param>
+                </module>
+                """.trimIndent() + "\n",
+            )
+        }
+        val agentJar = agent.singleFile.copyTo(File(root, "glassbox-javac-agent.jar"), overwrite = true)
+        val windows = System.getProperty("os.name").lowercase().contains("win")
+        val launcher = File(home, if (windows) "bin/netbeans64.exe" else "bin/netbeans")
+        launcher.setExecutable(true)
+        logger.lifecycle("NetBeans: ${launcher.absolutePath}, user directory ${userdir.absolutePath}")
+        logger.lifecycle("Open examples/gradle-basic with File > Open Project.")
+        ProcessBuilder(
+            launcher.absolutePath,
+            "--userdir", userdir.absolutePath,
+            "--cachedir", File(root, "cache").absolutePath,
+            "--jdkhome", jdk.get(),
+            "-J-javaagent:${agentJar.absolutePath}",
+        ).inheritIO().start().waitFor()
+    }
+}

@@ -32,3 +32,5 @@ dependency-reduced-pom.xml
 # IntelliJ Platform Gradle plugin cache
 .intellijPlatform/
 .flattened-pom*.xml
+# Sandboxes of runEclipse, runNetBeans and runVsCode (kept by clean)
+.sandbox/

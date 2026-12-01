@@ -1,3 +1,4 @@
+import java.net.URI
 import java.io.FileOutputStream
 import java.util.zip.ZipFile
 import java.time.Duration
@@ -463,3 +464,80 @@ val updateSiteVerification = tasks.register<JavaExec>("updateSiteVerification") 
 }
 tasks.named("check") { dependsOn(updateSiteVerification) }
 tasks.named("assemble") { dependsOn(updateSiteZip) }
+
+// ./gradlew :glassbox-eclipse:runEclipse: like runIde for IntelliJ. Downloads the Eclipse IDE for Java
+// Developers once per machine (Gradle user home, caches/glassbox-ides), installs it into .sandbox (kept by
+// `clean`, as IntelliJ's sandbox), adds the plugin (dropins) and the agent (eclipse.ini), and starts it with a
+// workspace of its own; an installed Eclipse is not touched. -Pglassbox.eclipseRelease=2026-09
+val eclipseRelease = providers.gradleProperty("glassbox.eclipseRelease").orElse("2026-09")
+val runEclipse = tasks.register("runEclipse") {
+    group = "run"
+    description = "Starts a sandbox Eclipse with the GlassBox plugin and agent (downloaded once)."
+    dependsOn(bundle)
+    val release = eclipseRelease
+    val plugin = bundle.flatMap { it.archiveFile }
+    val agent: FileCollection = bundled.filter { it.name.startsWith("glassbox-jdt-") && !it.name.startsWith("glassbox-jdt-fixes") }
+    val sandbox = layout.projectDirectory.dir(".sandbox")
+    val downloads = File(gradle.gradleUserHomeDir, "caches/glassbox-ides")
+    val gradleJdk = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+        .map { it.metadata.installationPath.asFile.absolutePath }
+    doLast {
+        val root = sandbox.asFile.also { it.mkdirs() }
+        val os = System.getProperty("os.name").lowercase()
+        val arm = System.getProperty("os.arch").let { it == "aarch64" || it == "arm64" }
+        val (archiveName, eclipseHome) = when {
+            os.contains("mac") -> "eclipse-java-${release.get()}-R-macosx-cocoa-${if (arm) "aarch64" else "x86_64"}.dmg" to
+                File(root, "Eclipse.app/Contents/Eclipse")
+            os.contains("win") -> "eclipse-java-${release.get()}-R-win32-x86_64.zip" to File(root, "eclipse")
+            else -> "eclipse-java-${release.get()}-R-linux-gtk-${if (arm) "aarch64" else "x86_64"}.tar.gz" to File(root, "eclipse")
+        }
+        if (!eclipseHome.isDirectory) {
+            val archive = File(downloads, archiveName)
+            if (!archive.isFile) {
+                logger.lifecycle("Downloading $archiveName (once per machine)…")
+                downloads.mkdirs()
+                // Into a temporary file first: an interrupted download is never taken for a complete one.
+                val partial = File(downloads, "$archiveName.part")
+                URI("https://download.eclipse.org/technology/epp/downloads/release/${release.get()}/R/$archiveName")
+                    .toURL().openStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
+                check(partial.renameTo(archive)) { "Cannot move $partial to $archive" }
+            }
+            when {
+                archiveName.endsWith(".dmg") -> {
+                    val mount = File(root, "mount")
+                    fun run(vararg command: String) = check(ProcessBuilder(*command).inheritIO().start().waitFor() == 0) { command.joinToString(" ") }
+                    run("hdiutil", "attach", "-nobrowse", "-quiet", "-mountpoint", mount.absolutePath, archive.absolutePath)
+                    try {
+                        run("cp", "-R", File(mount, "Eclipse.app").absolutePath, root.absolutePath)
+                    } finally {
+                        run("hdiutil", "detach", "-quiet", mount.absolutePath)
+                    }
+                }
+                archiveName.endsWith(".zip") -> check(ProcessBuilder("tar", "-xf", archive.absolutePath, "-C", root.absolutePath).inheritIO().start().waitFor() == 0)
+                else -> check(ProcessBuilder("tar", "-xzf", archive.absolutePath, "-C", root.absolutePath).inheritIO().start().waitFor() == 0)
+            }
+        }
+        // The plugin, fresh from this build, and the agent beside it.
+        val dropins = File(eclipseHome, "dropins").also { it.mkdirs() }
+        dropins.listFiles { f -> f.name.startsWith("com.macstab.glassbox.eclipse") }?.forEach { it.delete() }
+        plugin.get().asFile.copyTo(File(dropins, plugin.get().asFile.name), overwrite = true)
+        val agentJar = agent.singleFile.copyTo(File(root, "glassbox-jdt-agent.jar"), overwrite = true)
+        val ini = File(eclipseHome, "eclipse.ini")
+        val lines = ini.readLines().filterNot { it.startsWith("-javaagent:") && it.contains("glassbox") }
+        ini.writeText((lines + "-javaagent:${agentJar.absolutePath}").joinToString(System.lineSeparator()) + System.lineSeparator())
+        // Buildship builds the projects with JDK 25, which the examples need (they build GlassBox from source).
+        val workspace = File(root, "workspace")
+        File(workspace, ".metadata/.plugins/org.eclipse.core.runtime/.settings").apply {
+            mkdirs()
+            File(this, "org.eclipse.buildship.core.prefs").writeText("eclipse.preferences.version=1\njava.home=${gradleJdk.get().replace("\\", "\\\\")}\n")
+        }
+        val launcher = when {
+            os.contains("mac") -> File(root, "Eclipse.app/Contents/MacOS/eclipse")
+            os.contains("win") -> File(eclipseHome, "eclipse.exe")
+            else -> File(eclipseHome, "eclipse")
+        }
+        logger.lifecycle("Eclipse: ${launcher.absolutePath}, workspace ${workspace.absolutePath}")
+        logger.lifecycle("Import examples/gradle-basic with File > Import > Gradle > Existing Gradle Project.")
+        ProcessBuilder(launcher.absolutePath, "-data", workspace.absolutePath, "-clean").inheritIO().start().waitFor()
+    }
+}

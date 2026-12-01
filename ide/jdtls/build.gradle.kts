@@ -141,3 +141,47 @@ val jdtlsIntegrationTest = tasks.register<Exec>("jdtlsIntegrationTest") {
         environment("GLASSBOX_IT_LOG", logFile.get().asFile.absolutePath)
     }
 }
+
+// ./gradlew :glassbox-jdtls:runVsCode: like runIde for IntelliJ. Packages the extension (ide/vscode, as for a
+// release: npm run package), installs it into a VS Code profile of its own under .sandbox (kept by `clean`),
+// with Language Support for Java by Red Hat, and opens examples/gradle-basic; the normal VS Code profile is not
+// touched. -Pglassbox.code=/path/to/code, -Pglassbox.npm=/path/to/npm if they are not on the PATH.
+tasks.register("runVsCode") {
+    group = "run"
+    description = "Starts VS Code with the packaged GlassBox extension in a sandbox profile."
+    dependsOn(":glassbox-jdt:shadowJar", bundle)
+    val code = providers.gradleProperty("glassbox.code").orElse("code")
+    val npm = providers.gradleProperty("glassbox.npm").orElse("npm")
+    val extension = rootProject.file("ide/vscode")
+    val example = rootProject.file("examples/gradle-basic")
+    val sandbox = layout.projectDirectory.dir(".sandbox")
+    val version = project.version.toString()
+    val jdk = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+        .map { it.metadata.installationPath.asFile.absolutePath }
+    doLast {
+        fun run(vararg command: String) =
+            check(ProcessBuilder(*command).directory(extension).inheritIO().start().waitFor() == 0) { command.joinToString(" ") }
+        // The extension as users get it: the agent and the server bundle of this build inside, packaged.
+        run(npm.get(), "run", "package")
+        val vsix = File(extension, "glassbox-$version.vsix")
+        val root = sandbox.asFile
+        val profile = listOf(
+            "--user-data-dir", File(root, "data").absolutePath,
+            "--extensions-dir", File(root, "extensions").absolutePath,
+        )
+        if (File(root, "extensions").listFiles { f -> f.name.startsWith("redhat.java-") }.isNullOrEmpty()) {
+            run(code.get(), *profile.toTypedArray(), "--install-extension", "redhat.java")
+        }
+        run(code.get(), *profile.toTypedArray(), "--install-extension", vsix.absolutePath, "--force")
+        // The examples build GlassBox from source, which needs JDK 25.
+        File(root, "data/User").apply {
+            mkdirs()
+            val settings = File(this, "settings.json")
+            if (!settings.isFile) {
+                settings.writeText("{\n  \"java.import.gradle.java.home\": \"${jdk.get().replace("\\", "\\\\")}\"\n}\n")
+            }
+        }
+        logger.lifecycle("VS Code profile ${root.absolutePath}; answer the agent prompt with 'For this workspace', then reload.")
+        run(code.get(), *profile.toTypedArray(), "--new-window", example.absolutePath)
+    }
+}
