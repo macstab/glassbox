@@ -1,5 +1,7 @@
 # GlassBox
 
+![GlassBox: test private code directly](docs/images/glassbox-banner.png)
+
 [![Maven Central](https://img.shields.io/maven-central/v/com.macstab.glassbox/glassbox-annotation)](https://central.sonatype.com/namespace/com.macstab.glassbox)
 
 **Test-only access to private members. No reflection. Nothing changes in what you ship.**
