@@ -41,6 +41,16 @@ final class TestCode {
     return TestSources.isTest(file.getPath(), policy(file).testSourceRoots());
   }
 
+  /**
+   * Tells whether a source folder holds test code: whether a file in it would be.
+   *
+   * @param folder the folder
+   * @return {@code true} for a test source folder
+   */
+  static boolean isTestFolder(FileObject folder) {
+    return TestSources.isTest(folder.getPath() + "/Probe.java", policy(folder).testSourceRoots());
+  }
+
   /** The GlassBox policy of the file's project, as the build wrote it, or the defaults. */
   private static Policy policy(FileObject file) {
     File local = FileUtil.toFile(file);

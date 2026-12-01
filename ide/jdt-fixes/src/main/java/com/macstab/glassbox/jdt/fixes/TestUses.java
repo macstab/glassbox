@@ -2,12 +2,28 @@
 package com.macstab.glassbox.jdt.fixes;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
+import org.eclipse.jdt.core.dom.ASTNode;
+import org.eclipse.jdt.core.dom.ASTVisitor;
+import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
+import org.eclipse.jdt.core.dom.ClassInstanceCreation;
+import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.IBinding;
+import org.eclipse.jdt.core.dom.IMethodBinding;
+import org.eclipse.jdt.core.dom.ITypeBinding;
+import org.eclipse.jdt.core.dom.IVariableBinding;
+import org.eclipse.jdt.core.dom.MethodDeclaration;
+import org.eclipse.jdt.core.dom.NodeFinder;
+import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
 import org.eclipse.jdt.core.search.IJavaSearchConstants;
 import org.eclipse.jdt.core.search.SearchEngine;
 import org.eclipse.jdt.core.search.SearchMatch;
@@ -61,6 +77,82 @@ public final class TestUses {
             },
             monitor);
     return result;
+  }
+
+  /**
+   * The key of the member or type declared at an offset of a parsed unit, such as the start of a
+   * {@link DeclarationChecks.Opened} mark; for counting its uses without a search engine ({@link
+   * #count}), as NetBeans does.
+   *
+   * @return the binding key, or {@code null} if nothing is declared there
+   */
+  public static @Nullable String keyAt(CompilationUnit unit, int offset) {
+    for (ASTNode node = NodeFinder.perform(unit, offset, 0);
+        node != null;
+        node = node.getParent()) {
+      IBinding binding =
+          node instanceof VariableDeclarationFragment field
+              ? field.resolveBinding()
+              : node instanceof MethodDeclaration method
+                  ? method.resolveBinding()
+                  : node instanceof AbstractTypeDeclaration type ? type.resolveBinding() : null;
+      if (binding != null) {
+        return declarationKey(binding);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * How often a parsed unit uses the declarations with these keys ({@link #keyAt}).
+   *
+   * @return the number of uses per key, only keys that are used
+   */
+  public static Map<String, Integer> count(CompilationUnit unit, Set<String> keys) {
+    Map<String, Integer> result = new HashMap<>();
+    unit.accept(
+        new ASTVisitor() {
+          @Override
+          public boolean visit(SimpleName node) {
+            IBinding binding = node.isDeclaration() ? null : node.resolveBinding();
+            // A constructor call names its type; the creation below counts the constructor.
+            if (binding != null
+                && !(binding instanceof ITypeBinding
+                    && node.getParent().getParent() instanceof ClassInstanceCreation)) {
+              add(declarationKey(binding));
+            }
+            return true;
+          }
+
+          @Override
+          public boolean visit(ClassInstanceCreation node) {
+            IMethodBinding constructor = node.resolveConstructorBinding();
+            if (constructor != null) {
+              add(declarationKey(constructor));
+            }
+            return true;
+          }
+
+          private void add(@Nullable String key) {
+            if (key != null && keys.contains(key)) {
+              result.merge(key, 1, Integer::sum);
+            }
+          }
+        });
+    return result;
+  }
+
+  private static @Nullable String declarationKey(IBinding binding) {
+    if (binding instanceof IVariableBinding variable) {
+      return variable.isField() ? variable.getVariableDeclaration().getKey() : null;
+    }
+    if (binding instanceof IMethodBinding method) {
+      return method.getMethodDeclaration().getKey();
+    }
+    if (binding instanceof ITypeBinding type) {
+      return type.getTypeDeclaration().getKey();
+    }
+    return null;
   }
 
   /** The line above an opened member: its message and how often tests use it. */

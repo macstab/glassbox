@@ -25,8 +25,9 @@ import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
 
 /**
  * Like IntelliJ's gutter icon and NetBeans' own "overrides" glyphs: a glyph in the margin of every
- * member {@code @GlassBox} opens, with "Opened for tests by @GlassBox" and the reason as tooltip.
- * Runs for the Java files open in the editor, after the declaration checks of the file.
+ * member {@code @GlassBox} opens, with "Opened for tests by @GlassBox", the reason and the uses in
+ * tests ("· 2 uses in tests", {@link TestUseCounter}) as tooltip. Runs for the Java files open in
+ * the editor, after the declaration checks of the file.
  */
 @ServiceProvider(service = JavaSourceTaskFactory.class)
 public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
@@ -64,7 +65,8 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
     if (TestCode.isTestFile(info) || !info.getText().contains("GlassBox")) {
       return List.of();
     }
-    return DeclarationHint.opened(info);
+    return TestUseCounter.withUses(
+        info.getFileObject(), info.getText(), DeclarationHint.opened(info));
   }
 
   /** Replaces the glyphs of a document; on the event dispatch thread. */
