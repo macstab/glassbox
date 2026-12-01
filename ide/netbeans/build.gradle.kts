@@ -289,6 +289,7 @@ configurations[e2e.compileOnlyConfigurationName].extendsFrom(configurations.comp
 dependencies {
     e2e.compileOnlyConfigurationName(netbeans("org-netbeans-modules-java-platform"))
     e2e.compileOnlyConfigurationName(netbeans("org-openide-util-ui"))
+    e2e.compileOnlyConfigurationName(netbeans("org-netbeans-modules-autoupdate-services"))
     e2e.annotationProcessorConfigurationName(netbeans("org-openide-modules"))
 }
 
@@ -315,6 +316,7 @@ val e2eJar = tasks.register<Jar>("e2eJar") {
                 "org.openide.util.ui > 9.0",
                 "org.netbeans.modules.editor.mimelookup/1 > 1.70",
                 "org.netbeans.modules.editor.completion/1 > 1.70",
+                "org.netbeans.modules.autoupdate.services > 1.0",
             ).joinToString(", "),
         )
     }
@@ -415,6 +417,7 @@ val netbeansIntegrationTest = tasks.register("netbeansIntegrationTest") {
             if ("DONE" !in lines) add("the probe did not finish: $lines")
             if ("agent true" !in lines) add("the javac agent is not active: $lines")
             if ("completion NotOpenedCompletion" !in lines) add("GlassBox's completion is not registered: $lines")
+            if ("plugin GlassBox" !in lines) add("Tools > Plugins (Show Details) does not list GlassBox: $lines")
             // With GlassBox: only the members the rules keep closed (nearby: package visibility, hidden: not
             // opened, own: not for PricingTest).
             val errors = lines.filter { it.startsWith("error ") }.map { it.removePrefix("error ") }.sorted()

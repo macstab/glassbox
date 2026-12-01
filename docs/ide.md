@@ -239,6 +239,10 @@ hand, add to `netbeans_default_options` in `etc/netbeans.conf`:
   its uses in tests (*· 2 uses in tests*) as tooltip (*Tools → Options → Fonts & Colors → Annotations* changes its
   look).
 
+*Tools → Plugins → Installed* groups every plugin installed into the user directory as *User Installed Plugins*
+(NetBeans' Features on Demand); tick **Show Details** to see GlassBox on its own, with version, author and
+description.
+
 Run tests with Gradle or Maven, NetBeans' default for both project types.
 
 ## Limits of the agents (Eclipse, VS Code, NetBeans)

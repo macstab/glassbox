@@ -10,6 +10,8 @@ import java.util.List;
 
 import javax.tools.Diagnostic;
 
+import org.netbeans.api.autoupdate.UpdateManager;
+import org.netbeans.api.autoupdate.UpdateUnit;
 import org.netbeans.api.editor.mimelookup.MimeLookup;
 import org.netbeans.api.java.classpath.ClassPath;
 import org.netbeans.api.java.platform.JavaPlatformManager;
@@ -63,6 +65,17 @@ public final class Probe implements Runnable {
   private static List<String> compile(File project) throws IOException {
     List<String> result = new ArrayList<>();
     result.add("agent " + System.getProperty("com.macstab.glassbox.javac.hooks"));
+    // Tools > Plugins > Installed lists GlassBox as a plugin of its own with "Show Details";
+    // without
+    // it, NetBeans groups every plugin installed into the user directory as "User Installed
+    // Plugins".
+    for (UpdateUnit unit :
+        UpdateManager.getDefault().getUpdateUnits(UpdateManager.TYPE.KIT_MODULE)) {
+      if (unit.getCodeName().equals("com.macstab.glassbox.netbeans")
+          && unit.getInstalled() != null) {
+        result.add("plugin " + unit.getInstalled().getDisplayName());
+      }
+    }
     // GlassBox's completion is one of the Java editor's completion providers.
     for (CompletionProvider provider :
         MimeLookup.getLookup("text/x-java").lookupAll(CompletionProvider.class)) {
