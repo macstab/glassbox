@@ -240,8 +240,11 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
   private static @Nullable ICompilationUnit unit(String uri) {
     IFile[] files =
         ResourcesPlugin.getWorkspace().getRoot().findFilesForLocationURI(URI.create(uri));
+    // A file can lie in several projects: a root project that contains the folders of its
+    // subprojects, or of an included build, is not a Java project, but JavaCore still hands out a
+    // handle for it. Only a unit that exists belongs to a Java project's source folder.
     for (IFile file : files) {
-      if (JavaCore.create(file) instanceof ICompilationUnit unit) {
+      if (JavaCore.create(file) instanceof ICompilationUnit unit && unit.exists()) {
         return unit;
       }
     }
