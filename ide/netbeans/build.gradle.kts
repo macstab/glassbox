@@ -258,8 +258,16 @@ tasks.register("runNetBeans") {
                 downloads.mkdirs()
                 // Into a temporary file first: an interrupted download is never taken for a complete one.
                 val partial = File(downloads, "${archive.name}.part")
-                URI("https://archive.apache.org/dist/netbeans/netbeans/${release.get()}/${archive.name}")
-                    .toURL().openStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
+                // The Apache CDN for current releases, the (much slower) archive for older ones.
+                val source = listOf("https://dlcdn.apache.org", "https://archive.apache.org/dist")
+                    .map { URI("$it/netbeans/netbeans/${release.get()}/${archive.name}").toURL() }
+                    .first { url ->
+                        (url.openConnection() as java.net.HttpURLConnection).run {
+                            requestMethod = "HEAD"
+                            try { responseCode == 200 } finally { disconnect() }
+                        }
+                    }
+                source.openStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
                 check(partial.renameTo(archive)) { "Cannot move $partial to $archive" }
             }
             check(ProcessBuilder("unzip", "-q", "-o", archive.absolutePath, "-d", root.absolutePath).inheritIO().start().waitFor() == 0)
