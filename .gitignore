@@ -34,3 +34,7 @@ dependency-reduced-pom.xml
 .flattened-pom*.xml
 # Sandboxes of runEclipse, runNetBeans and runVsCode (kept by clean)
 .sandbox/
+
+# Local tool state, and wrappers an IDE import writes into the examples
+.claude/
+examples/**/gradle/
