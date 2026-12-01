@@ -143,7 +143,8 @@ val jdtlsIntegrationTest = tasks.register<Exec>("jdtlsIntegrationTest") {
 }
 
 // ./gradlew :glassbox-jdtls:runVsCode: like runIde for IntelliJ. Packages the extension (ide/vscode, as for a
-// release: npm run package), installs it into a VS Code profile of its own under .sandbox (kept by `clean`),
+// release: npm run package), installs it into a VS Code profile of its own (extensions under .sandbox, kept by
+// `clean`; user data under ~/.glassbox/sandbox/vscode),
 // with Language Support for Java by Red Hat, and opens examples/gradle-basic; the normal VS Code profile is not
 // touched. -Pglassbox.code=/path/to/code, -Pglassbox.npm=/path/to/npm if they are not on the PATH.
 tasks.register("runVsCode") {
@@ -169,8 +170,12 @@ tasks.register("runVsCode") {
         ) { "npm run package" }
         val vsix = File(extension, "glassbox-$version.vsix")
         val root = sandbox.asFile
+        // The user data, with the language server's workspace, lies outside the repository: Eclipse, under the
+        // language server, refuses to import a project (here the included GlassBox build of the examples) whose
+        // directory contains the workspace, and @GlassBox would stay unresolved.
+        val userData = File(System.getProperty("user.home"), ".glassbox/sandbox/vscode")
         val profile = listOf(
-            "--user-data-dir", File(root, "data").absolutePath,
+            "--user-data-dir", userData.absolutePath,
             "--extensions-dir", File(root, "extensions").absolutePath,
         )
         if (File(root, "extensions").listFiles { f -> f.name.startsWith("redhat.java-") }.isNullOrEmpty()) {
@@ -180,7 +185,7 @@ tasks.register("runVsCode") {
         // The examples build GlassBox from source, which needs JDK 25; the Gradle build server of Microsoft's
         // Gradle extension (part of the Extension Pack for Java) does not import their composite build, so the
         // projects are imported by the language server's own Gradle support.
-        File(root, "data/User").apply {
+        File(userData, "User").apply {
             mkdirs()
             val settings = File(this, "settings.json")
             val jdkHome = jdk.get().replace("\\", "\\\\")
@@ -196,7 +201,7 @@ tasks.register("runVsCode") {
                 settings.writeText("{\n" + (if (body.isEmpty()) "" else "  $body,\n") + entries.joinToString(",\n") + "\n}\n")
             }
         }
-        logger.lifecycle("VS Code profile ${root.absolutePath}; answer the agent prompt with 'For this workspace', then reload.")
+        logger.lifecycle("VS Code profile ${userData.absolutePath}, extensions ${root.absolutePath}; answer the agent prompt with 'For this workspace', then reload.")
         run(code.get(), *profile.toTypedArray(), "--new-window", example.absolutePath)
     }
 }

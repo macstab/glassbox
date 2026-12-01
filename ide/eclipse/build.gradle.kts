@@ -468,7 +468,7 @@ tasks.named("assemble") { dependsOn(updateSiteZip) }
 // ./gradlew :glassbox-eclipse:runEclipse: like runIde for IntelliJ. Downloads the Eclipse IDE for Java
 // Developers once per machine (Gradle user home, caches/glassbox-ides), installs it into .sandbox (kept by
 // `clean`, as IntelliJ's sandbox), adds the plugin (dropins) and the agent (eclipse.ini), and starts it with a
-// workspace of its own; an installed Eclipse is not touched. -Pglassbox.eclipseRelease=2026-09
+// workspace of its own (~/.glassbox/sandbox/eclipse-workspace); an installed Eclipse is not touched. -Pglassbox.eclipseRelease=2026-09
 val eclipseRelease = providers.gradleProperty("glassbox.eclipseRelease").orElse("2026-09")
 val runEclipse = tasks.register("runEclipse") {
     group = "run"
@@ -526,7 +526,9 @@ val runEclipse = tasks.register("runEclipse") {
         val lines = ini.readLines().filterNot { it.startsWith("-javaagent:") && it.contains("glassbox") }
         ini.writeText((lines + "-javaagent:${agentJar.absolutePath}").joinToString(System.lineSeparator()) + System.lineSeparator())
         // Buildship builds the projects with JDK 25, which the examples need (they build GlassBox from source).
-        val workspace = File(root, "workspace")
+        // Outside the repository: Eclipse refuses to import a project (here the included GlassBox build of the
+        // examples) whose directory contains the workspace.
+        val workspace = File(System.getProperty("user.home"), ".glassbox/sandbox/eclipse-workspace")
         File(workspace, ".metadata/.plugins/org.eclipse.core.runtime/.settings").apply {
             mkdirs()
             File(this, "org.eclipse.buildship.core.prefs").writeText("eclipse.preferences.version=1\njava.home=${gradleJdk.get().replace("\\", "\\\\")}\n")
