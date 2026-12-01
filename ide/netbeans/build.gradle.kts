@@ -29,10 +29,12 @@ dependencies {
     implementation(project(":glassbox-jdt-fixes"))
     implementation(libs.jdt.core)
     bundled(project(":glassbox-rules"))
+    bundled(project(":glassbox-jdt-fixes"))
     bundled(project(path = ":glassbox-javac-agent", configuration = "shadowRuntimeElements"))
     jdtBundled(libs.jdt.core)
     annotationProcessor(netbeans("org-netbeans-spi-java-hints"))
     annotationProcessor(netbeans("org-openide-modules"))
+    annotationProcessor(netbeans("org-netbeans-modules-editor-mimelookup"))
     compileOnly(netbeans("org-netbeans-spi-java-hints"))
     compileOnly(netbeans("org-netbeans-libs-javacapi"))
     compileOnly(netbeans("org-netbeans-modules-java-source-base"))
@@ -47,10 +49,13 @@ dependencies {
     compileOnly(netbeans("org-openide-awt"))
     compileOnly(netbeans("org-openide-text"))
     compileOnly(netbeans("org-netbeans-spi-editor-hints"))
+    compileOnly(netbeans("org-netbeans-modules-editor-completion"))
+    compileOnly(netbeans("org-netbeans-modules-editor-mimelookup"))
     compileOnly(netbeans("org-netbeans-modules-java-source"))
 
     testImplementation(netbeans("org-netbeans-modules-java-hints-test"))
     testImplementation(netbeans("org-openide-text"))
+    testImplementation(netbeans("org-netbeans-modules-editor-completion"))
     testImplementation(netbeans("org-netbeans-modules-nbjunit"))
     testImplementation(netbeans("org-netbeans-libs-junit4"))
     testImplementation("junit:junit:4.13.2")
@@ -86,8 +91,8 @@ tasks.matching { it.name in setOf("testJdk17", "testJdk21", "testJdk27") }.confi
 }
 
 // ------------------------------------------------------------------ NBM packaging
-// glassbox-rules is not shaded; it is bundled next to the module jar and reached through
-// Class-Path, like the Eclipse plugin bundles glassbox-jdt-fixes and glassbox-rules as libs.
+// glassbox-rules and glassbox-jdt-fixes (the fix engine) are not shaded; they are bundled next to the module jar
+// and reached through Class-Path, like the Eclipse plugin bundles them as libs.
 
 val codeNameBase = "com.macstab.glassbox.netbeans"
 val moduleDependencies = listOf(
@@ -106,6 +111,8 @@ val moduleDependencies = listOf(
     "org.openide.text > 6.80",
     "org.netbeans.spi.editor.hints/0 > 1.76",
     "org.netbeans.modules.java.source > 0.199",
+    "org.netbeans.modules.editor.completion/1 > 1.70",
+    "org.netbeans.modules.editor.mimelookup/1 > 1.70",
 )
 
 tasks.jar {
@@ -117,7 +124,7 @@ tasks.jar {
     // AgentCheck.AGENT_JAR too; the JDT jars keep their resolved (versioned) names since nothing
     // else needs to name them.
     val classPath =
-        (listOf("ext/glassbox-rules.jar") + jdtBundled.files.map { "ext/" + it.name })
+        (listOf("ext/glassbox-rules.jar", "ext/glassbox-jdt-fixes.jar") + jdtBundled.files.map { "ext/" + it.name })
             .joinToString(" ")
     manifest {
         attributes(
@@ -225,6 +232,7 @@ val nbm = tasks.register<Zip>("nbm") {
     from(extJars) {
         into("netbeans/modules/ext")
         rename("glassbox-rules-.*\\.jar", "glassbox-rules.jar")
+        rename("glassbox-jdt-fixes-.*\\.jar", "glassbox-jdt-fixes.jar")
         rename("glassbox-javac-agent-.*\\.jar", "glassbox-javac-agent.jar")
     }
     from(jdtBundled) { into("netbeans/modules/ext") }
@@ -305,6 +313,8 @@ val e2eJar = tasks.register<Jar>("e2eJar") {
                 "org.openide.util > 9.42",
                 "org.openide.util.lookup > 8.68",
                 "org.openide.util.ui > 9.0",
+                "org.netbeans.modules.editor.mimelookup/1 > 1.70",
+                "org.netbeans.modules.editor.completion/1 > 1.70",
             ).joinToString(", "),
         )
     }
@@ -404,6 +414,7 @@ val netbeansIntegrationTest = tasks.register("netbeansIntegrationTest") {
         val problems = buildList {
             if ("DONE" !in lines) add("the probe did not finish: $lines")
             if ("agent true" !in lines) add("the javac agent is not active: $lines")
+            if ("completion NotOpenedCompletion" !in lines) add("GlassBox's completion is not registered: $lines")
             // With GlassBox: only the members the rules keep closed (nearby: package visibility, hidden: not
             // opened, own: not for PricingTest).
             val errors = lines.filter { it.startsWith("error ") }.map { it.removePrefix("error ") }.sorted()

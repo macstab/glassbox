@@ -46,8 +46,9 @@ class ModuleJarTest {
           .contains("org.netbeans.spi.java.hints");
       assertThat(attributes.getValue("OpenIDE-Module-Java-Dependencies")).isEqualTo("Java > 21");
       assertThat(attributes.getValue("Class-Path"))
-          .as("needs glassbox-rules (the fix engine's shared builder) and org.eclipse.jdt.core")
+          .as("needs glassbox-rules, the fix engine glassbox-jdt-fixes and org.eclipse.jdt.core")
           .contains("ext/glassbox-rules.jar")
+          .contains("ext/glassbox-jdt-fixes.jar")
           .contains("ext/org.eclipse.jdt.core-");
     }
   }

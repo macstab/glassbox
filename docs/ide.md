@@ -15,8 +15,8 @@ build allows the access, offers fixes that open a member, and rewrites reflectio
 | Quick fix: open with `@GlassBox` / `@GlassBoxFor` | ✓ | ✓ (Ctrl+1) | ✓ (Ctrl+.) | ✓ (Alt+Enter) |
 | Reflection → plain Java, targets opened | ✓ intention + inspection | ✓ quick assist (Ctrl+1) | ✓ *Refactor…* | ✓ hint |
 | Completion of opened members | ✓ | ✓ (agent) | ✓ (agent) | ✓ (agent) |
-| Completion of members not opened yet, opening them when chosen | ✓ | – | ✓ | – |
-| Opened members marked, with their uses in tests | ✓ gutter icons | ✓ code mining (`N uses in tests`, click shows them) and info marks | ✓ CodeLens (`N uses in tests`, click shows them) | ✓ glyph in the margin |
+| Completion of members not opened yet, opening them when chosen | ✓ | – | ✓ | ✓ |
+| Opened members marked, with their uses in tests | ✓ gutter icons | ✓ code mining (`N uses in tests`, click shows them) and info marks | ✓ CodeLens (`N uses in tests`, click shows them) | ✓ glyph in the margin (`N uses in tests` as tooltip) |
 | Declaration checks with rule ids while typing (`@GlassBox`, `@GlassBoxFor` patterns, misplaced test API) | ✓ inspections | ✓ problems | ✓ diagnostics | ✓ hints |
 
 All of them recognize the same reflective shapes: Spring `ReflectionTestUtils` (`setField`, `getField`,
@@ -229,11 +229,15 @@ hand, add to `netbeans_default_options` in `etc/netbeans.conf`:
 **What it does**
 
 - **Access errors** disappear in test sources where the rules allow the access.
-- **Hint with fixes** (Alt+Enter) on the access errors of a test: open with `@GlassBox` or `@GlassBoxFor`, with the
-  same labels and the same result as in Eclipse and VS Code (the fixes come from the same engine).
+- **Hint with fixes** (Alt+Enter) on the access errors of a test: open with `@GlassBox` (for all tests or only this
+  test class) or `@GlassBoxFor`, with the same labels, the suggested reason and risk, and the same result as in
+  Eclipse and VS Code (the fixes come from the same engine).
+- **Completion** after `value.` also offers the members a test cannot use yet, greyed and last, marked *(not opened:
+  choosing it opens it with @GlassBox)*: choosing one inserts it and opens it like the fix.
 - **Hint** on reflective access in tests: rewrites it into plain Java and opens the targets.
-- **Glyph in the margin** on every opened member of main code, with *GlassBox: opened for tests* and the reason as
-  tooltip (*Tools → Options → Fonts & Colors → Annotations* changes its look).
+- **Glyph in the margin** on every opened member of main code, with *Opened for tests by @GlassBox*, the reason and
+  its uses in tests (*· 2 uses in tests*) as tooltip (*Tools → Options → Fonts & Colors → Annotations* changes its
+  look).
 
 Run tests with Gradle or Maven, NetBeans' default for both project types.
 

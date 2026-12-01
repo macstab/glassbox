@@ -10,10 +10,12 @@ import java.util.List;
 
 import javax.tools.Diagnostic;
 
+import org.netbeans.api.editor.mimelookup.MimeLookup;
 import org.netbeans.api.java.classpath.ClassPath;
 import org.netbeans.api.java.platform.JavaPlatformManager;
 import org.netbeans.api.java.source.ClasspathInfo;
 import org.netbeans.api.java.source.JavaSource;
+import org.netbeans.spi.editor.completion.CompletionProvider;
 import org.netbeans.spi.java.classpath.support.ClassPathSupport;
 import org.openide.LifecycleManager;
 import org.openide.filesystems.FileObject;
@@ -61,6 +63,13 @@ public final class Probe implements Runnable {
   private static List<String> compile(File project) throws IOException {
     List<String> result = new ArrayList<>();
     result.add("agent " + System.getProperty("com.macstab.glassbox.javac.hooks"));
+    // GlassBox's completion is one of the Java editor's completion providers.
+    for (CompletionProvider provider :
+        MimeLookup.getLookup("text/x-java").lookupAll(CompletionProvider.class)) {
+      if (provider.getClass().getName().startsWith("com.macstab.glassbox.")) {
+        result.add("completion " + provider.getClass().getSimpleName());
+      }
+    }
     FileObject tests =
         FileUtil.toFileObject(FileUtil.normalizeFile(new File(project, "src/test/java")));
     List<FileObject> compile = new ArrayList<>();
