@@ -91,7 +91,9 @@ public class OpenForTestsTest extends NbTestCase {
         .findWarning(
             Positions.span(test, "calc.state")
                 + ":verifier:Open 'Calc.state' for tests with @GlassBox")
-        .assertFixes("Open 'Calc.state' for tests with @GlassBox");
+        .assertFixes(
+            "Open 'Calc.state' for tests with @GlassBox",
+            "Open 'Calc.state' only for CalcTest with @GlassBox");
   }
 
   public void testOpensALibraryMemberOnTheFieldItIsReachedThrough() throws Exception {

@@ -40,12 +40,50 @@ public final class OpenForTests {
   })
   public static ErrorDescription run(HintContext ctx) {
     // Cheap: the label comes from javac's element; the fix itself is computed when it is applied.
-    String label = label(ctx.getInfo(), ctx.getPath());
-    if (label == null) {
+    List<String> labels = labels(ctx.getInfo(), ctx.getPath());
+    if (labels.isEmpty()) {
       return null;
     }
-    Fix editorFix = new LazyOpenFix(ctx.getInfo(), ctx.getPath(), label).toEditorFix();
-    return ErrorDescriptionFactory.forTree(ctx, ctx.getPath(), label, editorFix);
+    Fix[] fixes = new Fix[labels.size()];
+    for (int i = 0; i < fixes.length; i++) {
+      fixes[i] = new LazyOpenFix(ctx.getInfo(), ctx.getPath(), labels.get(i), i).toEditorFix();
+    }
+    return ErrorDescriptionFactory.forTree(ctx, ctx.getPath(), labels.get(0), fixes);
+  }
+
+  /**
+   * The labels of the fixes for an access error, in the order of the fix engine: for main code
+   * {@code @GlassBox} for all tests and only for this test class, for a library
+   * {@code @GlassBoxFor}; empty if there is no fix.
+   */
+  static List<String> labels(CompilationInfo info, TreePath path) {
+    String label = label(info, path);
+    if (label == null) {
+      return List.of();
+    }
+    String testClass = testClassName(path);
+    if (!label.endsWith(" for tests with @GlassBox") || testClass == null) {
+      return List.of(label);
+    }
+    String only =
+        label.substring(0, label.length() - " for tests with @GlassBox".length())
+            + " only for "
+            + testClass
+            + " with @GlassBox";
+    return List.of(label, only);
+  }
+
+  /** The simple name of the top-level class around {@code path}: the test class. */
+  private static String testClassName(TreePath path) {
+    String name = null;
+    for (TreePath current = path; current != null; current = current.getParentPath()) {
+      if (current.getLeaf() instanceof com.sun.source.tree.ClassTree type
+          && current.getParentPath() != null
+          && current.getParentPath().getLeaf() instanceof com.sun.source.tree.CompilationUnitTree) {
+        name = type.getSimpleName().toString();
+      }
+    }
+    return name;
   }
 
   /**
@@ -152,6 +190,14 @@ public final class OpenForTests {
    * @return the fix, or {@code null} if nothing applies here
    */
   static HintResult compute(CompilationInfo info, TreePath path) {
+    return compute(info, path, 0);
+  }
+
+  /**
+   * As {@link #compute(CompilationInfo, TreePath)}, for the fix at {@code index} of {@link
+   * #labels}.
+   */
+  static HintResult compute(CompilationInfo info, TreePath path, int index) {
     if (!TestCode.isTestFile(info)) {
       return null;
     }
@@ -185,10 +231,10 @@ public final class OpenForTests {
     CompilationUnit unit = project.parseAnchor(file, source);
     List<GlassBoxFixes.Fix> fixes =
         GlassBoxFixes.forAccessError(unit, source, pointOffset, 0, project);
-    if (fixes.isEmpty()) {
+    if (fixes.size() <= index) {
       return null;
     }
-    GlassBoxFixes.Fix fix = fixes.get(0);
+    GlassBoxFixes.Fix fix = fixes.get(index);
     var newTexts = project.apply(fix);
     return newTexts.isEmpty() ? null : new HintResult(fix.label(), newTexts);
   }

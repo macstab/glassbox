@@ -17,10 +17,12 @@ import com.sun.source.util.TreePath;
 final class LazyOpenFix extends JavaFix {
 
   private final String text;
+  private final int index;
 
-  LazyOpenFix(CompilationInfo info, TreePath path, String text) {
+  LazyOpenFix(CompilationInfo info, TreePath path, String text, int index) {
     super(info, path);
     this.text = text;
+    this.index = index;
   }
 
   @Override
@@ -30,7 +32,7 @@ final class LazyOpenFix extends JavaFix {
 
   @Override
   protected void performRewrite(TransformationContext ctx) throws Exception {
-    HintResult result = OpenForTests.compute(ctx.getWorkingCopy(), ctx.getPath());
+    HintResult result = OpenForTests.compute(ctx.getWorkingCopy(), ctx.getPath(), index);
     if (result == null) {
       return;
     }
