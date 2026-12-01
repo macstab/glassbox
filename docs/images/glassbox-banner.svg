@@ -1,41 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0E2A33"/>
-      <stop offset="1" stop-color="#123F4A"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.2" cy="0.5" r="0.45">
-      <stop offset="0" stop-color="#2BB3C0" stop-opacity="0.35"/>
-      <stop offset="1" stop-color="#2BB3C0" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="1200" height="400" rx="28" fill="url(#bg)"/>
-  <rect width="1200" height="400" rx="28" fill="url(#glow)"/>
-  <!-- the logo, scaled -->
-  <g transform="translate(110,95) scale(5.25)">
-    <polygon points="20,3 35,11.5 20,20 5,11.5" fill="#4FD1DC" fill-opacity="0.32"/>
-    <polygon points="5,11.5 20,20 20,37 5,28.5" fill="#4FD1DC" fill-opacity="0.16"/>
-    <polygon points="35,11.5 35,28.5 20,37 20,20" fill="#4FD1DC" fill-opacity="0.44"/>
-    <g fill="none" stroke="#6FE3EC" stroke-width="1.4" stroke-linejoin="round">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300">
+  <!-- Transparent: shown on the light and on the dark theme of the IDE, on GitHub and the Marketplace.
+       Mid-tone colours that read on both white and #2B2D30. -->
+  <g transform="translate(150,30) scale(6)">
+    <polygon points="20,3 35,11.5 20,20 5,11.5" fill="#2BB3C0" fill-opacity="0.30"/>
+    <polygon points="5,11.5 20,20 20,37 5,28.5" fill="#2BB3C0" fill-opacity="0.16"/>
+    <polygon points="35,11.5 35,28.5 20,37 20,20" fill="#2BB3C0" fill-opacity="0.42"/>
+    <g fill="none" stroke="#1F9DAA" stroke-width="1.6" stroke-linejoin="round">
       <polygon points="20,3 35,11.5 35,28.5 20,37 5,28.5 5,11.5"/>
       <polyline points="5,11.5 20,20 35,11.5"/>
       <line x1="20" y1="20" x2="20" y2="37"/>
     </g>
-    <polygon points="20,14 26,20.5 20,27 14,20.5" fill="#FFB547" stroke="#B86A06" stroke-width="0.8" stroke-linejoin="round"/>
+    <polygon points="20,14 26,20.5 20,27 14,20.5" fill="#F7A531" stroke="#B86A06" stroke-width="0.8" stroke-linejoin="round"/>
     <polygon points="20,14 26,20.5 20,20.5" fill="#FFD28A"/>
-    <polyline points="9,12 20,6 22,7" fill="none" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="1" stroke-linecap="round"/>
   </g>
   <g font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif">
-    <text x="410" y="150" font-size="76" font-weight="700" fill="#FFFFFF">GlassBox</text>
-    <text x="414" y="202" font-size="30" fill="#BFE9EE">Test private code directly.</text>
-    <text x="414" y="242" font-size="30" fill="#BFE9EE">No reflection. Nothing changes in what you ship.</text>
-    <g font-size="22" font-weight="600">
-      <rect x="414" y="282" width="196" height="46" rx="23" fill="#2BB3C0" fill-opacity="0.22" stroke="#4FD1DC" stroke-opacity="0.6"/>
-      <text x="512" y="312" text-anchor="middle" fill="#E6FAFC">Gradle · Maven</text>
-      <rect x="626" y="282" width="190" height="46" rx="23" fill="#2BB3C0" fill-opacity="0.22" stroke="#4FD1DC" stroke-opacity="0.6"/>
-      <text x="721" y="312" text-anchor="middle" fill="#E6FAFC">Java 17 – 27</text>
-      <rect x="832" y="282" width="268" height="46" rx="23" fill="#FFB547" fill-opacity="0.18" stroke="#FFB547" stroke-opacity="0.7"/>
-      <text x="966" y="312" text-anchor="middle" fill="#FFE2B3">Opened for tests only</text>
-    </g>
+    <text x="440" y="158" font-size="104" font-weight="700" fill="#1F9DAA">GlassBox</text>
+    <text x="446" y="222" font-size="40" font-weight="500" fill="#8A9399">Test private code directly.</text>
   </g>
 </svg>
