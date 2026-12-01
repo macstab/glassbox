@@ -177,12 +177,23 @@ tasks.register("runVsCode") {
             run(code.get(), *profile.toTypedArray(), "--install-extension", "redhat.java")
         }
         run(code.get(), *profile.toTypedArray(), "--install-extension", vsix.absolutePath, "--force")
-        // The examples build GlassBox from source, which needs JDK 25.
+        // The examples build GlassBox from source, which needs JDK 25; the Gradle build server of Microsoft's
+        // Gradle extension (part of the Extension Pack for Java) does not import their composite build, so the
+        // projects are imported by the language server's own Gradle support.
         File(root, "data/User").apply {
             mkdirs()
             val settings = File(this, "settings.json")
-            if (!settings.isFile) {
-                settings.writeText("{\n  \"java.import.gradle.java.home\": \"${jdk.get().replace("\\", "\\\\")}\"\n}\n")
+            val jdkHome = jdk.get().replace("\\", "\\\\")
+            val wanted = mapOf(
+                "java.import.gradle.java.home" to "\"$jdkHome\"",
+                "java.gradle.buildServer.enabled" to "\"off\"",
+            )
+            val text = if (settings.isFile) settings.readText().trim() else "{}"
+            val missing = wanted.filterKeys { !text.contains("\"$it\"") }
+            if (missing.isNotEmpty()) {
+                val body = text.removePrefix("{").removeSuffix("}").trim()
+                val entries = missing.map { (key, value) -> "  \"$key\": $value" }
+                settings.writeText("{\n" + (if (body.isEmpty()) "" else "  $body,\n") + entries.joinToString(",\n") + "\n}\n")
             }
         }
         logger.lifecycle("VS Code profile ${root.absolutePath}; answer the agent prompt with 'For this workspace', then reload.")
