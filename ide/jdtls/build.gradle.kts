@@ -161,8 +161,12 @@ tasks.register("runVsCode") {
     doLast {
         fun run(vararg command: String) =
             check(ProcessBuilder(*command).directory(extension).inheritIO().start().waitFor() == 0) { command.joinToString(" ") }
-        // The extension as users get it: the agent and the server bundle of this build inside, packaged.
-        run(npm.get(), "run", "package")
+        // The extension as users get it: the agent and the server bundle of this build inside, packaged; the
+        // README's images stay inside the extension, so its page shows them before they are on GitHub.
+        check(
+            ProcessBuilder(npm.get(), "run", "package").directory(extension).inheritIO()
+                .apply { environment()["GLASSBOX_LOCAL"] = "1" }.start().waitFor() == 0,
+        ) { "npm run package" }
         val vsix = File(extension, "glassbox-$version.vsix")
         val root = sandbox.asFile
         val profile = listOf(

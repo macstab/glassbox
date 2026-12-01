@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/macstab/glassbox/main/docs/images/glassbox-banner.png" width="600" alt="GlassBox: test private code directly">
-</p>
+![GlassBox: test private code directly](images/banner.png)
 
 <p align="center">
   <a href="https://github.com/macstab/glassbox">GitHub</a> ·

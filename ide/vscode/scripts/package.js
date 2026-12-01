@@ -15,5 +15,11 @@ execFileSync(
   'npx',
   ['--yes', '@vscode/vsce@4.1.1', 'package', version,
     '--no-git-tag-version', '--no-update-package-json', '--no-dependencies',
-    '--out', `glassbox-${version}.vsix`],
+    '--out', `glassbox-${version}.vsix`,
+    // A local build (runVsCode) keeps the README's images relative, so they come from the installed
+    // extension; a release lets vsce point them at GitHub, where the Marketplace loads them.
+    ...(process.env.GLASSBOX_LOCAL === '1'
+      ? ['--no-rewrite-relative-links']
+      : ['--baseImagesUrl', 'https://github.com/macstab/glassbox/raw/HEAD/ide/vscode',
+         '--baseContentUrl', 'https://github.com/macstab/glassbox/blob/HEAD/ide/vscode'])],
   { cwd: path.join(__dirname, '..'), stdio: 'inherit' });
