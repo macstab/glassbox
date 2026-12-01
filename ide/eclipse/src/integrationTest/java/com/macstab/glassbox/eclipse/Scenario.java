@@ -305,7 +305,9 @@ public final class Scenario implements IApplication {
 
     // Like IntelliJ's gutter icon: an info mark on the opened field of the main code.
     List<String> marks = reconcile(calc);
-    check(marks.contains("Opened for tests by @GlassBox"), "the opened field is marked: " + marks);
+    check(
+        marks.contains("Opened for tests by @GlassBox: used directly by CalcTest"),
+        "the opened field is marked: " + marks);
 
     // Like JDT's "N references": the line above the opened field, with its uses in tests; the
     // same computation the code mining provider runs in the editor, on a plain document here.
