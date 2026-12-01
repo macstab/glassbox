@@ -1,3 +1,4 @@
+import java.util.Properties
 import java.net.URI
 import java.io.FileOutputStream
 import java.util.zip.ZipFile
@@ -473,14 +474,22 @@ val eclipseRelease = providers.gradleProperty("glassbox.eclipseRelease").orElse(
 val runEclipse = tasks.register("runEclipse") {
     group = "run"
     description = "Starts a sandbox Eclipse with the GlassBox plugin and agent (downloaded once)."
-    dependsOn(bundle)
+    dependsOn(bundle, updateSiteCategory)
     val release = eclipseRelease
+    val repository = updateSiteRepository
+    val feature = FEATURE
+    val featureVersion = bundleVersion
     val plugin = bundle.flatMap { it.archiveFile }
     val agent: FileCollection = bundled.filter { it.name.startsWith("glassbox-jdt-") && !it.name.startsWith("glassbox-jdt-fixes") }
     val sandbox = layout.projectDirectory.dir(".sandbox")
     val downloads = File(gradle.gradleUserHomeDir, "caches/glassbox-ides")
     val gradleJdk = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
         .map { it.metadata.installationPath.asFile.absolutePath }
+    // The JDKs Eclipse compiles the imported projects with: the example targets Java 17, GlassBox itself 25.
+    val jdks = listOf(17, 21, 25).associateWith { version ->
+        javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(version) }
+            .map { it.metadata.installationPath.asFile.absolutePath }
+    }
     doLast {
         val root = sandbox.asFile.also { it.mkdirs() }
         val os = System.getProperty("os.name").lowercase()
@@ -517,10 +526,27 @@ val runEclipse = tasks.register("runEclipse") {
                 else -> check(ProcessBuilder("tar", "-xzf", archive.absolutePath, "-C", root.absolutePath).inheritIO().start().waitFor() == 0)
             }
         }
-        // The plugin, fresh from this build, and the agent beside it.
-        val dropins = File(eclipseHome, "dropins").also { it.mkdirs() }
-        dropins.listFiles { f -> f.name.startsWith("com.macstab.glassbox.eclipse") }?.forEach { it.delete() }
-        plugin.get().asFile.copyTo(File(dropins, plugin.get().asFile.name), overwrite = true)
+        val launcher = when {
+            os.contains("mac") -> File(root, "Eclipse.app/Contents/MacOS/eclipse")
+            os.contains("win") -> File(eclipseHome, "eclipsec.exe")
+            else -> File(eclipseHome, "eclipse")
+        }
+        // Installed as users install it, from the update site with the p2 director: Help > About > Installation
+        // Details then shows the feature with its description, provider, icon and license, not only the bundle.
+        File(eclipseHome, "dropins").listFiles { f -> f.name.startsWith("com.macstab.glassbox.eclipse") }?.forEach { it.delete() }
+        if (File(eclipseHome, "features").listFiles { f -> f.name.startsWith("${feature}_") }.isNullOrEmpty()) {
+            logger.lifecycle("Installing the GlassBox feature from the update site…")
+            check(
+                ProcessBuilder(
+                    launcher.absolutePath, "-nosplash", "-application", "org.eclipse.equinox.p2.director",
+                    "-repository", repository.get().asFile.toURI().toString(),
+                    "-installIU", "$feature.feature.group",
+                ).inheritIO().start().waitFor() == 0,
+            ) { "p2 director: installing $feature" }
+        }
+        // The installed bundle replaced by this build's, same name and version: changed code without a reinstall.
+        File(eclipseHome, "plugins").listFiles { f -> f.name.startsWith("com.macstab.glassbox.eclipse_$featureVersion") }
+            ?.forEach { plugin.get().asFile.copyTo(it, overwrite = true) }
         val agentJar = agent.singleFile.copyTo(File(root, "glassbox-jdt-agent.jar"), overwrite = true)
         val ini = File(eclipseHome, "eclipse.ini")
         val lines = ini.readLines().filterNot { it.startsWith("-javaagent:") && it.contains("glassbox") }
@@ -532,14 +558,24 @@ val runEclipse = tasks.register("runEclipse") {
         File(workspace, ".metadata/.plugins/org.eclipse.core.runtime/.settings").apply {
             mkdirs()
             File(this, "org.eclipse.buildship.core.prefs").writeText("eclipse.preferences.version=1\njava.home=${gradleJdk.get().replace("\\", "\\\\")}\n")
+            // Installed JREs, JDK 25 the default: Eclipse finds none of them by itself (SDKMAN, Gradle toolchains)
+            // and would compile every project with its own runtime, matching no execution environment.
+            val type = "org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType"
+            val vms = jdks.entries.joinToString("") { (version, home) ->
+                "<vm id=\"glassbox-jdk-$version\" name=\"JDK $version\" path=\"${home.get()}\" javadocURL=\"\"/>"
+            }
+            // The default VM as a composite id, each part preceded by its length.
+            val default = listOf(type, "glassbox-jdk-25").joinToString("") { "${it.length},$it" }
+            val launching = Properties()
+            launching["eclipse.preferences.version"] = "1"
+            launching["org.eclipse.jdt.launching.PREF_VM_XML"] =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>" +
+                    "<vmSettings defaultVM=\"$default\" defaultVMConnector=\"\"><vmType id=\"$type\">$vms</vmType></vmSettings>"
+            File(this, "org.eclipse.jdt.launching.prefs").outputStream().use { launching.store(it, null) }
         }
-        val launcher = when {
-            os.contains("mac") -> File(root, "Eclipse.app/Contents/MacOS/eclipse")
-            os.contains("win") -> File(eclipseHome, "eclipse.exe")
-            else -> File(eclipseHome, "eclipse")
-        }
-        logger.lifecycle("Eclipse: ${launcher.absolutePath}, workspace ${workspace.absolutePath}")
+        val ide = if (os.contains("win")) File(eclipseHome, "eclipse.exe") else launcher
+        logger.lifecycle("Eclipse: ${ide.absolutePath}, workspace ${workspace.absolutePath}")
         logger.lifecycle("Import examples/gradle-basic with File > Import > Gradle > Existing Gradle Project.")
-        ProcessBuilder(launcher.absolutePath, "-data", workspace.absolutePath, "-clean").inheritIO().start().waitFor()
+        ProcessBuilder(ide.absolutePath, "-data", workspace.absolutePath, "-clean").inheritIO().start().waitFor()
     }
 }

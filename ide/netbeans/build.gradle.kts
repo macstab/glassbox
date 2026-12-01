@@ -1,3 +1,4 @@
+import java.util.zip.CRC32
 import java.net.URI
 import java.util.zip.ZipFile
 
@@ -248,6 +249,7 @@ tasks.register("runNetBeans") {
     val codeName = codeNameBase
     val jdk = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
         .map { it.metadata.installationPath.asFile.absolutePath }
+    val moduleVersion = project.version.toString()
     doLast {
         val root = sandbox.asFile.also { it.mkdirs() }
         val home = File(root, "netbeans")
@@ -300,6 +302,25 @@ tasks.register("runNetBeans") {
                     <param name="reloadable">false</param>
                 </module>
                 """.trimIndent() + "\n",
+            )
+        }
+        // The install record the plugin manager writes for an NBM: without it the module runs, but Tools > Plugins
+        // does not list it under Installed.
+        val tracked = ZipFile(module.get().asFile).use { zip ->
+            zip.entries().asSequence().filter { !it.isDirectory && it.name.startsWith("netbeans/") }
+                .map { it.name.removePrefix("netbeans/") }.toSortedSet()
+        }
+        tracked += "config/Modules/${codeName.replace('.', '-')}.xml"
+        val files = tracked.joinToString("\n") { name ->
+            val crc = CRC32().apply { update(File(userdir, name).readBytes()) }.value
+            "        <file crc=\"$crc\" name=\"$name\"/>"
+        }
+        File(userdir, "update_tracking").apply {
+            mkdirs()
+            File(this, "${codeName.replace('.', '-')}.xml").writeText(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<module codename=\"$codeName\">\n" +
+                    "    <module_version install_time=\"${System.currentTimeMillis()}\" last=\"true\" origin=\"installer\"" +
+                    " specification_version=\"$moduleVersion\">\n$files\n    </module_version>\n</module>\n",
             )
         }
         val agentJar = agent.singleFile.copyTo(File(root, "glassbox-javac-agent.jar"), overwrite = true)
