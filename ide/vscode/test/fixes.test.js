@@ -2,7 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { requests, commandArguments, apply, offsetAt, lensTitle } = require('../fixes');
+const fixes = require('../fixes');
+const { requests, commandArguments, apply, offsetAt, lensTitle } = fixes;
 
 test('asks about the not visible problems only', () => {
   const diagnostics = [
@@ -68,4 +69,23 @@ test('the lens names the uses in tests', () => {
     'Opened for tests by @GlassBox · 1 use in tests');
   assert.strictEqual(lensTitle('Opened for tests by @GlassBox: why', 3),
     'Opened for tests by @GlassBox: why · 3 uses in tests');
+});
+
+test('a member completion starts after the dot before the cursor', () => {
+  assert.strictEqual(fixes.dotBefore('return calc.', 12), 11);
+  assert.strictEqual(fixes.dotBefore('return calc.st', 14), 11);
+  assert.strictEqual(fixes.dotBefore('return calc', 11), -1);
+  assert.strictEqual(fixes.dotBefore('a.b(x).$val', 11), 6);
+});
+
+test('a member GlassBox can open says what choosing it does', () => {
+  assert.deepStrictEqual(
+    fixes.completion({ name: 'state', method: false, parameters: '', type: 'int', how: '@GlassBox' }),
+    { label: 'state', detail: '', description: 'int  (not opened: choosing it opens it with @GlassBox)', insertText: 'state' });
+  assert.strictEqual(
+    fixes.completion({ name: 'twice', method: true, parameters: '(int)', type: 'int', how: '@GlassBox' }).insertText,
+    'twice($0)');
+  assert.strictEqual(
+    fixes.completion({ name: 'reset', method: true, parameters: '()', type: 'void', how: '@GlassBoxFor' }).insertText,
+    'reset()');
 });

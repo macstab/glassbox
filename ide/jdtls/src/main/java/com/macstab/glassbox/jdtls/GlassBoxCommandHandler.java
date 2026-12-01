@@ -20,6 +20,7 @@ import org.eclipse.jdt.ls.core.internal.IDelegateCommandHandler;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
+import com.macstab.glassbox.jdt.fixes.GlassBoxCompletions;
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.jdt.fixes.GlassBoxParticipant;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
@@ -45,6 +46,7 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
   static final String DECLARATIONS = "glassbox.declarations";
   static final String OPENED = "glassbox.opened";
   static final String USES = "glassbox.uses";
+  static final String COMPLETIONS = "glassbox.completions";
   static final String ACCESS = "access";
   static final String REFLECTION = "reflection";
 
@@ -59,6 +61,9 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     }
     if (USES.equals(commandId) && arguments.size() >= 2) {
       return uses(String.valueOf(arguments.get(0)), arguments.get(1), monitor);
+    }
+    if (COMPLETIONS.equals(commandId) && arguments.size() >= 2) {
+      return completions(String.valueOf(arguments.get(0)), ((Number) arguments.get(1)).intValue());
     }
     if (DECLARATIONS.equals(commandId) && !arguments.isEmpty()) {
       return declarations(String.valueOf(arguments.get(0)));
@@ -87,6 +92,33 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
       if (converted != null) {
         result.add(converted);
       }
+    }
+    return result;
+  }
+
+  /**
+   * The members after the dot at {@code dot} that the test cannot access yet and GlassBox can open:
+   * {@code name}, {@code method}, {@code parameters}, {@code type} and {@code how}.
+   */
+  private static List<Object> completions(String uri, int dot) throws Exception {
+    ICompilationUnit unit = unit(uri);
+    if (unit == null || !JavaModelProject.isTest(unit)) {
+      return List.of();
+    }
+    List<Object> result = new ArrayList<>();
+    for (GlassBoxCompletions.Item item :
+        GlassBoxCompletions.notOpened(
+            JavaModelProject.parse(unit),
+            unit.getSource(),
+            dot,
+            new JavaModelProject(unit.getJavaProject()))) {
+      Map<String, Object> converted = new LinkedHashMap<>();
+      converted.put("name", item.name());
+      converted.put("method", item.method());
+      converted.put("parameters", item.parameters());
+      converted.put("type", item.type());
+      converted.put("how", item.how());
+      result.add(converted);
     }
     return result;
   }

@@ -193,7 +193,7 @@ class StandaloneProjectTest {
           access
               ? GlassBoxFixes.forAccessError(unit, source, offset + 1, 0, standalone)
               : GlassBoxFixes.forReflection(unit, source, offset + 1, standalone);
-      assertThat(fixes).as("a fix at " + marker).hasSize(1);
+      assertThat(fixes).as("a fix at " + marker).isNotEmpty();
       Map<FileObject, String> applied = standalone.apply(fixes.get(0));
       Map<String, String> result = new java.util.LinkedHashMap<>();
       for (var entry : applied.entrySet()) {
@@ -223,7 +223,7 @@ class StandaloneProjectTest {
 
     assertThat(result.get("main/com/acme/Calc.java"))
         .contains("import com.macstab.glassbox.GlassBox;")
-        .contains("@GlassBox private int state;");
+        .contains("@GlassBox(\"used directly by CalcTest\") private int state;");
   }
 
   @Test
@@ -244,7 +244,8 @@ class StandaloneProjectTest {
 
     assertThat(result.get("test/com/acme/ClientTest.java"))
         .contains("import com.macstab.glassbox.api.GlassBoxFor;")
-        .contains("@GlassBoxFor(methods = \"reset\") Client client = new Client();");
+        .contains(
+            "@GlassBoxFor(methods = \"reset\", reason = \"used directly by ClientTest\") Client client = new Client();");
   }
 
   @Test
@@ -276,7 +277,7 @@ class StandaloneProjectTest {
         .contains("@GlassBoxFor(methods = \"reset\", fields = \"retries\", reason = \"retries\")");
     assertThat(constructor)
         .contains(
-            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\")\nclass ClientTest");
+            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"used directly by ClientTest\")\nclass ClientTest");
   }
 
   @Test
@@ -534,7 +535,7 @@ class StandaloneProjectTest {
     Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
 
     assertThat(result.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox private int state;")
+        .contains("@GlassBox(\"used directly by CalcTest\") private int state;")
         .contains("private int extra;");
   }
 
@@ -572,7 +573,7 @@ class StandaloneProjectTest {
 
     assertThat(result.get("main/com/acme/Calc.java"))
         .contains("// café")
-        .contains("@GlassBox private int state;")
+        .contains("@GlassBox(\"used directly by CalcTest\") private int state;")
         .doesNotContain("�");
   }
 }

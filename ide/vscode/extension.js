@@ -262,6 +262,65 @@ class GlassBoxCodeLenses {
   }
 }
 
+/**
+ * Members after {@code value.} that the test cannot access yet and GlassBox can open, below the
+ * accessible ones; choosing one inserts it and opens it like the quick fix on the access error.
+ */
+class GlassBoxCompletions {
+  async provideCompletionItems(document, position) {
+    const text = document.getText();
+    const offset = document.offsetAt(position);
+    const dot = fixes.dotBefore(text, offset);
+    if (dot < 0) return [];
+    let members;
+    try {
+      members = await vscode.commands.executeCommand(
+        'java.execute.workspaceCommand', fixes.COMPLETIONS, document.uri.toString(), dot);
+    } catch (e) {
+      // The language server is not ready, or an older one without the GlassBox bundle.
+      return [];
+    }
+    const range = new vscode.Range(document.positionAt(dot + 1), position);
+    return (members || []).map((member) => {
+      const shown = fixes.completion(member);
+      const item = new vscode.CompletionItem(
+        { label: shown.label, detail: shown.detail, description: shown.description },
+        member.method ? vscode.CompletionItemKind.Method : vscode.CompletionItemKind.Field);
+      item.insertText = member.method ? new vscode.SnippetString(shown.insertText) : shown.insertText;
+      item.range = range;
+      item.filterText = member.name;
+      // Below the members the test can use already.
+      item.sortText = `~${member.name}`;
+      item.command = {
+        title: 'GlassBox: open',
+        command: OPEN_CHOSEN,
+        arguments: [document.uri.toString(), dot + 1],
+      };
+      return item;
+    });
+  }
+}
+
+const OPEN_CHOSEN = 'glassbox.openChosen';
+
+/** Opens the member just inserted at {@code start}: the first fix of its access error. */
+async function openChosen(uri, start) {
+  const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(uri));
+  const end = start + /^[\p{L}\p{N}_$]*/u.exec(document.getText().slice(start))[0].length;
+  let answer;
+  try {
+    answer = await vscode.commands.executeCommand(
+      'java.execute.workspaceCommand',
+      fixes.COMMAND,
+      ...fixes.commandArguments(uri, { kind: 'access', start, length: end - start }));
+  } catch (e) {
+    return;
+  }
+  if (answer && answer.length > 0) {
+    await vscode.workspace.applyEdit(toAction(answer[0], 'access', []).edit);
+  }
+}
+
 function toAction(fix, kind, diagnostics) {
   const action = new vscode.CodeAction(
     fix.title,
@@ -295,6 +354,10 @@ async function activate(context) {
       { language: 'java', scheme: 'file' },
       new GlassBoxCodeActions(),
       { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorRewrite] }));
+  context.subscriptions.push(
+    vscode.commands.registerCommand(OPEN_CHOSEN, openChosen),
+    vscode.languages.registerCompletionItemProvider(
+      { language: 'java', scheme: 'file' }, new GlassBoxCompletions(), '.'));
   watchDeclarations(context);
   context.subscriptions.push(
     vscode.languages.registerCodeLensProvider(

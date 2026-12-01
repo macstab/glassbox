@@ -21,9 +21,12 @@ members like any other member, while main code keeps every Java access check.
 
 - **No false errors** — access to members opened with `@GlassBox` or `@GlassBoxFor` is accepted in tests,
   exactly where the build allows it; main code stays strict.
-- **Completion** of opened members in tests.
-- **Quick fixes** (`Ctrl+.`) on *"… is not visible"* in a test: *Open 'Calc.state' for tests with @GlassBox*, and
-  for a library class *Open 'Client.reset()' for this test class with @GlassBoxFor*.
+- **Completion** of opened members in tests, and of the members not opened yet, last in the list and marked
+  *(not opened: choosing it opens it with @GlassBox)*: choosing one inserts it and opens it.
+- **Quick fixes** (`Ctrl+.`) on *"… is not visible"* in a test: *Open 'Calc.state' for tests with @GlassBox*, the
+  narrower *Open 'Calc.state' only for CalcTest with @GlassBox*, and for a library class *Open 'Client.reset()' for
+  this test class with @GlassBoxFor*. A new declaration starts with a reason to refine (*used directly by
+  CalcTest*); a `@GlassBoxFor` on what looks like a secret gets `risk = Risk.HIGH`.
 - **Reflection to plain Java** (*Refactor…*): Spring `ReflectionTestUtils`, commons-lang3 `FieldUtils` /
   `MethodUtils`, `Whitebox` and the JDK `getDeclared*` / `setAccessible` pattern become direct calls, and the
   targets are opened.

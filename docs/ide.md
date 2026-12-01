@@ -15,6 +15,7 @@ build allows the access, offers fixes that open a member, and rewrites reflectio
 | Quick fix: open with `@GlassBox` / `@GlassBoxFor` | ✓ | ✓ (Ctrl+1) | ✓ (Ctrl+.) | ✓ (Alt+Enter) |
 | Reflection → plain Java, targets opened | ✓ intention + inspection | ✓ quick assist (Ctrl+1) | ✓ *Refactor…* | ✓ hint |
 | Completion of opened members | ✓ | ✓ (agent) | ✓ (agent) | ✓ (agent) |
+| Completion of members not opened yet, opening them when chosen | ✓ | – | ✓ | – |
 | Opened members marked, with their uses in tests | ✓ gutter icons | ✓ code mining (`N uses in tests`, click shows them) and info marks | ✓ CodeLens (`N uses in tests`, click shows them) | ✓ glyph in the margin |
 | Declaration checks with rule ids while typing (`@GlassBox`, `@GlassBoxFor` patterns, misplaced test API) | ✓ inspections | ✓ problems | ✓ diagnostics | ✓ hints |
 
@@ -165,7 +166,13 @@ VS Code uses the Eclipse JDT language server of *Language Support for Java by Re
   "java.jdt.ls.vmargs": "-XX:+UseParallelGC -Xmx2G -javaagent:/path/to/glassbox-jdt-X.Y.Z.jar"
   ```
 
-- **Quick fixes** (Ctrl+.) on *"… is not visible"* in a test, with the same labels as in Eclipse and IntelliJ.
+- **Quick fixes** (Ctrl+.) on *"… is not visible"* in a test, with the same labels as in Eclipse and IntelliJ:
+  *Open 'Calc.state' for tests with @GlassBox*, the narrower *Open 'Calc.state' only for CalcTest with @GlassBox*,
+  and *Open 'Client.reset()' for this test class with @GlassBoxFor*. As in IntelliJ, a new declaration starts with
+  a reason to refine (*used directly by CalcTest*) and a `@GlassBoxFor` on what looks like a secret gets
+  `risk = Risk.HIGH`.
+- **Completion** after `value.` also offers the members a test cannot use yet, last in the list and marked
+  *(not opened: choosing it opens it with @GlassBox)*: choosing one inserts it and opens it like the quick fix.
 - **Refactor… → Replace reflection with direct access**: the reflection rewrite.
 
 The fixes run inside the language server (the bundle `server/com.macstab.glassbox.jdtls.jar`, contributed

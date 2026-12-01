@@ -19,6 +19,7 @@ const COMMAND = 'glassbox.fixes';
 const DECLARATIONS = 'glassbox.declarations';
 const OPENED = 'glassbox.opened';
 const USES = 'glassbox.uses';
+const COMPLETIONS = 'glassbox.completions';
 
 /**
  * The requests for the code actions at a place.
@@ -96,9 +97,39 @@ function offsetAt(text, position) {
   return i + position.character;
 }
 
+/**
+ * The dot a member completion starts after: the cursor stands behind {@code calc.} or
+ * {@code calc.st}.
+ *
+ * @param text the text of the document
+ * @param offset the offset of the cursor
+ * @returns the offset of the dot, or -1 if the cursor is not after one
+ */
+function dotBefore(text, offset) {
+  let i = offset;
+  while (i > 0 && /[\p{L}\p{N}_$]/u.test(text[i - 1])) i--;
+  return i > 0 && text[i - 1] === '.' ? i - 1 : -1;
+}
+
+/**
+ * How a member GlassBox can open is shown in completion: its name, the parameters of a method, and
+ * what choosing it does.
+ *
+ * @param item a member of the language server: {name, method, parameters, type, how}
+ * @returns {label, detail, description, insertText} where insertText is a snippet for a method
+ */
+function completion(item) {
+  return {
+    label: item.name,
+    detail: item.parameters,
+    description: `${item.type}  (not opened: choosing it opens it with ${item.how})`,
+    insertText: item.method ? `${item.name}(${item.parameters === '()' ? '' : '$0'})` : item.name,
+  };
+}
+
 /** The title of the lens over an opened member, with its uses in tests. */
 function lensTitle(message, uses) {
   return `${message} · ${uses === 1 ? '1 use' : `${uses} uses`} in tests`;
 }
 
-module.exports = { NOT_VISIBLE, COMMAND, DECLARATIONS, OPENED, USES, lensTitle, requests, commandArguments, apply, offsetAt };
+module.exports = { NOT_VISIBLE, COMMAND, DECLARATIONS, OPENED, USES, COMPLETIONS, dotBefore, completion, lensTitle, requests, commandArguments, apply, offsetAt };

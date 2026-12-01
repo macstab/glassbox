@@ -5,8 +5,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.eclipse.jdt.core.dom.ASTNode;
+import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
 import org.eclipse.jdt.core.dom.Annotation;
 import org.eclipse.jdt.core.dom.BodyDeclaration;
 import org.eclipse.jdt.core.dom.CompilationUnit;
@@ -40,6 +42,9 @@ public final class Openers {
 
   /** Qualified name of {@code @GlassBox}. */
   public static final String GLASSBOX = "com.macstab.glassbox.GlassBox";
+
+  /** Qualified name of the {@code Risk} of a {@code @GlassBoxFor} declaration. */
+  static final String RISK = "com.macstab.glassbox.api.Risk";
 
   /** Qualified name of {@code @GlassBoxFor}. */
   public static final String GLASSBOX_FOR = "com.macstab.glassbox.api.GlassBoxFor";
@@ -100,6 +105,22 @@ public final class Openers {
    * @return {@code false} if the declaration is not in the unit or is annotated already
    */
   public static boolean openWithGlassBox(Session session, IBinding target) {
+    return openWithGlassBox(session, target, null, false);
+  }
+
+  /**
+   * Puts {@code @GlassBox} on the declaration of an element for the test class {@code testClass},
+   * with a first reason (which test needs the access) and, if {@code onlyThisTestClass}, restricted
+   * to that test class with {@code testClasses}. The author refines the reason.
+   *
+   * @param session the changes of the unit that declares the element
+   * @param target the binding of the element
+   * @param testClass the simple name of the test class that uses it, or {@code null} for none
+   * @param onlyThisTestClass whether only that test class may use it
+   * @return {@code false} if the declaration is not in the unit or is annotated already
+   */
+  public static boolean openWithGlassBox(
+      Session session, IBinding target, @Nullable String testClass, boolean onlyThisTestClass) {
     ASTNode declaration = session.unit().findDeclaringNode(declarationBinding(target).getKey());
     if (declaration instanceof VariableDeclarationFragment fragment
         && fragment.getParent() instanceof FieldDeclaration field) {
@@ -114,8 +135,66 @@ public final class Openers {
       }
     }
     String name = session.typeName(GLASSBOX);
-    session.annotate(body, "@" + name);
+    List<String> attributes = new ArrayList<>();
+    if (testClass != null) {
+      String reason = GlassBoxForSource.literal("used directly by " + testClass);
+      if (onlyThisTestClass) {
+        attributes.add("value = " + reason);
+        attributes.add("testClasses = " + GlassBoxForSource.literal(regex(testClass)));
+      } else {
+        // Only the reason: the short form, as everywhere in the code.
+        attributes.add(reason);
+      }
+    }
+    session.annotate(
+        body, "@" + name + (attributes.isEmpty() ? "" : "(" + String.join(", ", attributes) + ")"));
     return true;
+  }
+
+  /**
+   * The simple name of the top-level class around {@code place}: the test class.
+   *
+   * @param place a node of the test unit
+   * @return the name, or {@code null} outside a type
+   */
+  public static @Nullable String testClassName(ASTNode place) {
+    ASTNode top = null;
+    for (ASTNode node = place; node != null; node = node.getParent()) {
+      if (node instanceof AbstractTypeDeclaration type
+          && type.getParent() instanceof CompilationUnit) {
+        top = type;
+      }
+    }
+    return top == null ? null : ((AbstractTypeDeclaration) top).getName().getIdentifier();
+  }
+
+  /** Names and types of secrets: a member like these is a {@code HIGH} risk to open. */
+  private static final Pattern SECRET =
+      Pattern.compile(
+          "(?i).*(password|passwd|passphrase|secret|token|credential|apikey|api_key|privatekey|private_key).*");
+
+  /**
+   * Tells whether an element looks like a secret: its name, or a {@code char[]} field.
+   *
+   * @param target the binding of the element
+   * @return {@code true} for a suggested risk {@code HIGH}
+   */
+  static boolean looksSecret(IBinding target) {
+    return SECRET.matcher(target.getName()).matches()
+        || target instanceof IVariableBinding field
+            && "char[]".equals(field.getType().getQualifiedName());
+  }
+
+  /** {@code text} as a regular expression that matches exactly it. */
+  static String regex(String text) {
+    StringBuilder result = new StringBuilder();
+    for (char c : text.toCharArray()) {
+      if ("\\.[]{}()*+?^$|".indexOf(c) >= 0) {
+        result.append('\\');
+      }
+      result.append(c);
+    }
+    return result.toString();
   }
 
   /**
@@ -128,6 +207,21 @@ public final class Openers {
    */
   public static boolean openWithGlassBoxFor(Session session, ASTNode place, IBinding target) {
     return openWithGlassBoxFor(session, place, target, null);
+  }
+
+  /**
+   * As {@link #openWithGlassBoxFor(Session, ASTNode, IBinding)}; a new declaration also gets a
+   * first reason (which test needs the access) and, for what looks like a secret, the risk {@code
+   * HIGH}. The author refines both.
+   *
+   * @param session the changes of the test unit
+   * @param place where the element is used
+   * @param target the binding of the element
+   * @return {@code false} if nothing needs to change
+   */
+  public static boolean openWithGlassBoxForSuggested(
+      Session session, ASTNode place, IBinding target) {
+    return openWithGlassBoxFor(session, place, List.of(target), null, true);
   }
 
   /**
@@ -160,6 +254,15 @@ public final class Openers {
    */
   public static boolean openWithGlassBoxFor(
       Session session, ASTNode place, List<IBinding> targets, @Nullable Expression receiver) {
+    return openWithGlassBoxFor(session, place, targets, receiver, false);
+  }
+
+  private static boolean openWithGlassBoxFor(
+      Session session,
+      ASTNode place,
+      List<IBinding> targets,
+      @Nullable Expression receiver,
+      boolean suggest) {
     Map<String, List<IBinding>> groups = new LinkedHashMap<>();
     for (IBinding target : targets) {
       ITypeBinding owner =
@@ -170,14 +273,18 @@ public final class Openers {
     }
     boolean changed = false;
     for (List<IBinding> group : groups.values()) {
-      changed |= openGroupWithGlassBoxFor(session, place, receiver, group);
+      changed |= openGroupWithGlassBoxFor(session, place, receiver, group, suggest);
     }
     return changed;
   }
 
   /** Writes one merged {@code @GlassBoxFor} declaration for the targets of one declaring type. */
   private static boolean openGroupWithGlassBoxFor(
-      Session session, ASTNode place, @Nullable Expression receiver, List<IBinding> group) {
+      Session session,
+      ASTNode place,
+      @Nullable Expression receiver,
+      List<IBinding> group,
+      boolean suggest) {
     IBinding first = group.get(0);
     ITypeBinding owner = first instanceof ITypeBinding type ? declaringOrSelf(type) : owner(first);
     TypeDeclaration testClass = enclosingNamedClass(place);
@@ -193,23 +300,33 @@ public final class Openers {
     GlassBoxForSource.Declaration declaration = new GlassBoxForSource.Declaration();
     if (existing != null) {
       read(existing, declaration, session);
-    } else if (onClass) {
-      declaration.attribute("type", session.typeName(owner) + ".class");
+    } else {
+      if (onClass) {
+        declaration.attribute("type", session.typeName(owner) + ".class");
+      }
+      String reasonTest = suggest ? testClassName(place) : null;
+      if (reasonTest != null) {
+        declaration.attribute(
+            "reason", GlassBoxForSource.literal("used directly by " + reasonTest));
+      }
+      if (suggest && group.stream().anyMatch(Openers::looksSecret)) {
+        declaration.attribute("risk", session.typeName(RISK) + ".HIGH");
+      }
     }
-    boolean changed = existing == null;
+    // A pattern declared already changes nothing; then there is nothing to do.
+    String before = declaration.toSource(GLASSBOX_FOR);
     for (IBinding target : group) {
       String attribute = attributeFor(target);
       String pattern = patternFor(target);
       if (attribute != null && pattern != null && !(existing != null && declaration.selectsAll())) {
         declaration.pattern(attribute, pattern);
-        changed = true;
       }
       if (target instanceof ITypeBinding nested
           && !nested.getErasure().isEqualTo(owner.getErasure())) {
         declaration.pattern("types", GlassBoxForSource.exactly(nested.getName()));
-        changed = true;
       }
     }
+    boolean changed = existing == null || !declaration.toSource(GLASSBOX_FOR).equals(before);
     if (!changed) {
       return false;
     }

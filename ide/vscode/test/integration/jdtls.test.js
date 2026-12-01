@@ -71,19 +71,27 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     await until(() => codes(diagnostics, calcTest).includes('33554503'), 'the access error in CalcTest');
     await until(() => codes(diagnostics, clientTest).includes('67108965'), 'the access error in ClientTest');
 
+    // Completion after "calc.": the member GlassBox can open, not opened yet.
+    const calcText = texts[calcTest];
+    const members = await server.request('workspace/executeCommand', {
+      command: fixes.COMPLETIONS,
+      arguments: [calcTest, calcText.indexOf('calc.state') + 'calc'.length],
+    });
+    assert.deepStrictEqual(members.map((m) => `${m.name} ${m.how}`), ['state @GlassBox']);
+
     // Quick fix on main code: @GlassBox on the field.
     let fix = await accessFix(server, diagnostics, texts, calcTest, '33554503');
     assert.strictEqual(fix.title, "Open 'Calc.state' for tests with @GlassBox");
     apply(server, project, texts, fix);
     const calc = texts[uri('src/main/java/com/acme/Calc.java')];
     assert.match(calc, /import com\.macstab\.glassbox\.GlassBox;/);
-    assert.match(calc, /@GlassBox private int state;/);
+    assert.match(calc, /@GlassBox\("used directly by CalcTest"\) private int state;/);
 
     // Quick fix on a library: @GlassBoxFor.
     fix = await accessFix(server, diagnostics, texts, clientTest, '67108965');
     assert.strictEqual(fix.title, "Open 'Client.reset()' for this test class with @GlassBoxFor");
     apply(server, project, texts, fix);
-    assert.match(texts[clientTest], /@GlassBoxFor\(methods = "reset"\) Client client/);
+    assert.match(texts[clientTest], /@GlassBoxFor\(methods = "reset", reason = "used directly by ClientTest"\) Client client/);
 
     // Rewrite of reflection.
     const text = texts[reflectionTest];
@@ -157,7 +165,8 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       command: fixes.OPENED,
       arguments: [calcUri],
     });
-    assert.deepStrictEqual(opened.map((o) => o.message), ['Opened for tests by @GlassBox']);
+    assert.deepStrictEqual(
+      opened.map((o) => o.message), ['Opened for tests by @GlassBox: used directly by CalcTest']);
     // The uses, resolved separately (glassbox.uses), as the code lens resolves them on demand.
     const uses = await server.request('workspace/executeCommand', {
       command: fixes.USES,
@@ -238,7 +247,7 @@ async function accessFix(server, diagnostics, texts, uri, code) {
   const requests = fixes.requests(found, found[0].start, '');
   assert.strictEqual(requests.length, 1);
   const answer = await command(server, uri, requests[0]);
-  assert.strictEqual(answer.length, 1, `one fix for ${uri}`);
+  assert.ok(answer.length >= 1, `a fix for ${uri}`);
   return answer[0];
 }
 

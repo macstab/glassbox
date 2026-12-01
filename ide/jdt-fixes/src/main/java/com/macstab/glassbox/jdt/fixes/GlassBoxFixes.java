@@ -87,18 +87,28 @@ public final class GlassBoxFixes {
     Openers.Way way = Openers.way(target, project.originOf(owner.getErasure()));
     String name = describe(target);
     if (way == Openers.Way.GLASSBOX) {
+      String testClass = Openers.testClassName(node);
+      List<Fix> fixes = new ArrayList<>();
       Session main = project.sessionFor(owner.getErasure());
-      if (main == null || !Openers.openWithGlassBox(main, target)) {
+      if (main == null || !Openers.openWithGlassBox(main, target, testClass, false)) {
         return List.of();
       }
-      return List.of(
+      fixes.add(
           new Fix(
               "Open " + name + " for tests with @GlassBox",
               List.of(new Change(main.unit(), main.edit()))));
+      Session only = testClass == null ? null : project.sessionFor(owner.getErasure());
+      if (only != null && Openers.openWithGlassBox(only, target, testClass, true)) {
+        fixes.add(
+            new Fix(
+                "Open " + name + " only for " + testClass + " with @GlassBox",
+                List.of(new Change(only.unit(), only.edit()))));
+      }
+      return fixes;
     }
     if (way == Openers.Way.GLASSBOX_FOR) {
       Session session = new Session(unit, source);
-      if (!Openers.openWithGlassBoxFor(session, node, target)) {
+      if (!Openers.openWithGlassBoxForSuggested(session, node, target)) {
         return List.of();
       }
       return List.of(

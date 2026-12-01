@@ -115,11 +115,16 @@ class GlassBoxFixesTest {
 
     assertThat(fixes)
         .extracting(GlassBoxFixes.Fix::label)
-        .containsExactly("Open 'Calc.state' for tests with @GlassBox");
+        .containsExactly(
+            "Open 'Calc.state' for tests with @GlassBox",
+            "Open 'Calc.state' only for CalcTest with @GlassBox");
     String calc = workspace.apply(fixes.get(0)).get("main/com/acme/Calc.java");
     assertThat(calc)
         .contains("import com.macstab.glassbox.GlassBox;")
-        .contains("@GlassBox private int state;");
+        .contains("@GlassBox(\"used directly by CalcTest\") private int state;");
+    assertThat(workspace.apply(fixes.get(1)).get("main/com/acme/Calc.java"))
+        .contains(
+            "@GlassBox(value = \"used directly by CalcTest\", testClasses = \"CalcTest\") private int state;");
   }
 
   @Test
@@ -149,9 +154,11 @@ class GlassBoxFixesTest {
 
     assertThat(fixes)
         .extracting(GlassBoxFixes.Fix::label)
-        .containsExactly("Open 'Port.twice()' for tests with @GlassBox");
+        .containsExactly(
+            "Open 'Port.twice()' for tests with @GlassBox",
+            "Open 'Port.twice()' only for PortTest with @GlassBox");
     assertThat(workspace.apply(fixes.get(0)).get("main/com/acme/Port.java"))
-        .contains("@GlassBox private int twice(int value)");
+        .contains("@GlassBox(\"used directly by PortTest\") private int twice(int value)");
   }
 
   @Test
@@ -179,7 +186,54 @@ class GlassBoxFixesTest {
         .containsExactly("Open 'Client.reset()' for this test class with @GlassBoxFor");
     assertThat(workspace.apply(fixes.get(0)).get(test))
         .contains("import com.macstab.glassbox.api.GlassBoxFor;")
-        .contains("@GlassBoxFor(methods = \"reset\") Client client = new Client();");
+        .contains(
+            "@GlassBoxFor(methods = \"reset\", reason = \"used directly by ClientTest\") Client client = new Client();");
+  }
+
+  @Test
+  void suggestsTheRiskHighForALibraryMemberThatLooksLikeASecret() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(
+                Map.of(
+                    "com/acme/sdk/Vault.java",
+                    """
+                    package com.acme.sdk;
+                    public class Vault {
+                      private String apiToken;
+                      private char[] key;
+                      private int size;
+                    }
+                    """))
+            .test(
+                "com/acme/VaultTest.java",
+                """
+                package com.acme;
+                import com.acme.sdk.Vault;
+                class VaultTest {
+                  Vault vault = new Vault();
+                  Object token() { return vault.apiToken; }
+                  Object key() { return vault.key; }
+                  int size() { return vault.size; }
+                }
+                """)
+            .parse();
+    String test = "test/com/acme/VaultTest.java";
+
+    String token = workspace.apply(accessFix(workspace, test, "apiToken;").get(0)).get(test);
+    String key = workspace.apply(accessFix(workspace, test, "key;").get(0)).get(test);
+    String size = workspace.apply(accessFix(workspace, test, "size;").get(0)).get(test);
+
+    assertThat(token)
+        .contains("import com.macstab.glassbox.api.Risk;")
+        .contains(
+            "@GlassBoxFor(fields = \"apiToken\", reason = \"used directly by VaultTest\", risk = Risk.HIGH)");
+    assertThat(key)
+        .contains("fields = \"key\", reason = \"used directly by VaultTest\", risk = Risk.HIGH)");
+    assertThat(size)
+        .contains(
+            "@GlassBoxFor(fields = \"size\", reason = \"used directly by VaultTest\") Vault vault")
+        .doesNotContain("Risk");
   }
 
   @Test
@@ -210,7 +264,7 @@ class GlassBoxFixesTest {
         .contains("@GlassBoxFor(methods = \"reset\", fields = \"retries\", reason = \"retries\")");
     assertThat(constructor)
         .contains(
-            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\")\nclass ClientTest");
+            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"used directly by ClientTest\")\nclass ClientTest");
   }
 
   @Test
@@ -262,14 +316,14 @@ class GlassBoxFixesTest {
 
     assertThat(fieldFix)
         .extracting(GlassBoxFixes.Fix::label)
-        .containsExactly("Open 'Box.secret' for tests with @GlassBox");
+        .startsWith("Open 'Box.secret' for tests with @GlassBox");
     assertThat(workspace.apply(fieldFix.get(0)).get("main/com/acme/Box.java"))
-        .contains("@GlassBox private T secret;");
+        .contains("@GlassBox(\"used directly by BoxTest\") private T secret;");
     assertThat(methodFix)
         .extracting(GlassBoxFixes.Fix::label)
-        .containsExactly("Open 'Box.identity()' for tests with @GlassBox");
+        .startsWith("Open 'Box.identity()' for tests with @GlassBox");
     assertThat(workspace.apply(methodFix.get(0)).get("main/com/acme/Box.java"))
-        .contains("@GlassBox private <U> U identity(U value)");
+        .contains("@GlassBox(\"used directly by BoxTest\") private <U> U identity(U value)");
   }
 
   @Test

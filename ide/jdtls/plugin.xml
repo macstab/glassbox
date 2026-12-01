@@ -7,6 +7,7 @@
          <command id="glassbox.declarations"/>
          <command id="glassbox.opened"/>
          <command id="glassbox.uses"/>
+         <command id="glassbox.completions"/>
       </delegateCommandHandler>
    </extension>
 </plugin>

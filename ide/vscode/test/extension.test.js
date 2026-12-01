@@ -90,6 +90,7 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
     },
     languages: {
       registerCodeActionsProvider: () => ({}),
+      registerCompletionItemProvider: () => ({}),
       registerCodeLensProvider: (selector, provider) => {
         handlers.codeLens = provider;
         return { dispose() {} };
