@@ -29,7 +29,7 @@ public final class JdtHook {
 
   /** The hooks, in the order of their handles. */
   static final List<String> HOOKS =
-      List.of("field", "method", "type", "nestmate", "sealed", "superTypes");
+      List.of("field", "method", "type", "nestmate", "sealed", "superTypes", "memberType");
 
   private JdtHook() {}
 
@@ -82,6 +82,31 @@ public final class JdtHook {
    */
   public static boolean type(boolean visible, Object binding, Object scope) {
     return visible || decide(binding, scope);
+  }
+
+  /**
+   * Visibility of a member type reached through its enclosing type, as in {@code new
+   * Outer.Inner()}: the compiler asks {@code canBeSeenBy(receiverType, invocationType)}, without a
+   * scope; the scope is the one of the invoking type.
+   *
+   * @param visible the compiler's answer
+   * @param binding the {@code ReferenceBinding} of the member type
+   * @param invocationType the {@code ReferenceBinding} of the type that refers to it
+   * @return the answer with GlassBox
+   */
+  public static boolean memberType(boolean visible, Object binding, Object invocationType) {
+    if (visible || invocationType == null) {
+      return visible;
+    }
+    try {
+      Object scope = JdtBindings.field(invocationType, "scope");
+      return scope != null && decide(binding, scope);
+    } catch (RuntimeException | LinkageError e) {
+      if (DEBUG) {
+        e.printStackTrace();
+      }
+      return false;
+    }
   }
 
   /**

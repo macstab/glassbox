@@ -173,6 +173,35 @@ class GlassBoxAgentTest {
   }
 
   @Test
+  void openedNestedTypeIsVisibleThroughItsEnclosingType() throws Exception {
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox(constructors = true)
+          private static final class Key { Key(String name) {} }
+          private static final class Hidden {}
+        }
+        """);
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          Object key() { return new com.acme.Calc.Key("CHF"); }
+          Object hidden() { return new com.acme.Calc.Hidden(); }
+        }
+        """);
+
+    // The compiler checks a member type reached through its enclosing type with
+    // canBeSeenBy(receiverType, invocationType), not with the scope of the access.
+    assertThat(compile(false, List.of())).contains("CalcTest.java:3");
+    assertThat(compile(true, List.of())).containsExactly("CalcTest.java:4");
+  }
+
+  @Test
   void glassBoxForOpensLibraryClassesForTheDeclaringClassAndItsSubclasses() throws Exception {
     Path library = dir.resolve("library");
     Files.createDirectories(library);

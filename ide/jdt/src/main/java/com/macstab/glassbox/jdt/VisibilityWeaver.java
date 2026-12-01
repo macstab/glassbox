@@ -48,7 +48,13 @@ final class VisibilityWeaver {
               "(L" + LOOKUP + "TypeBinding;L" + LOOKUP + "InvocationSite;" + SCOPE + ")Z",
               "method"),
           LOOKUP + "ReferenceBinding",
-          Map.of("(" + SCOPE + ")Z", "type", "(L" + LOOKUP + "ReferenceBinding;)Z", "nestmate"),
+          Map.of(
+              "(" + SCOPE + ")Z",
+              "type",
+              "(L" + LOOKUP + "ReferenceBinding;)Z",
+              "nestmate",
+              "(L" + LOOKUP + "ReferenceBinding;L" + LOOKUP + "ReferenceBinding;)Z",
+              "memberType"),
           LOOKUP + "SourceTypeBinding",
           Map.of("(" + SCOPE + ")Z", "type", "(L" + LOOKUP + "ReferenceBinding;)Z", "nestmate"),
           LOOKUP + "BinaryTypeBinding",
@@ -226,7 +232,8 @@ final class VisibilityWeaver {
         method.visitVarInsn(Opcodes.ALOAD, i + 1);
       }
       method.visitMethodInsn(Opcodes.INVOKESPECIAL, owner, name + SUFFIX, descriptor, false);
-      // The scope (for isNestmateOf: the other type) is always the last argument.
+      // The scope (for isNestmateOf: the other type; for a member type: the invoking type) is
+      // always the last argument.
       method.visitVarInsn(Opcodes.ALOAD, 0);
       method.visitVarInsn(Opcodes.ALOAD, arguments.length);
       method.visitMethodInsn(
