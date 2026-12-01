@@ -56,5 +56,9 @@ public final class GlassBoxFixProvider implements JavaErrorFixProvider {
     if (way != Openers.Way.NONE) {
       sink.accept(new OpenFix(place, target, way));
     }
+    if (way == Openers.Way.GLASSBOX && Openers.testClassName(place) != null) {
+      // The narrower alternative: only the test class that needs it.
+      sink.accept(new OpenFix(place, target, way, true));
+    }
   }
 }

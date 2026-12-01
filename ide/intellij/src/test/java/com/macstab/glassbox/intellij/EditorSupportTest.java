@@ -44,12 +44,47 @@ public class EditorSupportTest extends GlassBoxTestCase {
     myFixture.getEditor().getCaretModel().moveToOffset(caret);
 
     myFixture.completeBasic();
-    List<String> lookup = myFixture.getLookupElementStrings();
+    var tails = tails();
 
-    assertNotNull(lookup);
-    assertTrue(lookup.toString(), lookup.contains("state"));
-    assertTrue(lookup.toString(), lookup.contains("step"));
-    assertFalse(lookup.toString(), lookup.contains("hidden"));
+    // Opened: usable as they are. Not opened: offered too, and marked.
+    assertTrue(tails.toString(), tails.get("state").contains("(GlassBox)"));
+    assertTrue(tails.toString(), tails.get("step").contains("(GlassBox)"));
+    assertTrue(tails.toString(), tails.get("hidden").contains("not opened: choosing it opens it with @GlassBox"));
+  }
+
+  public void testChoosingAMemberThatIsNotOpenedOpensItWithGlassBox() {
+    myFixture.addFileToProject(
+        "test/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.hid; }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/other/CalcTest.java");
+    int caret = myFixture.getEditor().getDocument().getText().indexOf("calc.hid;") + "calc.hid".length();
+    myFixture.getEditor().getCaretModel().moveToOffset(caret);
+
+    var items = myFixture.completeBasic();
+    if (items != null) {
+      myFixture.getLookup().setCurrentItem(
+          java.util.Arrays.stream(items).filter(i -> i.getLookupString().equals("hidden")).findFirst().orElseThrow());
+      myFixture.finishLookup(com.intellij.codeInsight.lookup.Lookup.NORMAL_SELECT_CHAR);
+    }
+
+    assertTrue(myFixture.getEditor().getDocument().getText(), myFixture.getEditor().getDocument().getText().contains("calc.hidden;"));
+    String calc = myFixture.findClass("com.acme.Calc").getContainingFile().getText();
+    assertTrue(calc, calc.matches("(?s).*@GlassBox\\(\"used directly by CalcTest\"\\)\\s+private int hidden;.*"));
+  }
+
+  /** The tail text of every lookup element, by its lookup string. */
+  private java.util.Map<String, String> tails() {
+    java.util.Map<String, String> tails = new java.util.HashMap<>();
+    for (var element : myFixture.getLookupElements()) {
+      var presentation = com.intellij.codeInsight.lookup.LookupElementPresentation.renderElement(element);
+      tails.merge(element.getLookupString(), String.valueOf(presentation.getTailText()), (a, b) -> a + "|" + b);
+    }
+    return tails;
   }
 
   public void testCompletionOffersLibraryMembersTheTestClassDeclared() {
@@ -71,9 +106,14 @@ public class EditorSupportTest extends GlassBoxTestCase {
     myFixture.completeBasic();
     List<String> lookup = myFixture.getLookupElementStrings();
 
-    assertTrue(String.valueOf(lookup), lookup == null
-        ? myFixture.getEditor().getDocument().getText().contains("client.reset()")
-        : lookup.contains("reset") && !lookup.contains("retries"));
+    if (lookup == null) {
+      assertTrue(myFixture.getEditor().getDocument().getText().contains("client.reset()"));
+      return;
+    }
+    var tails = tails();
+    assertTrue(tails.toString(), tails.get("reset").contains("(GlassBox)"));
+    // Not declared: offered as one to open, with @GlassBoxFor, never as usable.
+    assertTrue(tails.toString(), tails.get("retries").contains("not opened: choosing it opens it with @GlassBoxFor"));
   }
 
   public void testGutterIconOnOpenedElements() {

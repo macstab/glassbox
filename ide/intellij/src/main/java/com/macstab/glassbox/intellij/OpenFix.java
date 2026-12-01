@@ -21,17 +21,30 @@ final class OpenFix extends PsiUpdateModCommandAction<PsiElement> {
 
   private final SmartPsiElementPointer<PsiMember> target;
   private final Openers.Way way;
+  private final boolean onlyThisTestClass;
   private final String text;
 
   OpenFix(PsiElement place, PsiMember target, Openers.Way way) {
+    this(place, target, way, false);
+  }
+
+  /**
+   * @param onlyThisTestClass for {@code @GlassBox}: restricts the access to the test class at
+   *     {@code place} ({@code testClasses})
+   */
+  OpenFix(PsiElement place, PsiMember target, Openers.Way way, boolean onlyThisTestClass) {
     super(place);
     this.target = SmartPointerManager.createPointer(target);
     this.way = way;
+    this.onlyThisTestClass = onlyThisTestClass;
     String name = describe(target);
+    String testClass = Openers.testClassName(place);
     this.text =
-        way == Openers.Way.GLASSBOX
-            ? "Open " + name + " for tests with @GlassBox"
-            : "Open " + name + " for this test class with @GlassBoxFor";
+        way != Openers.Way.GLASSBOX
+            ? "Open " + name + " for this test class with @GlassBoxFor"
+            : onlyThisTestClass && testClass != null
+                ? "Open " + name + " only for " + testClass + " with @GlassBox"
+                : "Open " + name + " for tests with @GlassBox";
   }
 
   @Override
@@ -51,9 +64,9 @@ final class OpenFix extends PsiUpdateModCommandAction<PsiElement> {
       return;
     }
     if (way == Openers.Way.GLASSBOX) {
-      Openers.openWithGlassBox(updater.getWritable(member));
+      Openers.openWithGlassBox(updater.getWritable(member), place, onlyThisTestClass);
     } else {
-      Openers.openWithGlassBoxFor(member, place);
+      Openers.openWithGlassBoxFor(member, place, true);
     }
   }
 

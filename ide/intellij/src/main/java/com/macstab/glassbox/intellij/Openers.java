@@ -94,11 +94,76 @@ final class Openers {
   }
 
   /**
+   * Puts {@code @GlassBox} on an element of the main code for the test code at {@code place}, with
+   * a first reason (which test needs the access) and, if {@code onlyThisTestClass}, restricted to
+   * that test class with {@code testClasses}. The author refines the reason.
+   */
+  static void openWithGlassBox(PsiModifierListOwner target, PsiElement place, boolean onlyThisTestClass) {
+    PsiModifierList modifiers = target.getModifierList();
+    if (modifiers == null || modifiers.hasAnnotation(GLASSBOX)) {
+      return;
+    }
+    String testClass = testClassName(place);
+    List<String> attributes = new ArrayList<>();
+    if (testClass != null) {
+      attributes.add("value = " + literal("used directly by " + testClass));
+      if (onlyThisTestClass) {
+        attributes.add("testClasses = " + literal(regex(testClass)));
+      }
+    }
+    if (attributes.size() == 1) {
+      // Only the reason: the short form, as everywhere in the code.
+      attributes.set(0, attributes.get(0).substring("value = ".length()));
+    }
+    String text = "@" + GLASSBOX + (attributes.isEmpty() ? "" : "(" + String.join(", ", attributes) + ")");
+    PsiAnnotation created = JavaPsiFacade.getElementFactory(target.getProject()).createAnnotationFromText(text, target);
+    PsiAnnotation added = (PsiAnnotation) modifiers.addBefore(created, modifiers.getFirstChild());
+    JavaCodeStyleManager.getInstance(target.getProject()).shortenClassReferences(added);
+  }
+
+  /** The simple name of the top-level class of the code at {@code place}, the test class. */
+  static @Nullable String testClassName(PsiElement place) {
+    PsiClass type = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
+    PsiClass top = type;
+    for (PsiClass outer = type; outer != null; outer = PsiTreeUtil.getParentOfType(outer, PsiClass.class, true)) {
+      if (outer.getName() != null && !PsiUtil.isLocalClass(outer)) {
+        top = outer;
+      }
+    }
+    return top == null ? null : top.getName();
+  }
+
+  /** Names and types of secrets: a member like these is a {@code HIGH} risk to open. */
+  private static final java.util.regex.Pattern SECRET =
+      java.util.regex.Pattern.compile("(?i).*(password|passwd|passphrase|secret|token|credential|apikey|api_key|privatekey|private_key).*");
+
+  /**
+   * A suggested risk for opening a library member: {@code HIGH} for what looks like a secret (its
+   * name, or a {@code char[]} field), otherwise none, leaving it {@code UNRATED}.
+   */
+  static @Nullable String riskFor(PsiMember target) {
+    boolean secret =
+        target.getName() != null && SECRET.matcher(target.getName()).matches()
+            || target instanceof PsiField field
+                && "char[]".equals(field.getType().getCanonicalText());
+    return secret ? "com.macstab.glassbox.api.Risk.HIGH" : null;
+  }
+
+  /**
    * Declares {@code @GlassBoxFor} for a member or class of a library, used at {@code place} in test
    * code. The declaration goes on the field the member is reached through, if it belongs to the
    * test class; otherwise on the test class, with {@code type = X.class}.
    */
   static void openWithGlassBoxFor(PsiMember target, PsiElement place) {
+    openWithGlassBoxFor(target, place, false);
+  }
+
+  /**
+   * As {@link #openWithGlassBoxFor(PsiMember, PsiElement)}; with {@code suggest}, a new declaration
+   * also gets a first reason (which test needs the access) and, for what looks like a secret, the
+   * risk {@code HIGH}.
+   */
+  static void openWithGlassBoxFor(PsiMember target, PsiElement place, boolean suggest) {
     PsiClass owner = target instanceof PsiClass type ? ownerForType(type) : target.getContainingClass();
     PsiClass testClass = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
     while (testClass != null && (testClass.getName() == null || PsiUtil.isLocalClass(testClass))) {
@@ -120,8 +185,18 @@ final class Openers {
         // A declaration without selection opens every member already.
         return;
       }
-    } else if (through == null) {
-      others.put("type", owner.getQualifiedName() + ".class");
+    } else {
+      if (through == null) {
+        others.put("type", owner.getQualifiedName() + ".class");
+      }
+      String reasonTest = suggest ? testClassName(place) : null;
+      if (reasonTest != null) {
+        others.put("reason", literal("used directly by " + reasonTest));
+      }
+      String risk = suggest ? riskFor(target) : null;
+      if (risk != null) {
+        others.put("risk", risk);
+      }
     }
     if (pattern != null && !lists.getOrDefault(attribute, List.of()).contains(pattern)) {
       lists.computeIfAbsent(attribute, k -> new ArrayList<>()).add(pattern);

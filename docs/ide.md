@@ -88,10 +88,17 @@ that compiler.
   annotates the member in your main code; for a class of a library, *Open 'Client.reset()' for this test class with
   @GlassBoxFor* declares the access on the field the member is reached through, or on the test class
   (constructors always on the class). An existing `@GlassBoxFor` is extended rather than duplicated.
+  The fix with `@GlassBox` has a narrower alternative, *Open 'Calc.state' only for CalcTest with @GlassBox*, which
+  adds `testClasses = "CalcTest"`. Every new declaration starts with a reason to refine (*used directly by
+  CalcTest*); a `@GlassBoxFor` on what looks like a secret (`password`, `token`, a `char[]` field, …) also gets
+  `risk = Risk.HIGH`.
 - **Reflection → plain Java**: the inspection *Reflection that GlassBox can replace* highlights reflective access in
   tests; the intention *Replace reflection with direct access to … (GlassBox)* rewrites it.
-- **Code completion** offers opened members, marked *(GlassBox)*.
-- **Gutter icons** on opened members (*Opened for tests by @GlassBox*), with navigation to their uses in tests.
+- **Code completion** offers opened members, marked *(GlassBox)*, and below them the members a test cannot use
+  yet, greyed and marked *(not opened: choosing it opens it with @GlassBox)*: choosing one inserts it and opens it
+  like the quick fix.
+- **Gutter icons** on opened members (*Opened for tests by @GlassBox* and the reason); a click lists the tests that
+  use the member. *Find Usages* and *Rename* include the tests too.
 - **Inspections** *GlassBox declaration problems*, the checks of the build with their rule ids: `@GlassBox` in
   main code (unsupported targets, invalid values, denied targets and members, `accept` without a reason) and
   `@GlassBoxFor` in test code (patterns that match nothing, members only in a superclass, `var` and JDK types,
