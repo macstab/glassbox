@@ -262,6 +262,10 @@ Compared to the IntelliJ plugin, the compiler agents of this first version:
   classes instead look up the agent's `JavacHook` by reflection in the system class loader, which needs neither
   class loader delegation nor module readability; the agent sets only the `String` marker
   `com.macstab.glassbox.javac.hooks=true`.
+- NetBeans hides the JDK's compiler APIs (`javax.lang.model`, `javax.tools`, `com.sun.source`) from nb-javac and
+  gives it nb-javac's own copies, so nb-javac's symbols are not the `Element`s the agent knows. For such a compiler
+  the agent defines its decision code once more, in a class loader below the compiler's, where it sees the
+  compiler's API. `NbJavacAgentTest` runs every javac case with nb-javac, loaded that way.
 
 ## Troubleshooting
 

@@ -25,8 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Runs javac, the compiler of NetBeans (as nb-javac), in a JVM of its own, with and without the
- * agent.
+ * Runs the JDK's javac in a JVM of its own, with and without the agent; {@link NbJavacAgentTest}
+ * runs the same cases with nb-javac, the compiler of NetBeans.
  */
 class JavacAgentTest {
 
@@ -291,10 +291,9 @@ class JavacAgentTest {
       // javac's woven classes initialize and fetch the hooks.
       command.add("-javaagent:" + hookRemoverAgent());
     }
+    compiler(command);
     command.addAll(
         List.of(
-            "--module",
-            "jdk.compiler/com.sun.tools.javac.Main",
             "-proc:none",
             "-nowarn",
             "-Xmaxerrs",
@@ -320,6 +319,12 @@ class JavacAgentTest {
       errors.add(Path.of(matcher.group(1)).getFileName() + ":" + matcher.group(2));
     }
     return errors;
+  }
+
+  /** Adds the compiler to run to the command: the JDK's javac, the module {@code jdk.compiler}. */
+  void compiler(List<String> command) throws Exception {
+    command.add("--module");
+    command.add("jdk.compiler/com.sun.tools.javac.Main");
   }
 
   private void write(String path, String source) throws IOException {

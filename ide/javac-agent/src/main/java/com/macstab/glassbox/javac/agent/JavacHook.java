@@ -12,10 +12,11 @@ import org.jspecify.annotations.Nullable;
  * Called by the woven {@code Resolve.isAccessible} methods of javac. Loaded from the bootstrap
  * class path; it reaches javac's objects through {@code javax.lang.model} and reflection only.
  *
- * <p>If javac already allows an access, nothing happens. Otherwise {@link JavacAccess} decides; any
- * failure keeps javac's answer. The woven class reaches the hooks through the method handles of
- * {@link #handles()}, in the order of {@link #HOOKS}; it looks this class up by reflection in the
- * system class loader, which loaded the agent ({@link HookLoader}).
+ * <p>If javac already allows an access, nothing happens. Otherwise {@link JavacAccess} decides,
+ * against the compiler API of the compiler that asks ({@link CompilerBridge}); any failure keeps
+ * javac's answer. The woven class reaches the hooks through the method handles of {@link
+ * #handles()}, in the order of {@link #HOOKS}; it looks this class up by reflection in the system
+ * class loader, which loaded the agent ({@link HookLoader}).
  *
  * <p>Tools that run javac inside a module or plugin system of their own, such as NetBeans's module
  * class loaders, do not delegate to the system class loader, so javac cannot name this class
@@ -98,12 +99,12 @@ public final class JavacHook {
    */
   public static boolean report(boolean unused, Object diagnostic, Object log) {
     try {
-      boolean dropped = JavacAccess.dropsDiagnostic(diagnostic);
+      boolean dropped = CompilerBridge.dropsDiagnostic(diagnostic);
       if (DEBUG && dropped) {
         System.err.println("GlassBox: dropped " + diagnostic);
       }
       return dropped;
-    } catch (RuntimeException | LinkageError e) {
+    } catch (Throwable e) {
       if (DEBUG) {
         e.printStackTrace();
       }
@@ -113,12 +114,12 @@ public final class JavacHook {
 
   private static boolean decide(Object symbol, Object env) {
     try {
-      boolean allowed = JavacAccess.allows(symbol, env);
+      boolean allowed = CompilerBridge.allows(symbol, env);
       if (DEBUG) {
         System.err.println("GlassBox: " + (allowed ? "allowed " : "denied ") + symbol);
       }
       return allowed;
-    } catch (RuntimeException | LinkageError e) {
+    } catch (Throwable e) {
       if (DEBUG) {
         System.err.println("GlassBox: failed for " + symbol);
         e.printStackTrace();
