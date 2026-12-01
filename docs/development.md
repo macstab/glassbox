@@ -36,6 +36,13 @@ job): `./gradlew :glassbox-jdtls:jdtlsIntegrationTest` drives the code actions o
 against the real Eclipse JDT language server with the agent (`-Pglassbox.node=/path/to/node` if `node` is not on
 the PATH of the Gradle daemon).
 
+Not in `check` either, because it downloads the NetBeans IDE once (into the Gradle user home) and opens its window
+for a few seconds (CI runs it in its own job, under `xvfb-run` on Linux): `./gradlew
+:glassbox-netbeans:netbeansIntegrationTest` starts the real NetBeans with the GlassBox module and the javac agent;
+a probe module (`ide/netbeans/src/e2e`) compiles test classes the way the editor does (JavaSource, nb-javac in
+NetBeans' module class loader, the default Java platform) and the task checks the errors and `messages.log`.
+`NbJavacAgentTest`, part of the unit tests, covers nb-javac without the IDE.
+
 Properties: `-Pglassbox.gradleVersions=8.13,9.9.3`, `-Pglassbox.mavenJdks=17,25`,
 `-Pglassbox.requireEaJdk=true` (CI), `-Pglassbox.maven4Version=…`.
 

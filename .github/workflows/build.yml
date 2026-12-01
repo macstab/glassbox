@@ -74,7 +74,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        part: [jdks, maven, gradle, eclipse]
+        part: [jdks, maven, gradle, eclipse, netbeans]
+        exclude:
+          # The NetBeans test unpacks the IDE with unzip and needs a display: Linux with xvfb only.
+          - os: windows-latest
+            part: netbeans
         include:
           - part: jdks
             tasks: testJdk17 testJdk21 testJdk27 testJdkEa -Pglassbox.requireEaJdk=true
@@ -84,6 +88,8 @@ jobs:
             tasks: ":glassbox-gradle-plugin:functionalTest"
           - part: eclipse
             tasks: ":glassbox-eclipse:eclipseIntegrationTest"
+          - part: netbeans
+            tasks: ":glassbox-netbeans:netbeansIntegrationTest"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -109,7 +115,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: ${{ matrix.part }}
-        run: ./gradlew ${{ matrix.tasks }} -x :unitTests --stacktrace
+        shell: bash
+        # NetBeans opens its window: a virtual display on Linux.
+        run: ${{ matrix.part == 'netbeans' && 'xvfb-run -a ' || '' }}./gradlew ${{ matrix.tasks }} -x :unitTests --stacktrace
 
       - name: Upload test reports
         if: failure()

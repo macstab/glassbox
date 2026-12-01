@@ -1,4 +1,4 @@
-import java.util.zip.CRC32
+import java.util.concurrent.TimeUnit
 import java.net.URI
 import java.util.zip.ZipFile
 
@@ -252,81 +252,12 @@ tasks.register("runNetBeans") {
     val moduleVersion = project.version.toString()
     doLast {
         val root = sandbox.asFile.also { it.mkdirs() }
-        val home = File(root, "netbeans")
-        if (!File(home, "bin").isDirectory) {
-            val archive = File(downloads, "netbeans-${release.get()}-bin.zip")
-            if (!archive.isFile) {
-                logger.lifecycle("Downloading ${archive.name} (once per machine)…")
-                downloads.mkdirs()
-                // Into a temporary file first: an interrupted download is never taken for a complete one.
-                val partial = File(downloads, "${archive.name}.part")
-                // The Apache CDN for current releases, the (much slower) archive for older ones.
-                val source = listOf("https://dlcdn.apache.org", "https://archive.apache.org/dist")
-                    .map { URI("$it/netbeans/netbeans/${release.get()}/${archive.name}").toURL() }
-                    .first { url ->
-                        (url.openConnection() as java.net.HttpURLConnection).run {
-                            requestMethod = "HEAD"
-                            try { responseCode == 200 } finally { disconnect() }
-                        }
-                    }
-                source.openStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
-                check(partial.renameTo(archive)) { "Cannot move $partial to $archive" }
-            }
-            check(ProcessBuilder("unzip", "-q", "-o", archive.absolutePath, "-d", root.absolutePath).inheritIO().start().waitFor() == 0)
-        }
-        // The module, fresh from this build: an NBM's netbeans/ folder is a cluster; the user directory is one too.
+        val home = NetBeansSandbox.ensure(root, release.get(), downloads) { logger.lifecycle(it) }
+        // The module, fresh from this build, installed as the plugin manager installs an NBM.
         val userdir = File(root, "userdir")
-        ZipFile(module.get().asFile).use { zip ->
-            zip.entries().asSequence().filter { !it.isDirectory && it.name.startsWith("netbeans/") }.forEach { entry ->
-                val target = File(userdir, entry.name.removePrefix("netbeans/"))
-                target.parentFile.mkdirs()
-                zip.getInputStream(entry).use { input -> target.outputStream().use { input.copyTo(it) } }
-            }
-        }
-        // What the plugin manager writes on installation: the module is enabled.
-        val moduleJar = module.get().asFile.let { ZipFile(it) }.use { zip ->
-            zip.entries().asSequence().map { it.name }.first { it.startsWith("netbeans/modules/") && it.endsWith(".jar") && !it.contains("/ext/") }
-                .removePrefix("netbeans/")
-        }
-        File(userdir, "config/Modules").apply {
-            mkdirs()
-            File(this, "${codeName.replace('.', '-')}.xml").writeText(
-                """
-                <?xml version="1.0" encoding="UTF-8"?>
-                <!DOCTYPE module PUBLIC "-//NetBeans//DTD Module Status 1.0//EN" "http://www.netbeans.org/dtds/module-status-1_0.dtd">
-                <module name="$codeName">
-                    <param name="autoload">false</param>
-                    <param name="eager">false</param>
-                    <param name="enabled">true</param>
-                    <param name="jar">$moduleJar</param>
-                    <param name="reloadable">false</param>
-                </module>
-                """.trimIndent() + "\n",
-            )
-        }
-        // The install record the plugin manager writes for an NBM: without it the module runs, but Tools > Plugins
-        // does not list it under Installed.
-        val tracked = ZipFile(module.get().asFile).use { zip ->
-            zip.entries().asSequence().filter { !it.isDirectory && it.name.startsWith("netbeans/") }
-                .map { it.name.removePrefix("netbeans/") }.toSortedSet()
-        }
-        tracked += "config/Modules/${codeName.replace('.', '-')}.xml"
-        val files = tracked.joinToString("\n") { name ->
-            val crc = CRC32().apply { update(File(userdir, name).readBytes()) }.value
-            "        <file crc=\"$crc\" name=\"$name\"/>"
-        }
-        File(userdir, "update_tracking").apply {
-            mkdirs()
-            File(this, "${codeName.replace('.', '-')}.xml").writeText(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<module codename=\"$codeName\">\n" +
-                    "    <module_version install_time=\"${System.currentTimeMillis()}\" last=\"true\" origin=\"installer\"" +
-                    " specification_version=\"$moduleVersion\">\n$files\n    </module_version>\n</module>\n",
-            )
-        }
+        NetBeansSandbox.installNbm(module.get().asFile, userdir, codeName, moduleVersion)
         val agentJar = agent.singleFile.copyTo(File(root, "glassbox-javac-agent.jar"), overwrite = true)
-        val windows = System.getProperty("os.name").lowercase().contains("win")
-        val launcher = File(home, if (windows) "bin/netbeans64.exe" else "bin/netbeans")
-        launcher.setExecutable(true)
+        val launcher = NetBeansSandbox.launcher(home)
         logger.lifecycle("NetBeans: ${launcher.absolutePath}, user directory ${userdir.absolutePath}")
         logger.lifecycle("Open examples/gradle-basic with File > Open Project.")
         ProcessBuilder(
@@ -336,5 +267,158 @@ tasks.register("runNetBeans") {
             "--jdkhome", jdk.get(),
             "-J-javaagent:${agentJar.absolutePath}",
         ).inheritIO().start().waitFor()
+    }
+}
+
+// ------------------------------------------------------------------ integration test
+// :glassbox-netbeans:netbeansIntegrationTest: the real NetBeans IDE (downloaded once) with the GlassBox module and
+// the javac agent compiles test classes the way the editor does, through a probe module (src/e2e): JavaSource,
+// nb-javac in NetBeans' module class loader, the default Java platform. The opened members must compile, the
+// others not, and messages.log must show no failure. Needs a display (on Linux CI: xvfb-run).
+
+val e2e: SourceSet = sourceSets.create("e2e")
+configurations[e2e.compileOnlyConfigurationName].extendsFrom(configurations.compileOnly.get())
+dependencies {
+    e2e.compileOnlyConfigurationName(netbeans("org-netbeans-modules-java-platform"))
+    e2e.compileOnlyConfigurationName(netbeans("org-openide-util-ui"))
+    e2e.annotationProcessorConfigurationName(netbeans("org-openide-modules"))
+}
+
+val e2eCodeName = "com.macstab.glassbox.netbeans.e2e"
+val e2eJar = tasks.register<Jar>("e2eJar") {
+    archiveBaseName = "com-macstab-glassbox-netbeans-e2e"
+    destinationDirectory = layout.buildDirectory.dir("e2e")
+    from(e2e.output)
+    val codeName = e2eCodeName
+    manifest {
+        attributes(
+            "OpenIDE-Module" to codeName,
+            "OpenIDE-Module-Specification-Version" to "1.0",
+            "OpenIDE-Module-Java-Dependencies" to "Java > 21",
+            "OpenIDE-Module-Module-Dependencies" to listOf(
+                "org.netbeans.libs.javacapi > 8.58.0.3",
+                "org.netbeans.modules.java.source.base > 2.85.0.6.4.3.8.1",
+                "org.netbeans.api.java.classpath/1 > 1.88",
+                "org.netbeans.modules.java.platform/1 > 1.0",
+                "org.openide.filesystems > 9.47",
+                "org.openide.modules > 7.82",
+                "org.openide.util > 9.42",
+                "org.openide.util.lookup > 8.68",
+                "org.openide.util.ui > 9.0",
+            ).joinToString(", "),
+        )
+    }
+}
+
+val netbeansIntegrationTest = tasks.register("netbeansIntegrationTest") {
+    group = "verification"
+    description = "Compiles test code in a real NetBeans with the GlassBox module and the javac agent."
+    dependsOn(":unitTests", nbm, e2eJar)
+    val release = netbeansRelease
+    val module = nbm.flatMap { it.archiveFile }
+    val probe = e2eJar.flatMap { it.archiveFile }
+    val agent: FileCollection = bundled.filter { it.name.startsWith("glassbox-javac-agent") }
+    val annotations: FileCollection = files(project(":glassbox-annotation").tasks.named("jar"))
+    val downloads = File(gradle.gradleUserHomeDir, "caches/glassbox-ides")
+    val work = layout.buildDirectory.dir("it/netbeans")
+    val codeName = codeNameBase
+    val probeCodeName = e2eCodeName
+    val moduleVersion = project.version.toString()
+    val jdk = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+        .map { it.metadata.installationPath.asFile.absolutePath }
+    doLast {
+        val root = work.get().asFile.also { it.deleteRecursively(); it.mkdirs() }
+        val home = NetBeansSandbox.ensure(File(downloads, "netbeans-${release.get()}"), release.get(), downloads) {
+            logger.lifecycle(it)
+        }
+        val userdir = File(root, "userdir")
+        NetBeansSandbox.installNbm(module.get().asFile, userdir, codeName, moduleVersion)
+        NetBeansSandbox.installJar(probe.get().asFile, userdir, probeCodeName, "1.0")
+
+        // The main code compiled, the test code as sources, as the editor sees a built project.
+        val project = File(root, "project")
+        fun write(path: String, text: String) = File(project, path).apply { parentFile.mkdirs(); writeText(text.trimIndent() + "\n") }
+        val calc = write(
+            "src/main/java/com/acme/Calc.java",
+            """
+            package com.acme;
+            import com.macstab.glassbox.GlassBox;
+            public class Calc {
+              @GlassBox private int state;
+              @GlassBox(visibility = GlassBox.PACKAGE) private int nearby;
+              @GlassBox(testClasses = "{class}Test") private int own;
+              private int hidden;
+              @GlassBox private int step() { return 1; }
+            }
+            """,
+        )
+        write(
+            "src/test/java/com/acme/other/CalcTest.java",
+            """
+            package com.acme.other;
+            class CalcTest {
+              int use(com.acme.Calc calc) {
+                calc.state = 1;
+                return calc.step() + calc.own + calc.nearby + calc.hidden;
+              }
+            }
+            """,
+        )
+        write(
+            "src/test/java/com/acme/other/PricingTest.java",
+            """
+            package com.acme.other;
+            class PricingTest {
+              int use(com.acme.Calc calc) { return calc.own; }
+            }
+            """,
+        )
+        val classpath = annotations.files.joinToString(File.pathSeparator) { it.absolutePath }
+        val mainClasses = File(project, "main-classes").also { it.mkdirs() }
+        check(
+            javax.tools.ToolProvider.getSystemJavaCompiler().run(
+                null, null, null, "--release", "17", "-cp", classpath, "-d", mainClasses.absolutePath, calc.absolutePath,
+            ) == 0,
+        ) { "Cannot compile the main code of the fixture" }
+
+        val result = File(root, "result.txt")
+        val output = File(root, "netbeans-output.txt")
+        val process = ProcessBuilder(
+            NetBeansSandbox.launcher(home).absolutePath,
+            "--nosplash",
+            "--userdir", userdir.absolutePath,
+            "--cachedir", File(root, "cache").absolutePath,
+            "--jdkhome", jdk.get(),
+            "-J-javaagent:${agent.singleFile.absolutePath}",
+            "-J-Dglassbox.e2e.project=${project.absolutePath}",
+            "-J-Dglassbox.e2e.out=${result.absolutePath}",
+            "-J-Dglassbox.e2e.classpath=$classpath",
+        ).redirectErrorStream(true).redirectOutput(output).start()
+        if (!process.waitFor(10, TimeUnit.MINUTES)) {
+            process.descendants().forEach { it.destroyForcibly() }
+            process.destroyForcibly()
+            throw GradleException("NetBeans did not finish within 10 minutes; see $output and ${File(userdir, "var/log/messages.log")}")
+        }
+        val lines = if (result.isFile) result.readLines() else emptyList()
+        val log = File(userdir, "var/log/messages.log").let { if (it.isFile) it.readText() else "" }
+        val problems = buildList {
+            if ("DONE" !in lines) add("the probe did not finish: $lines")
+            if ("agent true" !in lines) add("the javac agent is not active: $lines")
+            // With GlassBox: only the members the rules keep closed (nearby: package visibility, hidden: not
+            // opened, own: not for PricingTest).
+            val errors = lines.filter { it.startsWith("error ") }.map { it.removePrefix("error ") }.sorted()
+            val expected = listOf("CalcTest.java:5", "CalcTest.java:5", "PricingTest.java:3")
+            if (errors != expected) add("errors $errors, expected $expected")
+            if ("ClassCastException" in log) add("messages.log has a ClassCastException")
+            // NetBeans' OSGi support finds the Equinox launcher in the bundled JDT runtime and logs that it is not its
+            // own framework; harmless, the hints use JDT without OSGi.
+            log.lines().filter { it.startsWith("SEVERE") || (it.contains("Exception") && it.contains("macstab")) }
+                .filterNot { it.contains("org.eclipse.osgi.launch.EquinoxFactory") }
+                .forEach { add("messages.log: $it") }
+        }
+        if (problems.isNotEmpty()) {
+            throw GradleException("NetBeans integration test failed:\n" + problems.joinToString("\n") + "\nLog: ${File(userdir, "var/log/messages.log")}")
+        }
+        logger.lifecycle("NetBeans compiled the test code with GlassBox as expected: $lines")
     }
 }
