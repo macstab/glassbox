@@ -64,5 +64,5 @@ language server, on the same project model as the compiler. Details and limits:
 
 ---
 
-Created by Christian Schnapka ([GitHub](https://github.com/nolem)) · [Macstab GmbH](https://macstab.com) ·
+Created by [Christian Schnapka](https://www.linkedin.com/in/christian-schnapka/) ([GitHub](https://github.com/nolem)) · [Macstab GmbH](https://macstab.com) ·
 Apache License 2.0
