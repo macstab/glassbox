@@ -179,8 +179,19 @@ class StandaloneProjectTest {
       return run(testRelativePath, marker, false);
     }
 
+    /** The access fix at {@code index}: 1 is "only for <TestClass>". */
+    Map<String, String> accessFix(String testRelativePath, String marker, int index)
+        throws Exception {
+      return run(testRelativePath, marker, true, index);
+    }
+
     private Map<String, String> run(String testRelativePath, String marker, boolean access)
         throws Exception {
+      return run(testRelativePath, marker, access, 0);
+    }
+
+    private Map<String, String> run(
+        String testRelativePath, String marker, boolean access, int index) throws Exception {
       Path testFile = src.resolve(testRelativePath);
       String source = Files.readString(testFile, StandardCharsets.UTF_8);
       FileObject fileObject = toFileObject(testFile);
@@ -193,8 +204,8 @@ class StandaloneProjectTest {
           access
               ? GlassBoxFixes.forAccessError(unit, source, offset + 1, 0, standalone)
               : GlassBoxFixes.forReflection(unit, source, offset + 1, standalone);
-      assertThat(fixes).as("a fix at " + marker).isNotEmpty();
-      Map<FileObject, String> applied = standalone.apply(fixes.get(0));
+      assertThat(fixes).as("a fix at " + marker).hasSizeGreaterThan(index);
+      Map<FileObject, String> applied = standalone.apply(fixes.get(index));
       Map<String, String> result = new java.util.LinkedHashMap<>();
       for (var entry : applied.entrySet()) {
         result.put(
@@ -205,6 +216,27 @@ class StandaloneProjectTest {
       }
       return result;
     }
+  }
+
+  @Test
+  void theFixOnlyForTheTestClassWritesOneAnnotation() throws Exception {
+    Project project = project();
+    write(
+        "test/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+
+    Map<String, String> result =
+        project.accessFix("test/com/acme/other/CalcTest.java", "state;", 1);
+
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains(
+            "@GlassBox(value = \"used directly by CalcTest\", testClasses = \"CalcTest\") private int state;")
+        .doesNotContain("@GlassBox(\"used directly by CalcTest\")");
   }
 
   @Test

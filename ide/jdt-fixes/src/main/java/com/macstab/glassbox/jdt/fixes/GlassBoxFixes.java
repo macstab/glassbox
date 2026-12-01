@@ -43,6 +43,18 @@ public final class GlassBoxFixes {
      * @return the session for its unit, or {@code null}
      */
     @Nullable Session sessionFor(ITypeBinding type);
+
+    /**
+     * A session of its own for the unit that declares a type, for an alternative fix of the same
+     * element: {@link #sessionFor} may hand out one shared session per unit, whose changes the
+     * first fix already holds.
+     *
+     * @param type the type
+     * @return a new session for its unit, or {@code null}
+     */
+    default @Nullable Session newSessionFor(ITypeBinding type) {
+      return sessionFor(type);
+    }
   }
 
   /**
@@ -71,7 +83,8 @@ public final class GlassBoxFixes {
    * @param offset where the error is
    * @param length its length
    * @param project the project
-   * @return the fixes, at most one
+   * @return the fixes: for main code {@code @GlassBox} for all tests and only for this test class,
+   *     for a library {@code @GlassBoxFor}; empty if nothing opens the element
    */
   public static List<Fix> forAccessError(
       CompilationUnit unit, String source, int offset, int length, Project project) {
@@ -97,7 +110,7 @@ public final class GlassBoxFixes {
           new Fix(
               "Open " + name + " for tests with @GlassBox",
               List.of(new Change(main.unit(), main.edit()))));
-      Session only = testClass == null ? null : project.sessionFor(owner.getErasure());
+      Session only = testClass == null ? null : project.newSessionFor(owner.getErasure());
       if (only != null && Openers.openWithGlassBox(only, target, testClass, true)) {
         fixes.add(
             new Fix(

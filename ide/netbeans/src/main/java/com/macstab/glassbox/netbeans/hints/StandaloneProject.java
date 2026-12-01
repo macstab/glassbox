@@ -191,19 +191,25 @@ final class StandaloneProject implements GlassBoxFixes.Project {
     if (file == null) {
       return null;
     }
-    return sessions.computeIfAbsent(
-        file.getPath(),
-        path -> {
-          try {
-            String text = textOf(file);
-            CompilationUnit unit = parse(text, file.getNameExt());
-            unitFiles.put(unit, file);
-            unitSources.put(unit, text);
-            return new Session(unit, text);
-          } catch (IOException e) {
-            return null;
-          }
-        });
+    return sessions.computeIfAbsent(file.getPath(), path -> newSession(file));
+  }
+
+  @Override
+  public @Nullable Session newSessionFor(ITypeBinding type) {
+    FileObject file = declaringFile(topLevel(type).getQualifiedName());
+    return file == null ? null : newSession(file);
+  }
+
+  private @Nullable Session newSession(FileObject file) {
+    try {
+      String text = textOf(file);
+      CompilationUnit unit = parse(text, file.getNameExt());
+      unitFiles.put(unit, file);
+      unitSources.put(unit, text);
+      return new Session(unit, text);
+    } catch (IOException e) {
+      return null;
+    }
   }
 
   /**
