@@ -64,6 +64,7 @@ val bundle = tasks.register<Jar>("bundle") {
     destinationDirectory = layout.buildDirectory.dir("bundle")
     from(sourceSets.main.get().output)
     from(file("plugin.xml"))
+    from(file("about.html"))
     into("lib") {
         from(bundled)
         rename { name ->
@@ -81,7 +82,7 @@ val bundle = tasks.register<Jar>("bundle") {
             "Bundle-ManifestVersion" to "2",
             "Bundle-SymbolicName" to "com.macstab.glassbox.eclipse;singleton:=true",
             "Bundle-Name" to "GlassBox",
-            "Bundle-Vendor" to "Macstab GmbH",
+            "Bundle-Vendor" to "Macstab GmbH / Christian Schnapka",
             "Bundle-Version" to bundleVersion,
             "Bundle-RequiredExecutionEnvironment" to "JavaSE-21",
             "Bundle-ActivationPolicy" to "lazy",
@@ -289,9 +290,13 @@ val featureJar = tasks.register<Jar>("featureJar") {
             writeText(
                 """
                 <?xml version="1.0" encoding="UTF-8"?>
-                <feature id="$feature" label="GlassBox" version="$version" provider-name="Macstab GmbH">
-                   <description url="https://github.com/macstab/glassbox">Tests access private members opened by @GlassBox and @GlassBoxFor: no false access errors in test code, quick fixes that open a member, the reflection rewrite, declaration checks and the setup of the GlassBox agent.</description>
-                   <copyright>Macstab GmbH</copyright>
+                <feature id="$feature" label="GlassBox" version="$version" provider-name="Macstab GmbH / Christian Schnapka" image="glassbox32.png">
+                   <description url="https://github.com/macstab/glassbox">GlassBox: test private code directly, without reflection and without changing what you ship.
+
+                Tests use members opened with @GlassBox and @GlassBoxFor without access errors, exactly where the GlassBox build allows it; main code keeps every access check. Quick fixes open a member, code minings show its uses in tests, declarations are checked while you type, and reflection in tests is rewritten into plain Java.
+
+                Documentation: https://github.com/macstab/glassbox</description>
+                   <copyright url="https://macstab.com">Copyright 2026 Macstab GmbH / Christian Schnapka</copyright>
                    <license url="https://www.apache.org/licenses/LICENSE-2.0">Apache License, Version 2.0</license>
                    <plugin id="com.macstab.glassbox.eclipse" version="$version" download-size="0" install-size="0" unpack="false"/>
                 </feature>
@@ -300,6 +305,7 @@ val featureJar = tasks.register<Jar>("featureJar") {
         }
     }
     from(layout.buildDirectory.file("update-site/feature.xml"))
+    from(file("glassbox32.png"))
 }
 
 val updateSiteSource = tasks.register<Copy>("updateSiteSource") {
@@ -389,7 +395,9 @@ val updateSite = tasks.register<JavaExec>("updateSite") {
             <?xml version="1.0" encoding="UTF-8"?>
             <site>
                <feature id="$feature" version="$version"><category name="glassbox"/></feature>
-               <category-def name="glassbox" label="GlassBox"/>
+               <category-def name="glassbox" label="GlassBox">
+                  <description>Test private code directly: GlassBox support for the Eclipse Java tools, by Macstab GmbH / Christian Schnapka.</description>
+               </category-def>
             </site>
             """.trimIndent() + "\n",
         )

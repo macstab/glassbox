@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.macstab.glassbox</id>
   <name>GlassBox</name>
-  <vendor url="https://macstab.com" email="christian.schnapka@macstab.com">Macstab GmbH</vendor>
+  <vendor url="https://macstab.com" email="christian.schnapka@macstab.com">Macstab GmbH / Christian Schnapka</vendor>
   <description><![CDATA[
 <p><img src="https://raw.githubusercontent.com/macstab/glassbox/main/docs/images/glassbox-banner.png"
         width="600" height="150" alt="GlassBox: test private code directly"/></p>
@@ -75,6 +75,9 @@ the opened classes the tests run against.</p>
 <a href="https://github.com/macstab/glassbox/blob/main/docs/ide.md">IDE support</a> &middot;
 <a href="https://github.com/macstab/glassbox/blob/main/docs/rules.md">Rules</a> &middot;
 <a href="https://github.com/macstab/glassbox/issues">Issues</a></p>
+
+<p>Created by Christian Schnapka (<a href="https://github.com/nolem">GitHub</a>) &middot;
+<a href="https://macstab.com">Macstab GmbH</a></p>
   ]]></description>
 
   <change-notes><![CDATA[

@@ -1,13 +1,26 @@
 {
   "name": "glassbox",
   "displayName": "GlassBox",
-  "description": "Opens private members for tests with @GlassBox and @GlassBoxFor: no access errors in test code, quick fixes that open a member, and a rewrite of reflective access into plain Java.",
+  "description": "Test private code directly with GlassBox: no false access errors in tests, quick fixes that open a member, completion, and reflection rewritten into plain Java.",
   "version": "0.0.0",
   "publisher": "macstab",
+  "author": {
+    "name": "Christian Schnapka",
+    "url": "https://github.com/nolem"
+  },
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#0E2A33",
+    "theme": "dark"
+  },
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/macstab/glassbox"
+  },
+  "homepage": "https://github.com/macstab/glassbox",
+  "bugs": {
+    "url": "https://github.com/macstab/glassbox/issues"
   },
   "engines": {
     "vscode": "^1.90.0"
@@ -15,6 +28,16 @@
   "categories": [
     "Programming Languages",
     "Testing"
+  ],
+  "keywords": [
+    "java",
+    "testing",
+    "private",
+    "junit",
+    "reflection",
+    "gradle",
+    "maven",
+    "glassbox"
   ],
   "extensionDependencies": [
     "redhat.java"

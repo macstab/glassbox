@@ -274,3 +274,7 @@ up-to-date checked.
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE).
+
+---
+
+Created by Christian Schnapka ([GitHub](https://github.com/nolem)) · [Macstab GmbH](https://macstab.com)
