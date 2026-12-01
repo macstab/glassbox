@@ -28,7 +28,7 @@ public final class AgentCheck implements Runnable {
 
   @Override
   public void run() {
-    if (System.getProperties().get("com.macstab.glassbox.javac.hooks") != null) {
+    if (System.getProperty("com.macstab.glassbox.javac.hooks") != null) {
       return;
     }
     File agentJar = InstalledFileLocator.getDefault().locate(AGENT_JAR, CODE_NAME_BASE, false);

@@ -6,24 +6,26 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Called by the woven {@code Resolve.isAccessible} methods of javac. Loaded from the bootstrap
  * class path; it reaches javac's objects through {@code javax.lang.model} and reflection only.
  *
  * <p>If javac already allows an access, nothing happens. Otherwise {@link JavacAccess} decides; any
- * failure keeps javac's answer. The woven class reaches the hooks through method handles in the
- * system properties, under {@link #KEY}, in the order of {@link #HOOKS}.
+ * failure keeps javac's answer. The woven class reaches the hooks through the method handles of
+ * {@link #handles()}, in the order of {@link #HOOKS}; it looks this class up by reflection in the
+ * system class loader, which loaded the agent ({@link HookLoader}).
  *
- * <p>A boot-class-path class would not reliably reach the woven compiler either: tools that run
- * javac inside a module or plugin system of their own, such as NetBeans's module class loaders,
- * restrict boot delegation the same way OSGi does for Eclipse, so a class an agent only appended to
- * the bootstrap search path is not guaranteed to be visible there. {@code java.util.Properties},
- * like every other {@code java.*} type, is visible to every loader, so the system properties are
- * the one channel both sides can rely on.
+ * <p>Tools that run javac inside a module or plugin system of their own, such as NetBeans's module
+ * class loaders, do not delegate to the system class loader, so javac cannot name this class
+ * directly. The handles are not passed through the system properties either: NetBeans, among
+ * others, copies every system property as a {@code String}; only the {@code String} marker {@link
+ * #KEY} goes there.
  */
 public final class JavacHook {
 
-  /** The system property that holds the method handles of the hooks. */
+  /** The system property, {@code "true"} while the agent is active; read by the NetBeans module. */
   public static final String KEY = "com.macstab.glassbox.javac.hooks";
 
   /** The hooks, in the order of their handles. */
@@ -32,21 +34,34 @@ public final class JavacHook {
   /** {@code -Dglassbox.debug=true} prints every decision and failure to standard error. */
   private static final boolean DEBUG = Boolean.getBoolean("glassbox.debug");
 
+  private static volatile MethodHandle @Nullable [] handles;
+
   private JavacHook() {}
 
-  /** Puts the method handles of the hooks into the system properties; called by the agent. */
+  /**
+   * The method handles of the hooks, called by the woven classes of javac.
+   *
+   * @return the handles, or {@code null} before {@link #publish()}
+   */
+  public static MethodHandle @Nullable [] handles() {
+    MethodHandle[] published = handles;
+    return published == null ? null : published.clone();
+  }
+
+  /** Creates the method handles of the hooks and sets {@link #KEY}; called by the agent. */
   public static void publish() {
     MethodType type =
         MethodType.methodType(boolean.class, boolean.class, Object.class, Object.class);
-    MethodHandle[] handles = new MethodHandle[HOOKS.size()];
+    MethodHandle[] created = new MethodHandle[HOOKS.size()];
     try {
-      for (int i = 0; i < handles.length; i++) {
-        handles[i] = MethodHandles.lookup().findStatic(JavacHook.class, HOOKS.get(i), type);
+      for (int i = 0; i < created.length; i++) {
+        created[i] = MethodHandles.lookup().findStatic(JavacHook.class, HOOKS.get(i), type);
       }
     } catch (ReflectiveOperationException e) {
       throw new IllegalStateException("GlassBox: the hooks are missing", e);
     }
-    System.getProperties().put(KEY, handles);
+    handles = created;
+    System.setProperty(KEY, "true");
   }
 
   /**

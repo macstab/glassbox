@@ -23,8 +23,7 @@ import org.objectweb.asm.Type;
  *
  * <p>The woven class does not name {@code JavacHook}: javac lives in the module {@code
  * jdk.compiler} or, in NetBeans, in a module class loader; neither sees the bootstrap class path.
- * The class gets the method handles of the hook from the system properties instead ({@link
- * JavacHook#KEY}).
+ * The class gets the method handles of the hook by reflection instead ({@link HookLoader}).
  */
 final class ResolveWeaver {
 
@@ -33,8 +32,8 @@ final class ResolveWeaver {
   private static final String CODE = "com/sun/tools/javac/code/";
   private static final String NAME = "isAccessible";
   private static final String SUFFIX = "$glassbox";
-  private static final String HOOKS = "glassbox$hooks";
-  private static final String HANDLES = "[Ljava/lang/invoke/MethodHandle;";
+  private static final String HOOKS = HookLoader.FIELD;
+  private static final String HANDLES = HookLoader.HANDLES;
 
   /** The wrapped methods: descriptor to the hook and the argument positions of symbol and env. */
   private record Target(String hook, int symbol, int env) {}
@@ -117,23 +116,8 @@ final class ResolveWeaver {
       super.visitEnd();
     }
 
-    /** {@code glassbox$hooks = (MethodHandle[]) System.getProperties().get(JavacHook.KEY)}. */
     private void loadHooks(MethodVisitor method) {
-      method.visitMethodInsn(
-          Opcodes.INVOKESTATIC,
-          "java/lang/System",
-          "getProperties",
-          "()Ljava/util/Properties;",
-          false);
-      method.visitLdcInsn(JavacHook.KEY);
-      method.visitMethodInsn(
-          Opcodes.INVOKEVIRTUAL,
-          "java/util/Properties",
-          "get",
-          "(Ljava/lang/Object;)Ljava/lang/Object;",
-          false);
-      method.visitTypeInsn(Opcodes.CHECKCAST, HANDLES);
-      method.visitFieldInsn(Opcodes.PUTSTATIC, RESOLVE, HOOKS, HANDLES);
+      HookLoader.load(method, RESOLVE);
     }
 
     private void writeWrapper(

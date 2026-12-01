@@ -24,8 +24,8 @@ final class LogWeaver {
   private static final String REPORT = "report";
   private static final String DESCRIPTOR = "(Lcom/sun/tools/javac/util/JCDiagnostic;)V";
   private static final String SUFFIX = "$glassbox";
-  private static final String HOOKS = "glassbox$hooks";
-  private static final String HANDLES = "[Ljava/lang/invoke/MethodHandle;";
+  private static final String HOOKS = HookLoader.FIELD;
+  private static final String HANDLES = HookLoader.HANDLES;
 
   private LogWeaver() {}
 
@@ -98,21 +98,7 @@ final class LogWeaver {
     }
 
     private void loadHooks(MethodVisitor method) {
-      method.visitMethodInsn(
-          Opcodes.INVOKESTATIC,
-          "java/lang/System",
-          "getProperties",
-          "()Ljava/util/Properties;",
-          false);
-      method.visitLdcInsn(JavacHook.KEY);
-      method.visitMethodInsn(
-          Opcodes.INVOKEVIRTUAL,
-          "java/util/Properties",
-          "get",
-          "(Ljava/lang/Object;)Ljava/lang/Object;",
-          false);
-      method.visitTypeInsn(Opcodes.CHECKCAST, HANDLES);
-      method.visitFieldInsn(Opcodes.PUTSTATIC, LOG, HOOKS, HANDLES);
+      HookLoader.load(method, LOG);
     }
 
     /**

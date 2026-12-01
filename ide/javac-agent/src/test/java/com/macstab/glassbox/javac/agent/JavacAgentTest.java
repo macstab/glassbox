@@ -288,7 +288,7 @@ class JavacAgentTest {
     }
     if (removeHooks) {
       // Listed after the GlassBox agent: its premain runs after JavacHook.publish, but before
-      // javac's woven classes initialize and read the system property.
+      // javac's woven classes initialize and fetch the hooks.
       command.add("-javaagent:" + hookRemoverAgent());
     }
     command.addAll(
@@ -329,9 +329,9 @@ class JavacAgentTest {
   }
 
   /**
-   * Builds a tiny second agent, compiled on the fly, whose {@code premain} removes the hooks {@link
-   * JavacHook#publish} put into the system properties: the only way to see the woven pass-through
-   * fallback without a test-only switch in production code.
+   * Builds a tiny second agent, compiled on the fly, whose {@code premain} clears the hooks {@link
+   * JavacHook#publish} created: the only way to see the woven pass-through fallback without a
+   * test-only switch in production code.
    */
   private Path hookRemoverAgent() throws Exception {
     Path work = Files.createDirectories(dir.resolve("hook-remover"));
@@ -340,13 +340,17 @@ class JavacAgentTest {
         source,
         """
         import java.lang.instrument.Instrumentation;
+        import java.lang.reflect.Field;
         public final class HookRemover {
-          public static void premain(String arguments, Instrumentation instrumentation) {
-            System.getProperties().remove("%s");
+          public static void premain(String arguments, Instrumentation instrumentation)
+              throws ReflectiveOperationException {
+            Field handles = Class.forName("%s").getDeclaredField("handles");
+            handles.setAccessible(true);
+            handles.set(null, null);
           }
         }
         """
-            .formatted(JavacHook.KEY));
+            .formatted(JavacHook.class.getName()));
     JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
     int result = compiler.run(null, null, null, "-d", work.toString(), source.toString());
     if (result != 0) {

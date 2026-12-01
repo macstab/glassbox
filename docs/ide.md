@@ -219,9 +219,12 @@ Compared to the IntelliJ plugin, the compiler agents of this first version:
   `SourceTypeBinding.setSuperClass` / `setSuperInterfaces` throw a `NullPointerException`. The agent
   completes the binding instead, so the compiler reports a normal problem and the editor keeps working;
   functionally nothing is lost. The guard becomes unnecessary once that issue is fixed.
-- the hooks travel from the agent to the woven compiler as method handles in a system property, not as a
-  boot-class-path class (OSGi bundles and module class loaders of their own do not see one); `java.util.Properties`
-  carries any value, but its own `store`/`list` do not, so do not pass system properties through either of those.
+- the hooks travel from the agent to the woven compiler as method handles. The ECJ agent passes them in a system
+  property, since OSGi bundles do not see a boot-class-path class. The javac agent cannot: NetBeans copies every
+  system property as a `String` and fails to create its default Java platform on any other value. The woven javac
+  classes instead look up the agent's `JavacHook` by reflection in the system class loader, which needs neither
+  class loader delegation nor module readability; the agent sets only the `String` marker
+  `com.macstab.glassbox.javac.hooks=true`.
 
 ## Troubleshooting
 
