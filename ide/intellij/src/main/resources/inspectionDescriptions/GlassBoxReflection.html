@@ -6,4 +6,9 @@ Reports reflective access to private members in test code: <code>ReflectionTestU
 <p>The quick fix replaces the access with plain Java and opens the target: <code>@GlassBox</code> on a member of the
 main code, <code>@GlassBoxFor</code> in the test class for a library class. The compiler then checks the access, and
 renames find it.</p>
+<p>Example:</p>
+<pre><code>Field field = Calc.class.getDeclaredField("state");
+field.setAccessible(true);
+int state = (int) field.get(calc);</code></pre>
+<p>becomes <code>int state = calc.state;</code> with <code>@GlassBox private int state;</code> in <code>Calc</code>.</p>
 </body></html>

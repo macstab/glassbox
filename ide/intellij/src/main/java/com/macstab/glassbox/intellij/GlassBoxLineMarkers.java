@@ -5,10 +5,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
+import javax.swing.Icon;
+
 import com.intellij.codeInsight.daemon.RelatedItemLineMarkerInfo;
 import com.intellij.codeInsight.daemon.RelatedItemLineMarkerProvider;
 import com.intellij.codeInsight.navigation.NavigationGutterIconBuilder;
-import com.intellij.icons.AllIcons;
+import com.intellij.openapi.util.IconLoader;
 import com.intellij.openapi.util.NotNullLazyValue;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
@@ -25,8 +27,22 @@ import com.intellij.psi.search.searches.ReferencesSearch;
  */
 public final class GlassBoxLineMarkers extends RelatedItemLineMarkerProvider {
 
+  /** A glass cube with its core visible; not the run triangle, which it was easy to take for. */
+  static final Icon OPENED = IconLoader.getIcon("/icons/opened.svg", GlassBoxLineMarkers.class);
+
   /** Creates the provider; the platform instantiates it. */
   public GlassBoxLineMarkers() {}
+
+  /** The entry in Settings, Editor, General, Gutter Icons. */
+  @Override
+  public String getName() {
+    return "GlassBox: opened for tests";
+  }
+
+  @Override
+  public Icon getIcon() {
+    return OPENED;
+  }
 
   @Override
   protected void collectNavigationMarkers(
@@ -56,7 +72,7 @@ public final class GlassBoxLineMarkers extends RelatedItemLineMarkerProvider {
           return found;
         });
     result.add(
-        NavigationGutterIconBuilder.create(AllIcons.RunConfigurations.TestState.Run)
+        NavigationGutterIconBuilder.create(OPENED)
             .setTargets(usages)
             .setTooltipText("Opened for tests by @GlassBox" + reason)
             .setPopupTitle("Tests Using " + OpenFix.describe(member))

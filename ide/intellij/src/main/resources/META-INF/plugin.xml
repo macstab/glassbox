@@ -1,12 +1,86 @@
 <idea-plugin>
   <id>com.macstab.glassbox</id>
   <name>GlassBox</name>
-  <vendor url="https://github.com/macstab/glassbox">Macstab GmbH</vendor>
+  <vendor url="https://macstab.com" email="christian.schnapka@macstab.com">Macstab GmbH</vendor>
   <description><![CDATA[
-    Shows test code that uses members opened with <code>@GlassBox</code> or <code>@GlassBoxFor</code>
-    without access errors, exactly where the GlassBox build allows it. Everything else, and all main code,
-    keeps the normal Java access checks.
+<p><b>Test private code directly &mdash; without reflection, and without changing what you ship.</b></p>
+
+<p><a href="https://github.com/macstab/glassbox">GlassBox</a> opens private fields, methods, constructors and
+types for your tests only. You mark an element with <code>@GlassBox</code>; the Gradle or Maven plugin opens it in a
+copy of the compiled classes that only the tests see. The published jars stay byte for byte unchanged, and the
+build fails if an opened class ever leaks into them.</p>
+
+<p>This plugin makes IntelliJ IDEA understand that: tests use opened members like any other member, while
+main code keeps every Java access check.</p>
+
+<h2>Features</h2>
+<ul>
+  <li><b>No false errors</b> &mdash; access to members opened with <code>@GlassBox</code> or
+      <code>@GlassBoxFor</code> is accepted in tests, exactly where the build allows it; main code stays strict.</li>
+  <li><b>Code completion</b> &mdash; opened members are offered in tests, marked <i>(GlassBox)</i>. Members that
+      are not opened yet appear greyed out; choosing one inserts it and opens it in the same step.</li>
+  <li><b>Quick fixes</b> (<kbd>Alt+Enter</kbd>) on an access error in a test:
+    <ul>
+      <li><i>Open 'Calc.state' for tests with @GlassBox</i></li>
+      <li><i>Open 'Calc.state' only for CalcTest with @GlassBox</i> &mdash; restricted with
+          <code>testClasses</code></li>
+      <li><i>Open 'Client.reset()' for this test class with @GlassBoxFor</i> &mdash; for library classes</li>
+    </ul>
+    New declarations start with a reason to refine, and members that look like secrets are rated
+    <code>Risk.HIGH</code>.</li>
+  <li><b>Reflection to plain Java</b> &mdash; Spring <code>ReflectionTestUtils</code>, commons-lang3
+      <code>FieldUtils</code>/<code>MethodUtils</code>, <code>Whitebox</code> and the JDK
+      <code>getDeclared*</code>/<code>setAccessible</code> pattern become direct calls, and the targets are opened.</li>
+  <li><b>Gutter icons</b> on every opened element with the reason; a click lists the tests that use it.
+      <i>Find Usages</i> and <i>Rename</i> include the tests.</li>
+  <li><b>Declaration checks while you type</b>, with the same rule ids as the build (GB0101&hellip;GB0212):
+      invalid attributes, patterns that match nothing, the test API in main code, and more.</li>
+  <li><b>Sealed types</b> opened with <code>unseal = true</code> can be extended in tests.</li>
+</ul>
+
+<h2>Getting started</h2>
+<p>Gradle (Kotlin DSL):</p>
+<pre><code>plugins {
+    id("com.macstab.glassbox") version "X.Y.Z"
+}
+dependencies {
+    compileOnly("com.macstab.glassbox:glassbox-annotation:X.Y.Z")
+    testImplementation("com.macstab.glassbox:glassbox-api:X.Y.Z") // only for @GlassBoxFor
+}</code></pre>
+<p>Maven: add <code>com.macstab.glassbox:glassbox-maven-plugin</code> with
+<code>&lt;extensions&gt;true&lt;/extensions&gt;</code>. Then annotate and test:</p>
+<pre><code>@GlassBox("discount rules are tested in isolation")
+private BigDecimal applyDiscount(BigDecimal price) { ... }
+
+// in a test
+assertEquals(new BigDecimal("9.00"), calculator.applyDiscount(BigDecimal.TEN));</code></pre>
+<p>Run the tests with Gradle or Maven (IntelliJ's default for Gradle projects): only the build plugins produce
+the opened classes the tests run against.</p>
+
+<h2>Requirements</h2>
+<ul>
+  <li>IntelliJ IDEA 2025.2 or newer, with Java support</li>
+  <li>Projects on Java 17 or newer, built with Gradle 8.13+ or Maven 3.9+</li>
+</ul>
+
+<p><a href="https://github.com/macstab/glassbox">Documentation</a> &middot;
+<a href="https://github.com/macstab/glassbox/blob/main/docs/ide.md">IDE support</a> &middot;
+<a href="https://github.com/macstab/glassbox/blob/main/docs/rules.md">Rules</a> &middot;
+<a href="https://github.com/macstab/glassbox/issues">Issues</a></p>
   ]]></description>
+
+  <change-notes><![CDATA[
+<h3>0.1.0</h3>
+<ul>
+  <li>Tests use members opened with <code>@GlassBox</code> and <code>@GlassBoxFor</code> without access errors.</li>
+  <li>Completion of opened members, and of members not opened yet that it opens when chosen.</li>
+  <li>Quick fixes to open a member for all tests, for one test class, or a library member with
+      <code>@GlassBoxFor</code>; suggested reason and risk.</li>
+  <li>Reflection in tests rewritten into plain Java.</li>
+  <li>Gutter icons with the tests that use an opened member; Find Usages and Rename reach the tests.</li>
+  <li>Declaration checks with the build's rule ids.</li>
+</ul>
+  ]]></change-notes>
 
   <depends>com.intellij.modules.platform</depends>
   <depends>com.intellij.java</depends>
