@@ -22,9 +22,8 @@ import org.objectweb.asm.Opcodes;
  * dispatch analysis has real work to do.
  *
  * <p>Wall-clock limits need an otherwise idle machine, so this test only runs in the dedicated
- * {@code performanceTest} task, never in parallel with the other test tasks. Five runs, because a
- * shared CI runner has slow phases that can cover three runs in a row (about 1.1 s usually, 2.0 s
- * once).
+ * {@code performanceTest} task, never in parallel with the other test tasks. Five runs, because the
+ * JIT keeps getting faster: on GitHub's runners the median of pass 1 is 901 ms, of pass 5 461 ms.
  */
 @Tag("performance")
 class TransformerPerformanceTest {
