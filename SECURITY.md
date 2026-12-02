@@ -29,9 +29,13 @@ A short report now is more useful than a polished one later; follow-up questions
 
 ## Supported versions
 
-GlassBox has not reached `1.0.0` yet: only the latest release is supported, and a fix normally ships
-as the next release rather than a backport. This changes once there is more than one supported major
-version. Releases are listed on the [releases page](https://github.com/macstab/glassbox/releases).
+Security fixes are backported to:
+
+- the current major version: latest minor, latest patch
+- the previous major version, for **6 months** after a new major version is released
+
+Older versions receive no security backports. Releases are listed on the
+[releases page](https://github.com/macstab/glassbox/releases).
 
 ## Threat model
 

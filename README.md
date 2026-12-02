@@ -273,10 +273,10 @@ checked.
 
 | Release | Content |
 |---|---|
-| 0.1 | `@GlassBox` with `until` and `accept`, `@GlassBoxAudit`, `@GlassBoxFor` for classes of dependencies and other modules, access checks at compile time, javac plugin, Gradle and Maven plugins, leak verification, dispatch and framework analysis, JaCoCo, plugins for IntelliJ IDEA, Eclipse, VS Code and NetBeans: no false access errors, quick fixes, reflection rewrite |
-| 0.1.x | marketplace publication of the IDE plugins |
-| 0.2 | Spring proxy unwrapping, `@GlassBoxFor` for generated classes of the project itself, `mutable` and `until` for `@GlassBoxFor`, risk level and audit enforcement, budgets with ratchet, PR diff report, SARIF, presets |
-| 0.3 | OpenRewrite migration from reflection, candidate report, company annotations |
+| 1.0 | `@GlassBox` with `until` and `accept`, `@GlassBoxAudit`, `@GlassBoxFor` for classes of dependencies and other modules, access checks at compile time, javac plugin, Gradle and Maven plugins, leak verification, dispatch and framework analysis, JaCoCo, plugins for IntelliJ IDEA, Eclipse, VS Code and NetBeans: no false access errors, quick fixes, reflection rewrite |
+| 1.0.x | marketplace publication of the IDE plugins |
+| 1.1 | Spring proxy unwrapping, `@GlassBoxFor` for generated classes of the project itself, `mutable` and `until` for `@GlassBoxFor`, risk level and audit enforcement, budgets with ratchet, PR diff report, SARIF, presets |
+| 1.2 | OpenRewrite migration from reflection, candidate report, company annotations |
 
 ## License
 

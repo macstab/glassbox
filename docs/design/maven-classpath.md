@@ -44,7 +44,7 @@ Hard constraints:
 <plugin>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-maven-plugin</artifactId>
-  <version>0.1.0</version>
+  <version>1.0.0</version>
   <extensions>true</extensions>
   <executions>
     <execution>

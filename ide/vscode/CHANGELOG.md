@@ -3,7 +3,7 @@
 Maintained by hand, per release of this extension (it ships on its own marketplace timeline, separate
 from the root [CHANGELOG.md](../../CHANGELOG.md)).
 
-## 0.1.0
+## 1.0.0
 
 - Tests use members opened with `@GlassBox` and `@GlassBoxFor` without access errors.
 - Completion of opened members in tests, and of members not opened yet, which are opened when chosen.

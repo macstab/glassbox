@@ -13,8 +13,8 @@ feature branches are built and tested; nothing is published from them.
   takes the released version; any other conflict fails the job for a manual merge.
 - The tag push starts the publishing of the artifacts (see *Publishing*).
 
-The tag `0.0.0` on the first commit is the baseline: the first `feat:` commit on `main` releases
-`0.1.0`.
+There is no baseline tag: without any tag, semantic-release releases the first version as `1.0.0`. Never push
+a tag below it.
 
 ## One version
 

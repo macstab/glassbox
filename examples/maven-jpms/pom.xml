@@ -13,7 +13,7 @@
     <maven.compiler.release>17</maven.compiler.release>
     <!-- Reproducible archives: same input, byte-identical jars. -->
     <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
-    <glassbox.version>0.1.0</glassbox.version>
+    <glassbox.version>1.0.0</glassbox.version>
   </properties>
 
   <dependencies>

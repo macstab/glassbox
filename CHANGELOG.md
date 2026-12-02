@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org).
-From 0.1.0 on, semantic-release writes the entries from the commit messages ([RELEASE.md](RELEASE.md)).
+From 1.0.0 on, semantic-release writes the entries from the commit messages ([RELEASE.md](RELEASE.md)).
 The exact heading format of those entries comes from the pinned release image's changelog plugin
 config (`CONFIG_FILE` in `.github/workflows/semantic-release.yml`), which is not checked into this
 repository; this initial section predates that and is written by hand.

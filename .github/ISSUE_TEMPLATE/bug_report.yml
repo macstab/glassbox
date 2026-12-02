@@ -13,7 +13,7 @@ body:
     attributes:
       label: GlassBox version
       description: The version of the GlassBox library, plugin or IDE integration.
-      placeholder: "0.1.0"
+      placeholder: "1.0.0"
     validations:
       required: true
 
