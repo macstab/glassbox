@@ -117,6 +117,23 @@
 
   <build>
     <directory>${glassbox.buildDirectory}</directory>
+    <!-- The shaded jar bundles ASM (relocated); NOTICE and THIRD-PARTY-NOTICES travel with it into
+         META-INF, next to the license they point to (RELEASE.md). -->
+    <resources>
+      <!-- An explicit <resources> list replaces the default, not adds to it: keep it too. -->
+      <resource>
+        <directory>${project.basedir}/src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>${project.basedir}/..</directory>
+        <targetPath>META-INF</targetPath>
+        <includes>
+          <include>LICENSE</include>
+          <include>NOTICE</include>
+          <include>THIRD-PARTY-NOTICES</include>
+        </includes>
+      </resource>
+    </resources>
     <pluginManagement>
       <plugins>
         <plugin><artifactId>maven-clean-plugin</artifactId><version>3.5.0</version></plugin>
@@ -145,6 +162,19 @@
           <updatePomFile>true</updatePomFile>
           <!-- Next to pom.xml (the project's base directory follows it); one name per parallel build. -->
           <flattenedPomFilename>${glassbox.flattenedPom}</flattenedPomFilename>
+          <!-- resolveCiFriendliesOnly only resolves ${revision}; everything build-time-only (the
+               local-repo repository, distributionManagement, build, profiles, properties) and every
+               remaining dependency version placeholder (${project.version}, ${maven.version}) must
+               still be dropped or resolved, or the deployed POM leaks this build's machinery. -->
+          <pomElements>
+            <dependencies>resolve</dependencies>
+            <properties>remove</properties>
+            <repositories>remove</repositories>
+            <distributionManagement>remove</distributionManagement>
+            <build>remove</build>
+            <pluginManagement>remove</pluginManagement>
+            <profiles>remove</profiles>
+          </pomElements>
         </configuration>
         <executions>
           <execution>

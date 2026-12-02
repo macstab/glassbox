@@ -21,8 +21,19 @@ val bundled: Configuration = configurations.create("bundled") {
 // org.eclipse.jdt.core needs its own runtime dependencies (ecj, core.resources, core.runtime,
 // core.filesystem, text, team.core, …) to run ASTParser with bindings standalone, the same way
 // glassbox-jdt-fixes' own tests run it with nothing more than compileOnly(libs.jdt.core) plus
-// whatever Gradle resolves transitively; so this configuration stays transitive.
-val jdtBundled: Configuration = configurations.create("jdtBundled")
+// whatever Gradle resolves transitively; so this configuration stays transitive. But
+// ASTParser.setEnvironment(String[], String[], String[], boolean) (StandaloneProject.parse) resolves
+// bindings against plain file paths, never against an IWorkspace/IProject or the OSGi extension
+// registry: the modules below are never reached and only add ~15 MB of dead weight to the NBM.
+val jdtBundled: Configuration = configurations.create("jdtBundled") {
+    exclude(group = "org.eclipse.platform", module = "org.eclipse.osgi")
+    exclude(group = "net.java.dev.jna")
+    exclude(group = "org.eclipse.platform", module = "org.eclipse.core.commands")
+    exclude(group = "org.eclipse.platform", module = "org.eclipse.core.expressions")
+    exclude(group = "org.eclipse.platform", module = "org.eclipse.equinox.app")
+    exclude(group = "org.eclipse.platform", module = "org.eclipse.equinox.registry")
+    exclude(group = "org.eclipse.platform", module = "org.eclipse.core.jobs")
+}
 
 dependencies {
     implementation(project(":glassbox-rules"))
@@ -120,9 +131,9 @@ tasks.jar {
     val version = project.version.toString()
     val codeNameBaseForJar = codeNameBase
     val dependenciesForJar = moduleDependencies.joinToString(", ")
-    // "ext/glassbox-rules.jar" is a fixed name (the nbm task renames it), matched by
-    // AgentCheck.AGENT_JAR too; the JDT jars keep their resolved (versioned) names since nothing
-    // else needs to name them.
+    // "ext/glassbox-rules.jar" is a fixed name (the nbm task renames it); "ext/glassbox-javac-agent.jar"
+    // likewise, matched by AgentCheck.AGENT_JAR ("modules/ext/glassbox-javac-agent.jar"). The JDT jars
+    // keep their resolved (versioned) names since nothing else needs to name them.
     val classPath =
         (listOf("ext/glassbox-rules.jar", "ext/glassbox-jdt-fixes.jar") + jdtBundled.files.map { "ext/" + it.name })
             .joinToString(" ")
@@ -164,16 +175,28 @@ val infoXml = tasks.register("nbmInfoXml") {
     val version = project.version.toString()
     val codeNameBaseForXml = codeNameBase
     val dependenciesForXml = moduleDependencies.joinToString(", ")
+    val distributionName = "com-macstab-glassbox-netbeans-$version.nbm"
+    val moduleJar = tasks.jar.flatMap { it.archiveFile }
+    val extJars: FileCollection = bundled.filter { true }
+    val jdtJars: FileCollection = jdtBundled.filter { true }
+    dependsOn(tasks.jar)
+    inputs.files(extJars).withPropertyName("extJars").withNormalizer(ClasspathNormalizer::class)
+    inputs.files(jdtJars).withPropertyName("jdtJars").withNormalizer(ClasspathNormalizer::class)
+    inputs.file(moduleJar).withPropertyName("moduleJar").withNormalizer(ClasspathNormalizer::class)
     val outputFile = layout.buildDirectory.file("nbm-info/Info/info.xml")
     outputs.file(outputFile)
     doLast {
+        // The NBM is not built yet (it embeds this file), so the real archive size is not known;
+        // the sum of its uncompressed contents is a closer estimate than the "0" this used to say.
+        val downloadSize = moduleJar.get().asFile.length() + extJars.files.sumOf { it.length() } +
+            jdtJars.files.sumOf { it.length() }
         outputFile.get().asFile.apply {
             parentFile.mkdirs()
             writeText(
                 """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <!DOCTYPE module PUBLIC "-//NetBeans//DTD Module Info 2.0//EN" "http://www.netbeans.org/dtds/module-info-2_0.dtd">
-                <module codenamebase="$codeNameBaseForXml" distribution="com-macstab-glassbox-netbeans.nbm" downloadsize="0" homepage="https://github.com/macstab/glassbox" moduleauthor="Macstab GmbH / Christian Schnapka" needsrestart="false" targetcluster="extra">
+                <module codenamebase="$codeNameBaseForXml" distribution="$distributionName" downloadsize="$downloadSize" homepage="https://github.com/macstab/glassbox" moduleauthor="Macstab GmbH / Christian Schnapka" needsrestart="true" targetcluster="extra">
                     <manifest AutoUpdate-Show-In-Client="true" OpenIDE-Module="$codeNameBaseForXml" OpenIDE-Module-Implementation-Version="$version" OpenIDE-Module-Java-Dependencies="Java &gt; 21" OpenIDE-Module-Long-Description="&lt;p&gt;&lt;b&gt;Test private code directly &amp;mdash; without reflection, and without changing what you ship.&lt;/b&gt;&lt;/p&gt;&lt;p&gt;GlassBox opens private fields, methods, constructors and types for your tests only. This plugin lets NetBeans&#x27; compiler accept the access in tests exactly where the GlassBox build allows it; main code keeps every access check.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Hints with fixes that open a member with @GlassBox or, for a library class, @GlassBoxFor&lt;/li&gt;&lt;li&gt;Reflection in tests rewritten into plain Java&lt;/li&gt;&lt;li&gt;Completion of opened members, and a glyph in the margin on every opened member&lt;/li&gt;&lt;li&gt;Declaration checks with the rule ids of the build&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/macstab/glassbox&quot;&gt;Documentation&lt;/a&gt; &amp;middot; &lt;a href=&quot;https://github.com/macstab/glassbox/blob/main/docs/ide.md&quot;&gt;IDE support&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Created by &lt;a href=&quot;https://www.linkedin.com/in/christian-schnapka/&quot;&gt;Christian Schnapka&lt;/a&gt; (&lt;a href=&quot;https://github.com/nolem&quot;&gt;GitHub&lt;/a&gt;) &amp;middot; &lt;a href=&quot;https://macstab.com&quot;&gt;Macstab GmbH&lt;/a&gt;&lt;/p&gt;" OpenIDE-Module-Module-Dependencies="$dependenciesForXml" OpenIDE-Module-Name="GlassBox" OpenIDE-Module-Short-Description="Test private code directly: GlassBox support for NetBeans." OpenIDE-Module-Display-Category="Java" OpenIDE-Module-Specification-Version="$version"/>
                     <license name="Apache-2.0">
                 Licensed under the Apache License, Version 2.0 (the "License");
@@ -181,6 +204,10 @@ val infoXml = tasks.register("nbmInfoXml") {
                 You may obtain a copy of the License at
 
                     http://www.apache.org/licenses/LICENSE-2.0
+
+                This module bundles the Eclipse JDT compiler (org.eclipse.jdt.core, ecj and their
+                runtime dependencies) under the Eclipse Public License 2.0, unmodified; see
+                https://www.eclipse.org/legal/epl-2.0/ and THIRD-PARTY-NOTICES in this NBM.
                     </license>
                 </module>
                 """.trimIndent(),
@@ -237,13 +264,19 @@ val nbm = tasks.register<Zip>("nbm") {
     }
     from(jdtBundled) { into("netbeans/modules/ext") }
     from(moduleConfig) { into("netbeans/config/Modules") }
+    // NOTICE and THIRD-PARTY-NOTICES (the bundled Eclipse JDT compiler, EPL-2.0) travel with the
+    // NBM; info.xml's own <license> only has room for a pointer to them (see nbmInfoXml).
+    from(rootProject.layout.projectDirectory.file("LICENSE"))
+    from(rootProject.layout.projectDirectory.file("NOTICE"))
+    from(rootProject.layout.projectDirectory.file("THIRD-PARTY-NOTICES"))
 }
 tasks.named("assemble") { dependsOn(nbm) }
 
 // ./gradlew :glassbox-netbeans:runNetBeans: like runIde for IntelliJ. Downloads the Apache NetBeans IDE once
-// per machine (Gradle user home, caches/glassbox-ides), unpacks it into .sandbox (kept by `clean`, as IntelliJ's
-// sandbox), installs this module into a user directory of its own, and starts it on JDK 25 with the javac
-// agent; an installed NetBeans is not touched. -Pglassbox.netbeansRelease=32
+// per machine (Gradle user home, caches/glassbox-ides), unpacks it into .sandbox, outside build/ so `clean`
+// keeps it (unlike IntelliJ's own idea-sandbox, which clean does remove: it lives under ide/intellij/build).
+// Installs this module into a user directory of its own, and starts it on JDK 25 with the javac agent; an
+// installed NetBeans is not touched. -Pglassbox.netbeansRelease=32
 val netbeansRelease = providers.gradleProperty("glassbox.netbeansRelease").orElse("32")
 tasks.register("runNetBeans") {
     group = "run"
@@ -424,10 +457,9 @@ val netbeansIntegrationTest = tasks.register("netbeansIntegrationTest") {
             val expected = listOf("CalcTest.java:5", "CalcTest.java:5", "PricingTest.java:3")
             if (errors != expected) add("errors $errors, expected $expected")
             if ("ClassCastException" in log) add("messages.log has a ClassCastException")
-            // NetBeans' OSGi support finds the Equinox launcher in the bundled JDT runtime and logs that it is not its
-            // own framework; harmless, the hints use JDT without OSGi.
+            // org.eclipse.osgi is no longer bundled (jdtBundled excludes it, see "bundled into the NBM" above),
+            // so NetBeans' OSGi support no longer finds an Equinox launcher there to complain about.
             log.lines().filter { it.startsWith("SEVERE") || (it.contains("Exception") && it.contains("macstab")) }
-                .filterNot { it.contains("org.eclipse.osgi.launch.EquinoxFactory") }
                 .forEach { add("messages.log: $it") }
         }
         if (problems.isNotEmpty()) {

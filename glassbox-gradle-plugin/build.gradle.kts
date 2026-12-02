@@ -36,6 +36,16 @@ tasks.jar {
     archiveClassifier = "plain"
 }
 
+// The unshaded jar (tasks.jar, classifier "plain") is only an input to shadowJar; it has no
+// dependencies on its classpath and does not run on its own. Shadow already publishes shadowJar as
+// the main (unclassified) artifact of every MavenPublication, but the "java" component still exposes
+// the plain jar through apiElements and runtimeElements, so without this it is also published as a
+// second, useless "-plain" artifact next to the shaded one.
+components.named<AdhocComponentWithVariants>("java") {
+    withVariantsFromConfiguration(configurations["apiElements"]) { skip() }
+    withVariantsFromConfiguration(configurations["runtimeElements"]) { skip() }
+}
+
 // The published jar is the shaded one: it contains glassbox-core, glassbox-javac, glassbox-rules
 // and a relocated ASM, so the POM must not name them as dependencies. Gradle resolves the plugin
 // from the POM; module metadata would list the unshaded runtime variant.

@@ -29,6 +29,16 @@ java {
 /** A local IntelliJ IDEA (`-Pglassbox.ideaHome=...`) avoids downloading the platform. */
 val ideaHome = providers.gradleProperty("glassbox.ideaHome")
 
+// The plugin only bundles glassbox-rules (pure, no third-party code of its own), but NOTICE and
+// THIRD-PARTY-NOTICES still travel with every distribution (RELEASE.md). The IntelliJ Platform
+// Gradle plugin rebuilds the plugin jar from the instrumented classes for buildPlugin (dropping any
+// extra resource added to the "jar" task), so these go next to lib/ in the plugin zip instead.
+tasks.named<Zip>("buildPlugin") {
+    from(rootDir.resolve("../../LICENSE"))
+    from(rootDir.resolve("../../NOTICE"))
+    from(rootDir.resolve("../../THIRD-PARTY-NOTICES"))
+}
+
 dependencies {
     implementation("com.macstab.glassbox:glassbox-rules:$version")
     intellijPlatform {

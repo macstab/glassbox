@@ -5,12 +5,21 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const properties = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'gradle.properties'), 'utf8');
+const repoRoot = path.join(__dirname, '..', '..', '..');
+const extension = path.join(__dirname, '..');
+const properties = fs.readFileSync(path.join(repoRoot, 'gradle.properties'), 'utf8');
 const match = properties.match(/^version\s*=\s*(\S+)\s*$/m);
 if (!match) {
   throw new Error('No version in gradle.properties');
 }
 const version = match[1];
+
+// The extension bundles agent/glassbox-jdt.jar (ASM, relocated, BSD-3-Clause): NOTICE and
+// THIRD-PARTY-NOTICES travel with the vsix too (RELEASE.md). LICENSE is already a tracked copy here.
+for (const name of ['NOTICE', 'THIRD-PARTY-NOTICES']) {
+  fs.copyFileSync(path.join(repoRoot, name), path.join(extension, name));
+}
+
 execFileSync(
   'npx',
   ['--yes', '@vscode/vsce@4.1.1', 'package', version,

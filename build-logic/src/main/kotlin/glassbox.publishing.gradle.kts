@@ -1,8 +1,10 @@
 // Publication of the library modules and the Gradle plugin (RELEASE.md).
 //
 // Every publish lands in build/staging-deploy, so the release workflow attests the very files it
-// deployed. GitHub Packages and Maven Central are added when their credentials are present. The
-// `local` repository (build/local-repo) only feeds the Maven plugin build and its integration tests.
+// deployed. GitHub Packages is added when its credentials are present. Maven Central (OSSRH) is
+// added only with -Pglassbox.central=true, on top of its credentials being present: uploads there
+// are manual and local only (RELEASE.md), never automatic just because a secret happens to be set.
+// The `local` repository (build/local-repo) only feeds the Maven plugin build and its integration tests.
 plugins {
     `java-library`
     `maven-publish`
@@ -68,9 +70,10 @@ publishing {
                 }
             }
         }
+        val central = providers.gradleProperty("glassbox.central").map { it.toBoolean() }.orElse(false)
         val ossrhUsername = providers.gradleProperty("ossrhUsername")
         val ossrhPassword = providers.gradleProperty("ossrhPassword")
-        if (ossrhUsername.isPresent && ossrhPassword.isPresent) {
+        if (central.get() && ossrhUsername.isPresent && ossrhPassword.isPresent) {
             maven {
                 name = "OSSRH"
                 url = uri("https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/")

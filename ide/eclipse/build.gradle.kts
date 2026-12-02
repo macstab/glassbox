@@ -67,6 +67,11 @@ val bundle = tasks.register<Jar>("bundle") {
     from(sourceSets.main.get().output)
     from(file("plugin.xml"))
     from(file("about.html"))
+    // lib/glassbox-jdt-agent.jar bundles ASM (relocated, BSD-3-Clause): NOTICE and
+    // THIRD-PARTY-NOTICES travel with the plugin bundle too (RELEASE.md).
+    from(rootProject.layout.projectDirectory.file("LICENSE"))
+    from(rootProject.layout.projectDirectory.file("NOTICE"))
+    from(rootProject.layout.projectDirectory.file("THIRD-PARTY-NOTICES"))
     into("lib") {
         from(bundled)
         rename { name ->
@@ -299,7 +304,7 @@ val featureJar = tasks.register<Jar>("featureJar") {
 
                 Documentation: https://github.com/macstab/glassbox</description>
                    <copyright url="https://macstab.com">Copyright 2026 Macstab GmbH / Christian Schnapka</copyright>
-                   <license url="https://www.apache.org/licenses/LICENSE-2.0">Apache License, Version 2.0</license>
+                   <license url="https://www.apache.org/licenses/LICENSE-2.0">Apache License, Version 2.0. The plugin also bundles ASM (BSD-3-Clause, relocated); see THIRD-PARTY-NOTICES in the plugin jar.</license>
                    <plugin id="com.macstab.glassbox.eclipse" version="$version" download-size="0" install-size="0" unpack="false"/>
                 </feature>
                 """.trimIndent() + "\n",
@@ -308,6 +313,9 @@ val featureJar = tasks.register<Jar>("featureJar") {
     }
     from(layout.buildDirectory.file("update-site/feature.xml"))
     from(file("glassbox32.png"))
+    from(rootProject.layout.projectDirectory.file("LICENSE"))
+    from(rootProject.layout.projectDirectory.file("NOTICE"))
+    from(rootProject.layout.projectDirectory.file("THIRD-PARTY-NOTICES"))
 }
 
 val updateSiteSource = tasks.register<Copy>("updateSiteSource") {
@@ -467,8 +475,9 @@ tasks.named("check") { dependsOn(updateSiteVerification) }
 tasks.named("assemble") { dependsOn(updateSiteZip) }
 
 // ./gradlew :glassbox-eclipse:runEclipse: like runIde for IntelliJ. Downloads the Eclipse IDE for Java
-// Developers once per machine (Gradle user home, caches/glassbox-ides), installs it into .sandbox (kept by
-// `clean`, as IntelliJ's sandbox), adds the plugin (dropins) and the agent (eclipse.ini), and starts it with a
+// Developers once per machine (Gradle user home, caches/glassbox-ides), installs it into .sandbox, outside
+// build/ so `clean` keeps it (unlike IntelliJ's own idea-sandbox, which clean does remove: it lives under
+// ide/intellij/build). Adds the plugin (dropins) and the agent (eclipse.ini), and starts it with a
 // workspace of its own (~/.glassbox/sandbox/eclipse-workspace); an installed Eclipse is not touched. -Pglassbox.eclipseRelease=2026-09
 val eclipseRelease = providers.gradleProperty("glassbox.eclipseRelease").orElse("2026-09")
 val runEclipse = tasks.register("runEclipse") {
@@ -534,7 +543,19 @@ val runEclipse = tasks.register("runEclipse") {
         // Installed as users install it, from the update site with the p2 director: Help > About > Installation
         // Details then shows the feature with its description, provider, icon and license, not only the bundle.
         File(eclipseHome, "dropins").listFiles { f -> f.name.startsWith("com.macstab.glassbox.eclipse") }?.forEach { it.delete() }
-        if (File(eclipseHome, "features").listFiles { f -> f.name.startsWith("${feature}_") }.isNullOrEmpty()) {
+        val installedFeatures = File(eclipseHome, "features").listFiles { f -> f.name.startsWith("${feature}_") }.orEmpty()
+        // A feature of the wrong version (the qualifier changed, or a release bump): the plugin copy below would
+        // silently miss it (its target name names this build's version), and the stale plugin would keep running.
+        if (installedFeatures.none { it.name.startsWith("${feature}_$featureVersion") }) {
+            if (installedFeatures.isNotEmpty()) {
+                logger.lifecycle("Uninstalling the outdated GlassBox feature…")
+                check(
+                    ProcessBuilder(
+                        launcher.absolutePath, "-nosplash", "-application", "org.eclipse.equinox.p2.director",
+                        "-uninstallIU", "$feature.feature.group",
+                    ).inheritIO().start().waitFor() == 0,
+                ) { "p2 director: uninstalling $feature" }
+            }
             logger.lifecycle("Installing the GlassBox feature from the update site…")
             check(
                 ProcessBuilder(
@@ -545,8 +566,12 @@ val runEclipse = tasks.register("runEclipse") {
             ) { "p2 director: installing $feature" }
         }
         // The installed bundle replaced by this build's, same name and version: changed code without a reinstall.
-        File(eclipseHome, "plugins").listFiles { f -> f.name.startsWith("com.macstab.glassbox.eclipse_$featureVersion") }
-            ?.forEach { plugin.get().asFile.copyTo(it, overwrite = true) }
+        val installedPlugins = File(eclipseHome, "plugins").listFiles { f -> f.name.startsWith("com.macstab.glassbox.eclipse_$featureVersion") }.orEmpty()
+        check(installedPlugins.isNotEmpty()) {
+            "No installed plugin matches com.macstab.glassbox.eclipse_$featureVersion after installing $feature; " +
+                "the p2 director did not install the version this build expected"
+        }
+        installedPlugins.forEach { plugin.get().asFile.copyTo(it, overwrite = true) }
         val agentJar = agent.singleFile.copyTo(File(root, "glassbox-jdt-agent.jar"), overwrite = true)
         val ini = File(eclipseHome, "eclipse.ini")
         val lines = ini.readLines().filterNot { it.startsWith("-javaagent:") && it.contains("glassbox") }
