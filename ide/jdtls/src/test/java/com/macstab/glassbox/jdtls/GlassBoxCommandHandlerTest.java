@@ -16,11 +16,15 @@ class GlassBoxCommandHandlerTest {
 
   @Test
   void fileUrisHaveTheFormOfLspClients() {
-    URI location = Path.of("/tmp/a b/C.java").toUri();
+    // On Windows the path carries a drive (file:/D:/tmp/...); the form is the same on every system.
+    URI location = Path.of("/tmp/a b/C.java").toAbsolutePath().toUri();
     URI shortForm = URI.create("file:" + location.getRawPath());
 
-    assertThat(shortForm.toString()).startsWith("file:/tmp");
-    assertThat(GlassBoxCommandHandler.lspUri(shortForm)).isEqualTo("file:///tmp/a%20b/C.java");
+    assertThat(shortForm.toString()).startsWith("file:/").doesNotStartWith("file://");
+    assertThat(GlassBoxCommandHandler.lspUri(shortForm))
+        .isEqualTo("file://" + location.getRawPath())
+        .startsWith("file:///")
+        .endsWith("/tmp/a%20b/C.java");
     assertThat(GlassBoxCommandHandler.lspUri(URI.create("jdt://contents/x")))
         .isEqualTo("jdt://contents/x");
   }

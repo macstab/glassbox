@@ -34,6 +34,9 @@ import com.macstab.glassbox.jdt.fixes.TestUses;
  */
 public final class OpenedCodeMinings extends AbstractCodeMiningProvider {
 
+  /** Creates the provider; Eclipse instantiates it from {@code plugin.xml}. */
+  public OpenedCodeMinings() {}
+
   @Override
   public CompletableFuture<List<? extends ICodeMining>> provideCodeMinings(
       ITextViewer viewer, IProgressMonitor monitor) {

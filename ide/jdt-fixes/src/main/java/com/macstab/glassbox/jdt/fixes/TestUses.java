@@ -47,7 +47,10 @@ public final class TestUses {
    * The element declared at an offset of a compilation unit, the one a {@link
    * DeclarationChecks.Opened} mark names.
    *
+   * @param unit the compilation unit
+   * @param offset the offset of the declaration
    * @return the element, or {@code null} if there is none
+   * @throws CoreException if the unit cannot be read
    */
   public static @Nullable IJavaElement at(ICompilationUnit unit, int offset) throws CoreException {
     IJavaElement[] elements = unit.codeSelect(offset, 0);
@@ -57,6 +60,11 @@ public final class TestUses {
   /**
    * Every reference to an element the search engine finds in test sources of its project, also the
    * ones it calls potential (it may not see the opening).
+   *
+   * @param element the opened member or type
+   * @param monitor the progress monitor, or {@code null}
+   * @return the matches in test sources
+   * @throws CoreException if the search fails
    */
   public static List<SearchMatch> of(IJavaElement element, @Nullable IProgressMonitor monitor)
       throws CoreException {
@@ -87,6 +95,8 @@ public final class TestUses {
    * {@link DeclarationChecks.Opened} mark; for counting its uses without a search engine ({@link
    * #count}), as NetBeans does.
    *
+   * @param unit the unit, parsed with bindings
+   * @param offset the offset of the declaration
    * @return the binding key, or {@code null} if nothing is declared there
    */
   public static @Nullable String keyAt(CompilationUnit unit, int offset) {
@@ -109,6 +119,8 @@ public final class TestUses {
   /**
    * How often a parsed unit uses the declarations with these keys ({@link #keyAt}).
    *
+   * @param unit the unit, parsed with bindings
+   * @param keys the binding keys of the declarations
    * @return the number of uses per key, only keys that are used
    */
   public static Map<String, Integer> count(CompilationUnit unit, Set<String> keys) {
@@ -187,7 +199,13 @@ public final class TestUses {
     return null;
   }
 
-  /** The line above an opened member: its message and how often tests use it. */
+  /**
+   * The line above an opened member: its message and how often tests use it.
+   *
+   * @param message the opened member's message
+   * @param uses how often tests use it
+   * @return the label, for example "… · 2 uses in tests"
+   */
   public static String label(String message, int uses) {
     return message + " · " + (uses == 1 ? "1 use" : uses + " uses") + " in tests";
   }

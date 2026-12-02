@@ -48,6 +48,12 @@ public final class OpenForTests {
     return false;
   }
 
+  /**
+   * Offers the fixes that open an element for tests, at an access error of test code.
+   *
+   * @param ctx the hint context, at an identifier, member select or {@code new} expression
+   * @return the error with its fixes, or {@code null} if nothing applies here
+   */
   @TriggerTreeKind({
     Tree.Kind.IDENTIFIER,
     Tree.Kind.MEMBER_SELECT,

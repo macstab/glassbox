@@ -138,10 +138,13 @@ tasks.register("checkAll") {
 // passed: each matrix task depends on ":unitTests" in its own module's build file, and they all run
 // in parallel. CI runs the stages as separate jobs and skips the gate there with -x :unitTests.
 val unitTests = tasks.register("unitTests") {
-    description = "Compiles every module and runs its unit tests on the default JDK."
+    description = "Compiles every module, checks its Javadoc and runs its unit tests on the default JDK."
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     // The Maven plugin is built by Maven; its tests are the Maven integration tests of stage 2.
-    dependsOn(subprojects.filter { it.path != ":glassbox-maven-plugin" }.map { "${it.path}:test" })
+    val modules = subprojects.filter { it.path != ":glassbox-maven-plugin" }
+    dependsOn(modules.map { "${it.path}:test" })
+    // Javadoc fails on warnings; checked here, not first when a release builds the javadoc jars.
+    dependsOn(modules.filter { it.plugins.hasPlugin("java") }.map { "${it.path}:javadoc" })
 }
 listOf(intellijTest, vscodeTest).forEach { it.configure { dependsOn(unitTests) } }
 

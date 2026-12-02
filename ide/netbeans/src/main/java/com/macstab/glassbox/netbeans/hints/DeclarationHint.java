@@ -65,6 +65,12 @@ public final class DeclarationHint {
 
   private DeclarationHint() {}
 
+  /**
+   * Checks a {@code @GlassBox} or {@code @GlassBoxFor} annotation with the rules of the build.
+   *
+   * @param ctx the hint context, at an annotation
+   * @return the problems the rules report for it
+   */
   @TriggerTreeKind(Tree.Kind.ANNOTATION)
   public static List<ErrorDescription> run(HintContext ctx) {
     return describe(ctx.getInfo(), ctx.getPath());

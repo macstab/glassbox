@@ -67,6 +67,12 @@ public final class ReflectionHint {
 
   private ReflectionHint() {}
 
+  /**
+   * Offers the rewrite of reflective access in test code into plain Java.
+   *
+   * @param ctx the hint context, at a method invocation
+   * @return the hint with its fix, or {@code null} if the call is not reflection GlassBox replaces
+   */
   @TriggerTreeKind(Tree.Kind.METHOD_INVOCATION)
   public static ErrorDescription run(HintContext ctx) {
     HintResult result = compute(ctx.getInfo(), ctx.getPath());

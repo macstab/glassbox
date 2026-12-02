@@ -2,7 +2,6 @@
 package com.macstab.glassbox.jdt.fixes;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,9 +10,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.jar.JarEntry;
-import java.util.jar.JarOutputStream;
-import java.util.stream.Stream;
 
 import javax.tools.ToolProvider;
 
@@ -99,7 +95,11 @@ final class Workspace implements GlassBoxFixes.Project {
     return this;
   }
 
-  /** Compiles a library into a jar; its types are found as binaries, as in the IDE. */
+  /**
+   * Compiles a library into a class folder; its types are found as binaries, as in the IDE. A
+   * folder, not a jar: the compiler keeps a jar open, and Windows cannot delete an open file when
+   * the test's temporary directory is cleaned up.
+   */
   Workspace library(Map<String, String> librarySources) {
     try {
       Path src = Files.createDirectories(root.resolve("library-src"));
@@ -117,16 +117,7 @@ final class Workspace implements GlassBoxFixes.Project {
           != 0) {
         throw new AssertionError("library does not compile");
       }
-      library = root.resolve("library.jar");
-      try (OutputStream out = Files.newOutputStream(library);
-          JarOutputStream jar = new JarOutputStream(out);
-          Stream<Path> files = Files.walk(classes)) {
-        for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
-          jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
-          jar.write(Files.readAllBytes(file));
-          jar.closeEntry();
-        }
-      }
+      library = classes;
       return this;
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -280,7 +271,9 @@ final class Workspace implements GlassBoxFixes.Project {
         new String[] {root.resolve("src/main").toString(), root.resolve("src/test").toString()},
         null,
         true);
-    parser.setUnitName(path.substring(path.indexOf('/') + 1));
+    // The file's own path, as createASTs names the first parse: a relative name with '/' does not
+    // match the source path on Windows, and the compiler would load the type a second time.
+    parser.setUnitName(root.resolve("src").resolve(path).toString());
     parser.setSource(sources.get(path).toCharArray());
     CompilationUnit unit = (CompilationUnit) parser.createAST(null);
     freshUnits.put(unit, path);

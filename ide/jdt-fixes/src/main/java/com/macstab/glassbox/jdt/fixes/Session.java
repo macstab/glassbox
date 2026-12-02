@@ -56,22 +56,39 @@ public final class Session {
     }
   }
 
-  /** The unit. */
+  /**
+   * The unit.
+   *
+   * @return the parsed unit the changes apply to
+   */
   public CompilationUnit unit() {
     return unit;
   }
 
-  /** The AST of the unit. */
+  /**
+   * The AST of the unit.
+   *
+   * @return the AST that new nodes are created in
+   */
   public AST ast() {
     return unit.getAST();
   }
 
-  /** The rewrite of the unit. */
+  /**
+   * The rewrite of the unit.
+   *
+   * @return the rewrite that collects the changes
+   */
   public ASTRewrite rewrite() {
     return rewrite;
   }
 
-  /** The source text of a node, as it is now. */
+  /**
+   * The source text of a node, as it is now.
+   *
+   * @param node a node of the unit
+   * @return its text in the unit's source
+   */
   public String text(ASTNode node) {
     return source.substring(node.getStartPosition(), node.getStartPosition() + node.getLength());
   }

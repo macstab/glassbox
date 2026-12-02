@@ -24,6 +24,10 @@ import org.openide.modules.OnStart;
 public final class AgentCheck implements Runnable {
 
   private static final String AGENT_JAR = "modules/ext/glassbox-javac-agent.jar";
+
+  /** Creates the check; NetBeans instantiates it at startup. */
+  public AgentCheck() {}
+
   private static final String CODE_NAME_BASE = "com.macstab.glassbox.netbeans";
 
   @Override
