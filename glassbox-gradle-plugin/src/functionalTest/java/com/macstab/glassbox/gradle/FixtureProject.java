@@ -16,6 +16,9 @@ final class FixtureProject {
 
   static final String CURRENT_GRADLE = "current";
 
+  /** The GlassBox version this build publishes to the local repository the fixtures use. */
+  static final String VERSION = System.getProperty("glassbox.version");
+
   static final String CALCULATOR =
       """
       package com.acme.shop;
@@ -237,7 +240,12 @@ final class FixtureProject {
     // The daemon TestKit starts for this build loads the plugin classes under test, so coverage
     // of the plugin needs the JaCoCo agent on that daemon's JVM args, not on this JVM's.
     String jacocoAgent =
-        coverage ? System.getProperty("glassbox.functionalTestJacocoAgent", "") : "";
+        coverage
+            // Forward slashes: a backslash is an escape character in gradle.properties, and a
+            // Windows
+            // path would arrive as D:aglassbox... (as the JDK homes above, jdkHome).
+            ? System.getProperty("glassbox.functionalTestJacocoAgent", "").replace('\\', '/')
+            : "";
     return "org.gradle.java.home="
         + jdkHome(daemonJdk)
         + "\norg.gradle.java.installations.paths="
@@ -246,6 +254,9 @@ final class FixtureProject {
         + "\norg.gradle.java.installations.auto-download=false"
         + "\norg.gradle.jvmargs=-Xmx512m"
         + (jacocoAgent.isEmpty() ? "" : " " + jacocoAgent)
+        // Read by fixture build scripts that depend on a published GlassBox library.
+        + "\nglassbox.version="
+        + VERSION
         + "\n";
   }
 

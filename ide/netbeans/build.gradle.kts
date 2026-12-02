@@ -97,7 +97,7 @@ tasks.named<Test>("test") {
     jvmArgs(javacExports)
     jvmArgs(javacOpens)
 }
-tasks.matching { it.name in setOf("testJdk17", "testJdk21", "testJdk27") }.configureEach {
+tasks.matching { it.name in setOf("testJdk17", "testJdk21", "testJdk27", "testJdkEa") }.configureEach {
     enabled = false
 }
 
@@ -364,6 +364,8 @@ val netbeansIntegrationTest = tasks.register("netbeansIntegrationTest") {
     val probe = e2eJar.flatMap { it.archiveFile }
     val agent: FileCollection = bundled.filter { it.name.startsWith("glassbox-javac-agent") }
     val annotations: FileCollection = files(project(":glassbox-annotation").tasks.named("jar"))
+    // The fixture's main code compiles against it: built before the test, not only when lying around.
+    inputs.files(annotations).withPropertyName("annotations").withNormalizer(ClasspathNormalizer::class)
     val downloads = File(gradle.gradleUserHomeDir, "caches/glassbox-ides")
     val work = layout.buildDirectory.dir("it/netbeans")
     val codeName = codeNameBase

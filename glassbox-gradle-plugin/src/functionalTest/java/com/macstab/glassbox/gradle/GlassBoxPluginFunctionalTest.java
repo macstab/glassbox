@@ -492,7 +492,7 @@ class GlassBoxPluginFunctionalTest {
             .build(
                 """
                 repositories { maven { url = uri("%s") } }
-                dependencies { implementation("com.macstab.glassbox:glassbox-api:0.1.0") }
+                dependencies { implementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}") }
 
                 tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
 

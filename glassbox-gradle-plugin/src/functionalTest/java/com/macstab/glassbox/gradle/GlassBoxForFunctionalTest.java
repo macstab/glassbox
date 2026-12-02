@@ -192,7 +192,10 @@ class GlassBoxForFunctionalTest {
                   @com.macstab.glassbox.api.GlassBoxFor Object misplaced;
                 }
                 """)
-            .build("dependencies { implementation(\"com.macstab.glassbox:glassbox-api:0.1.0\") }")
+            .build(
+                "dependencies { implementation(\"com.macstab.glassbox:glassbox-api:"
+                    + FixtureProject.VERSION
+                    + "\") }")
             .write();
 
     BuildResult compile = misused.runner(CURRENT_GRADLE, "compileJava").buildAndFail();
@@ -205,7 +208,10 @@ class GlassBoxForFunctionalTest {
   void theTestApiOnTheMainRuntimeClasspathFailsTheVerification() {
     FixtureProject misused =
         project()
-            .build("dependencies { implementation(\"com.macstab.glassbox:glassbox-api:0.1.0\") }")
+            .build(
+                "dependencies { implementation(\"com.macstab.glassbox:glassbox-api:"
+                    + FixtureProject.VERSION
+                    + "\") }")
             .write();
 
     BuildResult verify = misused.runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak").buildAndFail();
@@ -219,7 +225,10 @@ class GlassBoxForFunctionalTest {
   void theEngineAsADependencyOfTheMainCodeFailsTheVerification() {
     FixtureProject misused =
         project()
-            .build("dependencies { implementation(\"com.macstab.glassbox:glassbox-core:0.1.0\") }")
+            .build(
+                "dependencies { implementation(\"com.macstab.glassbox:glassbox-core:"
+                    + FixtureProject.VERSION
+                    + "\") }")
             .write();
 
     BuildResult verify = misused.runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak").buildAndFail();
@@ -236,7 +245,10 @@ class GlassBoxForFunctionalTest {
   void glassBoxInTheMainCodeCanBeAllowedExplicitlyAndThenWarns() {
     FixtureProject misused =
         project()
-            .build("dependencies { implementation(\"com.macstab.glassbox:glassbox-core:0.1.0\") }")
+            .build(
+                "dependencies { implementation(\"com.macstab.glassbox:glassbox-core:"
+                    + FixtureProject.VERSION
+                    + "\") }")
             .write();
 
     BuildResult byProperty =
@@ -270,7 +282,7 @@ class GlassBoxForFunctionalTest {
                 repositories { maven { url = uri("%s") } }
                 dependencies {
                     implementation(project(":lib"))
-                    implementation("com.macstab.glassbox:glassbox-api:0.1.0")
+                    implementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}")
                 }
                 """
                     .formatted(localRepo))
@@ -322,7 +334,7 @@ class GlassBoxForFunctionalTest {
                 """
                 repositories { maven { url = uri("%s") } }
                 dependencies {
-                    testImplementation("com.macstab.glassbox:glassbox-api:0.1.0")
+                    testImplementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}")
                     testCompileOnly(project(":compileonly-lib"))
                     testRuntimeOnly(project(":runtimeonly-lib"))
                 }
@@ -436,7 +448,7 @@ class GlassBoxForFunctionalTest {
             repositories { maven { url = uri("%s") } }
             dependencies {
                 testImplementation(project(":sdk"))
-                testImplementation("com.macstab.glassbox:glassbox-api:0.1.0")
+                testImplementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}")
             }
             """
                 .formatted(localRepo))
