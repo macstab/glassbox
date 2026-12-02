@@ -44,13 +44,11 @@ public final class GlassBoxCompletions {
    * The members to offer after the dot at {@code dot}.
    *
    * @param unit the test unit, parsed with bindings
-   * @param source its source text
    * @param dot the offset of the dot after the qualifier
    * @param project the project
    * @return the members, fields first, each name once
    */
-  public static List<Item> notOpened(
-      CompilationUnit unit, String source, int dot, GlassBoxFixes.Project project) {
+  public static List<Item> notOpened(CompilationUnit unit, int dot, GlassBoxFixes.Project project) {
     Expression qualifier = qualifierBefore(unit, dot);
     if (qualifier == null) {
       return List.of();
@@ -67,13 +65,19 @@ public final class GlassBoxCompletions {
     }
     List<Item> fields = new ArrayList<>();
     List<Item> methods = new ArrayList<>();
+    // Recorded before offer(), not after: a member a subclass already declares (whether or not
+    // it is offered itself) hides a same-named one further up, so that one must not be offered
+    // either; opening it would annotate a member a test never actually reaches.
     Set<String> seen = new HashSet<>();
     for (ITypeBinding current = type.getErasure();
         current != null;
         current = current.getSuperclass()) {
       for (IVariableBinding field : current.getDeclaredFields()) {
-        Item item = offer(field, statics, testClass, unit, source, qualifier, project);
-        if (item != null && seen.add(field.getName())) {
+        if (!seen.add(field.getName())) {
+          continue;
+        }
+        Item item = offer(field, statics, testClass, qualifier, project);
+        if (item != null) {
           fields.add(item);
         }
       }
@@ -81,8 +85,11 @@ public final class GlassBoxCompletions {
         if (method.isConstructor() || method.isSynthetic()) {
           continue;
         }
-        Item item = offer(method, statics, testClass, unit, source, qualifier, project);
-        if (item != null && seen.add(method.getName() + item.parameters())) {
+        if (!seen.add(method.getName() + parameterList(method))) {
+          continue;
+        }
+        Item item = offer(method, statics, testClass, qualifier, project);
+        if (item != null) {
           methods.add(item);
         }
       }
@@ -96,8 +103,6 @@ public final class GlassBoxCompletions {
       IBinding member,
       boolean statics,
       ITypeBinding testClass,
-      CompilationUnit unit,
-      String source,
       Expression place,
       GlassBoxFixes.Project project) {
     int modifiers = member.getModifiers();
@@ -113,9 +118,10 @@ public final class GlassBoxCompletions {
       // Opened already: the compiler with the agent offers it, or its rules leave it closed.
       return null;
     }
-    // Declared already for this test class: opening it changes nothing.
-    if (way == Openers.Way.GLASSBOX_FOR
-        && !Openers.openWithGlassBoxFor(new Session(unit, source), place, List.of(member), place)) {
+    // Declared already for this test class: opening it changes nothing. A read-only check
+    // (Openers.isAlreadyOpenFor), not the trial rewrite openWithGlassBoxFor needs: completion
+    // probes every member of a type this way, often many for one dot.
+    if (way == Openers.Way.GLASSBOX_FOR && Openers.isAlreadyOpenFor(place, member)) {
       return null;
     }
     if (way == Openers.Way.NONE) {
@@ -123,19 +129,20 @@ public final class GlassBoxCompletions {
     }
     String how = way == Openers.Way.GLASSBOX ? "@GlassBox" : "@GlassBoxFor";
     if (member instanceof IMethodBinding method) {
-      List<String> parameters = new ArrayList<>();
-      for (ITypeBinding parameter : method.getParameterTypes()) {
-        parameters.add(parameter.getName());
-      }
       return new Item(
-          method.getName(),
-          true,
-          "(" + String.join(", ", parameters) + ")",
-          method.getReturnType().getName(),
-          how);
+          method.getName(), true, parameterList(method), method.getReturnType().getName(), how);
     }
     IVariableBinding field = (IVariableBinding) member;
     return new Item(field.getName(), false, "", field.getType().getName(), how);
+  }
+
+  /** {@code (int, String)}, the parameter types of {@code method}, also used as part of its key. */
+  private static String parameterList(IMethodBinding method) {
+    List<String> parameters = new ArrayList<>();
+    for (ITypeBinding parameter : method.getParameterTypes()) {
+      parameters.add(parameter.getName());
+    }
+    return "(" + String.join(", ", parameters) + ")";
   }
 
   /** Java's own access rules, from code in {@code testClass}. */

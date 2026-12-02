@@ -564,6 +564,37 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void mergesTwoMainCodeTargetsOfTheSameFileEvenWhenTheProjectReparsesEachSession() {
+    // Rate (owner Calc) and its constructor (owner Rate) are two different owners in one file;
+    // a project that hands out a fresh unit per sessionFor call (like JavaModelProject) must not
+    // end up with two competing Changes for Calc.java, which would lose one of the two edits.
+    Workspace workspace =
+        reflection(
+                """
+                package com.acme;
+                class CalcTest {
+                  Object rate() throws Exception {
+                    Class<?> type = Class.forName("com.acme.Calc$Rate");
+                    return type.getDeclaredConstructor().newInstance();
+                  }
+                }
+                """)
+            .freshSessions();
+    String test = "test/com/acme/CalcTest.java";
+
+    GlassBoxFixes.Fix fix = workspace(workspace, test, "Calc$Rate");
+    List<GlassBoxFixes.Change> calcChanges =
+        fix.changes().stream()
+            .filter(c -> "main/com/acme/Calc.java".equals(workspace.pathOf(c.unit())))
+            .toList();
+    Map<String, String> result = workspace.apply(fix);
+
+    assertThat(calcChanges).as("one merged Change for Calc.java, not one per target").hasSize(1);
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox\n  private static class Rate { @GlassBox private Rate() {} }");
+  }
+
+  @Test
   void opensANestedNonPublicLibraryClassAndItsMemberWithSeparateDeclarations() {
     Workspace workspace =
         new Workspace(dir)

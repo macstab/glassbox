@@ -14,6 +14,7 @@ import org.netbeans.spi.java.hints.TriggerTreeKind;
 import org.openide.filesystems.FileObject;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.rules.OpeningSuggestions;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
@@ -31,7 +32,21 @@ import com.sun.source.util.TreePath;
     category = "glassbox")
 public final class OpenForTests {
 
+  private static final String GLASSBOX = "com.macstab.glassbox.GlassBox";
+
   private OpenForTests() {}
+
+  /** Whether {@code element} already carries {@code @GlassBox} directly. */
+  private static boolean hasGlassBox(javax.lang.model.element.Element element) {
+    for (javax.lang.model.element.AnnotationMirror mirror : element.getAnnotationMirrors()) {
+      if (mirror.getAnnotationType().asElement()
+              instanceof javax.lang.model.element.TypeElement type
+          && GLASSBOX.equals(type.getQualifiedName().toString())) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   @TriggerTreeKind({
     Tree.Kind.IDENTIFIER,
@@ -62,15 +77,12 @@ public final class OpenForTests {
       return List.of();
     }
     String testClass = testClassName(path);
-    if (!label.endsWith(" for tests with @GlassBox") || testClass == null) {
+    String suffix = " for tests with @GlassBox";
+    if (!label.endsWith(suffix) || testClass == null) {
       return List.of(label);
     }
-    String only =
-        label.substring(0, label.length() - " for tests with @GlassBox".length())
-            + " only for "
-            + testClass
-            + " with @GlassBox";
-    return List.of(label, only);
+    String name = label.substring("Open ".length(), label.length() - suffix.length());
+    return List.of(label, OpeningSuggestions.openOnlyForTest(name, testClass));
   }
 
   /** The simple name of the top-level class around {@code path}: the test class. */
@@ -145,6 +157,11 @@ public final class OpenForTests {
     if (declaring != null && !main) {
       return null; // test sources: nothing to open
     }
+    // Same precondition as Openers.openWithGlassBox: already opened, directly or through its
+    // type, nothing to offer (the fix engine would silently do nothing on this one).
+    if (main && ((target != null && hasGlassBox(target)) || hasGlassBox(owner))) {
+      return null;
+    }
     String name;
     if (constructor) {
       name = "'" + owner.getSimpleName() + "." + owner.getSimpleName() + "()'";
@@ -161,8 +178,8 @@ public final class OpenForTests {
               + "'";
     }
     return main
-        ? "Open " + name + " for tests with @GlassBox"
-        : "Open " + name + " for this test class with @GlassBoxFor";
+        ? OpeningSuggestions.openForTests(name)
+        : OpeningSuggestions.openForThisTestClass(name);
   }
 
   private static javax.lang.model.element.TypeElement enclosingType(

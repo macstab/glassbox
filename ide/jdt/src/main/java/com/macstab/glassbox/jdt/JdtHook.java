@@ -6,46 +6,63 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
+import com.macstab.glassbox.agent.HookLoader;
+
 /**
- * Called by the woven {@code canBeSeenBy} methods of the Eclipse compiler. Loaded from the
- * bootstrap class path; it reaches the compiler's objects through reflection only.
+ * Called by the woven {@code canBeSeenBy} methods of the Eclipse compiler. Found by the woven class
+ * through the system class loader, which loaded the agent; it reaches the compiler's objects
+ * through reflection only.
  *
  * <p>If the compiler already allows an access, nothing happens. Otherwise {@link JdtAccess}
  * decides; any failure keeps the compiler's answer.
  *
- * <p>The woven classes reach the hooks through method handles in the system properties, under
- * {@link #KEY}, in the order of {@link #HOOKS}; see {@link VisibilityWeaver}.
- *
- * <p>A boot-class-path class would not reach the woven compiler either: Eclipse and the Java
- * language server of VS Code run the compiler in an OSGi bundle, whose class loader restricts boot
- * delegation to {@code java.*} and does not see classes an agent only appended to the bootstrap
- * search path. {@code java.util.Properties}, like every other {@code java.*} type, is visible to
- * every loader, so the system properties are the one channel both sides can rely on.
+ * <p>The woven classes reach the hooks through the method handles of {@link #handles()}, in the
+ * order of {@link #HOOKS}; see {@link VisibilityWeaver}. Eclipse and the Java language server of VS
+ * Code run the compiler in an OSGi bundle, whose class loader does not delegate to the system class
+ * loader that loaded the agent, so the woven classes cannot name this class directly and look it up
+ * by reflection instead ({@link HookLoader}). The handles do not travel through the system
+ * properties: NetBeans, among others, copies every system property as a {@code String}; only the
+ * {@code String} marker {@link #KEY} goes there.
  */
 public final class JdtHook {
 
-  /** The system property that holds the method handles of the hooks. */
+  /** The system property, {@code "true"} while the agent is active; read by the Eclipse plugin. */
   public static final String KEY = "com.macstab.glassbox.jdt.hooks";
 
   /** The hooks, in the order of their handles. */
   static final List<String> HOOKS =
       List.of("field", "method", "type", "nestmate", "sealed", "superTypes", "memberType");
 
+  private static volatile MethodHandle @Nullable [] handles;
+
   private JdtHook() {}
 
-  /** Puts the method handles of the hooks into the system properties; called by the agent. */
+  /**
+   * The method handles of the hooks, called by the woven classes of the compiler.
+   *
+   * @return the handles, or {@code null} before {@link #publish()}
+   */
+  public static MethodHandle @Nullable [] handles() {
+    MethodHandle[] published = handles;
+    return published == null ? null : published.clone();
+  }
+
+  /** Creates the method handles of the hooks and sets {@link #KEY}; called by the agent. */
   public static void publish() {
     MethodType type =
         MethodType.methodType(boolean.class, boolean.class, Object.class, Object.class);
-    MethodHandle[] handles = new MethodHandle[HOOKS.size()];
+    MethodHandle[] created = new MethodHandle[HOOKS.size()];
     try {
-      for (int i = 0; i < handles.length; i++) {
-        handles[i] = MethodHandles.lookup().findStatic(JdtHook.class, HOOKS.get(i), type);
+      for (int i = 0; i < created.length; i++) {
+        created[i] = MethodHandles.lookup().findStatic(JdtHook.class, HOOKS.get(i), type);
       }
     } catch (ReflectiveOperationException e) {
       throw new IllegalStateException("GlassBox: the hooks are missing", e);
     }
-    System.getProperties().put(KEY, handles);
+    handles = created;
+    System.setProperty(KEY, "true");
   }
 
   /**
@@ -120,7 +137,17 @@ public final class JdtHook {
    * @return the answer with GlassBox
    */
   public static boolean nestmate(boolean nestmates, Object self, Object other) {
-    return nestmates || JdtAccess.isAllowedPair(self, other);
+    if (nestmates) {
+      return true;
+    }
+    try {
+      return JdtAccess.isAllowedPair(self, other);
+    } catch (RuntimeException | LinkageError e) {
+      if (DEBUG) {
+        e.printStackTrace();
+      }
+      return false;
+    }
   }
 
   /**

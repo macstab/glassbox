@@ -32,22 +32,14 @@ public final class JavacAgent {
   private JavacAgent() {}
 
   /**
-   * Entry point for {@code -javaagent}.
+   * Entry point for {@code -javaagent}. There is no {@code agentmain} for attaching to a running
+   * JVM: the transformer only weaves classes as they load, so attaching after javac's classes are
+   * already loaded would have no effect.
    *
    * @param arguments ignored
    * @param instrumentation the instrumentation of the JVM
    */
   public static void premain(@Nullable String arguments, Instrumentation instrumentation) {
-    install(instrumentation);
-  }
-
-  /**
-   * Entry point for attaching to a running JVM.
-   *
-   * @param arguments ignored
-   * @param instrumentation the instrumentation of the JVM
-   */
-  public static void agentmain(@Nullable String arguments, Instrumentation instrumentation) {
     install(instrumentation);
   }
 

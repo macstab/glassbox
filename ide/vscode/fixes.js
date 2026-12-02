@@ -37,10 +37,33 @@ function requests(diagnostics, offset, text) {
       result.push({ kind: 'access', start: diagnostic.start, length: diagnostic.end - diagnostic.start });
     }
   }
-  if (REFLECTION.test(text)) {
+  if (REFLECTION.test(around(text, offset, 3))) {
     result.push({ kind: 'reflection', start: offset, length: 0 });
   }
   return result;
+}
+
+/**
+ * The text from up to {@code lines} lines above {@code offset} to up to {@code lines} lines below
+ * it: the whole document is a request on every keystroke otherwise, most of it far from the
+ * cursor.
+ *
+ * @param text the document's text
+ * @param offset the cursor's offset
+ * @param lines how many lines to keep on each side
+ * @returns the text of that window
+ */
+function around(text, offset, lines) {
+  const all = text.split('\n');
+  let pos = 0;
+  let current = 0;
+  for (; current < all.length - 1; current++) {
+    pos += all[current].length + 1;
+    if (pos > offset) break;
+  }
+  const from = Math.max(0, current - lines);
+  const to = Math.min(all.length - 1, current + lines);
+  return all.slice(from, to + 1).join('\n');
 }
 
 /**
@@ -119,12 +142,18 @@ function dotBefore(text, offset) {
  * @returns {label, detail, description, insertText} where insertText is a snippet for a method
  */
 function completion(item) {
+  const name = escapeSnippet(item.name);
   return {
     label: item.name,
     detail: item.parameters,
     description: `${item.type}  (not opened: choosing it opens it with ${item.how})`,
-    insertText: item.method ? `${item.name}(${item.parameters === '()' ? '' : '$0'})` : item.name,
+    insertText: item.method ? `${name}(${item.parameters === '()' ? '' : '$0'})` : name,
   };
+}
+
+/** Escapes {@code $}, {@code }} and {@code \}, syntax in a {@code SnippetString}, in a name. */
+function escapeSnippet(text) {
+  return text.replace(/[\\$}]/g, '\\$&');
 }
 
 /** The title of the lens over an opened member, with its uses in tests. */

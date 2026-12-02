@@ -12,6 +12,8 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
+import com.macstab.glassbox.agent.HookLoader;
+
 /**
  * Wraps the visibility checks of the Eclipse compiler.
  *
@@ -23,16 +25,16 @@ import org.objectweb.asm.Type;
  * ProblemWeaver}'s.
  *
  * <p>The woven class does not name {@code JdtHook}: in Eclipse and in the Java language server the
- * compiler is an OSGi bundle, whose class loader does not see the bootstrap class path. The class
- * gets the method handles of the hook instead, from the system properties, where the agent puts
- * them ({@link JdtHook#KEY}); method handles and system properties are visible everywhere.
+ * compiler is an OSGi bundle, whose class loader does not delegate to the system class loader that
+ * loaded the agent. The class gets the method handles of the hook instead, by reflection, through
+ * that system class loader ({@link HookLoader}).
  */
 final class VisibilityWeaver {
 
   private static final String LOOKUP = "org/eclipse/jdt/internal/compiler/lookup/";
   private static final String SCOPE = "L" + LOOKUP + "Scope;";
-  private static final String HOOKS = "glassbox$hooks";
-  private static final String HANDLES = "[Ljava/lang/invoke/MethodHandle;";
+  private static final String HOOKS = HookLoader.FIELD;
+  private static final String HANDLES = HookLoader.HANDLES;
   private static final String HANDLE = "java/lang/invoke/MethodHandle";
 
   /** Wrapped methods: class, then descriptor to the hook method. */
@@ -155,23 +157,8 @@ final class VisibilityWeaver {
       super.visitEnd();
     }
 
-    /** {@code glassbox$hooks = (MethodHandle[]) System.getProperties().get(JdtHook.KEY)}. */
     private void loadHooks(MethodVisitor method) {
-      method.visitMethodInsn(
-          Opcodes.INVOKESTATIC,
-          "java/lang/System",
-          "getProperties",
-          "()Ljava/util/Properties;",
-          false);
-      method.visitLdcInsn(JdtHook.KEY);
-      method.visitMethodInsn(
-          Opcodes.INVOKEVIRTUAL,
-          "java/util/Properties",
-          "get",
-          "(Ljava/lang/Object;)Ljava/lang/Object;",
-          false);
-      method.visitTypeInsn(Opcodes.CHECKCAST, HANDLES);
-      method.visitFieldInsn(Opcodes.PUTSTATIC, owner, HOOKS, HANDLES);
+      HookLoader.load(method, owner, JdtHook.class.getName());
     }
 
     @Override

@@ -20,9 +20,12 @@ import org.eclipse.jdt.core.dom.IBinding;
 import org.eclipse.jdt.core.dom.IMethodBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jdt.core.dom.IVariableBinding;
+import org.eclipse.jdt.core.dom.ImportDeclaration;
 import org.eclipse.jdt.core.dom.MethodDeclaration;
+import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.NodeFinder;
 import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.jdt.core.dom.Type;
 import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
 import org.eclipse.jdt.core.search.IJavaSearchConstants;
 import org.eclipse.jdt.core.search.SearchEngine;
@@ -114,11 +117,13 @@ public final class TestUses {
         new ASTVisitor() {
           @Override
           public boolean visit(SimpleName node) {
-            IBinding binding = node.isDeclaration() ? null : node.resolveBinding();
+            if (node.isDeclaration() || isInsideImport(node)) {
+              return true;
+            }
+            IBinding binding = node.resolveBinding();
             // A constructor call names its type; the creation below counts the constructor.
             if (binding != null
-                && !(binding instanceof ITypeBinding
-                    && node.getParent().getParent() instanceof ClassInstanceCreation)) {
+                && !(binding instanceof ITypeBinding && namesAConstructorType(node))) {
               add(declarationKey(binding));
             }
             return true;
@@ -140,6 +145,33 @@ public final class TestUses {
           }
         });
     return result;
+  }
+
+  /** {@code true} inside an {@code import}: a name there is not a use, just the declaration. */
+  private static boolean isInsideImport(ASTNode node) {
+    for (ASTNode current = node; current != null; current = current.getParent()) {
+      if (current instanceof ImportDeclaration) {
+        return true;
+      }
+      if (!(current instanceof Name)) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * {@code true} for the type name of {@code new a.b.Foo()} or {@code new Outer.Inner()}: a
+   * qualified name nests the enclosing {@code Type} below one or more {@code QualifiedName}s, so
+   * the constructor's {@code ClassInstanceCreation} is not the name's direct grandparent.
+   */
+  private static boolean namesAConstructorType(ASTNode node) {
+    ASTNode current = node;
+    while (current.getParent() instanceof Name) {
+      current = current.getParent();
+    }
+    return current.getParent() instanceof Type
+        && current.getParent().getParent() instanceof ClassInstanceCreation;
   }
 
   private static @Nullable String declarationKey(IBinding binding) {

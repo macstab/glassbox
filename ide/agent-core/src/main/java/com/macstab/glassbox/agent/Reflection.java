@@ -13,13 +13,32 @@ import org.jspecify.annotations.Nullable;
  * Reflective access to no-argument methods and fields of compiler-internal objects (ECJ bindings,
  * javac symbols), with the found {@link Method} or {@link Field} cached per declaring class and
  * name: both agents probe the same handful of members on every access they see.
+ *
+ * <p>Cached by {@link Class}, not by name, because one JVM can run two compilers (javac and
+ * nb-javac) that load classes of the same name from different class loaders; keying by name alone
+ * would let a member found on one class loader's class be reused for the other's. Keying by Class
+ * also avoids pinning class loaders: a {@link ClassValue} is cleared when its class is unloaded,
+ * while a map keyed by the class's name would keep the class (and its loader) reachable forever.
  */
 public final class Reflection {
 
-  /** Methods and fields found by name, per class; a miss is cached too. */
-  private static final Map<String, Optional<Method>> METHODS = new ConcurrentHashMap<>();
+  /** Methods found by name, per class; a miss is cached too. */
+  private static final ClassValue<Map<String, Optional<Method>>> METHODS =
+      new ClassValue<>() {
+        @Override
+        protected Map<String, Optional<Method>> computeValue(Class<?> type) {
+          return new ConcurrentHashMap<>();
+        }
+      };
 
-  private static final Map<String, Optional<Field>> FIELDS = new ConcurrentHashMap<>();
+  /** Fields found by name, per class; a miss is cached too. */
+  private static final ClassValue<Map<String, Optional<Field>>> FIELDS =
+      new ClassValue<>() {
+        @Override
+        protected Map<String, Optional<Field>> computeValue(Class<?> type) {
+          return new ConcurrentHashMap<>();
+        }
+      };
 
   private Reflection() {}
 
@@ -64,9 +83,7 @@ public final class Reflection {
   }
 
   private static @Nullable Method findMethod(Class<?> type, String name) {
-    return METHODS
-        .computeIfAbsent(type.getName() + "#" + name, k -> lookupMethod(type, name))
-        .orElse(null);
+    return METHODS.get(type).computeIfAbsent(name, n -> lookupMethod(type, n)).orElse(null);
   }
 
   private static Optional<Method> lookupMethod(Class<?> type, String name) {
@@ -82,9 +99,7 @@ public final class Reflection {
   }
 
   private static @Nullable Field findField(Class<?> type, String name) {
-    return FIELDS
-        .computeIfAbsent(type.getName() + "#" + name, k -> lookupField(type, name))
-        .orElse(null);
+    return FIELDS.get(type).computeIfAbsent(name, n -> lookupField(type, n)).orElse(null);
   }
 
   private static Optional<Field> lookupField(Class<?> type, String name) {

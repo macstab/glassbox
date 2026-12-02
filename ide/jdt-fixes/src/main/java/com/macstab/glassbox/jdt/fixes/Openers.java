@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
@@ -32,6 +31,7 @@ import org.eclipse.jdt.core.dom.VariableDeclarationStatement;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.GlassBoxForSource;
+import com.macstab.glassbox.rules.OpeningSuggestions;
 
 /**
  * Opens an element for test code on the Eclipse DOM, as the IntelliJ plugin does on PSI:
@@ -137,7 +137,7 @@ public final class Openers {
     String name = session.typeName(GLASSBOX);
     List<String> attributes = new ArrayList<>();
     if (testClass != null) {
-      String reason = GlassBoxForSource.literal("used directly by " + testClass);
+      String reason = GlassBoxForSource.literal(OpeningSuggestions.usedDirectlyBy(testClass));
       if (onlyThisTestClass) {
         attributes.add("value = " + reason);
         attributes.add("testClasses = " + GlassBoxForSource.literal(regex(testClass)));
@@ -168,11 +168,6 @@ public final class Openers {
     return top == null ? null : ((AbstractTypeDeclaration) top).getName().getIdentifier();
   }
 
-  /** Names and types of secrets: a member like these is a {@code HIGH} risk to open. */
-  private static final Pattern SECRET =
-      Pattern.compile(
-          "(?i).*(password|passwd|passphrase|secret|token|credential|apikey|api_key|privatekey|private_key).*");
-
   /**
    * Tells whether an element looks like a secret: its name, or a {@code char[]} field.
    *
@@ -180,21 +175,14 @@ public final class Openers {
    * @return {@code true} for a suggested risk {@code HIGH}
    */
   static boolean looksSecret(IBinding target) {
-    return SECRET.matcher(target.getName()).matches()
+    return OpeningSuggestions.looksSecret(target.getName())
         || target instanceof IVariableBinding field
             && "char[]".equals(field.getType().getQualifiedName());
   }
 
   /** {@code text} as a regular expression that matches exactly it. */
   static String regex(String text) {
-    StringBuilder result = new StringBuilder();
-    for (char c : text.toCharArray()) {
-      if ("\\.[]{}()*+?^$|".indexOf(c) >= 0) {
-        result.append('\\');
-      }
-      result.append(c);
-    }
-    return result.toString();
+    return OpeningSuggestions.regex(text);
   }
 
   /**
@@ -257,6 +245,74 @@ public final class Openers {
     return openWithGlassBoxFor(session, place, targets, receiver, false);
   }
 
+  /**
+   * Whether {@code target}, reached at {@code place}, is already covered by a {@code @GlassBoxFor}
+   * reachable from there: read-only, unlike {@link #openWithGlassBoxFor}, which builds a trial
+   * rewrite to find out. Completion asks this for every member of a type, often many for one place,
+   * where a rewrite each time would be wasteful.
+   *
+   * @param place where the element is used, doubling as the receiver {@link #qualifierDeclaration}
+   *     reads, the same way the callers of {@code openWithGlassBoxFor} that pass it twice do
+   * @param target the binding of the element
+   * @return {@code true} if an existing declaration already selects it
+   */
+  public static boolean isAlreadyOpenFor(Expression place, IBinding target) {
+    ITypeBinding owner =
+        target instanceof ITypeBinding type ? declaringOrSelf(type) : owner(target);
+    TypeDeclaration testClass = enclosingNamedClass(place);
+    if (owner == null || testClass == null) {
+      return false;
+    }
+    ASTNode declaring = qualifierDeclaration(place, place, owner, testClass);
+    boolean onClass = declaring == null;
+    Annotation existing = declarationFor(onClass ? testClass : declaring, owner, onClass);
+    if (existing == null) {
+      return false;
+    }
+    IAnnotationBinding binding = existing.resolveAnnotationBinding();
+    if (binding == null) {
+      return false;
+    }
+    String attribute;
+    String pattern;
+    if (target instanceof ITypeBinding nested
+        && !nested.getErasure().isEqualTo(owner.getErasure())) {
+      attribute = "types";
+      pattern = GlassBoxForSource.exactly(nested.getName());
+    } else {
+      attribute = attributeFor(target);
+      pattern = patternFor(target);
+    }
+    boolean hasPattern = false;
+    for (IMemberValuePairBinding pair : binding.getDeclaredMemberValuePairs()) {
+      if (!GlassBoxForSource.PATTERN_ATTRIBUTES.contains(pair.getName())) {
+        continue;
+      }
+      hasPattern = true;
+      if (attribute != null
+          && attribute.equals(pair.getName())
+          && selects(pair.getValue(), pattern)) {
+        return true;
+      }
+    }
+    // No pattern at all on the existing declaration: it selects everything already.
+    return !hasPattern;
+  }
+
+  /** Whether {@code pattern} is among the {@code String}s of a member value pair's value. */
+  private static boolean selects(@Nullable Object value, @Nullable String pattern) {
+    if (pattern == null) {
+      return false;
+    }
+    Object[] items = value instanceof Object[] array ? array : new Object[] {value};
+    for (Object item : items) {
+      if (pattern.equals(item)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private static boolean openWithGlassBoxFor(
       Session session,
       ASTNode place,
@@ -307,7 +363,7 @@ public final class Openers {
       String reasonTest = suggest ? testClassName(place) : null;
       if (reasonTest != null) {
         declaration.attribute(
-            "reason", GlassBoxForSource.literal("used directly by " + reasonTest));
+            "reason", GlassBoxForSource.literal(OpeningSuggestions.usedDirectlyBy(reasonTest)));
       }
       if (suggest && group.stream().anyMatch(Openers::looksSecret)) {
         declaration.attribute("risk", session.typeName(RISK) + ".HIGH");

@@ -89,3 +89,24 @@ test('a member GlassBox can open says what choosing it does', () => {
     fixes.completion({ name: 'reset', method: true, parameters: '()', type: 'void', how: '@GlassBoxFor' }).insertText,
     'reset()');
 });
+
+test('a member name with snippet syntax is escaped in the inserted text, not the label', () => {
+  const field = fixes.completion({ name: 'a$b', method: false, parameters: '', type: 'int', how: '@GlassBox' });
+  assert.strictEqual(field.label, 'a$b');
+  assert.strictEqual(field.insertText, 'a\\$b');
+  const method = fixes.completion({ name: 'c}d', method: true, parameters: '(int)', type: 'int', how: '@GlassBox' });
+  assert.strictEqual(method.label, 'c}d');
+  assert.strictEqual(method.insertText, 'c\\}d($0)');
+});
+
+test('reflection markers far from the cursor do not trigger a request', () => {
+  const nearLines = ['a', 'b', 'c', 'Field f = Calc.class.getDeclaredField("x");', 'cursor', 'e', 'f'];
+  const near = nearLines.join('\n');
+  const cursor = nearLines.slice(0, 4).join('\n').length + 1; // the start of the "cursor" line
+  assert.deepStrictEqual(requests([], cursor, near), [{ kind: 'reflection', start: cursor, length: 0 }]);
+
+  const farLines = ['Field f = Calc.class.getDeclaredField("x");', 'a', 'b', 'c', 'cursor', 'e', 'f', 'g'];
+  const far = farLines.join('\n');
+  const cursorFar = farLines.slice(0, 4).join('\n').length + 1; // the start of the "cursor" line
+  assert.deepStrictEqual(requests([], cursorFar, far), []);
+});

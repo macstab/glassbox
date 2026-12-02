@@ -47,13 +47,17 @@ class OpenedAnnotationsTest {
   void marksOpenedMembersAndReplacesTheGlyphsOnEveryRun() throws Exception {
     EditorDocument document = new EditorDocument();
     document.insertString(0, "class Calc { @GlassBox(\"why\") private int state; int x; }", null);
-    int state = document.getText(0, document.getLength()).indexOf("state");
+    String text = document.getText(0, document.getLength());
+    int state = text.indexOf("state");
 
     OpenedAnnotations.attach(
         document,
+        text,
         List.of(new DeclarationChecks.Opened(state, 5, "Opened for tests by @GlassBox: why")));
     OpenedAnnotations.attach(
-        document, List.of(new DeclarationChecks.Opened(state, 5, "Opened for tests by @GlassBox")));
+        document,
+        text,
+        List.of(new DeclarationChecks.Opened(state, 5, "Opened for tests by @GlassBox")));
 
     assertThat(document.glyphs)
         .containsExactly(
@@ -67,8 +71,25 @@ class OpenedAnnotationsTest {
   void skipsMarksBeyondAChangedText() throws Exception {
     EditorDocument document = new EditorDocument();
     document.insertString(0, "class A {}", null);
+    String text = document.getText(0, document.getLength());
 
-    OpenedAnnotations.attach(document, List.of(new DeclarationChecks.Opened(40, 5, "x")));
+    OpenedAnnotations.attach(document, text, List.of(new DeclarationChecks.Opened(40, 5, "x")));
+
+    assertThat(document.current).isEmpty();
+  }
+
+  @Test
+  void skipsEveryMarkWhenTheDocumentNoLongerMatchesTheTextTheyWereComputedFrom() throws Exception {
+    EditorDocument document = new EditorDocument();
+    document.insertString(0, "class Calc { @GlassBox private int state; }", null);
+    int state = document.getText(0, document.getLength()).indexOf("state");
+    // A stale snapshot: an edit raced the parse that computed this mark's offset.
+    String staleText = "class Calc { @GlassBox private int renamed; }";
+
+    OpenedAnnotations.attach(
+        document,
+        staleText,
+        List.of(new DeclarationChecks.Opened(state, 5, "Opened for tests by @GlassBox")));
 
     assertThat(document.current).isEmpty();
   }

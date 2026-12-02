@@ -6,6 +6,7 @@ import java.util.function.BooleanSupplier;
 
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
@@ -138,10 +139,22 @@ public final class JavaModelProject implements GlassBoxFixes.Project {
    * @return its AST
    */
   public static CompilationUnit parse(ICompilationUnit unit) {
+    return parse(unit, null);
+  }
+
+  /**
+   * As {@link #parse(ICompilationUnit)}, cancellable through a monitor the caller already has (a
+   * language server command, say), instead of always passing {@code null} to {@code createAST}.
+   *
+   * @param unit the unit
+   * @param monitor the progress monitor, or {@code null}
+   * @return its AST
+   */
+  public static CompilationUnit parse(ICompilationUnit unit, @Nullable IProgressMonitor monitor) {
     ASTParser parser = ASTParser.newParser(AST.getJLSLatest());
     parser.setSource(unit);
     parser.setResolveBindings(true);
     parser.setBindingsRecovery(true);
-    return (CompilationUnit) parser.createAST(null);
+    return (CompilationUnit) parser.createAST(monitor);
   }
 }

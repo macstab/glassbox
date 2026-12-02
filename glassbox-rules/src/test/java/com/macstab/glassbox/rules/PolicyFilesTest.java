@@ -43,6 +43,23 @@ class PolicyFilesTest {
   }
 
   @Test
+  void withinTheLookupWindowNearReusesThePolicyWithoutRereadingTheFile(@TempDir Path dir)
+      throws Exception {
+    Path policy = dir.resolve("app/build/glassbox/policy.json");
+    Files.createDirectories(policy.getParent());
+    Files.writeString(policy, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
+    Path source = dir.resolve("app/src/test/java/a/ATest.java");
+    assertThat(PolicyFiles.near(source).testSourceRoots()).containsExactly("/app/src/test/java");
+
+    Files.writeString(policy, "{\"testSourceRoots\": [\"/app/src/it/java\"]}");
+    Files.setLastModifiedTime(policy, FileTime.fromMillis(System.currentTimeMillis() + 2000));
+
+    // Still within the two-second window: the rewrite is not picked up yet, so the file is not
+    // stated again either (unlike PolicyFiles.read, called directly, every time).
+    assertThat(PolicyFiles.near(source).testSourceRoots()).containsExactly("/app/src/test/java");
+  }
+
+  @Test
   void aPolicyTheFirstBuildWritesIsFoundWithoutARestart(@TempDir Path dir) throws Exception {
     Path source = dir.resolve("app/src/test/java/a/ATest.java");
     assertThat(PolicyFiles.near(source)).isEqualTo(Policy.defaults());

@@ -8,9 +8,12 @@ import java.util.List;
 
 import org.jspecify.annotations.Nullable;
 
+import com.macstab.glassbox.agent.HookLoader;
+
 /**
- * Called by the woven {@code Resolve.isAccessible} methods of javac. Loaded from the bootstrap
- * class path; it reaches javac's objects through {@code javax.lang.model} and reflection only.
+ * Called by the woven {@code Resolve.isAccessible} methods of javac. Found by the woven class
+ * through the system class loader, which loaded the agent; it reaches javac's objects through
+ * {@code javax.lang.model} and reflection only.
  *
  * <p>If javac already allows an access, nothing happens. Otherwise {@link JavacAccess} decides,
  * against the compiler API of the compiler that asks ({@link CompilerBridge}); any failure keeps
@@ -104,7 +107,7 @@ public final class JavacHook {
         System.err.println("GlassBox: dropped " + diagnostic);
       }
       return dropped;
-    } catch (Throwable e) {
+    } catch (RuntimeException | LinkageError e) {
       if (DEBUG) {
         e.printStackTrace();
       }
@@ -119,7 +122,7 @@ public final class JavacHook {
         System.err.println("GlassBox: " + (allowed ? "allowed " : "denied ") + symbol);
       }
       return allowed;
-    } catch (Throwable e) {
+    } catch (RuntimeException | LinkageError e) {
       if (DEBUG) {
         System.err.println("GlassBox: failed for " + symbol);
         e.printStackTrace();

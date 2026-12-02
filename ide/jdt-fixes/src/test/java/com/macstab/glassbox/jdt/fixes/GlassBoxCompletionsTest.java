@@ -86,6 +86,41 @@ class GlassBoxCompletionsTest {
   }
 
   @Test
+  void aHiddenSuperclassPrivateMemberIsNotOfferedWhenASubclassFieldOfTheSameNameIsVisible() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Parent.java",
+                """
+                package com.acme;
+                public class Parent {
+                  private int count;
+                }
+                """)
+            .main(
+                "com/acme/Child.java",
+                """
+                package com.acme;
+                public class Child extends Parent {
+                  public int count;
+                }
+                """)
+            .test(
+                "com/acme/other/ChildTest.java",
+                """
+                package com.acme.other;
+                class ChildTest {
+                  int use(com.acme.Child value) { return value.co; }
+                }
+                """)
+            .parse();
+
+    // Child.count already is accessible; offering Parent's hidden, private count would annotate
+    // the wrong field, which value.count never reaches.
+    assertThat(items(workspace, "test/com/acme/other/ChildTest.java", "value.co")).isEmpty();
+  }
+
+  @Test
   void offersNothingInATestOfTheSameClass() {
     Workspace workspace =
         new Workspace(dir)
@@ -114,7 +149,6 @@ class GlassBoxCompletionsTest {
       Workspace workspace, String path, String marker) {
     // offset() points just inside the marker.
     int dot = workspace.offset(path, marker) - 1 + marker.indexOf('.');
-    return GlassBoxCompletions.notOpened(
-        workspace.unit(path), workspace.source(path), dot, workspace);
+    return GlassBoxCompletions.notOpened(workspace.unit(path), dot, workspace);
   }
 }

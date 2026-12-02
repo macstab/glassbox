@@ -12,6 +12,8 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
+import com.macstab.glassbox.agent.HookLoader;
+
 /**
  * Wraps the visibility checks of javac, {@code Resolve.isAccessible} for types and for members.
  *
@@ -22,8 +24,9 @@ import org.objectweb.asm.Type;
  * written by hand.
  *
  * <p>The woven class does not name {@code JavacHook}: javac lives in the module {@code
- * jdk.compiler} or, in NetBeans, in a module class loader; neither sees the bootstrap class path.
- * The class gets the method handles of the hook by reflection instead ({@link HookLoader}).
+ * jdk.compiler} or, in NetBeans, in a module class loader, and neither delegates to the system
+ * class loader that loaded the agent. The class gets the method handles of the hook by reflection
+ * instead, through that system class loader ({@link HookLoader}).
  */
 final class ResolveWeaver {
 
@@ -117,7 +120,7 @@ final class ResolveWeaver {
     }
 
     private void loadHooks(MethodVisitor method) {
-      HookLoader.load(method, RESOLVE);
+      HookLoader.load(method, RESOLVE, JavacHook.class.getName());
     }
 
     private void writeWrapper(

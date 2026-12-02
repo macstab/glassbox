@@ -19,6 +19,7 @@ import org.netbeans.api.java.source.support.EditorAwareJavaSourceTaskFactory;
 import org.openide.filesystems.FileObject;
 import org.openide.text.Annotation;
 import org.openide.text.NbDocument;
+import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
 
 import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
@@ -38,6 +39,14 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
   /** The glyphs on each document, replaced on every run. */
   private static final Map<Document, List<Annotation>> ATTACHED = new WeakHashMap<>();
 
+  /**
+   * Counts the uses in tests off the (uncancellable) editor parser task: it re-reads and ECJ-parses
+   * every test source that might use an opened member, too slow to block the task that runs on
+   * every keystroke.
+   */
+  private static final RequestProcessor COUNTER =
+      new RequestProcessor(OpenedAnnotations.class.getName(), 1, true);
+
   /** Creates the factory; NetBeans instantiates it. */
   public OpenedAnnotations() {
     super(JavaSource.Phase.RESOLVED, JavaSource.Priority.LOW);
@@ -46,50 +55,94 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
   @Override
   protected CancellableTask<CompilationInfo> createTask(FileObject file) {
     return new CancellableTask<>() {
+      private volatile boolean cancelled;
+
       @Override
-      public void cancel() {}
+      public void cancel() {
+        cancelled = true;
+      }
 
       @Override
       public void run(CompilationInfo info) throws Exception {
         if (!(info.getDocument() instanceof StyledDocument document)) {
           return;
         }
+        String text = info.getText();
         List<DeclarationChecks.Opened> opened = marks(info);
-        SwingUtilities.invokeLater(() -> attach(document, opened));
+        // The glyph appears right away, without "N uses in tests"; counting it, below, runs off
+        // this task and replaces it once done.
+        SwingUtilities.invokeLater(() -> attach(document, text, opened));
+        if (opened.isEmpty()) {
+          return;
+        }
+        FileObject mainFile = info.getFileObject();
+        COUNTER.post(() -> {
+          List<DeclarationChecks.Opened> counted =
+              TestUseCounter.withUses(mainFile, text, opened, () -> cancelled);
+          if (counted != null && !cancelled) {
+            SwingUtilities.invokeLater(() -> attach(document, text, counted));
+          }
+        });
       }
     };
   }
 
-  /** The members to mark: none in test code and in files without GlassBox. */
+  /** The members to mark: none in test code and in files without GlassBox; not yet counted. */
   static List<DeclarationChecks.Opened> marks(CompilationInfo info) {
     if (TestCode.isTestFile(info) || !info.getText().contains("GlassBox")) {
       return List.of();
     }
-    return TestUseCounter.withUses(
-        info.getFileObject(), info.getText(), DeclarationHint.opened(info));
+    return DeclarationHint.opened(info);
   }
 
-  /** Replaces the glyphs of a document; on the event dispatch thread. */
-  static void attach(StyledDocument document, List<DeclarationChecks.Opened> opened) {
+  /**
+   * Replaces the glyphs of a document; on the event dispatch thread.
+   *
+   * @param document the document
+   * @param expectedText the text the marks' offsets were computed against; if the document's
+   *     current text does not match (an edit raced the parse that produced the marks), every mark
+   *     is dropped instead of attaching a stale offset to the wrong line
+   * @param opened the marks
+   */
+  static void attach(
+      StyledDocument document, String expectedText, List<DeclarationChecks.Opened> opened) {
+    // The render lock: positions are created from a consistent snapshot of the document, not one
+    // a concurrent edit could still be changing.
+    document.render(() -> attachLocked(document, expectedText, opened));
+  }
+
+  private static void attachLocked(
+      StyledDocument document, String expectedText, List<DeclarationChecks.Opened> opened) {
     synchronized (ATTACHED) {
       for (Annotation old : ATTACHED.getOrDefault(document, List.of())) {
         NbDocument.removeAnnotation(document, old);
       }
       List<Annotation> attached = new ArrayList<>();
-      for (DeclarationChecks.Opened mark : opened) {
-        if (mark.start() + mark.length() > document.getLength()) {
-          continue; // the text changed since; the next run marks it
-        }
-        try {
-          Annotation annotation = new Opened(mark.message());
-          NbDocument.addAnnotation(
-              document, document.createPosition(mark.start()), mark.length(), annotation);
-          attached.add(annotation);
-        } catch (BadLocationException e) {
-          // the text changed since; the next run marks it
+      if (sameText(document, expectedText)) {
+        for (DeclarationChecks.Opened mark : opened) {
+          if (mark.start() + mark.length() > document.getLength()) {
+            continue; // the text changed since; the next run marks it
+          }
+          try {
+            Annotation annotation = new Opened(mark.message());
+            NbDocument.addAnnotation(
+                document, document.createPosition(mark.start()), mark.length(), annotation);
+            attached.add(annotation);
+          } catch (BadLocationException e) {
+            // the text changed since; the next run marks it
+          }
         }
       }
       ATTACHED.put(document, attached);
+    }
+  }
+
+  private static boolean sameText(StyledDocument document, String expectedText) {
+    try {
+      return document.getLength() == expectedText.length()
+          && document.getText(0, document.getLength()).equals(expectedText);
+    } catch (BadLocationException e) {
+      return false;
     }
   }
 

@@ -12,6 +12,8 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
+import com.macstab.glassbox.agent.HookLoader;
+
 /**
  * Wraps the problems of the Eclipse compiler that forbid extending a sealed type: the hook can drop
  * them. GlassBox drops them in test code for types opened with {@code @GlassBox(unseal = true)}
@@ -32,8 +34,8 @@ final class ProblemWeaver {
   private static final String LOOKUP = "Lorg/eclipse/jdt/internal/compiler/lookup/";
   private static final String AST = "Lorg/eclipse/jdt/internal/compiler/ast/";
   private static final String SUFFIX = "$glassbox";
-  private static final String HOOKS = "glassbox$hooks";
-  private static final String HANDLES = "[Ljava/lang/invoke/MethodHandle;";
+  private static final String HOOKS = HookLoader.FIELD;
+  private static final String HANDLES = HookLoader.HANDLES;
 
   /** The wrapped problems: name, then descriptor to the argument slot of the sealed type. */
   private static final Map<String, Map<String, Integer>> TARGETS =
@@ -139,21 +141,7 @@ final class ProblemWeaver {
     }
 
     private void loadHooks(MethodVisitor method) {
-      method.visitMethodInsn(
-          Opcodes.INVOKESTATIC,
-          "java/lang/System",
-          "getProperties",
-          "()Ljava/util/Properties;",
-          false);
-      method.visitLdcInsn(JdtHook.KEY);
-      method.visitMethodInsn(
-          Opcodes.INVOKEVIRTUAL,
-          "java/util/Properties",
-          "get",
-          "(Ljava/lang/Object;)Ljava/lang/Object;",
-          false);
-      method.visitTypeInsn(Opcodes.CHECKCAST, HANDLES);
-      method.visitFieldInsn(Opcodes.PUTSTATIC, REPORTER, HOOKS, HANDLES);
+      HookLoader.load(method, REPORTER, JdtHook.class.getName());
     }
 
     /**

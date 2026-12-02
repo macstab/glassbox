@@ -8,10 +8,13 @@ import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Document;
 import javax.swing.text.JTextComponent;
+import javax.swing.text.StyledDocument;
 
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.jspecify.annotations.Nullable;
@@ -27,6 +30,7 @@ import org.netbeans.spi.editor.completion.support.CompletionUtilities;
 import org.openide.cookies.EditorCookie;
 import org.openide.filesystems.FileObject;
 import org.openide.loaders.DataObject;
+import org.openide.text.NbDocument;
 import org.openide.util.RequestProcessor;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxCompletions;
@@ -42,6 +46,7 @@ import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 public final class NotOpenedCompletion implements CompletionProvider {
 
   private static final RequestProcessor OPENER = new RequestProcessor(NotOpenedCompletion.class);
+  private static final Logger LOG = Logger.getLogger(NotOpenedCompletion.class.getName());
 
   /** Creates the provider; NetBeans instantiates it. */
   public NotOpenedCompletion() {}
@@ -90,8 +95,7 @@ public final class NotOpenedCompletion implements CompletionProvider {
     String prefix = text.substring(dot + 1, caret);
     CompilationUnit unit = project.parseAnchor(file, text);
     List<Item> result = new ArrayList<>();
-    for (GlassBoxCompletions.Item member :
-        GlassBoxCompletions.notOpened(unit, text, dot, project)) {
+    for (GlassBoxCompletions.Item member : GlassBoxCompletions.notOpened(unit, dot, project)) {
       if (member.name().startsWith(prefix)) {
         result.add(new Item(member, file, dot + 1));
       }
@@ -152,14 +156,29 @@ public final class NotOpenedCompletion implements CompletionProvider {
       Completion.get().hideAll();
       Document document = component.getDocument();
       String insert = member.name() + (member.method() ? "()" : "");
-      try {
-        document.remove(start, Math.max(0, component.getCaretPosition() - start));
-        document.insertString(start, insert, null);
-        if (member.method() && !"()".equals(member.parameters())) {
-          component.setCaretPosition(start + insert.length() - 1);
-        }
-      } catch (BadLocationException e) {
+      int removeLength = Math.max(0, component.getCaretPosition() - start);
+      boolean[] inserted = {true};
+      Runnable edit =
+          () -> {
+            try {
+              document.remove(start, removeLength);
+              document.insertString(start, insert, null);
+            } catch (BadLocationException e) {
+              LOG.log(Level.INFO, "GlassBox: cannot insert \"" + insert + "\"", e);
+              inserted[0] = false;
+            }
+          };
+      // One undo step for the remove and the insert together.
+      if (document instanceof StyledDocument styled) {
+        NbDocument.runAtomic(styled, edit);
+      } else {
+        edit.run();
+      }
+      if (!inserted[0]) {
         return;
+      }
+      if (member.method() && !"()".equals(member.parameters())) {
+        component.setCaretPosition(start + insert.length() - 1);
       }
       OPENER.post(() -> open(document));
     }
@@ -178,6 +197,7 @@ public final class NotOpenedCompletion implements CompletionProvider {
         }
       } catch (Exception e) {
         // nothing opened; the access error and its quick fix remain
+        LOG.log(Level.INFO, "GlassBox: cannot open " + member.name(), e);
       }
     }
 

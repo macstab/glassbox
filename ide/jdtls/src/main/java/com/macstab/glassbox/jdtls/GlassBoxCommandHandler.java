@@ -63,7 +63,8 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
       return uses(String.valueOf(arguments.get(0)), arguments.get(1), monitor);
     }
     if (COMPLETIONS.equals(commandId) && arguments.size() >= 2) {
-      return completions(String.valueOf(arguments.get(0)), ((Number) arguments.get(1)).intValue());
+      return completions(
+          String.valueOf(arguments.get(0)), ((Number) arguments.get(1)).intValue(), monitor);
     }
     if (DECLARATIONS.equals(commandId) && !arguments.isEmpty()) {
       return declarations(String.valueOf(arguments.get(0)));
@@ -100,7 +101,8 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
    * The members after the dot at {@code dot} that the test cannot access yet and GlassBox can open:
    * {@code name}, {@code method}, {@code parameters}, {@code type} and {@code how}.
    */
-  private static List<Object> completions(String uri, int dot) throws Exception {
+  private static List<Object> completions(String uri, int dot, IProgressMonitor monitor)
+      throws Exception {
     ICompilationUnit unit = unit(uri);
     if (unit == null || !JavaModelProject.isTest(unit)) {
       return List.of();
@@ -108,8 +110,7 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     List<Object> result = new ArrayList<>();
     for (GlassBoxCompletions.Item item :
         GlassBoxCompletions.notOpened(
-            JavaModelProject.parse(unit),
-            unit.getSource(),
+            JavaModelProject.parse(unit, monitor),
             dot,
             new JavaModelProject(unit.getJavaProject()))) {
       Map<String, Object> converted = new LinkedHashMap<>();

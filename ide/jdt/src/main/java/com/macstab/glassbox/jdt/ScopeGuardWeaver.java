@@ -9,6 +9,8 @@ import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
+import com.macstab.glassbox.agent.HookLoader;
+
 /**
  * Guards {@code SourceTypeBinding.setSuperClass} and {@code setSuperInterfaces} of the Eclipse
  * compiler against a defect of ECJ (3.46 and the current master): both read {@code
@@ -30,8 +32,8 @@ final class ScopeGuardWeaver {
       "Lorg/eclipse/jdt/internal/compiler/lookup/ReferenceBinding;";
   private static final String NPE = "java/lang/NullPointerException";
   private static final String SUFFIX = "$glassbox";
-  private static final String HOOKS = "glassbox$hooks";
-  private static final String HANDLES = "[Ljava/lang/invoke/MethodHandle;";
+  private static final String HOOKS = HookLoader.FIELD;
+  private static final String HANDLES = HookLoader.HANDLES;
 
   private ScopeGuardWeaver() {}
 
@@ -137,21 +139,7 @@ final class ScopeGuardWeaver {
     }
 
     private void loadHooks(MethodVisitor method) {
-      method.visitMethodInsn(
-          Opcodes.INVOKESTATIC,
-          "java/lang/System",
-          "getProperties",
-          "()Ljava/util/Properties;",
-          false);
-      method.visitLdcInsn(JdtHook.KEY);
-      method.visitMethodInsn(
-          Opcodes.INVOKEVIRTUAL,
-          "java/util/Properties",
-          "get",
-          "(Ljava/lang/Object;)Ljava/lang/Object;",
-          false);
-      method.visitTypeInsn(Opcodes.CHECKCAST, HANDLES);
-      method.visitFieldInsn(Opcodes.PUTSTATIC, BINDING, HOOKS, HANDLES);
+      HookLoader.load(method, BINDING, JdtHook.class.getName());
     }
 
     /**

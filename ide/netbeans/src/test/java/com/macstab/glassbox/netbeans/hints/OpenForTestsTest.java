@@ -180,6 +180,31 @@ public class OpenForTestsTest extends NbTestCase {
         .assertWarnings();
   }
 
+  public void testOffersNothingWhenTheMemberAlreadyCarriesGlassBox() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox private int state;
+        }
+        """;
+    String test =
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """;
+
+    withAnnotations(
+            HintTest.create()
+                .input("src/test/java/com/acme/other/CalcTest.java", test, false)
+                .input("src/main/java/com/acme/Calc.java", calc))
+        .run(OpenForTests.class)
+        .assertWarnings();
+  }
+
   public void testOffersNothingForJdkClasses() throws Exception {
     HintTest.create()
         .input(

@@ -36,6 +36,7 @@ import com.intellij.psi.codeStyle.JavaCodeStyleManager;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.PsiUtil;
 import com.intellij.psi.util.TypeConversionUtil;
+import com.macstab.glassbox.rules.OpeningSuggestions;
 
 /**
  * Opens an element for test code, the way a developer would write it: {@code @GlassBox} on an
@@ -106,7 +107,7 @@ final class Openers {
     String testClass = testClassName(place);
     List<String> attributes = new ArrayList<>();
     if (testClass != null) {
-      attributes.add("value = " + literal("used directly by " + testClass));
+      attributes.add("value = " + literal(OpeningSuggestions.usedDirectlyBy(testClass)));
       if (onlyThisTestClass) {
         attributes.add("testClasses = " + literal(regex(testClass)));
       }
@@ -133,17 +134,13 @@ final class Openers {
     return top == null ? null : top.getName();
   }
 
-  /** Names and types of secrets: a member like these is a {@code HIGH} risk to open. */
-  private static final java.util.regex.Pattern SECRET =
-      java.util.regex.Pattern.compile("(?i).*(password|passwd|passphrase|secret|token|credential|apikey|api_key|privatekey|private_key).*");
-
   /**
    * A suggested risk for opening a library member: {@code HIGH} for what looks like a secret (its
    * name, or a {@code char[]} field), otherwise none, leaving it {@code UNRATED}.
    */
   static @Nullable String riskFor(PsiMember target) {
     boolean secret =
-        target.getName() != null && SECRET.matcher(target.getName()).matches()
+        target.getName() != null && OpeningSuggestions.looksSecret(target.getName())
             || target instanceof PsiField field
                 && "char[]".equals(field.getType().getCanonicalText());
     return secret ? "com.macstab.glassbox.api.Risk.HIGH" : null;
@@ -191,7 +188,7 @@ final class Openers {
       }
       String reasonTest = suggest ? testClassName(place) : null;
       if (reasonTest != null) {
-        others.put("reason", literal("used directly by " + reasonTest));
+        others.put("reason", literal(OpeningSuggestions.usedDirectlyBy(reasonTest)));
       }
       String risk = suggest ? riskFor(target) : null;
       if (risk != null) {
@@ -254,14 +251,7 @@ final class Openers {
 
   /** Escapes the characters of a name that are special in a regular expression. */
   static String regex(String text) {
-    StringBuilder result = new StringBuilder();
-    for (char c : text.toCharArray()) {
-      if ("\\.[]{}()*+?^$|".indexOf(c) >= 0) {
-        result.append('\\');
-      }
-      result.append(c);
-    }
-    return result.toString();
+    return OpeningSuggestions.regex(text);
   }
 
   /** The field or variable of the test class the access goes through, if its type is the owner. */

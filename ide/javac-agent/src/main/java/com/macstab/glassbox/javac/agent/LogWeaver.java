@@ -9,6 +9,8 @@ import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
+import com.macstab.glassbox.agent.HookLoader;
+
 /**
  * Wraps {@code Log.report(JCDiagnostic)} of javac: the hook can drop a diagnostic before javac
  * reports it. GlassBox drops the errors that forbid tests to extend a sealed type opened with
@@ -98,7 +100,7 @@ final class LogWeaver {
     }
 
     private void loadHooks(MethodVisitor method) {
-      HookLoader.load(method, LOG);
+      HookLoader.load(method, LOG, JavacHook.class.getName());
     }
 
     /**

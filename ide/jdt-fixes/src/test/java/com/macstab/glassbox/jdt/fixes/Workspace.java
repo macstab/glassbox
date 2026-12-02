@@ -69,7 +69,9 @@ final class Workspace implements GlassBoxFixes.Project {
   private final Map<String, String> sources = new LinkedHashMap<>();
   private final Map<String, CompilationUnit> units = new LinkedHashMap<>();
   private final Map<String, ITypeBinding> libraryTypes = new LinkedHashMap<>();
+  private final Map<CompilationUnit, String> freshUnits = new LinkedHashMap<>();
   private Path library;
+  private boolean freshSessions;
 
   Workspace(Path root) {
     this.root = root;
@@ -84,6 +86,16 @@ final class Workspace implements GlassBoxFixes.Project {
 
   Workspace test(String path, String source) {
     sources.put("test/" + path, source);
+    return this;
+  }
+
+  /**
+   * Makes {@link #sessionFor} parse a fresh AST on every call, as {@link JavaModelProject} does,
+   * instead of handing out the unit {@link #parse} cached: two targets of the same file then get
+   * two different {@code CompilationUnit} objects, as in Eclipse and the Java language server.
+   */
+  Workspace freshSessions() {
+    freshSessions = true;
     return this;
   }
 
@@ -222,7 +234,11 @@ final class Workspace implements GlassBoxFixes.Project {
     return offset + 1;
   }
 
-  private String pathOf(CompilationUnit unit) {
+  String pathOf(CompilationUnit unit) {
+    String fresh = freshUnits.get(unit);
+    if (fresh != null) {
+      return fresh;
+    }
     return units.entrySet().stream()
         .filter(entry -> entry.getValue() == unit)
         .map(Map.Entry::getKey)
@@ -244,8 +260,31 @@ final class Workspace implements GlassBoxFixes.Project {
   @Override
   public @Nullable Session sessionFor(ITypeBinding type) {
     String path = "main/" + topLevel(type).getQualifiedName().replace('.', '/') + ".java";
-    CompilationUnit unit = units.get(path);
+    if (!sources.containsKey(path)) {
+      return null;
+    }
+    CompilationUnit unit = freshSessions ? reparse(path) : units.get(path);
     return unit == null ? null : new Session(unit, sources.get(path));
+  }
+
+  /** Parses {@code path} again, on its own, the way {@link JavaModelProject#parse} does. */
+  private CompilationUnit reparse(String path) {
+    ASTParser parser = ASTParser.newParser(AST.getJLSLatest());
+    Map<String, String> options = JavaCore.getOptions();
+    JavaCore.setComplianceOptions("17", options);
+    parser.setCompilerOptions(options);
+    parser.setResolveBindings(true);
+    parser.setBindingsRecovery(true);
+    parser.setEnvironment(
+        library == null ? new String[0] : new String[] {library.toString()},
+        new String[] {root.resolve("src/main").toString(), root.resolve("src/test").toString()},
+        null,
+        true);
+    parser.setUnitName(path.substring(path.indexOf('/') + 1));
+    parser.setSource(sources.get(path).toCharArray());
+    CompilationUnit unit = (CompilationUnit) parser.createAST(null);
+    freshUnits.put(unit, path);
+    return unit;
   }
 
   @Override

@@ -2,47 +2,43 @@
 package com.macstab.glassbox.jdt;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
 import java.lang.invoke.MethodHandle;
-import java.util.Properties;
 
 import org.junit.jupiter.api.Test;
 
 /**
- * {@code java.util.Properties} is the transport {@link JdtHook#publish} uses, because it holds any
- * value, but {@code store}/{@code list} do not: both cast every value to {@code String}, which the
- * method handles {@link JdtHook#publish} puts there are not. Documented as a limit in {@code
- * docs/ide.md}, "Limits of the agents".
+ * {@link JdtHook#handles()}, the transport the woven classes read by reflection, and {@link
+ * JdtHook#nestmate}'s fallback on failure.
  */
 class JdtHookTest {
 
   @Test
-  void listingPropertiesFailsForANonStringValue() {
-    Properties properties = new Properties();
-    properties.put("glassbox.probe", new MethodHandle[0]);
+  void handlesAreNullBeforePublishAndAFreshArrayAfterward() {
+    assertThat(JdtHook.handles()).isNull();
 
-    assertThatThrownBy(() -> properties.list(new PrintStream(new ByteArrayOutputStream())))
-        .isInstanceOf(ClassCastException.class);
+    JdtHook.publish();
+    MethodHandle[] first = JdtHook.handles();
+    MethodHandle[] second = JdtHook.handles();
+
+    assertThat(first).isNotNull().hasSize(JdtHook.HOOKS.size());
+    // Cloned on every read: the woven field assignment must not alias the published array.
+    assertThat(first).isNotSameAs(second).isEqualTo(second);
+    assertThat(System.getProperty(JdtHook.KEY)).isEqualTo("true");
   }
 
   @Test
-  void storingPropertiesFailsForANonStringValue() {
-    Properties properties = new Properties();
-    properties.put("glassbox.probe", new MethodHandle[0]);
+  void nestmateFallsBackToTheCompilersAnswerOnFailure() {
+    // hashCode() fails inside JdtAccess.isAllowedPair's lookup, uncaught without the guard.
+    Object self =
+        new Object() {
+          @Override
+          public int hashCode() {
+            throw new IllegalStateException("GlassBox: boom");
+          }
+        };
 
-    assertThatThrownBy(() -> properties.store(new ByteArrayOutputStream(), null))
-        .isInstanceOf(ClassCastException.class);
-  }
-
-  @Test
-  void getAndPutStillWorkForANonStringValue() {
-    Properties properties = new Properties();
-    MethodHandle[] value = new MethodHandle[0];
-    properties.put("glassbox.probe", value);
-
-    assertThat(properties.get("glassbox.probe")).isSameAs(value);
+    assertThat(JdtHook.nestmate(false, self, new Object())).isFalse();
+    assertThat(JdtHook.nestmate(true, self, new Object())).isTrue();
   }
 }

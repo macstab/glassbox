@@ -31,9 +31,6 @@ tasks.shadowJar {
     manifest {
         attributes(
             "Premain-Class" to "com.macstab.glassbox.javac.agent.JavacAgent",
-            "Agent-Class" to "com.macstab.glassbox.javac.agent.JavacAgent",
-            "Can-Redefine-Classes" to "true",
-            "Can-Retransform-Classes" to "true",
         )
     }
 }

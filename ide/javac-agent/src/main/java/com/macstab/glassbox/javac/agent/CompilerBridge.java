@@ -8,7 +8,8 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.Map;
-import java.util.WeakHashMap;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.lang.model.element.Element;
 import javax.tools.Diagnostic;
@@ -38,50 +39,74 @@ final class CompilerBridge {
   private static final MethodType DIAGNOSTIC = MethodType.methodType(boolean.class, Object.class);
 
   /**
-   * The copies, per class loader of a compiler. A copy keeps its compiler's loader alive; a
-   * compiler is loaded once per IDE session.
+   * The copies, per class loader of a compiler, or an empty {@link Optional} if building one
+   * failed, so a broken compiler is not retried on every access check. A plain map, not a {@link
+   * java.util.WeakHashMap}: the copy's method handles are bound to the compiler's class loader
+   * anyway and keep it alive, so weak keys would never actually clear; a compiler is loaded once
+   * per IDE session, so the map does not grow without bound either.
    */
-  private static final Map<ClassLoader, MethodHandle[]> COPIES = new WeakHashMap<>();
+  private static final Map<ClassLoader, Optional<MethodHandle[]>> COPIES =
+      new ConcurrentHashMap<>();
 
   private CompilerBridge() {}
 
   /** {@link JavacAccess#allows}, for the compiler of {@code symbol}. */
-  static boolean allows(Object symbol, Object env) throws Throwable {
+  static boolean allows(Object symbol, Object env) {
     if (symbol instanceof Element) {
       return JavacAccess.allows(symbol, env);
     }
     MethodHandle[] copy = copyFor(symbol);
-    return copy != null && (boolean) copy[0].invokeExact(symbol, env);
+    if (copy == null) {
+      return false;
+    }
+    try {
+      return (boolean) copy[0].invokeExact(symbol, env);
+    } catch (RuntimeException | Error e) {
+      throw e;
+    } catch (Throwable e) {
+      // Unreachable: the copied JavacAccess#allows never declares a checked exception.
+      throw new AssertionError(e);
+    }
   }
 
   /** {@link JavacAccess#dropsDiagnostic}, for the compiler of {@code diagnostic}. */
-  static boolean dropsDiagnostic(Object diagnostic) throws Throwable {
+  static boolean dropsDiagnostic(Object diagnostic) {
     if (diagnostic instanceof Diagnostic<?>) {
       return JavacAccess.dropsDiagnostic(diagnostic);
     }
     MethodHandle[] copy = copyFor(diagnostic);
-    return copy != null && (boolean) copy[1].invokeExact(diagnostic);
+    if (copy == null) {
+      return false;
+    }
+    try {
+      return (boolean) copy[1].invokeExact(diagnostic);
+    } catch (RuntimeException | Error e) {
+      throw e;
+    } catch (Throwable e) {
+      // Unreachable: the copied JavacAccess#dropsDiagnostic never declares a checked exception.
+      throw new AssertionError(e);
+    }
   }
 
-  private static MethodHandle @Nullable [] copyFor(Object compilerObject)
-      throws ReflectiveOperationException {
+  private static MethodHandle @Nullable [] copyFor(Object compilerObject) {
     ClassLoader compiler = compilerObject.getClass().getClassLoader();
     if (compiler == null) {
       return null;
     }
-    synchronized (COPIES) {
-      MethodHandle[] copy = COPIES.get(compiler);
-      if (copy == null) {
-        Class<?> access = Class.forName(ACCESS, true, new Copies(compiler));
-        MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(access, MethodHandles.lookup());
-        copy =
-            new MethodHandle[] {
-              lookup.findStatic(access, "allows", DECISION),
-              lookup.findStatic(access, "dropsDiagnostic", DIAGNOSTIC)
-            };
-        COPIES.put(compiler, copy);
-      }
-      return copy;
+    return COPIES.computeIfAbsent(compiler, CompilerBridge::buildCopy).orElse(null);
+  }
+
+  private static Optional<MethodHandle[]> buildCopy(ClassLoader compiler) {
+    try {
+      Class<?> access = Class.forName(ACCESS, true, new Copies(compiler));
+      MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(access, MethodHandles.lookup());
+      return Optional.of(
+          new MethodHandle[] {
+            lookup.findStatic(access, "allows", DECISION),
+            lookup.findStatic(access, "dropsDiagnostic", DIAGNOSTIC)
+          });
+    } catch (ReflectiveOperationException e) {
+      return Optional.empty();
     }
   }
 

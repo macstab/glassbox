@@ -7,4 +7,5 @@ description = "Compiler-independent logic shared by the Eclipse and javac compil
 
 dependencies {
     api(project(":glassbox-rules"))
+    implementation(libs.asm)
 }

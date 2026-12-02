@@ -149,10 +149,14 @@ final class StandaloneProject implements GlassBoxFixes.Project {
   }
 
   /**
-   * Applies a fix's changes to the current text of every file it touches.
+   * Applies a fix's changes to the current text of every file it touches. A fix with more than one
+   * change (opening a library member together with its non-public enclosing classes, say) is one
+   * unit: if any change does not apply, every caller treats an empty result as "nothing to do"
+   * ({@code newTexts.isEmpty() ? null : …}), so a partial result here would silently write only
+   * some of the changes instead.
    *
    * @param fix the fix, computed from a unit {@link #parseAnchor} or {@link #sessionFor} returned
-   * @return the new text by file
+   * @return the new text by file, or empty if a change does not apply to its file's current text
    */
   Map<FileObject, String> apply(GlassBoxFixes.Fix fix) {
     Map<FileObject, String> result = new LinkedHashMap<>();
@@ -160,13 +164,13 @@ final class StandaloneProject implements GlassBoxFixes.Project {
       FileObject file = unitFiles.get(change.unit());
       String source = unitSources.get(change.unit());
       if (file == null || source == null) {
-        continue;
+        return Map.of();
       }
       Document document = new Document(source);
       try {
         change.edit().apply(document);
       } catch (Exception e) {
-        continue;
+        return Map.of();
       }
       result.put(file, document.get());
     }

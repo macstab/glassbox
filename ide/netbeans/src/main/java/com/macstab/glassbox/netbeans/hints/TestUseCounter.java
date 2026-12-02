@@ -8,6 +8,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.jspecify.annotations.Nullable;
@@ -30,6 +32,15 @@ import com.macstab.glassbox.jdt.fixes.TestUses;
  */
 final class TestUseCounter {
 
+  /**
+   * Parsed test files, replaced only when a file's size or last-modified time changes: ECJ-parsing
+   * every test file on every run (every keystroke, through {@link OpenedAnnotations}) is the
+   * expensive part this counting does, and most runs touch the same, unchanged test files.
+   */
+  private static final Map<FileObject, Cached> PARSED = new ConcurrentHashMap<>();
+
+  private record Cached(long lastModified, long size, CompilationUnit unit) {}
+
   private TestUseCounter() {}
 
   /**
@@ -42,6 +53,20 @@ final class TestUseCounter {
    */
   static List<DeclarationChecks.Opened> withUses(
       FileObject file, String text, List<DeclarationChecks.Opened> opened) {
+    return withUses(file, text, opened, () -> false);
+  }
+
+  /**
+   * As {@link #withUses(FileObject, String, List)}, abandoned early (returning {@code null}) once
+   * {@code cancelled} answers {@code true}: a caller that runs this off the editor's parser task,
+   * where {@code cancelled} is not already stale, should drop the result instead of displaying a
+   * count that may no longer match the current text.
+   */
+  static @Nullable List<DeclarationChecks.Opened> withUses(
+      FileObject file,
+      String text,
+      List<DeclarationChecks.Opened> opened,
+      BooleanSupplier cancelled) {
     if (opened.isEmpty()) {
       return opened;
     }
@@ -51,7 +76,8 @@ final class TestUseCounter {
         opened,
         testRoots(file),
         ClassPath.getClassPath(file, ClassPath.SOURCE),
-        ClassPath.getClassPath(file, ClassPath.COMPILE));
+        ClassPath.getClassPath(file, ClassPath.COMPILE),
+        cancelled);
   }
 
   /** As {@link #withUses(FileObject, String, List)}, with the test roots and classpaths given. */
@@ -62,6 +88,21 @@ final class TestUseCounter {
       List<FileObject> testRoots,
       @Nullable ClassPath mainSources,
       @Nullable ClassPath compile) {
+    List<DeclarationChecks.Opened> result =
+        withUses(file, text, opened, testRoots, mainSources, compile, () -> false);
+    // Never cancelled: always completes.
+    return result == null ? opened : result;
+  }
+
+  /** As {@link #withUses(FileObject, String, List, List, ClassPath, ClassPath)}, cancellable. */
+  static @Nullable List<DeclarationChecks.Opened> withUses(
+      FileObject file,
+      String text,
+      List<DeclarationChecks.Opened> opened,
+      List<FileObject> testRoots,
+      @Nullable ClassPath mainSources,
+      @Nullable ClassPath compile,
+      BooleanSupplier cancelled) {
     if (opened.isEmpty()) {
       return opened;
     }
@@ -88,14 +129,20 @@ final class TestUseCounter {
       Set<String> wanted = Set.copyOf(keys.values());
       for (FileObject root : testRoots) {
         for (FileObject test : javaFiles(root)) {
+          if (cancelled.getAsBoolean()) {
+            return null;
+          }
           String source = textOf(test);
           // Only files that name an opened member at all are parsed.
           if (source != null && names.stream().anyMatch(source::contains)) {
-            TestUses.count(tests.parse(source, test.getNameExt()), wanted)
+            TestUses.count(parsed(tests, test, source), wanted)
                 .forEach((key, count) -> uses.merge(key, count, Integer::sum));
           }
         }
       }
+    }
+    if (cancelled.getAsBoolean()) {
+      return null;
     }
     List<DeclarationChecks.Opened> result = new ArrayList<>();
     for (DeclarationChecks.Opened mark : opened) {
@@ -109,6 +156,19 @@ final class TestUseCounter {
                   TestUses.label(mark.message(), uses.getOrDefault(key, 0))));
     }
     return result;
+  }
+
+  /** {@code test}, parsed with {@code tests}, reusing the cache while its file is unchanged. */
+  private static CompilationUnit parsed(StandaloneProject tests, FileObject test, String source) {
+    long lastModified = test.lastModified().getTime();
+    long size = test.getSize();
+    Cached cached = PARSED.get(test);
+    if (cached != null && cached.lastModified() == lastModified && cached.size() == size) {
+      return cached.unit();
+    }
+    CompilationUnit unit = tests.parse(source, test.getNameExt());
+    PARSED.put(test, new Cached(lastModified, size, unit));
+    return unit;
   }
 
   /**

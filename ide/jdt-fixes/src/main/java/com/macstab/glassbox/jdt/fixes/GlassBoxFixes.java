@@ -19,6 +19,8 @@ import org.eclipse.jdt.core.dom.Type;
 import org.eclipse.text.edits.TextEdit;
 import org.jspecify.annotations.Nullable;
 
+import com.macstab.glassbox.rules.OpeningSuggestions;
+
 /**
  * The GlassBox fixes for an IDE on the Eclipse compiler: what to offer at a place of a test unit,
  * as edits of one or more compilation units. Eclipse and the Java language server of VS Code turn
@@ -108,13 +110,13 @@ public final class GlassBoxFixes {
       }
       fixes.add(
           new Fix(
-              "Open " + name + " for tests with @GlassBox",
+              OpeningSuggestions.openForTests(name),
               List.of(new Change(main.unit(), main.edit()))));
       Session only = testClass == null ? null : project.newSessionFor(owner.getErasure());
       if (only != null && Openers.openWithGlassBox(only, target, testClass, true)) {
         fixes.add(
             new Fix(
-                "Open " + name + " only for " + testClass + " with @GlassBox",
+                OpeningSuggestions.openOnlyForTest(name, testClass),
                 List.of(new Change(only.unit(), only.edit()))));
       }
       return fixes;
@@ -126,7 +128,7 @@ public final class GlassBoxFixes {
       }
       return List.of(
           new Fix(
-              "Open " + name + " for this test class with @GlassBoxFor",
+              OpeningSuggestions.openForThisTestClass(name),
               List.of(new Change(unit, session.edit()))));
     }
     return List.of();
@@ -158,7 +160,12 @@ public final class GlassBoxFixes {
       return List.of();
     }
     rewrite.apply().run();
-    Map<CompilationUnit, Session> others = new LinkedHashMap<>();
+    // Keyed by the top-level type's qualified name, not by CompilationUnit identity: a project
+    // (JavaModelProject, in Eclipse and the Java language server) parses a fresh unit on every
+    // sessionFor call, so two targets of one file (a nested class and a member of its own nested
+    // class, say) would otherwise get two Sessions, and so two Changes with conflicting offsets
+    // for the same file.
+    Map<String, Session> others = new LinkedHashMap<>();
     List<IBinding> glassBoxFor = new ArrayList<>();
     for (IBinding target : rewrite.targets()) {
       ITypeBinding owner = target instanceof ITypeBinding type ? type : Openers.owner(target);
@@ -169,7 +176,7 @@ public final class GlassBoxFixes {
         case GLASSBOX -> {
           Session main = project.sessionFor(owner.getErasure());
           if (main != null) {
-            Session shared = others.computeIfAbsent(main.unit(), k -> main);
+            Session shared = others.computeIfAbsent(topLevelKey(owner.getErasure()), k -> main);
             Openers.openWithGlassBox(shared, target);
           }
         }
@@ -191,6 +198,18 @@ public final class GlassBoxFixes {
                 + describe(rewrite.targets().get(0))
                 + " (GlassBox)",
             changes));
+  }
+
+  /**
+   * The qualified name of the top-level type around {@code type}: a key stable across sessions of
+   * the same unit, unlike the {@code CompilationUnit} a project may hand out a fresh one of.
+   */
+  private static String topLevelKey(ITypeBinding type) {
+    ITypeBinding top = type;
+    while (top.getDeclaringClass() != null) {
+      top = top.getDeclaringClass();
+    }
+    return top.getQualifiedName();
   }
 
   private static @Nullable IBinding bindingAt(@Nullable ASTNode node) {

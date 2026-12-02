@@ -6,9 +6,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
 
@@ -26,14 +27,31 @@ public final class PolicyFiles {
   /** How long a directory's lookup result is reused: compilers ask on every access check. */
   private static final long LOOKUP_MILLIS = 2_000;
 
-  private static final Map<Path, Cached> CACHE = new ConcurrentHashMap<>();
-  private static final Map<Path, Lookup> LOOKUPS = new ConcurrentHashMap<>();
+  /**
+   * How many directories, respectively policy files, the caches below keep: an IDE session that
+   * walks many projects (a large workspace, a monorepo) must not grow these without bound; the
+   * least recently used entry is dropped first.
+   */
+  private static final int MAX_ENTRIES = 2_000;
+
+  private static final Map<Path, Cached> CACHE = bounded();
+  private static final Map<Path, Lookup> LOOKUPS = bounded();
 
   private record Cached(FileTime modified, long size, Policy policy) {}
 
-  private record Lookup(@Nullable Path file, long at) {}
+  private record Lookup(@Nullable Path file, Policy policy, long at) {}
 
   private PolicyFiles() {}
+
+  private static <V> Map<Path, V> bounded() {
+    return Collections.synchronizedMap(
+        new LinkedHashMap<>(16, 0.75f, true) {
+          @Override
+          protected boolean removeEldestEntry(Map.Entry<Path, V> eldest) {
+            return size() > MAX_ENTRIES;
+          }
+        });
+  }
 
   /**
    * The policy of the project a file belongs to: the nearest {@link #LOCATIONS} entry in the file's
@@ -50,11 +68,15 @@ public final class PolicyFiles {
     long now = System.currentTimeMillis();
     Lookup lookup = LOOKUPS.get(start);
     if (lookup == null || now - lookup.at() > LOOKUP_MILLIS) {
-      // Not cached for good: the first build writes the policy while the IDE is running.
-      lookup = new Lookup(locate(start), now);
+      // Not cached for good: the first build writes the policy while the IDE is running. The
+      // policy itself, not just the file found, is cached for the window too, so a repeated call
+      // within it (an access check asks for every member) does not stat the file again.
+      Path found = locate(start);
+      Policy policy = found == null ? Policy.defaults() : read(found);
+      lookup = new Lookup(found, policy, now);
       LOOKUPS.put(start, lookup);
     }
-    return lookup.file() == null ? Policy.defaults() : read(lookup.file());
+    return lookup.policy();
   }
 
   private static @Nullable Path locate(Path start) {

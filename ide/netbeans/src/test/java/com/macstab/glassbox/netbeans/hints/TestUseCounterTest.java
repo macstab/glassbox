@@ -73,6 +73,88 @@ class TestUseCounterTest {
     assertThat(TestCode.isTestFolder(mainRoot)).isFalse();
   }
 
+  @Test
+  void aCancelledCountIsNullInsteadOfAPossiblyStaleResult() throws Exception {
+    HintTest.create();
+    write("src/main/java/com/acme/Calc.java", CALC);
+    write(
+        "src/main/java/com/macstab/glassbox/GlassBox.java",
+        "package com.macstab.glassbox;\npublic @interface GlassBox { String value() default \"\"; }\n");
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+    FileObject mainRoot = toFileObject(dir.resolve("src/main/java"));
+    FileObject testRoot = toFileObject(dir.resolve("src/test/java"));
+    FileObject calc = toFileObject(dir.resolve("src/main/java/com/acme/Calc.java"));
+    ClassPath mainSources = ClassPathSupport.createClassPath(mainRoot);
+    List<DeclarationChecks.Opened> opened =
+        DeclarationChecks.opened(new StandaloneProject(mainSources, null).parse(CALC, "Calc.java"));
+
+    List<DeclarationChecks.Opened> result =
+        TestUseCounter.withUses(
+            calc, CALC, opened, List.of(testRoot), mainSources, null, () -> true);
+
+    assertThat(result).isNull();
+  }
+
+  private static final String SMALL_CALC =
+      """
+      package com.acme;
+      import com.macstab.glassbox.GlassBox;
+      public class Calc {
+        @GlassBox private int state;
+      }
+      """;
+
+  @Test
+  void aChangedTestFileIsNotCountedFromTheCacheOfAnEarlierUnchangedOne() throws Exception {
+    HintTest.create();
+    write("src/main/java/com/acme/Calc.java", SMALL_CALC);
+    write(
+        "src/main/java/com/macstab/glassbox/GlassBox.java",
+        "package com.macstab.glassbox;\npublic @interface GlassBox { String value() default \"\"; }\n");
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+    FileObject mainRoot = toFileObject(dir.resolve("src/main/java"));
+    FileObject testRoot = toFileObject(dir.resolve("src/test/java"));
+    FileObject calc = toFileObject(dir.resolve("src/main/java/com/acme/Calc.java"));
+    ClassPath mainSources = ClassPathSupport.createClassPath(mainRoot);
+    List<DeclarationChecks.Opened> opened =
+        DeclarationChecks.opened(
+            new StandaloneProject(mainSources, null).parse(SMALL_CALC, "Calc.java"));
+    // Caches this test file's parse under its first size and last-modified time.
+    TestUseCounter.withUses(calc, SMALL_CALC, opened, List.of(testRoot), mainSources, null);
+
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state + calc.state; }
+        }
+        """);
+    FileUtil.refreshFor(dir.resolve("src/test/java/com/acme/other/CalcTest.java").toFile());
+
+    List<String> messages =
+        TestUseCounter.withUses(calc, SMALL_CALC, opened, List.of(testRoot), mainSources, null)
+            .stream()
+            .map(DeclarationChecks.Opened::message)
+            .toList();
+
+    assertThat(messages).containsExactly("Opened for tests by @GlassBox · 2 uses in tests");
+  }
+
   private void write(String relative, String content) throws Exception {
     Path file = dir.resolve(relative);
     Files.createDirectories(file.getParent());

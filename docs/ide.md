@@ -301,12 +301,13 @@ Compared to the IntelliJ plugin, the compiler agents of this first version:
   `SourceTypeBinding.setSuperClass` / `setSuperInterfaces` throw a `NullPointerException`. The agent
   completes the binding instead, so the compiler reports a normal problem and the editor keeps working;
   functionally nothing is lost. The guard becomes unnecessary once that issue is fixed.
-- the hooks travel from the agent to the woven compiler as method handles. The ECJ agent passes them in a system
-  property, since OSGi bundles do not see a boot-class-path class. The javac agent cannot: NetBeans copies every
-  system property as a `String` and fails to create its default Java platform on any other value. The woven javac
-  classes instead look up the agent's `JavacHook` by reflection in the system class loader, which needs neither
-  class loader delegation nor module readability; the agent sets only the `String` marker
-  `com.macstab.glassbox.javac.hooks=true`.
+- the hooks travel from the agent to the woven compiler as method handles. The woven classes look up the agent's
+  hook class (`JdtHook`, `JavacHook`) by reflection in the system class loader and ask it for the handles
+  (`HookLoader` in `ide/agent-core`, shared by both agents): that needs neither class loader delegation (OSGi
+  bundles and NetBeans' module class loaders do not see the agent) nor module readability. The handles are never put
+  into the system properties, which some tools copy as `String`s (NetBeans fails to create its default Java platform
+  on any other value); each agent sets only a `String` marker (`com.macstab.glassbox.jdt.hooks=true`,
+  `com.macstab.glassbox.javac.hooks=true`).
 - NetBeans hides the JDK's compiler APIs (`javax.lang.model`, `javax.tools`, `com.sun.source`) from nb-javac and
   gives it nb-javac's own copies, so nb-javac's symbols are not the `Element`s the agent knows. For such a compiler
   the agent defines its decision code once more, in a class loader below the compiler's, where it sees the
