@@ -1,10 +1,12 @@
-# Build & Test: every push to main, develop and feature branches, and every pull request. Nothing is
-# published here; a successful build of a push to main starts semantic-release (RELEASE.md).
+# Build & Test: every push to main and develop, and every pull request. A feature branch builds
+# through its pull request only, so each commit runs once; without a pull request, start a run by
+# hand (workflow_dispatch). Nothing is published here; a successful build of a push to main starts
+# semantic-release (RELEASE.md).
 name: Build & Test
 
 on:
   push:
-    branches: [main, develop, "feat/**", "fix/**"]
+    branches: [main, develop]
   pull_request:
     branches: [main, develop]
   schedule:

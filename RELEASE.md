@@ -212,7 +212,8 @@ publish then waits for an approval, and the signing secrets are readable only th
 
 ## Workflows
 
-- `build.yml` (*Build & Test*) - pushes to `main`, `develop`, `feat/**`, `fix/**` and pull requests,
+- `build.yml` (*Build & Test*) - pushes to `main` and `develop` and pull requests (a feature branch
+  builds once per commit, through its pull request),
   in two stages on Ubuntu and Windows. Stage 1: formatting, compilation, every module's unit tests on the
   default JDK and the static checks. Stage 2 starts only when stage 1 passed, one job per part, all in
   parallel: the other JDKs (17, 21, 27, early access), the Maven 3 and Maven 4 integration tests, the
