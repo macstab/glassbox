@@ -37,8 +37,8 @@ import java.lang.annotation.Target;
  *
  * <p>Without any of {@link #methods()}, {@link #fields()}, {@link #constructors()} or {@link
  * #types()}, all declared members of the type are opened. Synthetic members, bridges, lambda
- * bodies, static initializers, private interface methods and enum constructors are never opened.
- * Members of superclasses are only opened with {@link #inherited()}.
+ * bodies, static initializers and enum constructors are never opened. Members of superclasses are
+ * only opened with {@link #inherited()}.
  *
  * <h2>Rules</h2>
  *

@@ -30,8 +30,10 @@ import java.lang.annotation.Target;
  *   <li>record components (the backing field is opened; the accessor is public already).
  * </ul>
  *
- * <p>Interfaces, annotation types, their members, enum constructors and local or anonymous classes
- * are rejected at compile time by the GlassBox javac plugin.
+ * <p>Interfaces and annotation types can be opened too, with their members, including private
+ * interface methods; a member of an interface becomes {@code public}, the only other access a class
+ * file allows there. Enum constructors and local or anonymous classes are rejected at compile time
+ * by the GlassBox javac plugin.
  *
  * <h2>Attribute types</h2>
  *

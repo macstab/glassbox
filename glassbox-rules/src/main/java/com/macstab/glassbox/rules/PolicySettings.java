@@ -106,6 +106,12 @@ public record PolicySettings(
                 + "\" for "
                 + entry.getKey()
                 + "; use none, info, warn or error");
+      } else if (rule.get() == RuleId.GB0601 && severity.get() != Severity.ERROR) {
+        // A severity would silence leaks without a trace; failOnLeak = false logs GB0602.
+        problems.add(
+            "GB0601 cannot be set to "
+                + entry.getValue()
+                + "; a leak always fails the build unless failOnLeak = false");
       } else {
         builder.severity(rule.get(), severity.get());
       }

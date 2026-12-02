@@ -79,6 +79,19 @@ class PolicySettingsTest {
         .hasMessageContaining("unknown severity \"loud\" for GB0301");
   }
 
+  @Test
+  void theLeakCheckCannotBeWeakenedThroughASeverity() {
+    // Only failOnLeak = false turns the leak check off, and it says so on every build (GB0602).
+    for (String severity : List.of("none", "info", "warn")) {
+      assertThatThrownBy(empty(Map.of("GB0601", severity))::toPolicy)
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("GB0601 cannot be set to " + severity)
+          .hasMessageContaining("failOnLeak");
+    }
+    assertThat(empty(Map.of("GB0601", "error")).toPolicy().severityOf(RuleId.GB0601))
+        .isEqualTo(Severity.ERROR);
+  }
+
   private static PolicySettings empty(Map<String, String> severities) {
     return new PolicySettings(
         List.of(),
