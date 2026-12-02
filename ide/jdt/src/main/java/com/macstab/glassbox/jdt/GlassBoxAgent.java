@@ -1,0 +1,77 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.jdt;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.lang.instrument.ClassFileTransformer;
+import java.lang.instrument.Instrumentation;
+import java.net.URISyntaxException;
+import java.nio.file.Path;
+import java.util.jar.JarFile;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The GlassBox agent for the Eclipse compiler (Eclipse IDE, the Eclipse JDT language server of VS
+ * Code, and the batch compiler ECJ).
+ *
+ * <p>Add it to the JVM that runs the compiler:
+ *
+ * <ul>
+ *   <li>Eclipse: {@code -javaagent:/path/to/glassbox-jdt.jar} in {@code eclipse.ini}, after {@code
+ *       -vmargs},
+ *   <li>VS Code: {@code "java.jdt.ls.vmargs": "... -javaagent:/path/to/glassbox-jdt.jar"}.
+ * </ul>
+ *
+ * <p>It extends the visibility checks of the compiler ({@code canBeSeenBy}) with the GlassBox rules
+ * for test code; see {@link JdtAccess}. The hook classes are added to the bootstrap class path, so
+ * the OSGi bundles of Eclipse can reach them.
+ */
+public final class GlassBoxAgent {
+
+  private GlassBoxAgent() {}
+
+  /**
+   * Entry point for {@code -javaagent}.
+   *
+   * @param arguments ignored
+   * @param instrumentation the instrumentation of the JVM
+   */
+  public static void premain(@Nullable String arguments, Instrumentation instrumentation) {
+    install(instrumentation);
+  }
+
+  /**
+   * Entry point for attaching to a running JVM.
+   *
+   * @param arguments ignored
+   * @param instrumentation the instrumentation of the JVM
+   */
+  public static void agentmain(@Nullable String arguments, Instrumentation instrumentation) {
+    install(instrumentation);
+  }
+
+  private static void install(Instrumentation instrumentation) {
+    try {
+      Path jar =
+          Path.of(GlassBoxAgent.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+      instrumentation.appendToBootstrapClassLoaderSearch(new JarFile(jar.toFile()));
+    } catch (IOException e) {
+      throw new UncheckedIOException("GlassBox: cannot read the agent jar", e);
+    } catch (URISyntaxException e) {
+      throw new IllegalStateException("GlassBox: cannot locate the agent jar", e);
+    }
+    try {
+      // The transformer, the weaver and ASM come from the bootstrap loader, like the hook: classes
+      // of one package must share a loader.
+      Class.forName("com.macstab.glassbox.jdt.JdtHook", true, null)
+          .getMethod("publish")
+          .invoke(null);
+      Class<?> type = Class.forName("com.macstab.glassbox.jdt.WeavingTransformer", true, null);
+      instrumentation.addTransformer(
+          (ClassFileTransformer) type.getDeclaredConstructor().newInstance());
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("GlassBox: cannot start the agent", e);
+    }
+  }
+}

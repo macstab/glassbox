@@ -1,0 +1,451 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.jdt;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import javax.tools.JavaCompiler;
+import javax.tools.ToolProvider;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyJson;
+
+/**
+ * Runs the Eclipse batch compiler, the compiler of Eclipse and of the JDT language server, with and
+ * without the agent.
+ */
+class GlassBoxAgentTest {
+
+  private static final Pattern ERROR = Pattern.compile("ERROR in (\\S+) \\(at line (\\d+)\\)");
+
+  @TempDir Path dir;
+
+  @BeforeEach
+  void needsAModernJdk() {
+    // ECJ 3.46 runs on Java 21 and newer.
+    assumeTrue(Runtime.version().feature() >= 21);
+  }
+
+  @Test
+  void testCodeSeesGlassBoxElementsAndMainCodeDoesNot() throws Exception {
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox private int state;
+          @GlassBox(visibility = GlassBox.PACKAGE) private int nearby;
+          @GlassBox(testClasses = "{class}Test") private int own;
+          private int hidden;
+          @GlassBox private int step() { return 1; }
+        }
+        """);
+    write(
+        "src/main/java/com/acme/Main.java",
+        """
+        package com.acme;
+        class Main {
+          int use(Calc calc) { return calc.state; }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) {
+            calc.state = 1;
+            return calc.step() + calc.own + calc.nearby + calc.hidden;
+          }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/other/PricingTest.java",
+        """
+        package com.acme.other;
+        class PricingTest {
+          int use(com.acme.Calc calc) { return calc.own; }
+        }
+        """);
+
+    List<String> without = compile(false, List.of());
+    List<String> with = compile(true, List.of());
+
+    assertThat(without)
+        .contains("Main.java:3", "CalcTest.java:4", "CalcTest.java:5", "PricingTest.java:3");
+    assertThat(with)
+        .containsExactlyInAnyOrder(
+            "Main.java:3", "CalcTest.java:5", "CalcTest.java:5", "PricingTest.java:3");
+  }
+
+  @Test
+  void thePolicysTestSourceRootsOverrideTheDefaultLayout() throws Exception {
+    // Without a policy, src/testFixtures/java is test code (any source set but main is); the
+    // build names its test roots, so a policy that only lists src/test/java makes it main code.
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox private int state;
+        }
+        """);
+    write(
+        "src/testFixtures/java/com/acme/other/CalcProbe.java",
+        """
+        package com.acme.other;
+        class CalcProbe {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+    // The configured root, for comparison: GlassBox still opens the field for it.
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+    Path policyDir = Files.createDirectories(dir.resolve("build/glassbox"));
+    // ECJ reports a compilation unit's path resolved of symlinks (e.g. /private/var on macOS);
+    // the configured root must match that, like a build's absolute path would.
+    Policy policy =
+        Policy.builder()
+            .testSourceRoots(List.of(dir.resolve("src/test/java").toRealPath().toString()))
+            .build();
+    Files.writeString(policyDir.resolve("policy.json"), PolicyJson.write(policy));
+
+    List<String> with = compile(true, List.of());
+
+    assertThat(with).containsExactly("CalcProbe.java:3");
+  }
+
+  @Test
+  void woventMethodsFallBackToTheCompilersOwnAnswerWhenTheHooksAreNotPublished() throws Exception {
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox private int state;
+        }
+        """);
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+
+    List<String> without = compile(false, List.of());
+    Path out = Files.createDirectories(dir.resolve("skip-hooks"));
+    List<String> withoutHooksPublished =
+        compileSources(true, true, List.of(dir.resolve("src")), out, List.of());
+
+    // The agent is woven in, but the hooks are missing: every decision falls back to the
+    // compiler's own answer, with no crash, so the result is the same as without the agent.
+    assertThat(withoutHooksPublished).isEqualTo(without);
+  }
+
+  @Test
+  void openedNestedTypeIsVisibleThroughItsEnclosingType() throws Exception {
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox(constructors = true)
+          private static final class Key { Key(String name) {} }
+          private static final class Hidden {}
+        }
+        """);
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          Object key() { return new com.acme.Calc.Key("CHF"); }
+          Object hidden() { return new com.acme.Calc.Hidden(); }
+        }
+        """);
+
+    // The compiler checks a member type reached through its enclosing type with
+    // canBeSeenBy(receiverType, invocationType), not with the scope of the access.
+    assertThat(compile(false, List.of())).contains("CalcTest.java:3");
+    assertThat(compile(true, List.of())).containsExactly("CalcTest.java:4");
+  }
+
+  @Test
+  void glassBoxForOpensLibraryClassesForTheDeclaringClassAndItsSubclasses() throws Exception {
+    Path library = dir.resolve("library");
+    Files.createDirectories(library);
+    write(
+        "lib/com/acme/sdk/Client.java",
+        """
+        package com.acme.sdk;
+        public class Client {
+          private int retries;
+          private String url;
+          private void reset() {}
+        }
+        """);
+    assertThat(compileSources(false, List.of(dir.resolve("lib")), library, List.of())).isEmpty();
+    write(
+        "src/test/java/com/acme/ClientTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class ClientTest {
+          @GlassBoxFor(methods = "reset", fields = "retries") Client client;
+          void use() {
+            client.reset();
+            client.retries++;
+            Runnable r = () -> client.reset();
+            String u = client.url;
+          }
+          class Nested { void nested() { client.reset(); } }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/RetryClientTest.java",
+        """
+        package com.acme;
+        class RetryClientTest extends ClientTest {
+          void inherited() { client.reset(); }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/OtherTest.java",
+        """
+        package com.acme;
+        class OtherTest {
+          void sneak(com.acme.sdk.Client client) { client.reset(); }
+        }
+        """);
+
+    List<String> without = compile(false, List.of(library));
+    List<String> with = compile(true, List.of(library));
+
+    assertThat(without).hasSizeGreaterThanOrEqualTo(6);
+    assertThat(with).containsExactlyInAnyOrder("ClientTest.java:10", "OtherTest.java:3");
+  }
+
+  @Test
+  void testCodeExtendsSealedTypesOpenedWithUnsealAndMainCodeDoesNot() throws Exception {
+    write(
+        "src/main/java/com/acme/Shape.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        @GlassBox(unseal = true)
+        public abstract sealed class Shape permits Circle {}
+        """);
+    write(
+        "src/main/java/com/acme/Circle.java",
+        "package com.acme; public final class Circle extends Shape {}\n");
+    write(
+        "src/main/java/com/acme/Kept.java",
+        "package com.acme; public sealed interface Kept permits Only {}\n");
+    write(
+        "src/main/java/com/acme/Only.java",
+        "package com.acme; public final class Only implements Kept {}\n");
+    write(
+        "src/main/java/com/acme/Rogue.java",
+        "package com.acme; final class Rogue extends Shape {}\n");
+    // No anonymous subclass: ECJ 3.46 fails with an internal error on one, with or without
+    // GlassBox.
+    write(
+        "src/test/java/com/acme/t/ShapeTest.java",
+        """
+        package com.acme.t;
+        class ShapeTest {
+          static final class Square extends com.acme.Shape {}
+          static class Open extends com.acme.Shape {}
+          Object local() {
+            class Local extends com.acme.Shape {}
+            return new com.acme.Shape() {};
+          }
+          static final class Sneaky implements com.acme.Kept {}
+        }
+        """);
+
+    List<String> without = compile(false, List.of());
+    List<String> with = compile(true, List.of());
+
+    // Without the agent ECJ fails on ShapeTest with an internal error; main code is reported.
+    assertThat(without).contains("Rogue.java:1");
+    // Main code and types without unseal keep their errors; so do anonymous subclasses, which ECJ
+    // cannot compile against a sealed type (it replaces the supertype after the problem).
+    assertThat(with).containsOnly("Rogue.java:1", "ShapeTest.java:7", "ShapeTest.java:9");
+  }
+
+  @Test
+  void localAndAnonymousSubclassesOfSealedTypesAreReportedInsteadOfCrashingTheCompiler()
+      throws Exception {
+    // ECJ fails with an internal error (NullPointerException in SourceTypeBinding.setSuperClass)
+    // when the sealed type was compiled earlier in the same run; the agent guards against it.
+    write(
+        "src/main/java/com/acme/Shape.java",
+        "package com.acme; public sealed class Shape permits Circle {}\n");
+    write(
+        "src/main/java/com/acme/Circle.java",
+        "package com.acme; public final class Circle extends Shape {}\n");
+    write(
+        "src/main/java/com/acme/Use.java",
+        """
+        package com.acme;
+        class Use {
+          Object anonymous() { return new Shape() {}; }
+          Object local() { class Named extends Shape {} return new Named(); }
+        }
+        """);
+
+    List<String> with = compile(true, List.of());
+
+    assertThat(with).containsExactlyInAnyOrder("Use.java:3", "Use.java:4");
+  }
+
+  private List<String> compile(boolean agent, List<Path> classpath) throws Exception {
+    Path out = Files.createDirectories(dir.resolve(agent ? "with" : "without"));
+    return compileSources(agent, false, List.of(dir.resolve("src")), out, classpath);
+  }
+
+  private List<String> compileSources(
+      boolean agent, List<Path> roots, Path out, List<Path> classpath) throws Exception {
+    return compileSources(agent, false, roots, out, classpath);
+  }
+
+  private List<String> compileSources(
+      boolean agent, boolean removeHooks, List<Path> roots, Path out, List<Path> classpath)
+      throws Exception {
+    List<String> sources = new ArrayList<>();
+    for (Path root : roots) {
+      try (Stream<Path> files = Files.walk(root)) {
+        files.filter(f -> f.toString().endsWith(".java")).map(Path::toString).forEach(sources::add);
+      }
+    }
+    List<String> command = new ArrayList<>();
+    command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+    forkedJvmArgs(command);
+    if (agent) {
+      command.add("-javaagent:" + System.getProperty("glassbox.jdtAgent"));
+    }
+    if (removeHooks) {
+      // Listed after the GlassBox agent: its premain runs after JdtHook.publish, but before ECJ's
+      // woven classes initialize and fetch the hooks.
+      command.add("-javaagent:" + hookRemoverAgent());
+    }
+    command.addAll(
+        List.of(
+            "-cp",
+            System.getProperty("glassbox.ecj"),
+            "org.eclipse.jdt.internal.compiler.batch.Main",
+            "-17",
+            "-proc:none",
+            "-nowarn",
+            "-d",
+            out.toString(),
+            "-cp",
+            String.join(
+                File.pathSeparator,
+                Stream.concat(
+                        classpath.stream().map(Path::toString),
+                        Stream.of(System.getProperty("java.class.path")))
+                    .toList())));
+    command.addAll(sources);
+    Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    process.waitFor();
+    if (agent) {
+      // Without the agent, ECJ itself may fail with an internal error (see the sealed tests).
+      assertThat(output).doesNotContain("Exception", "GlassBox: cannot instrument");
+    }
+    List<String> errors = new ArrayList<>();
+    Matcher matcher = ERROR.matcher(output);
+    while (matcher.find()) {
+      errors.add(Path.of(matcher.group(1)).getFileName() + ":" + matcher.group(2));
+    }
+    return errors;
+  }
+
+  private void write(String path, String source) throws IOException {
+    Path file = dir.resolve(path);
+    Files.createDirectories(file.getParent());
+    Files.writeString(file, source);
+  }
+
+  /**
+   * Builds a tiny second agent, compiled on the fly, whose {@code premain} clears the hooks {@link
+   * JdtHook#publish} created: the only way to see the woven pass-through fallback without a
+   * test-only switch in production code.
+   */
+  private Path hookRemoverAgent() throws Exception {
+    Path work = Files.createDirectories(dir.resolve("hook-remover"));
+    Path source = work.resolve("HookRemover.java");
+    Files.writeString(
+        source,
+        """
+        import java.lang.instrument.Instrumentation;
+        import java.lang.reflect.Field;
+        public final class HookRemover {
+          public static void premain(String arguments, Instrumentation instrumentation)
+              throws ReflectiveOperationException {
+            Field handles = Class.forName("%s").getDeclaredField("handles");
+            handles.setAccessible(true);
+            handles.set(null, null);
+          }
+        }
+        """
+            .formatted(JdtHook.class.getName()));
+    JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+    int result = compiler.run(null, null, null, "-d", work.toString(), source.toString());
+    if (result != 0) {
+      throw new IllegalStateException("GlassBox: cannot compile the test's hook remover agent");
+    }
+    Path jarFile = work.resolve("hook-remover.jar");
+    Manifest manifest = new Manifest();
+    manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+    manifest.getMainAttributes().put(new Attributes.Name("Premain-Class"), "HookRemover");
+    try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(jarFile), manifest)) {
+      jar.putNextEntry(new JarEntry("HookRemover.class"));
+      jar.write(Files.readAllBytes(work.resolve("HookRemover.class")));
+      jar.closeEntry();
+    }
+    return jarFile;
+  }
+
+  /** The build's coverage agent for the forked compiler, when the build measures coverage. */
+  private static void forkedJvmArgs(List<String> command) {
+    String coverage = System.getProperty("glassbox.forkedJvmArgs");
+    if (coverage != null && !coverage.isBlank()) {
+      command.add(coverage);
+    }
+  }
+}

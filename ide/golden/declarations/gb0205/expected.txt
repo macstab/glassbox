@@ -1,0 +1,3 @@
+javac: GB0205@Test.java:9
+jdt: GB0205@Test.java:9
+intellij: GB0205@Test.java:9

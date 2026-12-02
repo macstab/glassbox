@@ -1,0 +1,411 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.intellij;
+
+import java.util.List;
+
+/**
+ * Every reflection shape the rewrite understands: the utilities of Spring, commons-lang3, Mockito
+ * and PowerMock, and the JDK pattern for fields, methods, constructors, classes and enums.
+ */
+public class ReflectionRewriteTest extends GlassBoxTestCase {
+
+  private static final String ACTION = "Replace reflection with direct access";
+
+  @Override
+  protected boolean usesLibrary() {
+    return true;
+  }
+
+  @Override
+  protected void setUp() throws Exception {
+    super.setUp();
+    myFixture.addClass(
+        """
+        package org.springframework.test.util;
+        public abstract class ReflectionTestUtils {
+          public static void setField(Object target, String name, Object value) {}
+          public static Object getField(Object target, String name) { return null; }
+          public static <T> T invokeMethod(Object target, String name, Object... args) { return null; }
+        }
+        """);
+    myFixture.addClass(
+        """
+        package org.apache.commons.lang3.reflect;
+        public class FieldUtils {
+          public static Object readField(Object target, String name, boolean force) { return null; }
+          public static void writeField(Object target, String name, Object value, boolean force) {}
+          public static Object readStaticField(Class<?> type, String name, boolean force) { return null; }
+        }
+        """);
+    myFixture.addClass(
+        """
+        package org.apache.commons.lang3.reflect;
+        public class MethodUtils {
+          public static Object invokeMethod(Object target, boolean force, String name, Object... args) { return null; }
+        }
+        """);
+    myFixture.addClass(
+        """
+        package org.apache.commons.lang3.reflect;
+        public class ConstructorUtils {
+          public static <T> T invokeConstructor(Class<T> type, Object... args) { return null; }
+        }
+        """);
+    myFixture.addClass(
+        """
+        package org.powermock.reflect;
+        public class Whitebox {
+          public static void setInternalState(Object target, String name, Object value) {}
+          public static <T> T getInternalState(Object target, String name) { return null; }
+        }
+        """);
+    myFixture.addClass(
+        """
+        package com.acme;
+        public class Calc {
+          private int state;
+          private static int created;
+          private Calc(int state) { this.state = state; }
+          public Calc() {}
+          private int twice(int value) { return 2 * value; }
+          private int twice(String value) { return 2; }
+          private static String name() { return "calc"; }
+          private static class Rate { private Rate() {} }
+          private enum Mode { FAST, SAFE }
+        }
+        """);
+  }
+
+  public void testSpringSetFieldAndGetField() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              void test(Calc calc) {
+                ReflectionTestUtils.setField(calc, "state", 3);
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 3;");
+    assertFalse("unused import removed", result.contains("import org.springframework"));
+    assertGlassBox("private int state;");
+    assertEquals(List.of(), accessErrors());
+  }
+
+  public void testSpringGetFieldDropsTheCast() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              int test(Calc calc) {
+                return (int) ReflectionTestUtils.getField(calc, "state");
+              }
+            }
+            """);
+
+    assertContains(result, "return calc.state;");
+  }
+
+  public void testSpringInvokeMethodOnAStaticMethod() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              String test() {
+                return ReflectionTestUtils.invokeMethod(Calc.class, "name");
+              }
+            }
+            """);
+
+    assertContains(result, "return Calc.name();");
+    assertGlassBox("private static String name()");
+  }
+
+  public void testCommonsFieldUtilsAndStaticFields() {
+    String result =
+        rewrite(
+            "FieldUtils.write",
+            """
+            import org.apache.commons.lang3.reflect.FieldUtils;
+            class CalcTest {
+              void test(Calc calc) throws Exception {
+                FieldUtils.writeField(calc, "state", 5, true);
+                Object created = FieldUtils.readStaticField(Calc.class, "created", true);
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 5;");
+    assertFalse(result.contains("FieldUtils.writeField"));
+  }
+
+  public void testCommonsMethodUtilsPicksTheMethodByArgumentCount() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        public class Engine { private int start(int speed, String mode) { return speed; } }
+        """);
+    String result =
+        rewrite(
+            "MethodUtils.invoke",
+            """
+            import org.apache.commons.lang3.reflect.MethodUtils;
+            class EngineTest {
+              Object test(Engine engine) throws Exception {
+                return MethodUtils.invokeMethod(engine, true, "start", 3, "fast");
+              }
+            }
+            """,
+            "EngineTest");
+
+    assertContains(result, "return engine.start(3, \"fast\");");
+  }
+
+  public void testCommonsConstructorUtils() {
+    String result =
+        rewrite(
+            "ConstructorUtils.invoke",
+            """
+            import org.apache.commons.lang3.reflect.ConstructorUtils;
+            class CalcTest {
+              Calc test() throws Exception {
+                return ConstructorUtils.invokeConstructor(Calc.class, 7);
+              }
+            }
+            """);
+
+    assertContains(result, "return new Calc(7);");
+  }
+
+  public void testWhitebox() {
+    String result =
+        rewrite(
+            "Whitebox.set",
+            """
+            import org.powermock.reflect.Whitebox;
+            class CalcTest {
+              void test(Calc calc) {
+                Whitebox.setInternalState(calc, "state", 9);
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 9;");
+  }
+
+  public void testJdkFieldPatternWithAllItsStatements() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              int test(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                field.setInt(calc, 4);
+                return (int) field.get(calc);
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 4;");
+    assertContains(result, "return calc.state;");
+    assertFalse(result, result.contains("Field field"));
+    assertFalse(result, result.contains("setAccessible"));
+    assertEquals(List.of(), accessErrors());
+  }
+
+  public void testJdkMethodPatternChoosesTheOverloadByParameterTypes() {
+    String result =
+        rewrite(
+            "getDeclaredMethod",
+            """
+            import java.lang.reflect.Method;
+            class CalcTest {
+              Object test(Calc calc) throws Exception {
+                Method method = Calc.class.getDeclaredMethod("twice", int.class);
+                method.setAccessible(true);
+                return method.invoke(calc, 21);
+              }
+            }
+            """);
+
+    assertContains(result, "return calc.twice(21);");
+    assertGlassBox("private int twice(int value)");
+  }
+
+  public void testJdkConstructorPattern() {
+    String result =
+        rewrite(
+            "getDeclaredConstructor",
+            """
+            import java.lang.reflect.Constructor;
+            class CalcTest {
+              Calc test() throws Exception {
+                Constructor<Calc> constructor = Calc.class.getDeclaredConstructor(int.class);
+                constructor.setAccessible(true);
+                return constructor.newInstance(1);
+              }
+            }
+            """);
+
+    assertContains(result, "return new Calc(1);");
+    assertGlassBox("private Calc(int state)");
+  }
+
+  public void testPrivateNestedClassThroughClassForName() {
+    String result =
+        rewrite(
+            "forName(",
+            """
+            class CalcTest {
+              Object test() throws Exception {
+                Class<?> type = Class.forName("com.acme.Calc$Rate");
+                return type.getDeclaredConstructor().newInstance();
+              }
+            }
+            """);
+
+    assertContains(result, "return new Calc.Rate();");
+    assertGlassBox("private static class Rate");
+  }
+
+  public void testPrivateEnumConstants() {
+    String result =
+        rewrite(
+            "forName(",
+            """
+            class CalcTest {
+              Object[] test() throws Exception {
+                Class<?> type = Class.forName("com.acme.Calc$Mode");
+                return type.getEnumConstants();
+              }
+            }
+            """);
+
+    assertContains(result, "return Calc.Mode.values();");
+    assertGlassBox("private enum Mode");
+  }
+
+  public void testATryThatOnlyCaughtReflectionExceptionsIsUnwrapped() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  field.set(calc, 2);
+                } catch (NoSuchFieldException | IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertFalse(result, result.contains("try"));
+  }
+
+  public void testLibraryClassesAreOpenedWithGlassBoxFor() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import com.acme.sdk.Client;
+            import org.springframework.test.util.ReflectionTestUtils;
+            class ClientTest {
+              Client client = new Client();
+              void test() {
+                ReflectionTestUtils.setField(client, "retries", 3);
+              }
+            }
+            """,
+            "ClientTest");
+
+    assertContains(result, "client.retries = 3;");
+    assertContains(result, "@GlassBoxFor(fields = \"retries\")");
+    assertEquals(List.of(), accessErrors());
+  }
+
+  public void testTheInspectionReportsAndFixesReflection() {
+    myFixture.enableInspections(new ReflectionInspection());
+    myFixture.addFileToProject(
+        "test/com/acme/InspectedTest.java",
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class InspectedTest {
+          void test(Calc calc) {
+            ReflectionTestUtils.setField(calc, "state", 1);
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/InspectedTest.java");
+
+    var warnings =
+        myFixture.doHighlighting().stream()
+            .filter(info ->
+                info.getDescription() != null
+                    && info.getDescription().startsWith("Reflective access"))
+            .toList();
+
+    assertEquals(1, warnings.size());
+    assertTrue(warnings.get(0).getDescription().contains("'Calc.state'"));
+  }
+
+  public void testMainCodeIsNotRewritten() {
+    myFixture.addFileToProject(
+        "com/acme/Main.java",
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class Main {
+          void run(Calc calc) { ReflectionTestUtils.setField(calc, "state", 1); }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("com/acme/Main.java");
+    moveCaretTo("setField");
+
+    assertFalse(hasIntention(ACTION));
+  }
+
+  private String rewrite(String caretAt, String body) {
+    return rewrite(caretAt, body, "CalcTest");
+  }
+
+  private String rewrite(String caretAt, String body, String className) {
+    String path = "test/com/acme/" + className + ".java";
+    myFixture.addFileToProject(path, "package com.acme;\n" + body);
+    myFixture.configureFromTempProjectFile(path);
+    moveCaretTo(caretAt);
+    myFixture.launchAction(intention(ACTION));
+    return myFixture.getFile().getText();
+  }
+
+  private void assertGlassBox(String declaration) {
+    String calc = text("com/acme/Calc.java");
+    int index = calc.indexOf(declaration);
+    assertTrue(calc, index > 0);
+    String before =
+        calc.substring(
+            Math.max(0, calc.lastIndexOf('\n', calc.lastIndexOf('\n', index) - 1)), index);
+    assertTrue("@GlassBox before " + declaration + " in\n" + calc, before.contains("@GlassBox"));
+  }
+
+  private static void assertContains(String text, String expected) {
+    assertTrue(
+        "expected <" + expected + "> in\n" + text, text.replaceAll("\\s+", " ").contains(expected));
+  }
+}

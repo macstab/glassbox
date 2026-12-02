@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- A glass cube: the class stays a box, but what is inside becomes visible for tests. -->
+  <polygon points="20,3 35,11.5 20,20 5,11.5" fill="#2BB3C0" fill-opacity="0.30"/>
+  <polygon points="5,11.5 20,20 20,37 5,28.5" fill="#2BB3C0" fill-opacity="0.16"/>
+  <polygon points="35,11.5 35,28.5 20,37 20,20" fill="#2BB3C0" fill-opacity="0.42"/>
+  <g fill="none" stroke="#17707B" stroke-width="1.6" stroke-linejoin="round">
+    <polygon points="20,3 35,11.5 35,28.5 20,37 5,28.5 5,11.5"/>
+    <polyline points="5,11.5 20,20 35,11.5"/>
+    <line x1="20" y1="20" x2="20" y2="37"/>
+  </g>
+  <polygon points="20,14 26,20.5 20,27 14,20.5" stroke="#B86A06" stroke-width="1" stroke-linejoin="round" fill="#F29D1D"/>
+  <polygon points="20,14 26,20.5 20,20.5" fill="#FFC35C"/>
+  <polyline points="9,12 20,6 22,7" fill="none" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="1.2" stroke-linecap="round"/>
+</svg>

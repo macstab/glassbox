@@ -1,0 +1,77 @@
+# Rules
+
+Source of truth: `com.macstab.glassbox.rules.RuleId`. Ids are stable and never reused. Severities: `none`
+(dropped), `info` (javac note), `warn`, `error` (fails the build). Override per rule:
+
+```kotlin
+glassbox { severity("GB0301", "warn") }                        // Gradle
+```
+
+```xml
+<severities><GB0301>warn</GB0301></severities>                 <!-- Maven -->
+```
+
+Values are case-insensitive; an unknown id or severity fails the configuration, and so does any severity
+other than `error` for `GB0601`: the leak check is turned off only by `failOnLeak = false`, which logs `GB0602`.
+
+Reported by: `J` javac plugin, at the source line; `T` main transformation (`glassboxClasses`,
+`glassbox:transform`); `L` library transformation for `@GlassBoxFor` (`glassboxLibraries<Suite>`,
+`glassbox:transform`), naming the declaration's file and line; `V` verification (`verifyGlassBoxNoLeak`,
+`glassbox:verify`); `-` reserved, never reported.
+
+## Declarations
+
+| Id | Default | By | Trigger | Fix |
+|---|---|---|---|---|
+| <a id="gb0101"></a>GB0101 | error | J T | Element cannot be opened: enum constructor, local or anonymous class, synthetic member or bridge. | Annotate a supported element ([targets](semantics.md#targets)). |
+| <a id="gb0102"></a>GB0102 | warn | J T | Element already at least as visible as requested. | Remove `@GlassBox` or widen `visibility`. |
+| <a id="gb0103"></a>GB0103 | error | J T L | Invalid value: `visibility`, access kind, `accept`, `until`; top-level type opened `PROTECTED`; `@GlassBoxFor` on a test class without `type`/`typeName`; `@GlassBoxFor` `mutable` or `until`. | Use the constants on `GlassBox` or the `glassbox-api` enums. |
+| <a id="gb0104"></a>GB0104 | error | J T L | Invalid combination: `all`/`fields`/`methods`/`constructors`/`types` on a member; `unseal` on a member or non-sealed type; `accept` with `allowAccept = false`. | Move the selection to the type, or drop `accept`. |
+| <a id="gb0105"></a>GB0105 | error | J T L | A pattern in the annotation does not compile. | Fix the regex; the message gives the index. |
+| <a id="gb0106"></a>GB0106 | error | J T L | Type matches `targets.deny` / `<denyTargets>`. | Do not open it, or change the policy. |
+| <a id="gb0107"></a>GB0107 | error | J T L | Member name matches `members.deny`, or field type matches `members.denyTypes`. | Do not open it, or change the policy. |
+| <a id="gb0108"></a>GB0108 | error | - | Reserved: audit data required by the policy missing. | |
+| <a id="gb0109"></a>GB0109 | error | - | Reserved: risk level above the allowed maximum. | |
+| <a id="gb0110"></a>GB0110 | error | J T L | `accept` without a reason. | `@GlassBox(value = "why", accept = ...)`, `@GlassBoxFor(reason = "why", accept = ...)`. |
+| <a id="gb0111"></a>GB0111 | info | J | Type opened, implicit constructor keeps its visibility. | `constructors = true`. |
+
+## Test access
+
+| Id | Default | By | Trigger | Fix |
+|---|---|---|---|---|
+| <a id="gb0201"></a>GB0201 | error | J | Element opened by `@GlassBoxFor` used by a test class that neither declares it nor is nested in or a subclass of a declaring class; the message lists the declaring classes. | Declare `@GlassBoxFor` there or in a superclass. |
+| <a id="gb0202"></a>GB0202 | error | J | Top-level test class not allowed by the project `access` rules or the `@GlassBox` element rules. | Move the test or change the rules. |
+| <a id="gb0203"></a>GB0203 | error | L | `@GlassBoxFor` pattern matches no member. | Fix the pattern; it must match the whole name. |
+| <a id="gb0204"></a>GB0204 | error | J L | Type not openable with `@GlassBoxFor`: not on the test classpath, JDK class, class of the project or the test code, annotation type, local or anonymous class, `var`, primitive, array. | Name a library class type; use `@GlassBox` for project classes. |
+| <a id="gb0205"></a>GB0205 | error | J | `@GlassBoxFor` attribute value is not a literal. | Write the value inline; declarations are parsed before compilation. |
+| <a id="gb0206"></a>GB0206 | error | J | Access kind (`read`, `write`, `call`, `reference`, `new`, `extend`) excluded by `allow`/`deny`. | Change the access or the declaration. |
+| <a id="gb0207"></a>GB0207 | error | L | `@GlassBoxFor` pattern matches only members of a superclass. | `inherited = true`. |
+| <a id="gb0208"></a>GB0208 | error | - | Reserved: ambiguous type name. javac reports it today. | Single-type import. |
+| <a id="gb0209"></a>GB0209 | error | - | Reserved for `mutable`; misuse is `GB0103`. | |
+| <a id="gb0212"></a>GB0212 | error | J V | Main code uses `glassbox-api`; or `glassbox-api`, `glassbox-core`, `glassbox-javac` or `glassbox-rules` is on the main runtime classpath or in a produced archive (also nested in a Spring Boot jar or war). Only `glassbox-annotation` belongs in main code. | `testImplementation` / `<scope>test</scope>` for `glassbox-api`; drop engine dependencies, the plugins bring them. Deliberate opt-out, findings become warnings: see `allowGlassBoxInMain` in [configuration](configuration.md). |
+
+## Transformation
+
+| Id | Default | By | Trigger | Fix |
+|---|---|---|---|---|
+| <a id="gb0301"></a>GB0301 | error | T L J | Opening changes virtual dispatch: a subclass would override the method, it would win over an inherited default method, or a test class declares a method with its signature ([dispatch](semantics.md#dispatch)). | Narrow the selection, rename, or `accept = OVERRIDE` with a reason. |
+| <a id="gb0302"></a>GB0302 | error | T L | Opened element or its class carries an annotation under `frameworkPackages` ([frameworks](semantics.md#frameworks)). | `accept = FRAMEWORK` with a reason, or adjust `frameworkPackages`. |
+| <a id="gb0303"></a>GB0303 | error | T L | Class file newer than major 72 (Java 28). No output is written. | Upgrade GlassBox. |
+| <a id="gb0304"></a>GB0304 | warn | L | Jar signature removed from the test copy; code that verifies its signature at runtime fails in tests. | None needed; raise to `error` to forbid it. |
+
+## Runtime and governance
+
+| Id | Default | By | Trigger |
+|---|---|---|---|
+| <a id="gb0401"></a>GB0401 | warn | - | Reserved: dependency-injection proxy unwrapped. |
+| <a id="gb0501"></a>GB0501 | none | - | Reserved: opened element not used by any test. |
+| <a id="gb0502"></a>GB0502 | error | J T | Project version reached `until` (`2.0.0-SNAPSHOT < 2.0.0`). With `closeExpired` the element is no longer opened. Fix: remove the declaration or raise `until`. |
+| <a id="gb0503"></a>GB0503 | error | - | Reserved: budget exceeded. |
+| <a id="gb0504"></a>GB0504 | error | - | Reserved: baseline exceeded. |
+
+## Release safety
+
+| Id | Default | By | Trigger | Fix |
+|---|---|---|---|---|
+| <a id="gb0601"></a>GB0601 | error | V | A produced archive contains an opened class, a class with wider flags than the compiler output, or a main-jar class that differs from the compiler output (`module-info.class` excepted). Always `error`. | Find the task or plugin that packages the opened classes ([release safety](release-safety.md)). |
+| <a id="gb0602"></a>GB0602 | warn | V | `failOnLeak = false`: logged on every build; the severity setting does not apply. | Remove `failOnLeak = false`. |

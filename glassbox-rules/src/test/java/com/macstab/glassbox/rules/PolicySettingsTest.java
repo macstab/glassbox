@@ -1,0 +1,111 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.rules;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+/** Turns the textual settings of a build plugin into a validated {@link Policy}. */
+class PolicySettingsTest {
+
+  @Test
+  void buildsAPolicyFromValidSettings() {
+    PolicySettings settings =
+        new PolicySettings(
+            List.of("com\\.acme\\.internal\\..*"),
+            List.of("password"),
+            List.of("char\\[\\]"),
+            List.of("com\\.acme\\..*"),
+            List.of("{class}Test"),
+            List.of(),
+            List.of(),
+            List.of("org.other."),
+            Map.of("GB0102", "error"),
+            true,
+            true,
+            "acme.main",
+            "2.0.0");
+
+    Policy policy = settings.toPolicy();
+
+    assertThat(policy.denyTargets().templates()).containsExactly("com\\.acme\\.internal\\..*");
+    assertThat(policy.denyMemberNames().templates()).containsExactly("password");
+    assertThat(policy.denyMemberTypes().templates()).containsExactly("char\\[\\]");
+    assertThat(policy.access().testPackages().templates()).containsExactly("com\\.acme\\..*");
+    assertThat(policy.access().testClasses().templates()).containsExactly("{class}Test");
+    assertThat(policy.frameworkPackages()).containsExactly("org.other.");
+    assertThat(policy.allowAccept()).isTrue();
+    assertThat(policy.closeExpired()).isTrue();
+    assertThat(policy.moduleName()).isEqualTo("acme.main");
+    assertThat(policy.projectVersion()).isEqualTo("2.0.0");
+    assertThat(policy.severityOf(RuleId.GB0102)).isEqualTo(Severity.ERROR);
+  }
+
+  @Test
+  void acceptsSeveritiesCaseInsensitively() {
+    PolicySettings settings = empty(Map.of("gb0301", "WARN"));
+
+    Policy policy = settings.toPolicy();
+
+    assertThat(policy.severityOf(RuleId.GB0301)).isEqualTo(Severity.WARN);
+  }
+
+  @Test
+  void collectsEveryProblemInOneException() {
+    PolicySettings settings =
+        new PolicySettings(
+            List.of("(broken"),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            Map.of("GB9999", "error", "GB0301", "loud"),
+            false,
+            false,
+            "",
+            "");
+
+    assertThatThrownBy(settings::toPolicy)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("targets.deny")
+        .hasMessageContaining("unknown rule id \"GB9999\"")
+        .hasMessageContaining("unknown severity \"loud\" for GB0301");
+  }
+
+  @Test
+  void theLeakCheckCannotBeWeakenedThroughASeverity() {
+    // Only failOnLeak = false turns the leak check off, and it says so on every build (GB0602).
+    for (String severity : List.of("none", "info", "warn")) {
+      assertThatThrownBy(empty(Map.of("GB0601", severity))::toPolicy)
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("GB0601 cannot be set to " + severity)
+          .hasMessageContaining("failOnLeak");
+    }
+    assertThat(empty(Map.of("GB0601", "error")).toPolicy().severityOf(RuleId.GB0601))
+        .isEqualTo(Severity.ERROR);
+  }
+
+  private static PolicySettings empty(Map<String, String> severities) {
+    return new PolicySettings(
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        severities,
+        false,
+        false,
+        "",
+        "");
+  }
+}

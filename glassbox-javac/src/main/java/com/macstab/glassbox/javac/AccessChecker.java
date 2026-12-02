@@ -1,0 +1,388 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.javac;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.NestingKind;
+import javax.lang.model.element.PackageElement;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
+import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
+import javax.tools.Diagnostic.Kind;
+
+import org.jspecify.annotations.Nullable;
+
+import com.macstab.glassbox.rules.AccessDecider;
+import com.macstab.glassbox.rules.AccessKind;
+import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.Diagnostics;
+import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.Names;
+import com.macstab.glassbox.rules.OpenedElement;
+import com.macstab.glassbox.rules.OpenedElements;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Visibility;
+import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.CompoundAssignmentTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.ImportTree;
+import com.sun.source.tree.MemberReferenceTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.PackageTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.tree.UnaryTree;
+import com.sun.source.util.JavacTask;
+import com.sun.source.util.TreePath;
+import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.Trees;
+
+/**
+ * Checks every access of the compiled code to an opened element.
+ *
+ * <p>An access is checked only if it needs the opening, that is, if the original visibility would
+ * not allow it. The accessing class is the innermost class around the access; lambdas belong to
+ * their class. The project rules are applied to the top-level class around the access.
+ *
+ * <ul>
+ *   <li>{@code @GlassBox}: the project rules and the element's rules decide ({@link RuleId#GB0202},
+ *       {@link RuleId#GB0206}).
+ *   <li>{@code @GlassBoxFor}: the accessing class, one of its enclosing classes or one of their
+ *       superclasses must have declared it ({@link RuleId#GB0201}); then the declaration's access
+ *       kinds and the project rules decide.
+ * </ul>
+ */
+final class AccessChecker {
+
+  private final Trees trees;
+  private final Elements elements;
+  private final Types types;
+  private final ModelElements model;
+  private final Policy policy;
+  private final OpenedElements opened;
+  private final Set<Tree> checked = Collections.newSetFromMap(new IdentityHashMap<>());
+
+  AccessChecker(JavacTask task, Policy policy, OpenedElements opened) {
+    this.trees = Trees.instance(task);
+    this.elements = task.getElements();
+    this.types = task.getTypes();
+    this.model = new ModelElements(elements, types);
+    this.policy = policy;
+    this.opened = opened;
+  }
+
+  void check(CompilationUnitTree unit, TypeElement type) {
+    TreePath path = trees.getPath(type);
+    if (path == null || path.getCompilationUnit() != unit) {
+      return;
+    }
+    new Scanner(unit).scan(path, null);
+  }
+
+  private final class Scanner extends TreePathScanner<Void, Void> {
+    private final CompilationUnitTree unit;
+
+    Scanner(CompilationUnitTree unit) {
+      this.unit = unit;
+    }
+
+    @Override
+    public Void visitImport(ImportTree tree, Void unused) {
+      // Imports are checked at their use sites.
+      return null;
+    }
+
+    @Override
+    public Void visitPackage(PackageTree tree, Void unused) {
+      return null;
+    }
+
+    @Override
+    public Void visitIdentifier(IdentifierTree tree, Void unused) {
+      checkReference();
+      return super.visitIdentifier(tree, unused);
+    }
+
+    @Override
+    public Void visitMemberSelect(MemberSelectTree tree, Void unused) {
+      checkReference();
+      return super.visitMemberSelect(tree, unused);
+    }
+
+    @Override
+    public Void visitNewClass(NewClassTree tree, Void unused) {
+      Element constructor = trees.getElement(getCurrentPath());
+      if (constructor instanceof ExecutableElement executable) {
+        check(executable, List.of(AccessKind.NEW));
+      }
+      return super.visitNewClass(tree, unused);
+    }
+
+    @Override
+    public Void visitMemberReference(MemberReferenceTree tree, Void unused) {
+      Element target = trees.getElement(getCurrentPath());
+      if (target instanceof ExecutableElement executable) {
+        boolean constructor = executable.getKind() == ElementKind.CONSTRUCTOR;
+        check(executable, List.of(constructor ? AccessKind.NEW : AccessKind.REFERENCE));
+      }
+      return super.visitMemberReference(tree, unused);
+    }
+
+    private void checkReference() {
+      Element element = trees.getElement(getCurrentPath());
+      if (element == null) {
+        return;
+      }
+      Tree leaf = getCurrentPath().getLeaf();
+      Tree parent = getCurrentPath().getParentPath().getLeaf();
+      if (element instanceof TypeElement) {
+        check(element, List.of(typeAccess(leaf, parent)));
+      } else if (element instanceof VariableElement field
+          && (field.getKind() == ElementKind.FIELD
+              || field.getKind() == ElementKind.ENUM_CONSTANT)) {
+        check(field, fieldAccess(leaf, parent));
+      } else if (element instanceof ExecutableElement executable
+          && parent instanceof MethodInvocationTree invocation
+          && invocation.getMethodSelect() == leaf) {
+        // super(...) and this(...) resolve to the constructor.
+        boolean constructor = executable.getKind() == ElementKind.CONSTRUCTOR;
+        check(executable, List.of(constructor ? AccessKind.NEW : AccessKind.CALL));
+      }
+    }
+
+    private AccessKind typeAccess(Tree leaf, Tree parent) {
+      if (parent instanceof NewClassTree creation && creation.getIdentifier() == leaf) {
+        return AccessKind.NEW;
+      }
+      if (parent instanceof ClassTree declaration
+          && (declaration.getExtendsClause() == leaf
+              || declaration.getImplementsClause().contains(leaf))) {
+        return AccessKind.EXTEND;
+      }
+      return AccessKind.REFERENCE;
+    }
+
+    private List<AccessKind> fieldAccess(Tree leaf, Tree parent) {
+      if (parent instanceof AssignmentTree assignment && assignment.getVariable() == leaf) {
+        return List.of(AccessKind.WRITE);
+      }
+      if (parent instanceof CompoundAssignmentTree compound && compound.getVariable() == leaf) {
+        return List.of(AccessKind.READ, AccessKind.WRITE);
+      }
+      if (parent instanceof UnaryTree unary
+          && switch (unary.getKind()) {
+            case PREFIX_INCREMENT, PREFIX_DECREMENT, POSTFIX_INCREMENT, POSTFIX_DECREMENT -> true;
+            default -> false;
+          }) {
+        return List.of(AccessKind.READ, AccessKind.WRITE);
+      }
+      return List.of(AccessKind.READ);
+    }
+
+    private void check(Element element, List<AccessKind> kinds) {
+      Tree leaf = getCurrentPath().getLeaf();
+      if (!checked.add(leaf)) {
+        return;
+      }
+      Optional<OpenedElement> found = lookup(element);
+      if (found.isEmpty()) {
+        return;
+      }
+      TypeElement accessing = accessingClass(getCurrentPath());
+      if (accessing == null) {
+        return;
+      }
+      OpenedElement target = found.get();
+      if (originallyAccessible(element, target.element().visibility(), accessing)) {
+        return;
+      }
+      Diagnostics diagnostics = new Diagnostics(policy);
+      for (AccessKind kind : kinds) {
+        if (!decide(target, accessing, kind, diagnostics)) {
+          break;
+        }
+      }
+      for (Diagnostic diagnostic : diagnostics.all()) {
+        trees.printMessage(kind(diagnostic), diagnostic.format(), leaf, unit);
+      }
+    }
+  }
+
+  private boolean decide(
+      OpenedElement target, TypeElement accessing, AccessKind kind, Diagnostics diagnostics) {
+    String topLevel = binaryName(outermost(accessing));
+    ElementInfo element = target.element();
+    if (target.origin() == OpenedElement.Origin.GLASSBOX) {
+      return AccessDecider.check(
+          topLevel, element, target.access(), target.allow(), target.deny(), kind, diagnostics);
+    }
+    List<OpenedElement.Grant> covering = new ArrayList<>();
+    for (OpenedElement.Grant grant : target.grants()) {
+      if (covers(grant.testClass(), accessing)) {
+        covering.add(grant);
+      }
+    }
+    if (covering.isEmpty()) {
+      diagnostics.report(
+          RuleId.GB0201,
+          element,
+          "is "
+              + element.visibility().keyword()
+              + "; "
+              + Names.sourceName(binaryName(accessing))
+              + " has no @GlassBoxFor for "
+              + Names.sourceName(element.ownerName())
+              + " (declared by "
+              + target.grants().stream()
+                  .map(grant -> Names.sourceName(grant.testClass()))
+                  .collect(Collectors.joining(", "))
+              + ")");
+      return false;
+    }
+    if (covering.stream().noneMatch(grant -> grant.allows(kind))) {
+      diagnostics.report(
+          RuleId.GB0206,
+          element,
+          kind.name().toLowerCase(java.util.Locale.ROOT)
+              + " access is not allowed by the @GlassBoxFor of "
+              + covering.stream()
+                  .map(grant -> Names.sourceName(grant.testClass()))
+                  .collect(Collectors.joining(", ")));
+      return false;
+    }
+    return AccessDecider.checkTestClass(topLevel, element, diagnostics);
+  }
+
+  /** The declaring test class, everything nested in it and all their subclasses are covered. */
+  private boolean covers(String declaringClass, TypeElement accessing) {
+    TypeElement declaring = elements.getTypeElement(Names.sourceName(declaringClass));
+    for (TypeElement current = accessing; current != null; current = enclosingType(current)) {
+      if (binaryName(current).equals(declaringClass)) {
+        return true;
+      }
+      if (declaring != null
+          && types.isSubtype(types.erasure(current.asType()), types.erasure(declaring.asType()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Tells whether the access compiles without the opening, as javac decides it. */
+  private boolean originallyAccessible(
+      Element element, Visibility original, TypeElement accessing) {
+    TypeElement owner =
+        element instanceof TypeElement type
+            ? enclosingType(type)
+            : (TypeElement) element.getEnclosingElement();
+    return switch (original) {
+      case PUBLIC -> true;
+      case PRIVATE -> owner != null && outermost(owner).equals(outermost(accessing));
+      case PACKAGE -> packageOf(element).equals(packageOf(accessing));
+      case PROTECTED -> {
+        if (packageOf(element).equals(packageOf(accessing))) {
+          yield true;
+        }
+        for (TypeElement current = accessing; current != null; current = enclosingType(current)) {
+          if (owner != null
+              && types.isSubtype(types.erasure(current.asType()), types.erasure(owner.asType()))) {
+            yield true;
+          }
+        }
+        yield false;
+      }
+    };
+  }
+
+  private Optional<OpenedElement> lookup(Element element) {
+    if (element instanceof TypeElement type) {
+      return opened.type(binaryName(type));
+    }
+    TypeElement owner = (TypeElement) element.getEnclosingElement();
+    String ownerName = binaryName(owner);
+    if (element instanceof VariableElement field) {
+      return opened.field(ownerName, field.getSimpleName().toString());
+    }
+    ExecutableElement method = (ExecutableElement) element;
+    if (method.getKind() != ElementKind.CONSTRUCTOR) {
+      return opened.method(ownerName, method.getSimpleName().toString(), model.descriptor(method));
+    }
+    String descriptor = model.descriptor(method);
+    Optional<OpenedElement> found = opened.method(ownerName, "<init>", descriptor);
+    TypeElement outer = enclosingType(owner);
+    if (found.isEmpty()
+        && outer != null
+        && owner.getNestingKind() == NestingKind.MEMBER
+        && !owner.getModifiers().contains(Modifier.STATIC)) {
+      // The class file of an inner class passes the enclosing instance as first parameter.
+      String withOuter = "(L" + binaryName(outer).replace('.', '/') + ";" + descriptor.substring(1);
+      found = opened.method(ownerName, "<init>", withOuter);
+    }
+    return found;
+  }
+
+  private @Nullable TypeElement accessingClass(TreePath path) {
+    for (TreePath current = path; current != null; current = current.getParentPath()) {
+      if (current.getLeaf() instanceof ClassTree) {
+        Element element = trees.getElement(current);
+        if (element instanceof TypeElement type) {
+          return type;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static @Nullable TypeElement enclosingType(TypeElement type) {
+    for (Element current = type.getEnclosingElement();
+        current != null;
+        current = current.getEnclosingElement()) {
+      if (current instanceof TypeElement enclosing) {
+        return enclosing;
+      }
+      if (current instanceof PackageElement) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  private static TypeElement outermost(TypeElement type) {
+    TypeElement current = type;
+    for (TypeElement next = enclosingType(current); next != null; next = enclosingType(next)) {
+      current = next;
+    }
+    return current;
+  }
+
+  private String packageOf(Element element) {
+    return elements.getPackageOf(element).getQualifiedName().toString();
+  }
+
+  private String binaryName(TypeElement type) {
+    return elements.getBinaryName(type).toString();
+  }
+
+  private static Kind kind(Diagnostic diagnostic) {
+    return switch (diagnostic.severity()) {
+      case ERROR -> Kind.ERROR;
+      case WARN -> Kind.WARNING;
+      default -> Kind.NOTE;
+    };
+  }
+}

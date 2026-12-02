@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <extension point="org.eclipse.jdt.ls.core.delegateCommandHandler">
+      <delegateCommandHandler class="com.macstab.glassbox.jdtls.GlassBoxCommandHandler">
+         <command id="glassbox.fixes"/>
+         <command id="glassbox.declarations"/>
+         <command id="glassbox.opened"/>
+         <command id="glassbox.uses"/>
+         <command id="glassbox.completions"/>
+      </delegateCommandHandler>
+   </extension>
+</plugin>

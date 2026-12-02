@@ -1,0 +1,343 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.javac;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.ModuleElement;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
+import javax.tools.Diagnostic.Kind;
+
+import org.jspecify.annotations.Nullable;
+
+import com.macstab.glassbox.rules.ConflictKind;
+import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.Diagnostics;
+import com.macstab.glassbox.rules.GlassBoxForSpec;
+import com.macstab.glassbox.rules.Names;
+import com.macstab.glassbox.rules.OpenedElement;
+import com.macstab.glassbox.rules.OpenedElements;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Visibility;
+import com.sun.source.tree.AnnotationTree;
+import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.NewArrayTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.tree.VariableTree;
+import com.sun.source.util.JavacTask;
+import com.sun.source.util.SourcePositions;
+import com.sun.source.util.TreePath;
+import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.Trees;
+
+/**
+ * Checks test code where the GlassBox source scan cannot: {@code @GlassBoxFor} declarations the
+ * scan skipped, and methods that would override an opened method.
+ *
+ * <ul>
+ *   <li>{@link RuleId#GB0205}: attribute values must be literals, because the declarations are read
+ *       from the sources before they are compiled.
+ *   <li>{@link RuleId#GB0204}: the declared type must be a class that can be opened: not {@code
+ *       var}, a primitive, an array, a JDK class or a class of the test code itself.
+ *   <li>{@link RuleId#GB0103}: on a test class, {@code type} or {@code typeName} is required.
+ *   <li>{@link RuleId#GB0301}: a test class declares a method with the signature of an opened
+ *       method that was private (or package-private in another package); once opened, the test
+ *       method overrides it and calls in the opened class dispatch to the test.
+ * </ul>
+ */
+final class TestCodeChecker {
+
+  private final Trees trees;
+  private final Elements elements;
+  private final Types types;
+  private final ModelElements model;
+  private final Policy policy;
+  private final OpenedElements opened;
+  private final Set<Tree> checked = Collections.newSetFromMap(new IdentityHashMap<>());
+
+  TestCodeChecker(JavacTask task, Policy policy, OpenedElements opened) {
+    this.trees = Trees.instance(task);
+    this.elements = task.getElements();
+    this.types = task.getTypes();
+    this.model = new ModelElements(elements, types);
+    this.policy = policy;
+    this.opened = opened;
+  }
+
+  void check(CompilationUnitTree unit, TypeElement type) {
+    TreePath path = trees.getPath(type);
+    if (path == null || path.getCompilationUnit() != unit) {
+      return;
+    }
+    new Scanner(unit).scan(path, null);
+  }
+
+  private final class Scanner extends TreePathScanner<Void, Void> {
+    private final CompilationUnitTree unit;
+
+    Scanner(CompilationUnitTree unit) {
+      this.unit = unit;
+    }
+
+    @Override
+    public Void visitClass(ClassTree tree, Void unused) {
+      if (checked.add(tree) && trees.getElement(getCurrentPath()) instanceof TypeElement type) {
+        for (AnnotationTree annotation : declarations(tree.getModifiers().getAnnotations())) {
+          checkLiterals(annotation);
+          if (!hasTarget(annotation)) {
+            report(
+                RuleId.GB0103,
+                Names.sourceName(elements.getBinaryName(type).toString()),
+                "@GlassBoxFor on a test class needs type = X.class or typeName = \"...\"",
+                annotation);
+          }
+        }
+      }
+      return super.visitClass(tree, unused);
+    }
+
+    @Override
+    public Void visitVariable(VariableTree tree, Void unused) {
+      if (checked.add(tree)) {
+        for (AnnotationTree annotation : declarations(tree.getModifiers().getAnnotations())) {
+          checkLiterals(annotation);
+          checkVariableType(tree, annotation);
+        }
+      }
+      return super.visitVariable(tree, unused);
+    }
+
+    @Override
+    public Void visitMethod(MethodTree tree, Void unused) {
+      if (checked.add(tree)
+          && trees.getElement(getCurrentPath()) instanceof ExecutableElement method) {
+        checkOverride(method, tree);
+      }
+      return super.visitMethod(tree, unused);
+    }
+
+    private List<AnnotationTree> declarations(List<? extends AnnotationTree> annotations) {
+      List<AnnotationTree> result = new ArrayList<>();
+      for (AnnotationTree annotation : annotations) {
+        String name = annotationType(annotation);
+        if (GlassBoxForSpec.ANNOTATION_TYPE.equals(name)) {
+          result.add(annotation);
+        } else if (GlassBoxForSpec.CONTAINER_TYPE.equals(name)) {
+          for (ExpressionTree argument : annotation.getArguments()) {
+            ExpressionTree value =
+                argument instanceof AssignmentTree assignment
+                    ? assignment.getExpression()
+                    : argument;
+            List<? extends ExpressionTree> items =
+                value instanceof NewArrayTree array && array.getInitializers() != null
+                    ? array.getInitializers()
+                    : List.of(value);
+            for (ExpressionTree item : items) {
+              if (item instanceof AnnotationTree nested) {
+                result.add(nested);
+              }
+            }
+          }
+        }
+      }
+      return result;
+    }
+
+    private @Nullable String annotationType(AnnotationTree annotation) {
+      Element type =
+          trees.getElement(new TreePath(getCurrentPath(), annotation.getAnnotationType()));
+      return type instanceof TypeElement typeElement
+          ? elements.getBinaryName(typeElement).toString()
+          : null;
+    }
+
+    private void checkLiterals(AnnotationTree annotation) {
+      for (ExpressionTree argument : annotation.getArguments()) {
+        if (argument instanceof AssignmentTree assignment
+            && !isLiteral(assignment.getVariable().toString(), assignment.getExpression())) {
+          report(
+              RuleId.GB0205,
+              "@GlassBoxFor",
+              assignment.getVariable()
+                  + " must be a literal: GlassBox reads the declarations before the tests"
+                  + " compile",
+              assignment.getExpression());
+        }
+      }
+    }
+
+    private boolean isLiteral(String attribute, ExpressionTree expression) {
+      if (expression instanceof NewArrayTree array) {
+        return array.getInitializers() != null
+            && array.getInitializers().stream().allMatch(item -> isLiteral(attribute, item));
+      }
+      if (expression instanceof LiteralTree) {
+        return true;
+      }
+      if (attribute.equals("type")
+          && expression instanceof MemberSelectTree select
+          && select.getIdentifier().contentEquals("class")) {
+        return true;
+      }
+      if (expression instanceof IdentifierTree || expression instanceof MemberSelectTree) {
+        Element element = trees.getElement(new TreePath(getCurrentPath(), expression));
+        return element != null && element.getKind() == ElementKind.ENUM_CONSTANT;
+      }
+      return false;
+    }
+
+    private boolean hasTarget(AnnotationTree annotation) {
+      for (ExpressionTree argument : annotation.getArguments()) {
+        if (argument instanceof AssignmentTree assignment) {
+          String name = assignment.getVariable().toString();
+          String value = assignment.getExpression().toString();
+          if ((name.equals("type") && !value.equals("void.class"))
+              || (name.equals("typeName") && !value.equals("\"\""))) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    private void checkVariableType(VariableTree tree, AnnotationTree annotation) {
+      String declaration = tree.getName().toString();
+      if (isImplicitlyTyped(tree)) {
+        report(
+            RuleId.GB0204,
+            declaration,
+            "@GlassBoxFor needs the declared type; write the type instead of var",
+            annotation);
+        return;
+      }
+      TypeMirror type = trees.getTypeMirror(new TreePath(getCurrentPath(), tree.getType()));
+      if (type == null || type.getKind() != TypeKind.DECLARED) {
+        report(
+            RuleId.GB0204,
+            declaration,
+            "@GlassBoxFor opens classes; " + type + " is not a class type",
+            annotation);
+        return;
+      }
+      TypeElement element = (TypeElement) ((DeclaredType) type).asElement();
+      Optional<String> problem = typeProblem(element);
+      problem.ifPresent(message -> report(RuleId.GB0204, declaration, message, annotation));
+    }
+
+    private boolean isImplicitlyTyped(VariableTree tree) {
+      if (tree.getType() == null) {
+        return true;
+      }
+      SourcePositions positions = trees.getSourcePositions();
+      long start = positions.getStartPosition(unit, tree.getType());
+      long end = positions.getEndPosition(unit, tree.getType());
+      if (start < 0 || end <= start) {
+        return true;
+      }
+      try {
+        CharSequence source = unit.getSourceFile().getCharContent(true);
+        return source.subSequence((int) start, (int) end).toString().equals("var");
+      } catch (IOException e) {
+        return false;
+      }
+    }
+
+    private Optional<String> typeProblem(TypeElement element) {
+      String name = Names.sourceName(elements.getBinaryName(element).toString());
+      ModuleElement module = elements.getModuleOf(element);
+      String moduleName = module == null ? "" : module.getQualifiedName().toString();
+      if (moduleName.startsWith("java.") || moduleName.startsWith("jdk.")) {
+        return Optional.of(name + " is a JDK class; JDK classes cannot be opened");
+      }
+      if (trees.getPath(element) != null) {
+        return Optional.of(
+            name + " is compiled together with the tests; @GlassBoxFor opens library classes");
+      }
+      return Optional.empty();
+    }
+
+    /** A test method must not take over an opened method that was not overridable before. */
+    private void checkOverride(ExecutableElement method, MethodTree tree) {
+      if (method.getKind() != ElementKind.METHOD
+          || method.getModifiers().contains(Modifier.STATIC)
+          || method.getModifiers().contains(Modifier.PRIVATE)) {
+        return;
+      }
+      TypeElement owner = (TypeElement) method.getEnclosingElement();
+      String descriptor = model.descriptor(method);
+      for (TypeElement superclass = superclass(owner);
+          superclass != null;
+          superclass = superclass(superclass)) {
+        String ownerName = elements.getBinaryName(superclass).toString();
+        Optional<OpenedElement> target =
+            opened.method(ownerName, method.getSimpleName().toString(), descriptor);
+        if (target.isEmpty()) {
+          continue;
+        }
+        Visibility original = target.get().element().visibility();
+        boolean samePackage =
+            elements.getPackageOf(superclass).equals(elements.getPackageOf(owner));
+        boolean overridableBefore =
+            original == Visibility.PUBLIC
+                || original == Visibility.PROTECTED
+                || (original == Visibility.PACKAGE && samePackage);
+        if (!overridableBefore && !target.get().accept().contains(ConflictKind.OVERRIDE)) {
+          report(
+              RuleId.GB0301,
+              target.get().element().displayName(),
+              "opening this method changes virtual dispatch: "
+                  + Names.sourceName(elements.getBinaryName(owner).toString())
+                  + " declares the same method and overrides it once it is opened. Rename the"
+                  + " test method or accept OVERRIDE with a reason",
+              tree);
+        }
+        return;
+      }
+    }
+
+    private @Nullable TypeElement superclass(TypeElement type) {
+      TypeMirror superclass = type.getSuperclass();
+      return superclass.getKind() == TypeKind.DECLARED
+          ? (TypeElement) ((DeclaredType) superclass).asElement()
+          : null;
+    }
+
+    private void report(RuleId rule, String element, String message, Tree tree) {
+      Diagnostics diagnostics = new Diagnostics(policy);
+      diagnostics.report(rule, element, message);
+      for (Diagnostic diagnostic : diagnostics.all()) {
+        trees.printMessage(kind(diagnostic), diagnostic.format(), tree, unit);
+      }
+    }
+  }
+
+  private static Kind kind(Diagnostic diagnostic) {
+    return switch (diagnostic.severity()) {
+      case ERROR -> Kind.ERROR;
+      case WARN -> Kind.WARNING;
+      default -> Kind.NOTE;
+    };
+  }
+}

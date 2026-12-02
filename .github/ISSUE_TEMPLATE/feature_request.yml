@@ -1,0 +1,29 @@
+name: Feature request
+description: Propose a change to what GlassBox does.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is missing, or what is awkward today? A concrete case is more useful than a general wish.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: >
+        What should GlassBox do instead. Name the module or integration it affects if you know it
+        (see the repository layout table in CONTRIBUTING.md).
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other ways to solve the problem, and why they fall short.
+    validations:
+      required: false

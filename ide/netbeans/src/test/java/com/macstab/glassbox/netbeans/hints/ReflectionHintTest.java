@@ -1,0 +1,227 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.netbeans.hints;
+
+import java.io.File;
+import java.lang.reflect.Field;
+import java.net.URL;
+import java.util.Map;
+
+import org.netbeans.api.java.source.JavaSource;
+import org.netbeans.junit.NbTestCase;
+import org.netbeans.modules.java.hints.test.api.HintTest;
+import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
+
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.util.TreePath;
+
+/**
+ * Proves {@link ReflectionHint} fires through the real NetBeans hints engine with the right fix
+ * label; the exact rewritten text for every recognized shape is covered directly against {@code
+ * StandaloneProject}/{@code glassbox-jdt-fixes} in {@code StandaloneProjectTest}, for the same
+ * reason {@code OpenForTestsTest} does not call {@code applyFix} either.
+ */
+public class ReflectionHintTest extends NbTestCase {
+
+  private static final String ANNOTATIONS =
+      """
+      package com.macstab.glassbox;
+      public @interface GlassBox { String value() default ""; }
+      """;
+
+  private static final String CALC =
+      """
+      package com.acme;
+      public class Calc {
+        private int state;
+        private Calc(int state) { this.state = state; }
+        public Calc() {}
+      }
+      """;
+
+  private static final String CLIENT =
+      """
+      package com.acme.sdk;
+      public class Client {
+        private int retries;
+        private Client(String url) { this.url = url; }
+        public Client() {}
+        private String url;
+      }
+      """;
+
+  private static final String SPRING =
+      """
+      package org.springframework.test.util;
+      public abstract class ReflectionTestUtils {
+        public static void setField(Object target, String name, Object value) {}
+      }
+      """;
+
+  public ReflectionHintTest(String name) {
+    super(name);
+  }
+
+  public void testRewritesSpringReflectionTestUtils() throws Exception {
+    String test =
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          void test(Calc calc) {
+            ReflectionTestUtils.setField(calc, "state", 3);
+          }
+        }
+        """;
+
+    HintTest.create()
+        .input("src/test/java/com/acme/CalcTest.java", test)
+        .input("src/test/java/org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+        .input("src/main/java/com/acme/Calc.java", CALC)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", ANNOTATIONS)
+        .run(ReflectionHint.class)
+        .findWarning(
+            Positions.span(test, "ReflectionTestUtils.setField(calc, \"state\", 3)")
+                + ":verifier:Replace reflection with direct access to 'Calc.state' (GlassBox)")
+        .assertFixes("Replace reflection with direct access to 'Calc.state' (GlassBox)");
+  }
+
+  public void testOffersNothingForOrdinaryCalls() throws Exception {
+    HintTest.create()
+        .input(
+            "src/test/java/com/acme/CalcTest.java",
+            "package com.acme; class CalcTest { int test() { return \"x\".hashCode(); } }")
+        .run(ReflectionHint.class)
+        .assertWarnings();
+  }
+
+  public void testOpensLibraryTargetsOfReflectionWithGlassBoxFor() throws Exception {
+    HintTest.create(); // bootstraps the filesystem FileUtil.toFileObject needs
+    URL library =
+        LibraryJar.compile(getWorkDir().toPath(), Map.of("com/acme/sdk/Client.java", CLIENT));
+    String test =
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class ClientTest {
+          Client client = new Client();
+          void test() {
+            ReflectionTestUtils.setField(client, "retries", 3);
+          }
+        }
+        """;
+
+    HintTest.create()
+        .classpath(library)
+        .input("src/test/java/com/acme/ClientTest.java", test)
+        .input("src/test/java/org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+        .run(ReflectionHint.class)
+        .findWarning(
+            Positions.span(test, "ReflectionTestUtils.setField(client, \"retries\", 3)")
+                + ":verifier:Replace reflection with direct access to 'Client.retries' (GlassBox)")
+        .assertFixes("Replace reflection with direct access to 'Client.retries' (GlassBox)");
+  }
+
+  public void testTheFixIsLazyAndCarriesNoPrecomputedEdits() throws Exception {
+    // LazyReflectionFix only keeps the label computed when the hint was shown; unlike the old
+    // ApplyFileEditsFix(info, path, newTexts, label) it has no field that could go stale between
+    // the hint firing and the fix being applied.
+    Field[] fields = LazyReflectionFix.class.getDeclaredFields();
+    assertEquals(
+        "LazyReflectionFix.class.getDeclaredFields(): " + java.util.Arrays.toString(fields),
+        1,
+        fields.length);
+    assertEquals(String.class, fields[0].getType());
+  }
+
+  public void testAFileWithoutReflectionMarkersIsNeverParsed() throws Exception {
+    HintTest.create()
+        .input(
+            "src/test/java/com/acme/CalcTest.java",
+            """
+            package com.acme;
+            class CalcTest {
+              Widget widget = new Widget();
+              int test() { return widget.getFoo(); }
+              static class Widget { String getFoo() { return "x"; } }
+            }
+            """);
+    FileObject file = testFile("src/test/java/com/acme/CalcTest.java");
+    int before = ReflectionHint.parseCount;
+
+    HintResult result = compute(file, "widget.getFoo()");
+
+    assertNull(result);
+    assertEquals(
+        "a file with no reflection marker must never reach the Eclipse parser",
+        before,
+        ReflectionHint.parseCount);
+  }
+
+  public void testTwoReflectiveCallsInOneFileShareOneParse() throws Exception {
+    String test =
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          void test(Calc calc) {
+            ReflectionTestUtils.setField(calc, "state", 3);
+            ReflectionTestUtils.setField(calc, "state", 4);
+          }
+        }
+        """;
+    HintTest.create()
+        .input("src/test/java/com/acme/CalcTest.java", test)
+        .input("src/test/java/org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+        .input("src/main/java/com/acme/Calc.java", CALC)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+    FileObject file = testFile("src/test/java/com/acme/CalcTest.java");
+    int before = ReflectionHint.parseCount;
+
+    HintResult first = compute(file, "setField(calc, \"state\", 3)");
+    HintResult second = compute(file, "setField(calc, \"state\", 4)");
+
+    assertNotNull(first);
+    assertNotNull(second);
+    assertEquals(
+        "two triggers on the same unchanged text must share one Eclipse parse",
+        before + 1,
+        ReflectionHint.parseCount);
+  }
+
+  /**
+   * The {@link FileObject} of a file {@code HintTest.input} wrote: under {@code
+   * <getWorkDir()>/src}, the source root {@code HintTest} itself creates.
+   */
+  private FileObject testFile(String fileName) throws Exception {
+    File file = new File(new File(getWorkDir(), "src"), fileName);
+    FileUtil.refreshFor(file.getParentFile());
+    FileObject fileObject = FileUtil.toFileObject(FileUtil.normalizeFile(file));
+    assertNotNull("no FileObject for " + file, fileObject);
+    return fileObject;
+  }
+
+  /**
+   * Runs {@link ReflectionHint#compute} directly on a real {@code CompilationInfo}/{@code
+   * TreePath}, the way the javadoc of {@code ReflectionHint.compute} says a test may.
+   */
+  private static HintResult compute(FileObject file, String marker) throws Exception {
+    String source = file.asText("UTF-8");
+    int offset = source.indexOf(marker);
+    assertTrue("marker not found: " + marker, offset >= 0);
+    HintResult[] result = new HintResult[1];
+    JavaSource.forFileObject(file)
+        .runUserActionTask(
+            controller -> {
+              controller.toPhase(JavaSource.Phase.RESOLVED);
+              TreePath path = controller.getTreeUtilities().pathFor(offset + 1);
+              while (path != null && !(path.getLeaf() instanceof MethodInvocationTree)) {
+                path = path.getParentPath();
+              }
+              result[0] = ReflectionHint.compute(controller, path);
+            },
+            true);
+    return result[0];
+  }
+}

@@ -1,0 +1,239 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.javac.agent;
+
+import java.net.URI;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.AnnotationValue;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.PackageElement;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
+import javax.tools.JavaFileObject;
+
+import org.jspecify.annotations.Nullable;
+
+import com.macstab.glassbox.agent.Reflection;
+import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.ElementKind;
+import com.macstab.glassbox.rules.Visibility;
+
+/**
+ * Element-model access to javac's symbols, through {@code javax.lang.model}: javac's symbols are
+ * its elements. Only the environment of the access (file and accessing class) is read by
+ * reflection, through {@link Reflection}. {@link JavacAccess} reads this data; it does not read
+ * symbols itself.
+ */
+final class JavacElements {
+
+  private JavacElements() {}
+
+  static @Nullable Object call(@Nullable Object target, String name) {
+    return Reflection.call(target, name);
+  }
+
+  static @Nullable Object field(@Nullable Object target, String name) {
+    return Reflection.field(target, name);
+  }
+
+  static @Nullable String file(Object env) {
+    if (!(field(field(env, "toplevel"), "sourcefile") instanceof JavaFileObject source)) {
+      return null;
+    }
+    URI uri = source.toUri();
+    if ("file".equals(uri.getScheme())) {
+      return Path.of(uri).toString();
+    }
+    return uri.getPath() != null ? uri.getPath() : source.getName();
+  }
+
+  static @Nullable TypeElement enclosingType(Element element) {
+    for (Element current = element.getEnclosingElement();
+        current != null;
+        current = current.getEnclosingElement()) {
+      if (current instanceof TypeElement type) {
+        return type;
+      }
+      if (current instanceof PackageElement) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  static @Nullable TypeElement superclass(TypeElement type) {
+    TypeMirror superclass = type.getSuperclass();
+    return superclass instanceof DeclaredType declared
+            && declared.asElement() instanceof TypeElement element
+        ? element
+        : null;
+  }
+
+  /** The binary name: javac's flat name, computed from the nesting if it cannot be read. */
+  static String binaryName(TypeElement type) {
+    Object flat = call(type, "flatName");
+    if (flat != null) {
+      return flat.toString();
+    }
+    TypeElement enclosing = enclosingType(type);
+    if (enclosing != null) {
+      return binaryName(enclosing) + "$" + type.getSimpleName();
+    }
+    return type.getQualifiedName().toString();
+  }
+
+  static String packageName(TypeElement type) {
+    for (Element current = type; current != null; current = current.getEnclosingElement()) {
+      if (current instanceof PackageElement pkg) {
+        return pkg.getQualifiedName().toString();
+      }
+    }
+    return "";
+  }
+
+  static @Nullable String typeName(TypeMirror type) {
+    if (type instanceof DeclaredType declared
+        && declared.asElement() instanceof TypeElement element) {
+      return element.getQualifiedName().toString();
+    }
+    if (type.getKind().isPrimitive() || type.getKind() == TypeKind.VOID) {
+      return type.toString();
+    }
+    return null;
+  }
+
+  static @Nullable ElementInfo describe(Element element, TypeElement owner) {
+    Visibility visibility = visibility(element.getModifiers());
+    String ownerName = binaryName(owner);
+    return switch (element.getKind()) {
+      case CLASS, INTERFACE, ENUM, RECORD, ANNOTATION_TYPE ->
+          new ElementInfo(
+              ElementKind.CLASS,
+              ownerName,
+              element.getSimpleName().toString(),
+              "",
+              visibility,
+              null,
+              Set.of());
+      case FIELD, ENUM_CONSTANT ->
+          new ElementInfo(
+              ElementKind.FIELD,
+              ownerName,
+              element.getSimpleName().toString(),
+              "",
+              visibility,
+              ElementKind.CLASS,
+              Set.of());
+      case METHOD ->
+          new ElementInfo(
+              ElementKind.METHOD,
+              ownerName,
+              element.getSimpleName().toString(),
+              "",
+              visibility,
+              ElementKind.CLASS,
+              Set.of());
+      case CONSTRUCTOR ->
+          new ElementInfo(
+              ElementKind.CONSTRUCTOR,
+              ownerName,
+              "<init>",
+              "",
+              visibility,
+              ElementKind.CLASS,
+              Set.of());
+      default -> null;
+    };
+  }
+
+  private static Visibility visibility(Set<Modifier> modifiers) {
+    if (modifiers.contains(Modifier.PUBLIC)) {
+      return Visibility.PUBLIC;
+    }
+    if (modifiers.contains(Modifier.PROTECTED)) {
+      return Visibility.PROTECTED;
+    }
+    return modifiers.contains(Modifier.PRIVATE) ? Visibility.PRIVATE : Visibility.PACKAGE;
+  }
+
+  static String parameters(ExecutableElement method) {
+    List<String> names = new ArrayList<>();
+    for (VariableElement parameter : method.getParameters()) {
+      String name = typeName(parameter.asType());
+      names.add(name == null ? parameter.asType().toString() : name);
+    }
+    return String.join(", ", names);
+  }
+
+  // ------------------------------------------------------------- annotations
+
+  static @Nullable AnnotationMirror annotation(Element element, String type) {
+    for (AnnotationMirror annotation : element.getAnnotationMirrors()) {
+      if (type.equals(annotationName(annotation))) {
+        return annotation;
+      }
+    }
+    return null;
+  }
+
+  static @Nullable String annotationName(AnnotationMirror annotation) {
+    Element type = annotation.getAnnotationType().asElement();
+    return type instanceof TypeElement element ? element.getQualifiedName().toString() : null;
+  }
+
+  /** Values as the rule engine expects them; {@code null} if one cannot be read. */
+  static @Nullable Map<String, Object> values(@Nullable AnnotationMirror annotation) {
+    if (annotation == null) {
+      return null;
+    }
+    Map<String, Object> values = new LinkedHashMap<>();
+    for (Map.Entry<? extends ExecutableElement, ? extends AnnotationValue> entry :
+        annotation.getElementValues().entrySet()) {
+      Object value = convert(entry.getValue().getValue());
+      if (value == null) {
+        return null;
+      }
+      values.put(entry.getKey().getSimpleName().toString(), value);
+    }
+    return values;
+  }
+
+  private static @Nullable Object convert(@Nullable Object value) {
+    if (value instanceof List<?> list) {
+      List<String> items = new ArrayList<>();
+      for (Object item : list) {
+        Object converted =
+            item instanceof AnnotationValue nested ? convert(nested.getValue()) : null;
+        if (!(converted instanceof String text)) {
+          return null;
+        }
+        items.add(text);
+      }
+      return items;
+    }
+    if (value instanceof Boolean || value instanceof String) {
+      return value;
+    }
+    if (value instanceof Number || value instanceof Character) {
+      return value.toString();
+    }
+    if (value instanceof VariableElement constant) {
+      return constant.getSimpleName().toString();
+    }
+    if (value instanceof TypeMirror type) {
+      return typeName(type);
+    }
+    return null;
+  }
+}

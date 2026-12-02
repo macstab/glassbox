@@ -1,0 +1,381 @@
+// GlassBox in VS Code: adds the GlassBox JDT agent to the Java language server of the Red Hat Java
+// extension, so test code sees opened members without errors, and offers the GlassBox fixes as
+// code actions; the language server computes them (server/, contributes.javaExtensions).
+'use strict';
+
+const os = require('os');
+const vscode = require('vscode');
+const { version } = require('./package.json');
+const { withAgent, withoutAgent } = require('./vmargs');
+const fixes = require('./fixes');
+const setup = require('./setup');
+const { debounce, cancel, retry } = require('./schedule');
+
+const SECTION = 'java.jdt.ls';
+const KEY = 'vmargs';
+const DECLINED = 'glassbox.agentDeclined';
+
+const ALL_PROJECTS = 'For All Projects';
+const THIS_WORKSPACE = 'This Workspace Only';
+const NOT_NOW = 'Not Now';
+const NEVER = 'Never';
+
+function target(scope) {
+  return scope === 'workspace'
+    ? vscode.ConfigurationTarget.Workspace
+    : vscode.ConfigurationTarget.Global;
+}
+
+/** The vmargs of both scopes, as set by the user (undefined if not set there). */
+function settings() {
+  const inspected = vscode.workspace.getConfiguration(SECTION).inspect(KEY) || {};
+  return { global: inspected.globalValue, workspace: inspected.workspaceValue };
+}
+
+async function write(scope, vmargs) {
+  await vscode.workspace.getConfiguration(SECTION).update(KEY, vmargs, target(scope));
+}
+
+async function offerReload(message) {
+  const reload = 'Reload Window';
+  if ((await vscode.window.showInformationMessage(message, reload)) === reload) {
+    await vscode.commands.executeCommand('workbench.action.reloadWindow');
+  }
+}
+
+/** Asks where to add the agent; adds it there. */
+async function enable(agent, context, question) {
+  const choices = vscode.workspace.workspaceFolders
+    ? [ALL_PROJECTS, THIS_WORKSPACE, NOT_NOW, NEVER]
+    : [ALL_PROJECTS, NOT_NOW, NEVER];
+  const choice = await vscode.window.showInformationMessage(question, ...choices);
+  if (choice === NEVER) {
+    await context.globalState.update(DECLINED, true);
+    return;
+  }
+  if (choice !== ALL_PROJECTS && choice !== THIS_WORKSPACE) {
+    return;
+  }
+  const scope = choice === THIS_WORKSPACE ? 'workspace' : 'global';
+  await context.globalState.update(DECLINED, false);
+  await write(scope, withAgent(settings()[scope] || '', agent));
+  await offerReload(
+    'GlassBox: the agent was added to the Java language server. Reload the window to use it.');
+}
+
+/** Asks whether to update an already configured, older GlassBox agent, in the scope it is in. */
+async function updateAgent(agent, context, scope) {
+  const update = 'Update';
+  const choice = await vscode.window.showInformationMessage(
+    'GlassBox: the Java language server still points to an older GlassBox agent. Update it to'
+      + ' the one of the current extension?',
+    update, NOT_NOW);
+  if (choice !== update) {
+    return;
+  }
+  await write(scope, withAgent(settings()[scope], agent));
+  await offerReload(
+    'GlassBox: the agent of the updated extension is in place. Reload the window to use it.');
+}
+
+/** Removes the agent from both scopes. */
+async function disable() {
+  const current = settings();
+  let changed = false;
+  for (const scope of ['global', 'workspace']) {
+    if (current[scope] !== undefined && withoutAgent(current[scope]) !== current[scope]) {
+      await write(scope, withoutAgent(current[scope]) || undefined);
+      changed = true;
+    }
+  }
+  if (changed) {
+    await offerReload('GlassBox: the agent was removed from the Java language server.');
+  }
+}
+
+class GlassBoxCodeActions {
+  async provideCodeActions(document, range, context) {
+    const requests = fixes.requests(
+      context.diagnostics.map((d) => ({
+        code: d.code,
+        start: document.offsetAt(d.range.start),
+        end: document.offsetAt(d.range.end),
+      })),
+      document.offsetAt(range.start),
+      document.getText());
+    const actions = [];
+    for (const request of requests) {
+      let answer;
+      try {
+        answer = await vscode.commands.executeCommand(
+          'java.execute.workspaceCommand',
+          fixes.COMMAND,
+          ...fixes.commandArguments(document.uri.toString(), request));
+      } catch (e) {
+        // The language server is not ready, or an older one without the GlassBox bundle.
+        continue;
+      }
+      for (const fix of answer || []) {
+        actions.push(toAction(fix, request.kind, context.diagnostics));
+      }
+    }
+    return actions;
+  }
+}
+
+/**
+ * GlassBox's declaration problems as diagnostics of the document, like the build reports them:
+ * computed by the language server (glassbox.declarations) when a Java document opens or changes.
+ */
+function watchDeclarations(context) {
+  const collection = vscode.languages.createDiagnosticCollection('glassbox');
+  const timers = new Map();
+  const sequences = new Map();
+  const refresh = async (document) => {
+    if (document.languageId !== 'java' || document.uri.scheme !== 'file') {
+      return;
+    }
+    const key = document.uri.toString();
+    if (!document.getText().includes('GlassBox')) {
+      collection.delete(document.uri);
+      return;
+    }
+    // A sequence number per document: a response to an older request cannot overwrite a newer one.
+    const sequence = (sequences.get(key) || 0) + 1;
+    sequences.set(key, sequence);
+    let problems;
+    try {
+      // Bounded retries with a short backoff: at startup the server answers only once it is ready.
+      problems = await retry(
+        () => vscode.commands.executeCommand(
+          'java.execute.workspaceCommand', fixes.DECLARATIONS, document.uri.toString()),
+        3, 1000);
+    } catch (e) {
+      return; // the language server never became ready
+    }
+    if (document.isClosed || sequences.get(key) !== sequence) {
+      return; // closed, or superseded by a later refresh of the same document
+    }
+    collection.set(document.uri, (problems || []).map((problem) => {
+      const { start, end } = problem.range;
+      const diagnostic = new vscode.Diagnostic(
+        new vscode.Range(start.line, start.character, end.line, end.character),
+        problem.message,
+        problem.severity === 1
+          ? vscode.DiagnosticSeverity.Error
+          : problem.severity === 2
+            ? vscode.DiagnosticSeverity.Warning
+            : vscode.DiagnosticSeverity.Information);
+      diagnostic.source = 'GlassBox';
+      return diagnostic;
+    }));
+  };
+  // While typing: at most one request per document every half second.
+  const later = (document) => debounce(timers, document.uri.toString(), 500, () => refresh(document));
+  const close = (document) => {
+    const key = document.uri.toString();
+    cancel(timers, key);
+    sequences.delete(key);
+    collection.delete(document.uri);
+  };
+  context.subscriptions.push(
+    collection,
+    vscode.workspace.onDidOpenTextDocument(refresh),
+    vscode.workspace.onDidSaveTextDocument(refresh),
+    vscode.workspace.onDidChangeTextDocument((event) => later(event.document)),
+    vscode.workspace.onDidCloseTextDocument(close),
+    { dispose: () => timers.forEach((_, key) => cancel(timers, key)) });
+  // Documents open at startup: once the Java language server is ready (it can take a while).
+  javaServerReady().then(() => vscode.workspace.textDocuments.forEach(refresh));
+}
+
+/** Resolves when the Java language server is ready, or at once without the Java extension's API. */
+async function javaServerReady() {
+  try {
+    const java = vscode.extensions && vscode.extensions.getExtension('redhat.java');
+    const api = java ? await java.activate() : undefined;
+    if (api && typeof api.serverReady === 'function') {
+      await api.serverReady();
+    }
+  } catch (e) {
+    // no API to wait on: the bounded retries of refresh cover the start
+  }
+}
+
+/**
+ * Like IntelliJ's gutter icon: a lens over every member @GlassBox opens, with its uses in tests;
+ * a click shows them.
+ */
+class GlassBoxCodeLenses {
+  async provideCodeLenses(document) {
+    if (!document.getText().includes('GlassBox')) {
+      return [];
+    }
+    // No path check here: the server already decides test code from the build's policy
+    // (glassbox.opened returns nothing for a test unit), so a client-side guess could disagree
+    // with it; the content check above already saves the request for the common case.
+    let opened;
+    try {
+      opened = await vscode.commands.executeCommand(
+        'java.execute.workspaceCommand', fixes.OPENED, document.uri.toString());
+    } catch (e) {
+      return [];
+    }
+    return (opened || []).map((entry) => {
+      const { start, end } = entry.range;
+      const lens = new vscode.CodeLens(
+        new vscode.Range(start.line, start.character, end.line, end.character));
+      lens.message = entry.message;
+      lens.uri = document.uri;
+      return lens;
+    });
+  }
+
+  async resolveCodeLens(lens, token) {
+    if (token && token.isCancellationRequested) {
+      return undefined;
+    }
+    let found;
+    try {
+      // The server lists the uses in tests itself: the language server's own reference search
+      // drops uses it cannot prove visible, which opened members are without the build.
+      found = await vscode.commands.executeCommand(
+        'java.execute.workspaceCommand', fixes.USES, lens.uri.toString(),
+        { line: lens.range.start.line, character: lens.range.start.character });
+    } catch (e) {
+      found = [];
+    }
+    if (token && token.isCancellationRequested) {
+      return undefined;
+    }
+    const uses = (found || []).map((use) => new vscode.Location(
+      vscode.Uri.parse(use.uri),
+      new vscode.Range(
+        use.range.start.line, use.range.start.character,
+        use.range.end.line, use.range.end.character)));
+    lens.command = {
+      title: fixes.lensTitle(lens.message, uses.length),
+      command: 'editor.action.showReferences',
+      arguments: [lens.uri, lens.range.start, uses],
+    };
+    return lens;
+  }
+}
+
+/**
+ * Members after {@code value.} that the test cannot access yet and GlassBox can open, below the
+ * accessible ones; choosing one inserts it and opens it like the quick fix on the access error.
+ */
+class GlassBoxCompletions {
+  async provideCompletionItems(document, position) {
+    const text = document.getText();
+    const offset = document.offsetAt(position);
+    const dot = fixes.dotBefore(text, offset);
+    if (dot < 0) return [];
+    let members;
+    try {
+      members = await vscode.commands.executeCommand(
+        'java.execute.workspaceCommand', fixes.COMPLETIONS, document.uri.toString(), dot);
+    } catch (e) {
+      // The language server is not ready, or an older one without the GlassBox bundle.
+      return [];
+    }
+    const range = new vscode.Range(document.positionAt(dot + 1), position);
+    return (members || []).map((member) => {
+      const shown = fixes.completion(member);
+      const item = new vscode.CompletionItem(
+        { label: shown.label, detail: shown.detail, description: shown.description },
+        member.method ? vscode.CompletionItemKind.Method : vscode.CompletionItemKind.Field);
+      item.insertText = member.method ? new vscode.SnippetString(shown.insertText) : shown.insertText;
+      item.range = range;
+      item.filterText = member.name;
+      // Below the members the test can use already.
+      item.sortText = `~${member.name}`;
+      item.command = {
+        title: 'GlassBox: open',
+        command: OPEN_CHOSEN,
+        arguments: [document.uri.toString(), dot + 1],
+      };
+      return item;
+    });
+  }
+}
+
+const OPEN_CHOSEN = 'glassbox.openChosen';
+
+/** Opens the member just inserted at {@code start}: the first fix of its access error. */
+async function openChosen(uri, start) {
+  const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(uri));
+  const end = start + /^[\p{L}\p{N}_$]*/u.exec(document.getText().slice(start))[0].length;
+  let answer;
+  try {
+    answer = await vscode.commands.executeCommand(
+      'java.execute.workspaceCommand',
+      fixes.COMMAND,
+      ...fixes.commandArguments(uri, { kind: 'access', start, length: end - start }));
+  } catch (e) {
+    return;
+  }
+  if (answer && answer.length > 0) {
+    await vscode.workspace.applyEdit(toAction(answer[0], 'access', []).edit);
+  }
+}
+
+function toAction(fix, kind, diagnostics) {
+  const action = new vscode.CodeAction(
+    fix.title,
+    kind === 'access' ? vscode.CodeActionKind.QuickFix : vscode.CodeActionKind.RefactorRewrite);
+  const edit = new vscode.WorkspaceEdit();
+  for (const change of fix.changes) {
+    const { start, end } = change.range;
+    edit.replace(
+      vscode.Uri.parse(change.uri),
+      new vscode.Range(start.line, start.character, end.line, end.character),
+      change.newText);
+  }
+  action.edit = edit;
+  if (kind === 'access') {
+    action.diagnostics = [...diagnostics];
+    action.isPreferred = true;
+  }
+  return action;
+}
+
+async function activate(context) {
+  const bundled = context.asAbsolutePath('agent/glassbox-jdt.jar');
+  // A stable, per-user location: unlike the extension's own install path, it does not change on
+  // every update, so the setting in .vscode/settings.json does not have to be rewritten for it.
+  const agent = setup.stableAgentPath(bundled, `glassbox-jdt-${version}.jar`, os.homedir());
+  context.subscriptions.push(
+    vscode.commands.registerCommand('glassbox.enable', () =>
+      enable(agent, context, 'GlassBox: where should the agent be added to the Java language server?')),
+    vscode.commands.registerCommand('glassbox.disable', disable),
+    vscode.languages.registerCodeActionsProvider(
+      { language: 'java', scheme: 'file' },
+      new GlassBoxCodeActions(),
+      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorRewrite] }));
+  context.subscriptions.push(
+    vscode.commands.registerCommand(OPEN_CHOSEN, openChosen),
+    vscode.languages.registerCompletionItemProvider(
+      { language: 'java', scheme: 'file' }, new GlassBoxCompletions(), '.'));
+  watchDeclarations(context);
+  context.subscriptions.push(
+    vscode.languages.registerCodeLensProvider(
+      { language: 'java', scheme: 'file' }, new GlassBoxCodeLenses()));
+  const decision = setup.plan(settings(), agent, context.globalState.get(DECLINED, false));
+  if (decision.action === 'ask') {
+    // Not awaited: activation must not stay pending until the user answers the prompt.
+    const prompt = decision.outdated
+      ? updateAgent(agent, context, decision.scope)
+      : enable(
+          agent,
+          context,
+          'GlassBox: test code sees members opened by @GlassBox and @GlassBoxFor without errors'
+            + ' once the GlassBox agent runs in the Java language server. Add it?');
+    prompt.catch((e) => console.error('GlassBox:', e));
+  }
+}
+
+function deactivate() {}
+
+module.exports = { activate, deactivate };

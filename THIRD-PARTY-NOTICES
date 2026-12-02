@@ -1,0 +1,82 @@
+THIRD-PARTY NOTICES for GlassBox
+
+This file lists the third-party components bundled in a GlassBox distribution,
+by the distribution that bundles them. GlassBox's own code is Apache-2.0 (see
+NOTICE and LICENSE); none of the components below are relicensed by that.
+
+
+ASM (org.ow2.asm:asm, version 9.11.1) -- BSD-3-Clause
+------------------------------------------------------
+Copyright (c) 2000-2011 INRIA, France Telecom. https://asm.ow2.io/
+
+Bundled with its classes relocated to com.macstab.glassbox.shaded.asm, so it
+never collides with a user project's own ASM, in:
+  - the Gradle plugin (glassbox-gradle-plugin-*.jar)
+  - the Maven plugin (glassbox-maven-plugin-*.jar)
+  - the javac agent (glassbox-javac-agent.jar), bundled by the NetBeans module
+    and by the VS Code extension (as agent/glassbox-jdt.jar and
+    agent/glassbox-javac-agent.jar respectively)
+  - the Eclipse JDT agent (glassbox-jdt.jar), bundled by the Eclipse plugin
+    and by the VS Code extension (as agent/glassbox-jdt.jar)
+
+License text:
+
+ASM: a very small and fast Java bytecode manipulation framework
+Copyright (c) 2000-2011 INRIA, France Telecom
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+1. Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in the
+  documentation and/or other materials provided with the distribution.
+3. Neither the name of the copyright holders nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+THE POSSIBILITY OF SUCH DAMAGE.
+
+
+Eclipse JDT Core and its runtime dependencies -- Eclipse Public License 2.0
+----------------------------------------------------------------------------
+Copyright (c) the Eclipse Foundation and its contributors.
+
+Bundled unmodified in netbeans/modules/ext of the NetBeans module (the NBM),
+which runs the same Eclipse compiler engine as the Eclipse and VS Code
+plugins outside Eclipse, standalone, to parse and resolve bindings with
+org.eclipse.jdt.core.dom.ASTParser:
+  - org.eclipse.jdt:org.eclipse.jdt.core, version 3.47.0
+  - org.eclipse.jdt:ecj, version 3.46.100
+  - org.eclipse.platform:org.eclipse.core.resources, version 3.24.100
+  - org.eclipse.platform:org.eclipse.core.runtime, version 3.35.0
+  - org.eclipse.platform:org.eclipse.core.filesystem, version 1.11.500
+  - org.eclipse.platform:org.eclipse.core.contenttype, version 3.9.900
+  - org.eclipse.platform:org.eclipse.equinox.common, version 3.21.0
+  - org.eclipse.platform:org.eclipse.equinox.preferences, version 3.12.100
+  - org.eclipse.platform:org.eclipse.text, version 3.14.800
+
+The Eclipse plugin and the VS Code extension do not bundle these: they run
+inside a host IDE (Eclipse, or the Java language server VS Code starts) that
+already provides them, so only compile against them.
+
+Licensed under the Eclipse Public License 2.0; the full license text is at
+https://www.eclipse.org/legal/epl-2.0/. In accordance with EPL-2.0 section 3,
+the corresponding source code is available from the Eclipse Foundation at
+https://download.eclipse.org/eclipse/downloads/ and
+https://git.eclipse.org/c/jdt/eclipse.jdt.core.git and
+https://github.com/eclipse-platform/eclipse.platform (unmodified from those
+releases; GlassBox does not patch them). No warranty is provided for this
+redistribution beyond what EPL-2.0 itself grants.

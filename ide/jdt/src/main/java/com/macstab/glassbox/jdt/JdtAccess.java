@@ -1,0 +1,329 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.jdt;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.jspecify.annotations.Nullable;
+
+import com.macstab.glassbox.agent.AccessShape;
+import com.macstab.glassbox.rules.AccessDecider;
+import com.macstab.glassbox.rules.Diagnostics;
+import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.ElementKind;
+import com.macstab.glassbox.rules.GlassBoxForSpec;
+import com.macstab.glassbox.rules.GlassBoxSpec;
+import com.macstab.glassbox.rules.PlaceholderContext;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyFiles;
+import com.macstab.glassbox.rules.TestSources;
+import com.macstab.glassbox.rules.Visibility;
+
+/**
+ * The GlassBox decision on the bindings of the Eclipse compiler.
+ *
+ * <p>Same rules as the javac plugin, with two simplifications of this first version: access kinds
+ * ({@code allow}/{@code deny}) are left to the build, and {@code @GlassBoxFor} is read from fields
+ * and from the test class, not from parameters or local variables. {@link JdtBindings} reads the
+ * bindings; this class only decides.
+ *
+ * <p>Each allowed access records the accessing type and the declaring type, so the generated code
+ * accesses the member directly ({@link JdtHook#nestmate}).
+ */
+final class JdtAccess {
+
+  private static final String GLASSBOX = "com.macstab.glassbox.GlassBox";
+  private static final String GLASSBOX_FOR = "com.macstab.glassbox.api.GlassBoxFor";
+  private static final String GLASSBOX_FOR_LIST = "com.macstab.glassbox.api.GlassBoxFor.List";
+
+  /**
+   * Accessing type to the binary names of the declaring types it may access directly. The value
+   * holds names, not bindings: a binding reaches its {@code LookupEnvironment}, which reaches every
+   * type of the compile, so holding one here would keep the whole weakly-keyed map alive across
+   * reconciles instead of letting it shrink with the keys.
+   */
+  private static final Map<Object, Set<String>> ALLOWED_PAIRS =
+      Collections.synchronizedMap(new WeakHashMap<>());
+
+  private JdtAccess() {}
+
+  static boolean allows(Object binding, Object scope) {
+    Object unit =
+        JdtBindings.field(JdtBindings.call(scope, "compilationUnitScope"), "referenceContext");
+    String file = JdtBindings.fileOf(unit);
+    if (file == null) {
+      return false;
+    }
+    Policy policy = PolicyFiles.near(Path.of(file));
+    if (!TestSources.isTest(file, policy.testSourceRoots())) {
+      return false;
+    }
+    Object accessing = JdtBindings.call(scope, "enclosingSourceType");
+    if (accessing == null) {
+      return false;
+    }
+    Object owner =
+        JdtBindings.isType(binding) ? binding : JdtBindings.field(binding, "declaringClass");
+    if (owner == null) {
+      return false;
+    }
+    ElementInfo element = JdtBindings.describe(binding, owner);
+    String testClass = JdtBindings.binaryName(outermost(accessing));
+    boolean allowed =
+        glassBox(binding, owner, element, accessing, testClass, policy)
+            || glassBoxFor(binding, owner, accessing, testClass, element, policy);
+    if (allowed && !JdtBindings.isType(binding)) {
+      ALLOWED_PAIRS
+          .computeIfAbsent(accessing, k -> ConcurrentHashMap.newKeySet())
+          .add(JdtBindings.binaryName(owner));
+    }
+    return allowed;
+  }
+
+  /**
+   * Tells whether a problem about extending a sealed type is dropped: in test code, for a type
+   * opened with {@code @GlassBox(unseal = true)}, which the build's test copy does not seal.
+   */
+  static boolean dropsSealedProblem(Object sealed, Object reporter) {
+    Object result =
+        JdtBindings.call(JdtBindings.field(reporter, "referenceContext"), "compilationResult");
+    String file = JdtBindings.string(JdtBindings.call(result, "getFileName"));
+    if (file == null) {
+      return false;
+    }
+    Policy policy = PolicyFiles.near(Path.of(file));
+    if (!TestSources.isTest(file, policy.testSourceRoots())) {
+      return false;
+    }
+    Map<String, Object> values =
+        JdtBindings.values(JdtBindings.annotation(JdtBindings.call(sealed, "erasure"), GLASSBOX));
+    return values != null && Boolean.TRUE.equals(values.get("unseal"));
+  }
+
+  /**
+   * After a {@code NullPointerException} in {@code setSuperClass}/{@code setSuperInterfaces}: if a
+   * sealed supertype has no scope any more (the ECJ defect), registers the binding as implicitly
+   * permitted with the sealed supertypes that still have a scope and no {@code permits} clause, as
+   * the original method would, and returns {@code true}; the wrapper then sets the field.
+   */
+  static boolean completeSuperTypes(Object superTypes, Object binding) {
+    Object[] types = superTypes instanceof Object[] array ? array : new Object[] {superTypes};
+    boolean defect = false;
+    for (Object type : types) {
+      Object actual = JdtBindings.call(type, "actualType");
+      if (actual != null
+          && actual.getClass().getSimpleName().equals("SourceTypeBinding")
+          && Boolean.TRUE.equals(JdtBindings.call(actual, "isSealed"))
+          && JdtBindings.field(actual, "scope") == null) {
+        defect = true;
+      }
+    }
+    if (!defect) {
+      return false;
+    }
+    for (Object type : types) {
+      Object actual = JdtBindings.call(type, "actualType");
+      Object scope = JdtBindings.field(actual, "scope");
+      if (scope != null
+          && Boolean.TRUE.equals(JdtBindings.call(actual, "isSealed"))
+          && JdtBindings.field(JdtBindings.field(scope, "referenceContext"), "permittedTypes")
+              == null) {
+        JdtBindings.invoke(actual, "setImplicitPermittedType", binding);
+      }
+    }
+    return true;
+  }
+
+  static boolean isAllowedPair(Object accessing, Object declaring) {
+    Set<String> owners = ALLOWED_PAIRS.get(accessing);
+    return owners != null && owners.contains(JdtBindings.binaryName(declaring));
+  }
+
+  // ---------------------------------------------------------------- @GlassBox
+
+  private static boolean glassBox(
+      Object binding,
+      Object owner,
+      ElementInfo element,
+      Object accessing,
+      String testClass,
+      Policy policy) {
+    Map<String, Object> values = JdtBindings.values(JdtBindings.annotation(binding, GLASSBOX));
+    if (values == null && !JdtBindings.isType(binding)) {
+      Map<String, Object> onType = JdtBindings.values(JdtBindings.annotation(owner, GLASSBOX));
+      String selector =
+          element.kind() == ElementKind.FIELD
+              ? "fields"
+              : element.kind() == ElementKind.CONSTRUCTOR ? "constructors" : "methods";
+      if (onType != null
+          && (Boolean.TRUE.equals(onType.get("all"))
+              || Boolean.TRUE.equals(onType.get(selector)))) {
+        values = onType;
+      }
+    }
+    if (values == null) {
+      return false;
+    }
+    Diagnostics diagnostics = new Diagnostics(policy);
+    GlassBoxSpec spec = GlassBoxSpec.parse(values, element, diagnostics);
+    return reachable(spec.visibility(), binding, owner, accessing)
+        && AccessDecider.checkTestClass(testClass, element, diagnostics)
+        && spec.access().allows(testClass, PlaceholderContext.of(element, policy.moduleName()));
+  }
+
+  // ------------------------------------------------------------- @GlassBoxFor
+
+  private static boolean glassBoxFor(
+      Object binding,
+      Object owner,
+      Object accessing,
+      String testClass,
+      ElementInfo element,
+      Policy policy) {
+    for (Object current = accessing;
+        current != null;
+        current = JdtBindings.call(current, "enclosingType")) {
+      for (Object declaring = current;
+          declaring != null;
+          declaring = JdtBindings.call(declaring, "superclass")) {
+        for (Declaration declaration : declarations(declaring)) {
+          GlassBoxForSpec spec =
+              GlassBoxForSpec.parse(declaration.values(), "", new Diagnostics(policy));
+          if (covers(declaration.type(), spec, binding, owner)
+              && reachable(spec.visibility(), binding, owner, accessing)) {
+            return AccessDecider.checkTestClass(testClass, element, new Diagnostics(policy));
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  private record Declaration(String type, Map<String, Object> values) {}
+
+  private static List<Declaration> declarations(Object type) {
+    List<Declaration> result = new ArrayList<>();
+    for (Object annotation : glassBoxFor(JdtBindings.call(type, "getAnnotations"))) {
+      Map<String, Object> values = JdtBindings.values(annotation);
+      if (values == null) {
+        continue;
+      }
+      String target = null;
+      if (values.get("typeName") instanceof String binary && !binary.isBlank()) {
+        target = binary.replace('$', '.');
+      } else if (values.get("type") instanceof String name && !name.equals("void")) {
+        target = name;
+      }
+      if (target != null) {
+        result.add(new Declaration(target, values));
+      }
+    }
+    Object fields = JdtBindings.call(type, "fields");
+    if (fields instanceof Object[] array) {
+      for (Object field : array) {
+        for (Object annotation : glassBoxFor(JdtBindings.call(field, "getAnnotations"))) {
+          Map<String, Object> values = JdtBindings.values(annotation);
+          Object fieldType = JdtBindings.field(field, "type");
+          Object erased = fieldType == null ? null : JdtBindings.call(fieldType, "erasure");
+          if (values != null && erased != null) {
+            result.add(
+                new Declaration(
+                    JdtBindings.string(JdtBindings.call(erased, "readableName")), values));
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  private static List<Object> glassBoxFor(@Nullable Object annotations) {
+    List<Object> result = new ArrayList<>();
+    if (!(annotations instanceof Object[] array)) {
+      return result;
+    }
+    for (Object annotation : array) {
+      String name = JdtBindings.annotationName(annotation);
+      if (GLASSBOX_FOR.equals(name)) {
+        result.add(annotation);
+      } else if (GLASSBOX_FOR_LIST.equals(name)) {
+        Map<String, Object> raw = JdtBindings.rawValues(annotation);
+        if (raw.get("value") instanceof Object[] nested) {
+          for (Object item : nested) {
+            result.add(item);
+          }
+        } else if (raw.get("value") != null) {
+          result.add(raw.get("value"));
+        }
+      }
+    }
+    return result;
+  }
+
+  /** Mirrors the selection of the build: the type, its members, nested types, superclasses. */
+  private static boolean covers(
+      String declared, GlassBoxForSpec spec, Object binding, Object owner) {
+    String ownerName = JdtBindings.string(JdtBindings.call(owner, "readableName"));
+    if (JdtBindings.isType(binding)) {
+      String name = JdtBindings.string(JdtBindings.call(binding, "readableName"));
+      if (declared.equals(name) || declared.startsWith(name + ".")) {
+        return true;
+      }
+      Object enclosing = JdtBindings.call(binding, "enclosingType");
+      return enclosing != null
+          && declared.equals(JdtBindings.string(JdtBindings.call(enclosing, "readableName")))
+          && (spec.selectsAll()
+              || AccessShape.matches(
+                  spec.types(), JdtBindings.string(JdtBindings.call(binding, "sourceName"))));
+    }
+    if (!declared.equals(ownerName) && !spec.inherited()) {
+      return false;
+    }
+    boolean all = spec.selectsAll();
+    if (binding.getClass().getSimpleName().contains("FieldBinding")) {
+      return all
+          || AccessShape.matches(
+              spec.fields(), JdtBindings.string(JdtBindings.field(binding, "name")));
+    }
+    if (Boolean.TRUE.equals(JdtBindings.call(binding, "isConstructor"))) {
+      return declared.equals(ownerName)
+          && (all
+              || AccessShape.matches(
+                  spec.constructors(), "(" + JdtBindings.parameters(binding) + ")"));
+    }
+    return all
+        || AccessShape.matches(
+            spec.methods(), JdtBindings.string(JdtBindings.field(binding, "selector")));
+  }
+
+  // ------------------------------------------------------------------ shared
+
+  private static boolean reachable(
+      Visibility visibility, Object binding, Object owner, Object accessing) {
+    Object declaring =
+        JdtBindings.isType(binding) ? JdtBindings.call(binding, "enclosingType") : owner;
+    boolean samePackage =
+        JdtBindings.packageName(JdtBindings.isType(binding) ? binding : owner)
+            .equals(JdtBindings.packageName(accessing));
+    return AccessShape.reachable(
+        visibility, samePackage, () -> declaring != null && isSubclass(accessing, declaring));
+  }
+
+  private static boolean isSubclass(Object accessing, Object declaring) {
+    return AccessShape.isSubclass(
+        accessing,
+        declaring,
+        t -> JdtBindings.call(t, "enclosingType"),
+        t -> JdtBindings.call(t, "superclass"),
+        t -> JdtBindings.string(JdtBindings.call(t, "readableName")));
+  }
+
+  private static Object outermost(Object type) {
+    return AccessShape.outermost(type, t -> JdtBindings.call(t, "enclosingType"));
+  }
+}
