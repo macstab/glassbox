@@ -1,237 +1,185 @@
 # Semantics
 
-What GlassBox opens, how it does it, and why some elements are never opened.
+## Mechanism
 
-## How it works
-
-1. Your code is compiled normally. The main compilation is not changed; the javac plugin only reports.
-2. GlassBox copies the compiled classes to a separate directory:
-   - Gradle: `build/glassbox/classes/main`
-   - Maven: `target/glassbox-classes`
-3. In the copy, it widens the access flags of every annotated element. Nothing else changes: names,
-   descriptors, generic signatures, annotations, code, constant pool and stack maps stay byte for byte the same.
-   Classes without changes are copied byte for byte.
-4. Test compilation and test execution see the copy instead of the original classes.
+The main compilation is unchanged; the javac plugin only reports. `GlassBoxTransformer` then copies the
+compiled classes to `build/glassbox/classes/main` (Gradle) or `target/glassbox-classes` (Maven) and rewrites
+the visibility bits (`ACC_PUBLIC`, `ACC_PROTECTED`, `ACC_PRIVATE`) of every planned element in the copy. The
+`ClassWriter` is built from the `ClassReader` without `COMPUTE_FRAMES`/`COMPUTE_MAXS`: constant pool, code,
+`StackMapTable`, signatures and annotations stay byte for byte, and untouched class files are copied as files.
+Only test compilation and test execution see the copy.
 
 ## Targets
 
-| Element | Result |
+| Element | Change in the copy |
 |---|---|
-| Top-level class (package-private) | `public` |
-| Nested or inner class, any visibility | `public`; see [nested types](#nested-types) |
-| Record | `public` |
-| Record component | the backing field becomes `public`; the accessor is public already |
-| Enum (top-level or nested) | `public` |
-| Enum fields and methods | `public` |
-| Field (instance or static, final or not) | `public`; `final` and `static` stay |
-| Method (instance or static) | `public`; see [dispatch](#dispatch) |
-| Constructor | `public` |
-| Interface, annotation type (top-level or nested) | `public` |
-| Private interface method (instance or static) | `public`; an instance method becomes a `default` method, see [dispatch](#dispatch) |
-| Already visible enough | no change, warning `GB0102` (for example fields, abstract methods and member types of interfaces, which are public anyway) |
+| Top-level type (class, interface, enum, record, annotation type) | `ACC_PUBLIC`; JVMS §4.1 allows nothing else, so `PROTECTED` is `GB0103` |
+| Nested type | own flags and every `InnerClasses` entry, see [nested types](#nested-types) |
+| Field, method, constructor | visibility bits only; `final`, `static`, `ConstantValue` stay |
+| Record component | the private backing field; the accessor is public already |
+| Private interface method | always `ACC_PUBLIC` (JVMS §4.6: interface methods are `public` or `private`); an instance method becomes a `default` method |
+| Sealed type with `unseal = true` | `PermittedSubclasses` dropped |
+| `module-info.class` | see [modules](#modules) |
+| `META-INF/versions/<n>/` copies | rewritten with the plan of their base class |
 
-### Not supported
+Never opened: enum constructors, local and anonymous classes, synthetic members and bridges (`GB0101` when
+annotated), `<clinit>`, `package-info`. A request that does not widen is `GB0102`.
 
-| Element | Diagnostic | Reason |
-|---|---|---|
-| Enum constructor | `GB0101` | the JVM forbids creating enums |
-| Package-private or protected interface member | becomes `public` | the class file format allows interface members only `public` or `private` |
-| Local and anonymous classes | `GB0101` | they cannot be named from a test |
-| Synthetic members, bridges, `lambda$…`, `<clinit>` | never touched | compiler internals |
-| `package-info` | copied unchanged | |
-| `module-info` | the copy exports every package with an opened element to all modules (also packages exported only to some); the published descriptor stays unchanged | blackbox test modules read the module like any other |
+## `@GlassBox`
 
-## Attributes
+`CLASS` retention; targets `TYPE`, `FIELD`, `METHOD`, `CONSTRUCTOR`, `RECORD_COMPONENT`. Attributes are strings,
+booleans and string arrays only, so projects compiling against the published jar without GlassBox get no javac
+warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAGE` replace enums.
 
 ```java
 @GlassBox(
-    value = "why tests need it",          // reason, shown in the report
-    visibility = GlassBox.PACKAGE,         // PACKAGE, PROTECTED or PUBLIC (default)
-    all = true,                            // on a type: also fields, methods, constructors, nested types
-    unseal = true,                         // on a sealed type: tests may extend or implement it
-    until = "2.0.0",                       // the declaration expires once the project reaches this version
-    accept = GlassBox.OVERRIDE)            // accept a conflict for this element (needs a reason)
+    value = "why tests need it",        // reason, stored in the class file and the report
+    visibility = GlassBox.PACKAGE,       // PACKAGE, PROTECTED, PUBLIC (default)
+    all = true,                          // types only: fields, methods, constructors, direct nested types
+    unseal = true,                       // sealed types only
+    until = "2.0.0",                     // expiry
+    accept = GlassBox.OVERRIDE)          // accepted conflict, needs a reason
 ```
 
-The full attribute list: `value`, `visibility`, `all`, `fields`, `methods`, `constructors`, `types`, `unseal`,
-`testPackages`, `testClasses`, `denyTestPackages`, `denyTestClasses`, `allow`, `deny`, `until`, `accept`.
-
-- **`visibility`** only goes up. `PACKAGE` lets only tests in the same package use the element; javac enforces
-  it. A top-level type cannot be `PROTECTED`.
-- **`all`, `fields`, `methods`, `constructors`, `types`** apply to types only and do not recurse into nested
-  types. A member's own `@GlassBox` takes precedence over the type-level selection.
-- **`unseal`** applies to sealed classes and interfaces: the test copy drops the `permits` list, so tests can
-  extend the class or implement the interface; the published class stays sealed. Tests that `switch` over the
-  type need a `default` branch, because it is not sealed for them. On a member, or on a type that is not
-  sealed, it is an error (`GB0104`).
-- **`testPackages`, `testClasses`, `denyTestPackages`, `denyTestClasses`, `allow`, `deny`** restrict which test
-  classes may use the element, and with which access kinds; see [test access](#test-access).
-- **`until`** is the project version from which the element must no longer be opened, for example `"2.0.0"`.
-  Compared with semantic versioning (`2.0.0-SNAPSHOT` is lower than `2.0.0`); once the project version reaches
-  it, the declaration is reported as expired (`GB0502`), and `closeExpired` stops opening it instead of only
-  reporting it. (`@GlassBoxFor` has its own `until`, not supported yet; see [limits](#limits).)
-- **Implicit constructors.** Opening a type does not open its implicit constructor (the default constructor of a
-  class, the canonical constructor of a record). javac gives them the type's original visibility. Add
-  `constructors = true`; the javac plugin points this out (`GB0111`).
-- **Annotation attributes are strings, booleans and string arrays only.** The annotation is stored in your
-  published class files; enum or `Class` attributes would make javac warn in projects that compile against your
-  jar without GlassBox. Use the constants on `GlassBox`, for example `GlassBox.PACKAGE`.
-- **`@GlassBoxAudit`** carries the risk level and ticket id. It has `SOURCE` retention, so it never reaches a
-  class file.
+- `visibility` only widens. `PACKAGE` limits use to same-package tests through javac's own check (JLS §6.6).
+- `all`, `fields`, `methods`, `constructors`, `types` select members of the annotated type, not recursively;
+  on a member they are `GB0104`. A member's own `@GlassBox` wins. Selected members pass the `members` deny
+  rules (`GB0107`).
+- Implicit constructors (default, canonical record) keep their visibility unless `constructors = true`; the
+  javac plugin reports `GB0111`.
+- `unseal` on a member or non-sealed type is `GB0104`. Tests that `switch` over the type need a `default`.
+- `until` is compared with the project version by semantic versioning (`2.0.0-SNAPSHOT < 2.0.0`); reached, it
+  is `GB0502`, and with `closeExpired` the element is no longer opened.
+- `testPackages`, `testClasses`, `denyTestPackages`, `denyTestClasses`, `allow`, `deny`: see
+  [test access](#test-access).
+- `@GlassBoxAudit(risk, ticket)` has `SOURCE` retention; GlassBox does not evaluate it.
 
 ## Nested types
 
-javac takes the visibility of a nested type from the `InnerClasses` attribute, not from the nested class's own
-flags. GlassBox widens the entry in **every** class file that contains one: the outer class, the nested class,
-its siblings and every class that refers to it. `NestHost` and `NestMembers` stay unchanged, and so does
-`PermittedSubclasses` unless the type is opened with `unseal = true`.
+javac takes a member type's access from the `InnerClasses` attribute (JVMS §4.7.6), not from the nested
+class's `access_flags`, and that attribute is repeated in the outer class, the nested class, its siblings and
+every class referring to it. `ClassRewriter` widens the entry in every class file of the output. The nested
+class's own flags get `ACC_PUBLIC` for `PUBLIC` and `PROTECTED` (as javac writes protected member classes).
+`NestHost` and `NestMembers` (JEP 181) are not touched. A nested type is reachable only where its enclosing
+types are: public `Inner` in package-private `Outer` serves same-package tests only.
 
-A nested type is only reachable where its enclosing types are. Opening `Outer.Inner` while `Outer` is
-package-private lets only same-package tests use it.
+## Modules
+
+Widened flags do not cross a module boundary (JEP 261): a public member of an unexported package stays
+inaccessible to other modules.
+
+- Whitebox tests without their own `module-info`: Gradle runs them on the class path, Maven Surefire patches
+  them into the main module (`--patch-module`). Only the access flags matter.
+- Blackbox test modules read the main module like any other. For them the copy's `module-info.class` (also
+  under `META-INF/versions/<n>/`) exports every package holding an opened element; a qualified export of such a
+  package becomes unqualified, nothing else changes. Descriptors of named library modules opened with
+  `@GlassBoxFor` get the same treatment. The published descriptor is the compiler's.
+
+## Compile-time constants
+
+A `static final` primitive or `String` field with a constant initializer is a constant variable (JLS §4.12.4);
+javac inlines its value at every use (JLS §13.1). Opening it lets a test name the field; no read reaches the
+opened class at runtime, and no behaviour changes.
 
 ## Dispatch
 
-Since Java 11, javac compiles calls to private methods to `invokevirtual`, also `this.m()` inside the declaring
-class and method references such as `this::m`. Once a private method is public, a subclass method with the same
-name and descriptor overrides it, and existing calls in your main code dispatch to the subclass, in tests only.
+Since Java 11 (class file 55, JEP 181) javac compiles calls to private instance methods, including `this.m()`
+and `this::m`, to `invokevirtual` (`invokeinterface` in interfaces). JVMS §5.4.6 selects a private method
+without overriding; once `ACC_PRIVATE` is gone, overriding (JVMS §5.4.5) applies and a subclass method with the
+same name and descriptor takes over existing calls, in the test copy only. `DispatchAnalyzer` checks every
+opened non-static method that was `private` or package-private, over the copy and the classpath (`GB0301`):
 
-GlassBox checks this across all classes and fails with `GB0301`:
-
-| Case | Before | After opening |
+| Case | Before | After |
 |---|---|---|
-| `private m()` in `A`, subclass `B` declares `m()`, calls exist | `A.m` runs | `B.m` runs |
-| package-private `m()` in `A`, subclass in another package declares `m()` | no override | override |
-| subclass inherits a `default m()` from an interface `A` does not implement | `I.m` runs | `A.m` runs |
-| `protected` → `public` | virtual already | no change |
-| private instance `m()` in interface `I`, an implementing class declares or inherits `m()` | `I.m` runs | the class's `m` runs |
-| private instance `m()` in interface `I`, an implementing class also has a `default m()` from interface `J` | `I.m` runs | the two default methods conflict |
+| `private m()` in `A`; subclass declares instance `m()`; virtual call sites exist | `A.m` | subclass `m` |
+| package-private `m()` in `A`; subclass in another package declares `m()` | no override | override |
+| subclass inherits `default m()` from an interface `A` does not implement | `I.m` | `A.m` |
+| private `m()` in interface `I`; implementer declares or inherits `m()` | `I.m` | implementer's `m` |
+| private `m()` in interface `I`; implementer inherits `default m()` from unrelated `J` | `I.m` | conflict |
 
-No conflict is reported when no existing call can change: the subclass method is private or static, the opened
-method is static, there is no virtual call site, or the class files are older than Java 11 (`invokespecial`).
-
-To accept a conflict: `@GlassBox(value = "reason", accept = GlassBox.OVERRIDE)`.
+Call sites are `invokevirtual`/`invokeinterface` instructions and `REF_invokeVirtual`/`REF_invokeInterface`
+handles in `invokedynamic` bootstrap arguments and `ldc`. Class files for Java 10 and older call private
+methods with `invokespecial`, so nothing is reported. Protected methods, static methods and constructors are
+not checked. The javac plugin also reports `GB0301` for a test class declaring a method with the signature of
+an opened method it could not override before. Accept with `accept = GlassBox.OVERRIDE` and a reason
+(`GB0110` without one, `GB0104` with `allowAccept = false`).
 
 ## Frameworks
 
-If an opened element, or the class declaring it, carries an annotation from a known framework package, the build
-fails with `GB0302`. Frameworks treat public members differently: proxies intercept public methods
-(`@Transactional`, `@Cacheable`, `@Async`), serializers pick up public fields, reflection returns more members.
+`GB0302`: an opened element or its declaring class carries an annotation whose binary name starts with one of
+`frameworkPackages` ([configuration](configuration.md)). Proxies intercept public methods (`@Transactional`,
+`@Cacheable`, `@Async`), serializers pick up public fields, reflection returns more members. Defaults:
+`org.springframework.`, `jakarta.persistence.`, `javax.persistence.`, `jakarta.transaction.`,
+`javax.transaction.`, `jakarta.ejb.`, `jakarta.json.bind.`, `com.fasterxml.jackson.`, `tools.jackson.`,
+`io.micronaut.`, `io.quarkus.`, `jakarta.enterprise.`, `jakarta.inject.`, `javax.inject.`. Accept one case
+with `accept = GlassBox.FRAMEWORK` and a reason.
 
-Default packages: `org.springframework`, `jakarta.persistence`, `javax.persistence`, `jakarta.transaction`,
-`javax.transaction`, `jakarta.ejb`, `jakarta.json.bind`, `com.fasterxml.jackson`, `tools.jackson`,
-`io.micronaut`, `io.quarkus`, `jakarta.enterprise`, `jakarta.inject`, `javax.inject`. Configurable; accept a
-single case with `accept = GlassBox.FRAMEWORK`.
+## Mockito
+
+No integration. An opened method is public in the test copy, so tests can stub and verify it
+(`when(spy.formerlyPrivate())`). The class's own calls to it are `invokevirtual` and go through the mock too: a
+stub of a formerly private method also applies inside the class. Runtime-generated mock classes are outside
+`GB0301`.
 
 ## Test access
 
-Opening widens access flags, so for javac every opened element is as visible as requested. The javac plugin
-narrows it again while the tests compile: it checks every access that only compiles because of the opening, at
-the source line.
+The javac plugin narrows the widened flags again while the tests compile, reporting at the source line. Only
+accesses that compile solely because of the opening are checked.
 
-- The **accessing class** is the innermost class around the access. Lambdas belong to their class.
-- The **project rules** (`access { testClasses, testPackages, denyTestClasses, denyTestPackages }`) and the rules
-  of a `@GlassBox` (`testClasses`, `testPackages`, `denyTestClasses`, `denyTestPackages`, `allow`, `deny`) are
-  matched against the **top-level** class around the access. Nested classes, local and anonymous classes and
-  lambdas of `FooTest` count as `FooTest`.
-- Accesses that the original visibility allows are not checked, for example a package-private field used by a
-  test in the same package.
-- Access kinds: `read` and `write` (fields; `x += 1` and `x++` are both), `call`, `reference` (method
-  references, type names), `new` (constructors, `super(…)`), `extend`.
-- **Placeholders** in `testPackages`, `testClasses`, `denyTestPackages` and `denyTestClasses` patterns (both the
-  project rules and `@GlassBox`'s own): `{package}` the element's package, `{class}` its simple name, `{outer}`
-  the simple name of its top-level (or directly enclosing) class, `{fqcn}` the fully qualified name, `{member}`
-  the member name, `{module}` the module name. Substituted as quoted literals before the pattern compiles, so a
-  value such as `com.acme` never acts as a wildcard; for example `"{outer}Test"` allows only a type's own test
-  class.
+- Kinds: `read`, `write` (`x += 1`, `x++` are both), `call`, `reference` (method references, type names),
+  `new` (also `super(...)`, `this(...)`), `extend`.
+- Rules match the top-level class around the access: nested, local and anonymous classes and lambdas of
+  `FooTest` count as `FooTest`. Package patterns match its package, class patterns its simple name; full
+  match, deny wins, empty lists allow all. Element rules only narrow the project rules.
+- Placeholders, substituted as quoted literals: `{package}`, `{class}` (declaring type), `{outer}` (outermost
+  type), `{fqcn}`, `{member}`, `{module}` (Gradle project name, Maven `artifactId`). `"{outer}Test"` allows only
+  the type's own test.
 
-Violations: `GB0201` (no declaration), `GB0202` (test class not allowed), `GB0206` (access kind not allowed).
-Without the javac plugin (`javacPlugin = false`) these checks do not run; the opened elements are then visible to
-all tests of the suite.
+Violations: `GB0201`, `GB0202`, `GB0206`. With `javacPlugin = false` nothing is checked and every test of the
+suite sees every opened element.
 
-## Classes you cannot annotate: `@GlassBoxFor`
+## `@GlassBoxFor`
 
-`@GlassBoxFor` opens members of classes from dependencies and from other projects of the build, including code
-generated there, for the test class that declares it:
+`@GlassBoxFor` (`glassbox-api`, test scope) opens classes of dependencies and other projects of the build for
+the declaring test class.
 
 ```java
 class PaymentClientTest {
     @GlassBoxFor(methods = {"setEndpoint", "reset.*"}, fields = "retryCount", reason = "retry logic")
     PaymentClient client = new PaymentClient(config);
-
-    @Test void retriesOnTimeout() {
-        client.setEndpoint(server.url());        // private in the library
-        assertThat(client.retryCount).isZero();
-    }
 }
 
-@GlassBoxFor(typeName = "com.acme.sdk.Client$Session")   // on the class: static members, constructors, nested types
-class SessionTest { … }
+@GlassBoxFor(typeName = "com.acme.sdk.Client$Session")   // on a class, type or typeName is required (GB0103)
+class SessionTest { ... }
 ```
 
-- **Where:** on a field, parameter or local variable (the declared type is opened), or on the test class with
-  `type = X.class` or `typeName = "binary.Name"`. Repeatable.
-- **What:** `methods`, `fields`, `types` (simple names of direct nested types) and `constructors` (parameter
-  lists such as `"\\(java\\.lang\\.String\\)"`) are regular expressions that must match the whole name.
-  Without any of them, all declared members and direct nested types are opened. The type itself and its
-  enclosing types are opened too, so tests can name them. `inherited = true` also opens members of superclasses
-  in the same jar, together with the superclasses.
-- **How far:** `visibility = Visibility.PACKAGE | PROTECTED | PUBLIC` (default).
-- **Access kinds:** `allow = {Access.READ}`, `deny = {Access.WRITE}` restrict what the declaring class may do.
+- On a field, parameter or local variable the declared type is opened; on the test class `type` or
+  `typeName`. Repeatable.
+- `methods`, `fields`, `types` (direct nested types) and `constructors` (parameter lists such as
+  `"\\(java\\.lang\\.String\\)"`) are full-match regexes; none given opens all declared members and nested
+  types. No match is `GB0203`, superclass-only match `GB0207`; `inherited = true` adds superclasses from the
+  same classpath entry. The type and its enclosing types are opened as well.
+- `visibility`, `allow`/`deny`, `accept` (needs `reason`) as for `@GlassBox`, as enums. `mutable` and `until`
+  are `GB0103`; `unwrap`, `risk`, `ticket` have no effect.
+- Not openable (`GB0204`): annotation types, local or anonymous classes, JDK classes, project or test classes,
+  `var`, primitives, arrays.
 
-### One copy, checked per test class
+Build steps:
 
-The classpath of a test suite holds each class once, so GlassBox opens the **union** of the declarations of all
-test classes of the suite. Which test may use what is decided while the tests compile: a test class may use an
-element opened by `@GlassBoxFor` only if it, one of its enclosing classes or one of their superclasses declared
-it (`GB0201`). Nested classes, local and anonymous classes, lambdas and subclasses of the declaring class are
-covered. The project rules can still exclude a subclass by name:
-
-```kotlin
-glassbox { access { denyTestClasses.add("Legacy.*") } }   // LegacyClientTest extends ClientTest: GB0202
-```
-
-### How it is built
-
-1. Before the tests compile, `glassboxScan<Suite>` (Gradle) or the `transform` goal (Maven) parses all test
-   sources of the suite, without compiling them, and collects the declarations. Type names are resolved like
-   javac does it: types of the same file, single-type imports, the same package, on-demand imports, `java.lang`
-   and fully qualified names.
-2. `glassboxLibraries<Suite>` copies every classpath entry that contains a declared type, as a whole: a jar to a
-   jar, a class directory to a directory. In the copy only the access flags of the opened elements change. Jar
-   signatures are removed from the copy (`GB0304`), because a changed class no longer matches them; classes of
-   multi-release jars below `META-INF/versions/` are opened as well.
-3. The suite's compile and test tasks use the copies instead of the originals. A copy keeps the file name and
-   the module descriptor of its original, so it takes the same place on the module path: a named module stays
-   that module, an automatic module keeps the name derived from the file name. Nothing else sees them; the leak
-   verification also covers the opened library classes.
-
-Dispatch (`GB0301`) and framework conflicts (`GB0302`) are checked over the opened jar and the project's own
-classes; test classes that declare a method with the signature of an opened private method are reported by the
-javac plugin. `accept = Conflict.OVERRIDE` together with a `reason` accepts a conflict.
-
-### Limits
-
-- **Attribute values must be literals** (`GB0205`): the declarations are read before the tests compile, so
-  constants from other classes cannot be resolved.
-- **The declared type must be written out:** `var` (`GB0204`) cannot be resolved without compiling. Arrays,
-  primitives, JDK classes and classes of the test code are rejected (`GB0204`).
-- **Classes of the project itself** are opened with `@GlassBox`, not `@GlassBoxFor` (`GB0204`). Classes that
-  are generated into the project's own main output cannot be opened yet.
-- **Code that verifies the signature of its own jar** fails in tests, because the copy is unsigned.
-- `mutable`, `until` and `unwrap` (proxy unwrapping) are not supported yet; `mutable` and `until` are rejected
-  (`GB0103`), `unwrap` has no effect.
-
-## Mockito
-
-Opened methods become visible to mocks and spies. A spy behaves the same; `verify` sees the additional calls, and
-`when(spy.formerlyPrivate())` becomes possible.
-
-## Compile-time constants
-
-`static final` primitives and strings are inlined by javac. Opening them lets tests refer to them by name; it does
-not change any behaviour.
+1. `glassboxScan<Suite>` / `glassbox:transform` parses the test sources without compiling and resolves type
+   names like javac: same file, single-type imports, same package, on-demand imports, `java.lang`, qualified
+   names. Hence values must be literals (`GB0205`); unreadable declarations are left to the javac plugin.
+2. `glassboxLibraries<Suite>` / `glassbox:transform` copies each classpath entry holding a declared type as a
+   whole (jar to jar, directory to directory), changing only access flags. Signature files and `*-Digest`
+   manifest attributes are removed (`GB0304`), so code verifying its own signature fails in tests. The file
+   name stays; an automatic module keeps its name. `GB0301` and `GB0302` run over the copy plus the project's
+   classes.
+3. The suite's tasks use the copies. One copy serves the suite, so it holds the union of all declarations; a
+   conflict is accepted only if every declaration accepts it. The javac plugin allows an element only to the
+   declaring class, classes nested in it and subclasses (`GB0201`), with that declaration's access kinds
+   (`GB0206`), under the project `access` rules (`GB0202`).
 
 ## Class-file versions
 
-GlassBox reads and writes class files up to major version 72 (Java 28). A newer class file fails the build with
-`GB0303`, naming the version and the supported maximum; no output is written.
+The bundled ASM handles major versions up to 72 (Java 28). A newer class file is `GB0303`; no output is
+written.

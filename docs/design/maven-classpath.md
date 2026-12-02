@@ -1,44 +1,37 @@
-# GlassBox for Maven – Test Classpath Strategy
+# Maven test classpath
 
-| | |
-|---|---|
-| Status | Decided and implemented: option G, as `OutputDirectorySwitch` (an `ExecutionListener`, not the `MojoExecutionListener` this document first proposed). |
-| Date | 2026-11-29 |
-| Decision needed | Which mechanism makes `testCompile`, Surefire and Failsafe see the opened classes |
+Status: implemented as `OutputDirectorySwitch` (`org.apache.maven.execution.ExecutionListener`), installed by the
+build extension `GlassBoxExtension`.
 
-## The problem
+## Problem
 
-Maven derives every test classpath from `project.build.outputDirectory` (`target/classes`):
+Maven derives the test classpath from `project.build.outputDirectory`:
 
 ```
-MavenProject.getTestClasspathElements() =
-    target/test-classes, target/classes, <dependencies>
+MavenProject.getTestClasspathElements() = target/test-classes, target/classes, <dependencies>
 ```
 
-`maven-compiler-plugin:testCompile` takes this list through a **read-only** parameter, and Surefire and
-Failsafe build their classpaths from it, too. GlassBox needs these three, and only these three, to see
-`target/glassbox-classes` *instead of* `target/classes`. Everything else, above all `jar`, `install`,
-`deploy`, other reactor modules and the `test-jar`, must keep seeing `target/classes`.
+`maven-compiler-plugin:testCompile` receives it through a read-only parameter; Surefire and Failsafe build their
+classpaths from the same project model. These goals, and only these, must see `target/glassbox-classes` instead
+of `target/classes`. `jar`, `install`, `deploy`, the `test-jar` and other reactor modules must keep
+`target/classes`. Constraints: never write into `target/classes` or `target/test-classes`; no leak into other
+modules even if the build stops after `test-compile`; Maven 3.9 and 4.
 
-Hard constraints:
+## Options considered
 
-- never write into `target/classes` or `target/test-classes`,
-- no leak to other reactor modules, even if the build stops after `test-compile`,
-- Maven 3.9 and Maven 4, current compiler, Surefire, Failsafe and JaCoCo plugins.
+| | Mechanism | Outcome |
+|---|---|---|
+| A | Surefire/Failsafe `classesDirectory` | test compilation not covered |
+| B | Configure `classpathElements` of `testCompile` | read-only parameter |
+| C | Opened directory as an extra dependency | `target/classes` stays first; javac takes the first class it finds |
+| D | Swap `outputDirectory` in `process-classes`, restore in `prepare-package` | after `mvn test-compile` the reactor keeps the swapped value; downstream modules compile against opened classes |
+| E | Swap the contents of `target/classes` | an interrupted build leaves opened classes there |
+| F | Disable `default-testCompile`, compile tests in a GlassBox goal | works, but re-implements the compiler plugin |
+| G | Swap `outputDirectory` per mojo execution from a build extension | chosen |
 
-## Options
+## Implementation
 
-| | Mechanism | Test compile | Test run | Leak risk | Verdict |
-|---|---|---|---|---|---|
-| A | Surefire/Failsafe `classesDirectory` | ✗ not covered | ✓ | none | incomplete |
-| B | Configure `classpathElements` of `testCompile` | ✓ | – | none | the parameter is read-only: warning in Maven 3.9, error in Maven 4 |
-| C | Add the opened directory as an extra dependency | ✗ `target/classes` stays first, javac takes the first class it finds | ✗ | none | does not work |
-| D | Set `outputDirectory` to the opened classes in `process-classes`, restore it in `prepare-package` | ✓ | ✓ | **high**: after `mvn test-compile` the reactor keeps the swapped directory, downstream modules compile against opened classes | rejected |
-| E | Swap the *contents* of `target/classes` and restore them later | ✓ | ✓ | **high**: an interrupted build leaves opened classes in `target/classes` | rejected; also violates "never write into `target/classes`" |
-| F | Disable `default-testCompile`, compile the tests in a GlassBox goal | ✓ | ✓ with A | none | works, but re-implements the compiler plugin (options, processors, incremental compilation) |
-| **G** | **`MojoExecutionListener` from the plugin as a build extension**: point `outputDirectory` to the opened classes *only for the duration of* `testCompile`, `surefire:test`, `failsafe:integration-test` and the JaCoCo report goals, and restore it immediately afterwards | ✓ | ✓ | **none**: the swap is limited to single mojo executions of the same module | **recommended** |
-
-## Recommendation: G, with A as a second line of defense
+The plugin must be declared with `<extensions>true</extensions>`:
 
 ```xml
 <plugin>
@@ -54,34 +47,36 @@ Hard constraints:
 </plugin>
 ```
 
-How it works:
+1. `GlassBoxExtension.afterProjectsRead` marks every project that declares the plugin (and does not set
+   `glassbox.skip`), injects the javac plugin into the compiler configuration unless `javacPlugin` is `false`,
+   and wraps the session's `ExecutionListener` in `OutputDirectorySwitch`.
+2. `glassbox:transform` (phase `process-classes`) fails if the extension did not mark the project. It writes
+   `target/glassbox-classes` and the `@GlassBoxFor` copies below `target/glassbox/libraries`, and stores both
+   paths in the project context (`glassbox.openedClasses`, `glassbox.replacedEntries`).
+3. `mojoStarted` fires before Maven configures the mojo, so `${project.build.outputDirectory}` and
+   `${project.testClasspathElements}` resolve to the opened classes. For a goal in `SWITCHED_GOALS` the listener
+   sets `outputDirectory` to the opened classes and the `File` of each replaced dependency artifact to its copy.
+   For `testCompile` it also rewrites the javac plugin argument from `scope=main` to `scope=test` (`GB0212`).
+4. `mojoSucceeded`, `mojoFailed` and `mojoSkipped` restore both. The saved state lives in an
+   `IdentityHashMap<MojoExecution, ...>` of the listener instance, not in static fields.
 
-1. `glassbox:transform` (phase `process-classes`) writes `target/glassbox-classes`.
-2. The plugin ships a `MojoExecutionListener` (Maven core API since 3.1, loaded because of
-   `<extensions>true</extensions>`). Before a listed mojo of a project that ran `transform`, it sets
-   `project.build.outputDirectory` to `target/glassbox-classes`; in `afterMojoSucceeded` and
-   `afterExecutionFailure` it restores the original value. Nothing else in the build ever sees the swapped
-   value.
-3. Because the swap only lives inside one mojo execution of the same project, other reactor modules,
-   `jar`, `install` and `deploy` always see `target/classes`, even if the build stops at any phase.
-4. Surefire and Failsafe additionally get `classesDirectory` set to the opened classes when the extension
-   is not active (for example if a user forgets `<extensions>true</extensions>`); `glassbox:verify` fails the
-   build in that case with a clear message, because test compilation would then use the original classes.
-5. `glassbox:verify` (phase `verify`) runs the same `LeakVerifier` as Gradle over the main jar, the
-   `test-jar` and every attached artifact.
+`SWITCHED_GOALS` is fixed; Kotlin or Groovy test compilers cannot be added:
 
-Which mojos are swapped is a fixed list (`maven-compiler-plugin:testCompile`,
-`maven-surefire-plugin:test`, `maven-failsafe-plugin:integration-test`, `jacoco-maven-plugin:report`,
-`jacoco-maven-plugin:report-integration`, `jacoco-maven-plugin:check`); users cannot extend it, for
-example for Kotlin or Groovy test compilers.
+```
+org.apache.maven.plugins:maven-compiler-plugin:testCompile
+org.apache.maven.plugins:maven-surefire-plugin:test
+org.apache.maven.plugins:maven-failsafe-plugin:integration-test
+org.jacoco:jacoco-maven-plugin:report
+org.jacoco:jacoco-maven-plugin:report-integration
+org.jacoco:jacoco-maven-plugin:check
+```
 
-## Risks to verify in checkpoint 4
+`glassbox:verify` (phase `verify`) runs `LeakVerifier` over the main and every attached artifact; see
+[release-safety.md](../release-safety.md).
 
-| Risk | Check |
-|---|---|
-| Maven 4 changes the extension or listener API | invoker tests on Maven 4.0.0-rc-7 |
-| Parallel builds (`-T`) | the listener swaps per project; invoker test with `-T 4` |
-| The compiler plugin caches classpath elements before the listener runs | invoker test with incremental compilation |
-| Maven daemon (`mvnd`) reuses listener instances | state is kept per project and per execution, never in static fields |
+## Verification
 
-If Maven 4 rejects G, F is the fallback.
+The invoker tests in `glassbox-maven-plugin/src/it` run on Maven 3.9 (wrapper) and Maven 4.0.0-rc-7
+(`mavenIt3Jdk*`, `mavenIt4Jdk*`). `reactor` runs `test-compile` and then `verify` over two modules and asserts
+that the downstream module sees the upstream member as `private`; `no-extension` asserts the failure without
+`<extensions>true</extensions>`; `jacoco` covers `jacoco:report`.

@@ -57,7 +57,7 @@ tasks.matching { it.name == "testJdk17" }.configureEach {
     enabled = false
 }
 
-// The installable bundle: drop it into eclipse/dropins.
+// The plugin bundle: installed through the feature of the update site (as runEclipse does) or dropped into eclipse/dropins.
 val bundle = tasks.register<Jar>("bundle") {
     group = "build"
     description = "Builds the Eclipse plugin bundle with its libraries."
@@ -477,8 +477,9 @@ tasks.named("assemble") { dependsOn(updateSiteZip) }
 // ./gradlew :glassbox-eclipse:runEclipse: like runIde for IntelliJ. Downloads the Eclipse IDE for Java
 // Developers once per machine (Gradle user home, caches/glassbox-ides), installs it into .sandbox, outside
 // build/ so `clean` keeps it (unlike IntelliJ's own idea-sandbox, which clean does remove: it lives under
-// ide/intellij/build). Adds the plugin (dropins) and the agent (eclipse.ini), and starts it with a
-// workspace of its own (~/.glassbox/sandbox/eclipse-workspace); an installed Eclipse is not touched. -Pglassbox.eclipseRelease=2026-09
+// ide/intellij/build). Installs the feature from the update site with the p2 director, adds the agent
+// (eclipse.ini), and starts it with a workspace of its own (~/.glassbox/sandbox/eclipse-workspace); an
+// installed Eclipse is not touched. -Pglassbox.eclipseRelease=2026-09
 val eclipseRelease = providers.gradleProperty("glassbox.eclipseRelease").orElse("2026-09")
 val runEclipse = tasks.register("runEclipse") {
     group = "run"

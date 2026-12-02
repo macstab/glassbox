@@ -1,15 +1,16 @@
 # Changelog
 
-Maintained by hand, per release of this extension (it ships on its own marketplace timeline, separate
-from the root [CHANGELOG.md](../../CHANGELOG.md)).
+The extension carries the GlassBox version; the full history is in the root
+[CHANGELOG.md](https://github.com/macstab/glassbox/blob/main/CHANGELOG.md).
 
 ## 1.0.0
 
-- Tests use members opened with `@GlassBox` and `@GlassBoxFor` without access errors.
-- Completion of opened members in tests, and of members not opened yet, which are opened when chosen.
-- Quick fixes that open a member with `@GlassBox` (for all tests or only the current test class) or, for a library
-  class, `@GlassBoxFor`, with a suggested reason and, for what looks like a secret, the risk `HIGH`.
+First release.
+
+- No access errors in tests for members opened with `@GlassBox` and `@GlassBoxFor`.
+- Quick fixes that open a member with `@GlassBox` (all tests or one test class) or `@GlassBoxFor`.
+- Completion of members not opened yet, opened when chosen.
 - Reflection in tests rewritten into plain Java.
 - CodeLens with the uses of an opened member in tests.
-- Declaration checks with the rule ids of the build.
-- Setup of the GlassBox agent with your consent, for all projects or one workspace.
+- Declaration diagnostics with the build's rule ids.
+- Agent setup in `java.jdt.ls.vmargs` on consent, for all projects or one workspace.

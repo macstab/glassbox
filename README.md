@@ -4,7 +4,7 @@
 
 [![Maven Central](https://img.shields.io/maven-central/v/com.macstab.glassbox/glassbox-annotation)](https://central.sonatype.com/namespace/com.macstab.glassbox)
 
-**Test-only access to private members. No reflection. Nothing changes in what you ship.**
+Test-only access to private members, without reflection and without changing what you ship.
 
 ```java
 class PriceCalculator {
@@ -15,71 +15,33 @@ class PriceCalculator {
     private final Map<String, BigDecimal> cache = new HashMap<>();
 }
 
-// src/test/java – plain Java, checked by the compiler
+// src/test/java: plain Java, checked by javac
 calculator.applyDiscount(BigDecimal.TEN);
 calculator.cache.clear();
 ```
 
-Complete tests often need private state, private helpers and private constructors. Today that means
-`setAccessible`, member names as strings and failures that only show up at runtime after a rename. GlassBox
-opens exactly the annotated elements for **test compilation and test execution**, so tests use them like any
-other member: type-safe, refactoring-safe and checked by `javac`.
+GlassBox copies the compiled main classes and rewrites the access flags (JVMS §4.1, §4.5, §4.6) of the
+annotated elements in the copy; method code and stack map frames stay byte for byte the same. Only test
+compilation and test execution see the copy; main code and the published jar keep `private`, unlike
+`@VisibleForTesting`. A javac plugin checks every test access at the source line, so a rename breaks the test at
+compile time, not at runtime as with `setAccessible`.
 
-- **Release-safe by construction.** The opened classes live in a separate directory that is never an output of
-  the main source set. Every build proves it: the main jar is checked byte for byte against the compiler output,
-  and every other published artifact (sources, javadoc, Spring Boot jars, `test-jar`, war, assemblies) is checked
-  for opened classes and widened access flags. See [docs/release-safety.md](docs/release-safety.md).
-- **Also for classes you cannot annotate.** `@GlassBoxFor` in test code opens members of dependencies and of
-  other modules of the build, only for the test classes that declare it.
-- **Correct.** Opening a method can change virtual dispatch (since Java 11 even `this.m()` compiles to
-  `invokevirtual`). GlassBox detects every such case across your code and fails the build.
-- **Compile-time feedback.** A javac plugin reports invalid declarations and every access a test is not allowed to
-  make at the source line.
-- **Gradle and Maven.** Built and tested against Gradle 8.13, 8.14.x and the current 9 release; Maven 3.9 and
-  Maven 4. Java 17, 21, 25, the latest release and early-access builds.
-- **Fast.** 10,000 classes in under 2 seconds (`TransformerPerformanceTest`); Gradle build cache and
-  configuration cache compatible.
+| | |
+|---|---|
+| Dispatch | opening a private method can make a subclass method override it (javac 11+ emits `invokevirtual` for private calls, JEP 181); the build fails with `GB0301` |
+| Frameworks | Spring, Jakarta, Jackson, Micronaut, Quarkus or CDI annotations on an opened element: `GB0302` |
+| IDEs | IntelliJ IDEA, Eclipse, VS Code, NetBeans: no false access errors, quick fixes, reflection rewrite |
+| Tested on | JDK 17, 21, 25, 27 and the newest early-access build; Gradle 8.13, 8.14.8, 9.9.3; Maven 3.9.16, 4.0.0-rc-7 |
+| Speed | 10,000 classes in under 2 s (`TransformerPerformanceTest`); build cache and configuration cache compatible |
 
-## Why GlassBox
+## Setup
 
-**Private means: not for callers. It does not mean: not for tests.**
-
-- **Real coverage needs direct access.** The edge cases of a private method are often reachable through the
-  public API only with absurd setups, or not at all. The coverage number then looks fine while the critical
-  branches stay unchecked.
-- **Clean spies and mocks.** Without stubbing or verifying internal steps, tests exercise whole chains at once;
-  when one fails, nobody knows which part is wrong.
-- **Encapsulation stays.** Every caller still sees `private`. Only the tests get access, explicitly, per element
-  and per test class, and nothing of it is shipped.
-- **Refactoring is safe.** A renamed private method breaks the test at compile time, at the right line, instead
-  of failing silently at runtime as reflection does.
-
-> See the [changelog](CHANGELOG.md) for the current release and the [roadmap](#roadmap).
-
-## Contents
-
-- [Why GlassBox](#why-glassbox)
-- [Setup in 30 seconds](#setup-in-30-seconds)
-- [What can be opened](#what-can-be-opened)
-- [Classes you cannot annotate](#classes-you-cannot-annotate)
-- [Release safety](#release-safety)
-- [Configuration](#configuration)
-- [JaCoCo, JPMS, IDEs](#jacoco-jpms-ides)
-- [Limitations](#limitations)
-- [FAQ](#faq)
-- [Documentation](#documentation)
-- [Roadmap](#roadmap)
-- [License](#license)
-
-## Setup in 30 seconds
-
-`X.Y.Z` is the [latest release](https://github.com/macstab/glassbox/releases), shown in the badge above. Releases are
-published to Maven Central, the Gradle plugin included.
+Releases, the Gradle plugin included, are on Maven Central.
 
 ### Gradle (Kotlin DSL)
 
 ```kotlin
-// settings.gradle.kts: the plugin comes from Maven Central
+// settings.gradle.kts: the plugin is resolved from Maven Central, not the Gradle Plugin Portal
 pluginManagement {
     repositories {
         gradlePluginPortal()
@@ -91,17 +53,17 @@ pluginManagement {
 ```kotlin
 plugins {
     java
-    id("com.macstab.glassbox") version "X.Y.Z"
+    id("com.macstab.glassbox") version "1.0.0"
 }
 
 dependencies {
-    compileOnly("com.macstab.glassbox:glassbox-annotation:X.Y.Z")
-    testImplementation("com.macstab.glassbox:glassbox-api:X.Y.Z")   // only for @GlassBoxFor
+    compileOnly("com.macstab.glassbox:glassbox-annotation:1.0.0")
+    testImplementation("com.macstab.glassbox:glassbox-api:1.0.0")   // only for @GlassBoxFor
 }
 ```
 
-That is all. `./gradlew build` compiles your code, opens the annotated elements in
-`build/glassbox/classes/main`, runs the tests against them and verifies the jars.
+`./gradlew build` runs `glassboxPolicy`, `glassboxClasses` (output `build/glassbox/classes/main`), the tests and
+`verifyGlassBoxNoLeak`.
 
 ### Maven
 
@@ -109,21 +71,20 @@ That is all. `./gradlew build` compiles your code, opens the annotated elements 
 <dependency>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-annotation</artifactId>
-  <version>X.Y.Z</version>
+  <version>1.0.0</version>
   <scope>provided</scope>
 </dependency>
-
 <dependency>  <!-- only for @GlassBoxFor -->
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-api</artifactId>
-  <version>X.Y.Z</version>
+  <version>1.0.0</version>
   <scope>test</scope>
 </dependency>
 
 <plugin>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-maven-plugin</artifactId>
-  <version>X.Y.Z</version>
+  <version>1.0.0</version>
   <extensions>true</extensions>
   <executions>
     <execution>
@@ -137,28 +98,29 @@ That is all. `./gradlew build` compiles your code, opens the annotated elements 
 </plugin>
 ```
 
-`<extensions>true</extensions>` is required: the extension shows the opened classes to test compilation,
-Surefire, Failsafe and JaCoCo, and to nothing else.
+`<extensions>true</extensions>` is required: the extension points the output directory at the opened copy only
+for `testCompile`, Surefire, Failsafe and the JaCoCo report goals.
 
-Runnable examples: [`examples/`](examples) (Gradle basic, multi-module, JPMS and `@GlassBoxFor`; Maven basic and
-JPMS).
+Runnable projects in [`examples/`](examples): `gradle-basic`, `gradle-multimodule`, `gradle-jpms`,
+`gradle-glassboxfor`, `maven-basic`, `maven-jpms`.
 
 ## What can be opened
 
 | Element | Result |
 |---|---|
 | Top-level class (package-private) | `public` |
-| Nested or inner class (any visibility) | `public`, consistently in every class file that refers to it |
+| Nested or inner class (any visibility) | `public`, consistently in the `InnerClasses` attribute of every class file that refers to it |
 | Record, record component | type `public`; component: the backing field becomes `public` |
 | Enum, its fields and methods | `public` |
+| Interface, annotation type, private interface method | `public`; a private interface method becomes a `default` method |
 | Field | `public`; `final` and `static` stay |
 | Method, constructor | `public` |
 | `@GlassBox(all = true)` on a type | the type and all declared fields, methods, constructors and direct nested types |
-| `visibility = GlassBox.PACKAGE` / `PROTECTED` | opens only that far; javac enforces it for your tests |
+| `visibility = GlassBox.PACKAGE` / `PROTECTED` | opens only that far; javac enforces it in tests |
+| `unseal = true` on a sealed type | tests may extend or implement it; the published class stays sealed |
 
-Rejected at compile time: enum constructors, local and anonymous classes. Synthetic members, bridges and lambda bodies are never touched; `module-info` only gains exports in the test copy. Opening a type does not
-open its implicit constructor; add `constructors = true`.
-
+Rejected at compile time: enum constructors, local and anonymous classes. Synthetic members, bridges and lambda
+bodies are never touched. Opening a type does not open its implicit constructor; add `constructors = true`.
 Details: [docs/semantics.md](docs/semantics.md).
 
 ## Classes you cannot annotate
@@ -175,99 +137,65 @@ class PaymentClientTest {
 }
 ```
 
-`@GlassBoxFor` goes on a field, parameter or local variable (its type is opened), or on the test class with
-`type = X.class` or `typeName = "…"`. GlassBox opens the declared classes in copies of their jars or class
-directories, which only the test suite sees; the original jars stay untouched.
-
-All test classes of a suite share one copy, so it holds the union of all declarations. Which test may use what
-is checked while the tests compile: only the declaring class, its nested classes, lambdas and subclasses may use
-an opened member; any other test class gets `GB0201` at the source line. Details:
-[docs/semantics.md](docs/semantics.md#classes-you-cannot-annotate-glassboxfor).
+`@GlassBoxFor` goes on a field, parameter or local variable (its declared type is opened), or on the test class
+with `type = X.class` or `typeName = "..."`. The declared classes are opened in copies of their jars or class
+directories that only the test suite sees. Only the declaring test class, its nested classes, lambdas and
+subclasses may use an opened member; any other test class gets `GB0201`.
 
 ## Release safety
 
-| Guarantee | How it is enforced |
-|---|---|
-| The main jar contains the compiler output byte for byte | `verifyGlassBoxNoLeak` (Gradle) / `glassbox:verify` (Maven) on every build |
-| No opened class in any produced archive (jar, sources, `test-jar`, Spring Boot jar, war, assemblies) | same task; also detects repackaged copies with widened flags |
-| Only test compilation and test execution see the opened classes | Gradle: only the configured suites are rewired. Maven: the output directory is switched only for the duration of `testCompile`, Surefire, Failsafe and JaCoCo |
-| Other modules of a multi-module build never see opened classes | tested for Gradle and Maven reactors |
-| Same artifacts with and without GlassBox | golden release test over all examples |
-
-Disabling the verification requires `failOnLeak = false` and logs a warning on every build.
+The opened classes live in a directory that is never an output of the main source set. On every build,
+`verifyGlassBoxNoLeak` (Gradle) or `glassbox:verify` (Maven) compares the main jar byte for byte with the compiler
+output and scans every other produced archive (sources, javadoc, `test-jar`, Spring Boot jar, war, assemblies) for
+opened classes and widened access flags; `failOnLeak = false` disables it with a warning on every build. Mechanism
+and threat model: [docs/release-safety.md](docs/release-safety.md).
 
 ## Configuration
 
 ```kotlin
 glassbox {
-    suites = listOf("test", "integrationTest")     // which test suites see opened classes
+    suites = listOf("test", "integrationTest")     // test suites that see opened classes
     targets { deny(".*\\.api\\..*") }               // types that must never be opened
     members { deny("(?i).*(password|secret|token).*"); denyTypes("char\\[\\]") }
-    severity("GB0301", "warn")                      // rule ids: docs/rules.md
+    severity("GB0301", "warn")
 }
 ```
 
-Maven has the same options in `<configuration>`, under different names where Gradle nests them in a block (for
-example `targets { deny(...) }` is `<denyTargets>`, `members { deny(...) }` is `<denyMemberNames>`). All patterns
-are regular expressions that must match the whole name. Reference: [docs/configuration.md](docs/configuration.md).
+Maven uses flat names in `<configuration>` (`<denyTargets>`, `<denyMemberNames>`). Patterns are regular
+expressions matched against the whole name. Options: [docs/configuration.md](docs/configuration.md); rule ids:
+[docs/rules.md](docs/rules.md).
 
-## JaCoCo, JPMS, IDEs
-
-- **JaCoCo:** coverage is recorded against the opened bytes; GlassBox points the report and verification tasks
-  (Gradle) and goals (Maven) at them. Line coverage is proven identical to a build without GlassBox.
-- **JPMS:** whitebox tests work on the class path (Gradle's default) and patched into the module (Maven
-  Surefire's default). For blackbox test modules the test copy of `module-info` exports every package with an
-  opened element; the published descriptor stays unchanged.
-- **IDEs:** plugins for IntelliJ IDEA, Eclipse, VS Code and NetBeans remove the access errors in test code exactly
-  where the build allows the access (Eclipse, VS Code and NetBeans: with the limits listed in
-  [docs/ide.md](docs/ide.md#limits-of-the-agents-eclipse-vs-code-netbeans)), offer quick fixes that open a member
-  with `@GlassBox` or `@GlassBoxFor`, and rewrite reflection in tests (`ReflectionTestUtils`, `Whitebox`,
-  `FieldUtils`, `getDeclaredField` …) into plain Java. Delegate test runs to Gradle or Maven. Get the plugin for
-  your IDE from the [GitHub release](https://github.com/macstab/glassbox/releases) once published, or build it
-  from source; see [docs/ide.md](docs/ide.md).
+JaCoCo report and verification are pointed at the opened bytes. For JPMS blackbox test modules the test copy of
+`module-info` exports every package with an opened element. IDE plugins: [GitHub
+releases](https://github.com/macstab/glassbox/releases), setup and limits in [docs/ide.md](docs/ide.md).
 
 ## Limitations
 
-- **Private interface methods** become `default` methods when opened; GlassBox fails the build (`GB0301`) if an
-  implementing class would override them or a second default method would conflict.
-- **Enum constructors** cannot be opened; the JVM forbids instantiating enums.
-- **Dispatch:** if a subclass declares a method with the same signature, opening the private method makes the
-  subclass override it. GlassBox fails the build (`GB0301`) unless you accept it explicitly.
-- **Framework annotations** (Spring, JPA, Jackson, CDI, …) on an opened element fail the build (`GB0302`):
-  proxies intercept public methods, serializers pick up public fields.
-- **Compile-time constants** are inlined by javac; opening them lets tests name them, nothing more.
-- **Kotlin tests** are not supported: kotlinc reads visibility from Kotlin metadata, not from access flags.
-- **`@GlassBoxFor` attribute values must be literals**, and the declared type must be written out (no `var`): the
-  declarations are read before the tests compile. Signed jars lose their signature in the test copy (`GB0304`).
-
-## FAQ
-
-**Why not `@VisibleForTesting`?** It documents a wider visibility, but the production API really is wider; any
-code can call it. GlassBox keeps production private.
-
-**Why not reflection?** Reflection uses strings, is not type-safe, breaks silently on renames, needs
-`--add-opens` with modules and hides usages from your IDE's refactorings. GlassBox gives you plain method calls
-and field accesses that the compiler checks.
-
-**Why bytecode and not an annotation processor?** An annotation processor cannot change existing code, and
-changing the compiler's AST (as Lombok does) ties a build to compiler internals. GlassBox leaves compilation
-untouched: it copies the compiled classes and changes only access flags in the copy. Code, constant pool and
-stack maps stay byte for byte the same.
-
-**Does it slow down the build?** No — see "Fast" above; the Gradle task is also cacheable and up-to-date
-checked.
+- An opened private interface method becomes a `default` method; an overriding implementation or a conflicting
+  default method fails the build (`GB0301`).
+- Enum constructors cannot be opened (JLS §8.9: an enum class has no instances other than its constants).
+- If a subclass declares a method with the same signature, opening the private method makes it an override;
+  `GB0301` fails the build unless accepted with `accept`.
+- Compile-time constants are inlined by javac (JLS §13.1); opening them lets tests name them, nothing more.
+- Kotlin tests are not supported: kotlinc reads visibility from Kotlin metadata, not from access flags.
+- `@GlassBoxFor` attribute values must be literals and the declared type must be written out (no `var`): the
+  declarations are parsed before the tests compile. Signed jars lose their signature in the test copy (`GB0304`).
 
 ## Documentation
 
 | | |
 |---|---|
-| [docs/semantics.md](docs/semantics.md) | what is opened, how, and why some elements are not |
+| [docs/semantics.md](docs/semantics.md) | what is opened and how |
 | [docs/configuration.md](docs/configuration.md) | every Gradle and Maven option |
-| [docs/rules.md](docs/rules.md) | all diagnostics with id, severity and fix |
-| [docs/release-safety.md](docs/release-safety.md) | how the guarantees are implemented and verified |
-| [docs/ide.md](docs/ide.md) | IntelliJ IDEA, Eclipse, VS Code, NetBeans: features, setup, troubleshooting |
-| [docs/development.md](docs/development.md) | building and testing GlassBox itself |
-| [docs/design/concept.md](docs/design/concept.md) | historical design concept, written before any code existed; superseded where it differs from the docs above |
+| [docs/rules.md](docs/rules.md) | diagnostics: id, severity, fix |
+| [docs/release-safety.md](docs/release-safety.md) | release guarantees, threat model |
+| [docs/ide.md](docs/ide.md) | IDE plugins: setup, troubleshooting |
+| [docs/design/decisions.md](docs/design/decisions.md) | design decisions |
+| [docs/design/maven-classpath.md](docs/design/maven-classpath.md) | Maven test classpath |
+| [ide/vscode/README.md](ide/vscode/README.md), [ide/vscode/CHANGELOG.md](ide/vscode/CHANGELOG.md) | VS Code extension |
+| [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [PR template](.github/PULL_REQUEST_TEMPLATE.md) | building, testing, contributing |
+| [RELEASE.md](RELEASE.md), [CHANGELOG.md](CHANGELOG.md) | release process, releases |
+| [SECURITY.md](SECURITY.md) | reporting vulnerabilities |
 
 ## Roadmap
 
