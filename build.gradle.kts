@@ -144,3 +144,40 @@ val unitTests = tasks.register("unitTests") {
     dependsOn(subprojects.filter { it.path != ":glassbox-maven-plugin" }.map { "${it.path}:test" })
 }
 listOf(intellijTest, vscodeTest).forEach { it.configure { dependsOn(unitTests) } }
+
+// ./gradlew releaseToCentral: hands what the OSSRH publish tasks and the Maven plugin deploy staged over to
+// the Central Portal as one deployment, which is then published by hand on central.sonatype.com
+// (RELEASE.md). Local only: it needs the owner's ossrhUsername / ossrhPassword.
+tasks.register("releaseToCentral") {
+    group = "publishing"
+    description = "Hands the staged deployment over to Maven Central via the Central Portal API."
+    // Read when the task is configured: the action below touches no project state.
+    val centralUsername = providers.gradleProperty("ossrhUsername")
+    val centralPassword = providers.gradleProperty("ossrhPassword")
+    val releaseGroup = project.group.toString()
+    val releaseVersion = project.version.toString()
+    doLast {
+        val username = centralUsername.orNull
+        val password = centralPassword.orNull
+        if (username.isNullOrBlank() || password.isNullOrBlank()) {
+            throw GradleException("Maven Central credentials missing: add ossrhUsername / ossrhPassword to ~/.gradle/gradle.properties.")
+        }
+        logger.lifecycle("Handing the staged deployment of $releaseGroup $releaseVersion over to the Central Portal…")
+        val apiUrl = "https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/com.macstab"
+        // The Central Portal takes the user token as `Authorization: Bearer base64(user:password)`. The header
+        // goes to curl through its config on stdin, not the command line, where every local user could read it;
+        // --fail-with-body turns an HTTP error into a failed exit.
+        val process = ProcessBuilder("curl", "--fail-with-body", "--config", "-", "-X", "POST", apiUrl)
+            .redirectOutput(ProcessBuilder.Redirect.INHERIT)
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start()
+        process.outputStream.bufferedWriter().use { config ->
+            val token = java.util.Base64.getEncoder().encodeToString("$username:$password".toByteArray(Charsets.UTF_8))
+            config.write("header = \"Authorization: Bearer $token\"\n")
+        }
+        if (process.waitFor() != 0) {
+            throw GradleException("The Central Portal refused the deployment; see the response above.")
+        }
+        logger.lifecycle("Handed over. Review and publish it on https://central.sonatype.com -> Deployments.")
+    }
+}

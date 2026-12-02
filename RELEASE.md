@@ -137,35 +137,31 @@ again; it rebuilds those artifacts (the build is reproducible) and continues wit
 
 Every release, from the tag, after `publish-release.yml` succeeded:
 
-Publishing to Central is gated behind `-Pglassbox.central=true` (build-logic refuses the OSSRH
-publish tasks without it, to keep a plain `./gradlew publish` from ever reaching Central by accident).
+The OSSRH repository exists only where `ossrhUsername` / `ossrhPassword` are set, which is your local
+`~/.gradle/gradle.properties`; CI never stages to Central.
 
 ```bash
 git fetch --tags && git checkout X.Y.Z
 ./gradlew clean check
 
 # 1. Libraries and the Gradle plugin, signed, into the Central staging area
-./gradlew publishAllPublicationsToOSSRHRepository -Pglassbox.central=true
+./gradlew publishAllPublicationsToOSSRHRepository
 
 # 2. The Maven plugin, signed, into the same staging area. cleanMavenRepository removes any GlassBox
 #    artifacts a previous local build left in build/m2-repo; -Dmaven.repo.local points Maven at that
 #    same repository, so a stale ~/.m2 copy can never be deployed by mistake.
-./gradlew :glassbox-maven-plugin:publishLibraries :glassbox-maven-plugin:cleanMavenRepository -Pglassbox.central=true
+./gradlew :glassbox-maven-plugin:publishLibraries :glassbox-maven-plugin:cleanMavenRepository
 ./mvnw -f glassbox-maven-plugin/pom.xml -Prelease deploy -Drevision=X.Y.Z -DskipTests -Dinvoker.skip=true \
   -Dmaven.repo.local=build/m2-repo \
   -DaltDeploymentRepository=ossrh::https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/
 
-# 3. Find the open staging repository's key for the verified namespace (com.macstab) - do not assume
-#    it matches an artifact id such as com.macstab.glassbox.
-curl -H "Authorization: Bearer $(printf '%s:%s' 'TOKEN-USER' 'TOKEN-PASSWORD' | base64)" \
-  "https://ossrh-staging-api.central.sonatype.com/manual/search/repositories?ip=any&profile_id=com.macstab&state=open"
+# 3. Hand everything staged over to the Central Portal as one deployment
+./gradlew releaseToCentral
 
-# 4. Hand the staged uploads over to the Central Portal as one deployment, using that key
-curl -X POST -H "Authorization: Bearer $(printf '%s:%s' 'TOKEN-USER' 'TOKEN-PASSWORD' | base64)" \
-  https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/<key-from-step-3>
+git checkout main
 ```
 
-5. On https://central.sonatype.com -> *Deployments*: check the files (every jar, POM and `.asc`), then
+4. On https://central.sonatype.com -> *Deployments*: check the files (every jar, POM and `.asc`), then
    **Publish**. The artifacts appear on Maven Central within about 10 to 30 minutes.
 
 Use `publishAllPublicationsToOSSRHRepository`, not `./gradlew publish`: the latter also uploads to GitHub

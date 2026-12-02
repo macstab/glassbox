@@ -2,8 +2,9 @@
 //
 // Every publish lands in build/staging-deploy, so the release workflow attests the very files it
 // deployed. GitHub Packages is added when its credentials are present. Maven Central (OSSRH) is
-// added only with -Pglassbox.central=true, on top of its credentials being present: uploads there
-// are manual and local only (RELEASE.md), never automatic just because a secret happens to be set.
+// added when ossrhUsername / ossrhPassword are present, which only the owner's local
+// ~/.gradle/gradle.properties has: CI never stages to Central. The staged uploads go to the Central
+// Portal with the root project's releaseToCentral task (RELEASE.md).
 // The `local` repository (build/local-repo) only feeds the Maven plugin build and its integration tests.
 plugins {
     `java-library`
@@ -70,10 +71,9 @@ publishing {
                 }
             }
         }
-        val central = providers.gradleProperty("glassbox.central").map { it.toBoolean() }.orElse(false)
         val ossrhUsername = providers.gradleProperty("ossrhUsername")
         val ossrhPassword = providers.gradleProperty("ossrhPassword")
-        if (central.get() && ossrhUsername.isPresent && ossrhPassword.isPresent) {
+        if (ossrhUsername.isPresent && ossrhPassword.isPresent) {
             maven {
                 name = "OSSRH"
                 url = uri("https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/")
