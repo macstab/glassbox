@@ -699,10 +699,13 @@ class GlassBoxPluginFunctionalTest {
                 "compileTestJava",
                 "-Didea.sync.active=true")
             .build()
-            .getOutput();
+            .getOutput()
+            // Windows prints the paths with backslashes.
+            .replace('\\', '/');
     assertThat(ide).contains("compile=").doesNotContain("glassbox/classes/main");
 
-    String build = project.runner(CURRENT_GRADLE, "printClasspaths").build().getOutput();
+    String build =
+        project.runner(CURRENT_GRADLE, "printClasspaths").build().getOutput().replace('\\', '/');
     assertThat(build).contains("glassbox/classes/main");
   }
 
