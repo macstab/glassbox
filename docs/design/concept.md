@@ -2,9 +2,25 @@
 
 | | |
 |---|---|
-| Status | Draft, checkpoint 1 (no code yet) |
+| Status | Historical. Written before any code existed; superseded by the shipped behavior wherever the two differ. For current behavior see [rules.md](../rules.md), [semantics.md](../semantics.md), [configuration.md](../configuration.md) and [ide.md](../ide.md). |
 | Date | 2026-11-29 |
 | Scope | Annotations, javac plugin, transformer, analyses, Gradle and Maven plugins, Spring test support, IDE integrations |
+
+## Known differences from the shipped code
+
+This document was the starting point, not a spec that was implemented as written. Known places where the code
+took a different path:
+
+- **Interfaces can be opened.** §1 and the GB01xx table below treat interface and annotation types as a compile
+  error (`GB0101`); the shipped javac plugin opens them, including private interface methods, with dispatch
+  analysis covering implementing classes and conflicting default methods.
+- **`module-info` gains exports in the test copy.** §7/JPMS below describes `module-info.class` as untouched,
+  with `--add-exports` added to the test task instead; the shipped transformer widens the test copy of
+  `module-info` itself to export every package with an opened element.
+- **`GB0304` is `WARN`**, not `INFO` as in the rule table below.
+- **No `glassbox-spring-test` module.** Spring proxy unwrapping (§5) is not built; it is still on the roadmap.
+- **No `glassboxVerifyTests` task.** Verification runs as part of the tasks and goals in
+  [configuration.md](../configuration.md), not as a separate task of that name.
 
 GlassBox gives tests **direct, type-safe access to private members**, both of your own classes and of
 third-party libraries, without reflection. Production bytecode and every published artifact stay

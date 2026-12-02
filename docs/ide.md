@@ -4,8 +4,10 @@ IDEs check access on the **source code**, not on the opened classes. Without Gla
 such as *"applyDiscount(BigDecimal) has private access in PriceCalculator"* for every use of an opened member in a
 test, although the build compiles and runs the tests.
 
-GlassBox ships support for the four primary Java IDEs. Each one removes the access errors exactly where the
-build allows the access, offers fixes that open a member, and rewrites reflection in tests into plain Java:
+GlassBox ships support for the four primary Java IDEs. Each one removes the access errors where the build
+allows the access (IntelliJ IDEA: exactly; Eclipse, VS Code and NetBeans: with the limits of the agent, see
+[below](#limits-of-the-agents-eclipse-vs-code-netbeans)), offers fixes that open a member, and rewrites
+reflection in tests into plain Java:
 
 | | IntelliJ IDEA | Eclipse | VS Code | NetBeans |
 |---|---|---|---|---|
@@ -76,8 +78,10 @@ and choose `examples/gradle-basic`:
 ./gradlew -p ide/intellij runIde
 ```
 
-**Install** (IntelliJ IDEA 2025.2 or newer): *Settings → Plugins → ⚙ → Install Plugin from Disk…* and choose
-`glassbox-intellij-<version>.zip` (built with `./gradlew -p ide/intellij buildPlugin`).
+**Install** (declared minimum IntelliJ IDEA 2025.2, `sinceBuild = "252"`; CI builds and tests the plugin against
+2026.2): download `glassbox-intellij-X.Y.Z.zip` from the [GitHub release](https://github.com/macstab/glassbox/releases)
+once published, or build it with `./gradlew -p ide/intellij buildPlugin`; then *Settings → Plugins → ⚙ → Install
+Plugin from Disk…*.
 
 **What it does**
 
@@ -120,10 +124,14 @@ and choose `examples/gradle-basic`:
 - Maven projects: *Settings → Build, Execution, Deployment → Build Tools → Maven → Runner*: enable **Delegate IDE
   build/run actions to Maven**.
 
+**Uninstall**: *Settings → Plugins* → uninstall GlassBox. It is a plain IntelliJ plugin with no agent to set up
+or remove.
+
 ## Eclipse
 
-Eclipse (2025-03 or newer) compiles with the Eclipse compiler. The GlassBox plugin brings the fixes; the
-**GlassBox JDT agent** it contains teaches the compiler the GlassBox rules.
+Eclipse (declared minimum 2025-03, the platform bundle versions it is compiled against; CI downloads and tests
+against 2026-09 by default, `-Pglassbox.eclipseRelease`) compiles with the Eclipse compiler. The GlassBox plugin
+brings the fixes; the **GlassBox JDT agent** it contains teaches the compiler the GlassBox rules.
 
 **Try it from the repository**: Eclipse with the plugin and the agent in a sandbox (downloaded once; workspace
 `~/.glassbox/sandbox/eclipse-workspace`), then *File → Import → Gradle → Existing Gradle Project* and choose
@@ -133,10 +141,11 @@ Eclipse (2025-03 or newer) compiles with the Eclipse compiler. The GlassBox plug
 ./gradlew :glassbox-eclipse:runEclipse
 ```
 
-**Install**: *Help → Install New Software… → Add… → Archive…* and choose
-`glassbox-eclipse-update-site-<version>.zip` (attached to every GitHub release; built with
-`./gradlew :glassbox-eclipse:updateSiteZip` into `ide/eclipse/build/update-site`), check *GlassBox* and finish the
-wizard; Eclipse asks to restart. (The plugin jar alone, `com.macstab.glassbox.eclipse-<version>.jar`, also works in the
+**Install**: download `glassbox-eclipse-update-site-X.Y.Z.zip` from the
+[GitHub release](https://github.com/macstab/glassbox/releases) once published, or build it with
+`./gradlew :glassbox-eclipse:updateSiteZip` into `ide/eclipse/build/update-site`. Then *Help → Install New
+Software… → Add… → Archive…* and choose that file, check *GlassBox* and finish the
+wizard; Eclipse asks to restart. (The plugin jar alone, `com.macstab.glassbox.eclipse-X.Y.Z.jar`, also works in the
 `dropins` folder.) At the next
 start the plugin checks whether the agent runs; if not, it offers to add it to `eclipse.ini` and to restart. To do
 it by hand, add below `-vmargs` in `eclipse.ini`:
@@ -157,10 +166,16 @@ copy inside the plugin, `lib/glassbox-jdt-agent.jar`.)
 - **Opened members** carry an info mark and, like JDT's *N references*, a line above them: *Opened for tests by
   @GlassBox · 2 uses in tests*; a click shows the references. The line follows *Preferences → Java → Editor → Code
   Minings* (*Enable code minings*).
+- **Declaration problems**, the checks of the build with their rule ids, reported as problem markers on
+  `@GlassBox` and `@GlassBoxFor`.
 
 Test sources are the test source directories the build names (in `build/glassbox/policy.json` or
 `target/glassbox/policy.json`, written on every build); before the first build, the folders marked as test
 sources (`test="true"` in `.classpath`, which Buildship and m2e set for Gradle and Maven projects). Run tests with Gradle (Buildship) or Maven (m2e: *Run As → Maven test*).
+
+**Uninstall / remove the agent**: uninstall the GlassBox feature (*Help → About Eclipse IDE → Installation
+Details*), then remove the `-javaagent:…glassbox-jdt…` line below `-vmargs` in `eclipse.ini` by hand; also
+remove the copy under `~/.glassbox/agents` if you want nothing left on disk.
 
 ## VS Code
 
@@ -174,16 +189,19 @@ profile, opening `examples/gradle-basic` (needs `code` and `npm` on the PATH, or
 ./gradlew :glassbox-jdtls:runVsCode
 ```
 
-**Install** the GlassBox extension: `glassbox-<version>.vsix`, built with `npm run package` in `ide/vscode` after
-`./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle`; *Extensions → … → Install from VSIX…*.
+**Install** the GlassBox extension: download `glassbox-X.Y.Z.vsix` from the
+[GitHub release](https://github.com/macstab/glassbox/releases) once published, or build it with
+`npm run package` in `ide/vscode` after `./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle`; then
+*Extensions → … → Install from VSIX…*.
 
 **What it does**
 
 - On activation it asks whether to add its bundled agent to `java.jdt.ls.vmargs`, for all projects (user
   settings) or for this workspace only, and offers to reload the window. *Never* stops asking; the commands
   *GlassBox: Add the agent to the Java language server* and *… Remove the agent …* change it later. After an
-  update of the extension the agent moves along without asking. Without the extension, add the
-  agent yourself, appended to the existing arguments:
+  update of the extension, if the setting still points to an older GlassBox agent, it asks whether to update it
+  to the new one (*Update* / *Not Now*). Without the extension, add the agent yourself, appended to the existing
+  arguments:
 
   ```json
   "java.jdt.ls.vmargs": "-XX:+UseParallelGC -Xmx2G -javaagent:/path/to/glassbox-jdt-X.Y.Z.jar"
@@ -197,15 +215,26 @@ profile, opening `examples/gradle-basic` (needs `code` and `npm` on the PATH, or
 - **Completion** after `value.` also offers the members a test cannot use yet, last in the list and marked
   *(not opened: choosing it opens it with @GlassBox)*: choosing one inserts it and opens it like the quick fix.
 - **Refactor… → Replace reflection with direct access**: the reflection rewrite.
+- **CodeLens** over every opened member: *Opened for tests by @GlassBox · N uses in tests*; a click shows them.
+- **Diagnostics** with the rule ids of the build on `@GlassBox` and `@GlassBoxFor` declarations.
 
 The fixes run inside the language server (the bundle `server/com.macstab.glassbox.jdtls.jar`, contributed
 through `javaExtensions`), so they see the project model of the compiler. Test sources are the folders that the
 Gradle and Maven support of the language server mark as test sources.
 
+The extension copies its bundled agent to a stable, per-version path outside its own install directory:
+`~/.glassbox/agents/glassbox-jdt-X.Y.Z.jar`; that is the path `java.jdt.ls.vmargs` ends up naming, in the user or
+the workspace settings depending on what you chose.
+
+**Uninstall / remove the agent**: run the command *GlassBox: Remove the agent from the Java language server*, or
+remove the `-javaagent:…glassbox-jdt…` entry from `java.jdt.ls.vmargs` by hand (user or workspace settings), then
+*Java: Clean Java Language Server Workspace*.
+
 ## NetBeans
 
-NetBeans (32 or newer) compiles in the editor with javac (nb-javac). The **GlassBox javac agent** teaches it the
-GlassBox rules; the GlassBox plugin brings the fixes and the agent setup.
+NetBeans (32 or newer, which needs JDK 21 or newer; the module itself declares `Java > 21`) compiles in the
+editor with javac (nb-javac). The **GlassBox javac agent** teaches it the GlassBox rules; the GlassBox plugin
+brings the fixes and the agent setup.
 
 **Try it from the repository**: NetBeans with the plugin and the agent in a sandbox (downloaded once), then *File
 → Open Project* and choose `examples/gradle-basic`:
@@ -214,10 +243,13 @@ GlassBox rules; the GlassBox plugin brings the fixes and the agent setup.
 ./gradlew :glassbox-netbeans:runNetBeans
 ```
 
-**Install**: *Tools → Plugins → Downloaded → Add Plugins…* and choose `com-macstab-glassbox-netbeans-<version>.nbm`
-(built with `./gradlew :glassbox-netbeans:nbm` into `ide/netbeans/build/nbm`). At the next start the plugin checks
+**Install**: download `com-macstab-glassbox-netbeans-X.Y.Z.nbm` from the
+[GitHub release](https://github.com/macstab/glassbox/releases) once published, or build it with
+`./gradlew :glassbox-netbeans:nbm` into `ide/netbeans/build/nbm`. Then *Tools → Plugins → Downloaded → Add
+Plugins…* and choose that file. At the next start the plugin checks
 whether the agent runs; if not, a notification offers to add it to `netbeans.conf` and to restart. To do it by
-hand, add to `netbeans_default_options` in `etc/netbeans.conf`:
+hand, add to `netbeans_default_options` in `etc/netbeans.conf` - the installation's own file if it is writable,
+otherwise the user directory's copy (also `etc/netbeans.conf`, under the directory `--userdir` names):
 
 ```
 -J-javaagent:/path/to/glassbox-javac-agent-X.Y.Z.jar
@@ -228,7 +260,7 @@ hand, add to `netbeans_default_options` in `etc/netbeans.conf`:
 
 **What it does**
 
-- **Access errors** disappear in test sources where the rules allow the access.
+- **Access errors** disappear in test sources where the rules allow the access (see the limits below).
 - **Hint with fixes** (Alt+Enter) on the access errors of a test: open with `@GlassBox` (for all tests or only this
   test class) or `@GlassBoxFor`, with the same labels, the suggested reason and risk, and the same result as in
   Eclipse and VS Code (the fixes come from the same engine).
@@ -245,6 +277,10 @@ description.
 
 Run tests with Gradle or Maven, NetBeans' default for both project types.
 
+**Uninstall / remove the agent**: uninstall the plugin (*Tools → Plugins → Installed*), then remove the
+`-J-javaagent:…glassbox-javac-agent…` entry from `netbeans_default_options` in `netbeans.conf` by hand (the
+installation's or the user directory's copy, whichever has it).
+
 ## Limits of the agents (Eclipse, VS Code, NetBeans)
 
 Every editor and agent decides which code is test code the way the build does: by the test source directories the
@@ -258,8 +294,9 @@ Compared to the IntelliJ plugin, the compiler agents of this first version:
 - leave access kinds (`allow`, `deny`) to the build; the editor may show fewer errors than the build,
 - Eclipse and VS Code: an **anonymous** subclass of a type opened with `unseal = true` stays an error, because the
   Eclipse compiler replaces the sealed supertype of an anonymous class internally; use a named nested or local
-  class in the test. The agent also guards against a defect of the Eclipse compiler (3.46 and the current
-  master), reported as [eclipse-jdt/eclipse.jdt.core#5821](https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5821):
+  class in the test. The agent also guards against a defect of the Eclipse compiler, reported against ECJ 3.46
+  as [eclipse-jdt/eclipse.jdt.core#5821](https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5821) and still
+  present in 3.47 (the version GlassBox builds and tests against):
   a local or anonymous subclass of a sealed type that was compiled earlier in the same run makes
   `SourceTypeBinding.setSuperClass` / `setSuperInterfaces` throw a `NullPointerException`. The agent
   completes the binding instead, so the compiler reports a normal problem and the editor keeps working;
@@ -285,9 +322,11 @@ Compared to the IntelliJ plugin, the compiler agents of this first version:
 3. Does the agent run?
    - Eclipse: the plugin reports it at startup; check `eclipse.ini` for `-javaagent:…glassbox-jdt…` below
      `-vmargs`.
-   - VS Code: `java.jdt.ls.vmargs` in the user settings must contain `-javaagent:…glassbox-jdt.jar`; then
+   - VS Code: `java.jdt.ls.vmargs`, in the user or the workspace settings, must contain
+     `-javaagent:` followed by the stable agent path, `~/.glassbox/agents/glassbox-jdt-X.Y.Z.jar`; then
      *Java: Clean Java Language Server Workspace*.
-   - NetBeans: `netbeans_default_options` in `etc/netbeans.conf` must contain `-J-javaagent:…glassbox-javac-agent…`.
+   - NetBeans: `netbeans_default_options` in `etc/netbeans.conf` - the installation's own file, or the user
+     directory's copy - must contain `-J-javaagent:…glassbox-javac-agent…`.
 4. Restrictive `testClasses`, `testPackages`, `visibility` or project `access` rules apply in the editor too: the
    build reports the same access (`GB0201`, `GB0202`, `GB0206`). Run the build once: the editor reads the project
    rules from `build/glassbox/policy.json` or `target/glassbox/policy.json`.

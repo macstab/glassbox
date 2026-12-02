@@ -26,17 +26,19 @@ opens exactly the annotated elements for **test compilation and test execution**
 other member: type-safe, refactoring-safe and checked by `javac`.
 
 - **Release-safe by construction.** The opened classes live in a separate directory that is never an output of
-  the main source set. Every build proves it: `jar`, sources, javadoc, Spring Boot jars, `test-jar` and every
-  published artifact are checked against the compiler output.
+  the main source set. Every build proves it: the main jar is checked byte for byte against the compiler output,
+  and every other published artifact (sources, javadoc, Spring Boot jars, `test-jar`, war, assemblies) is checked
+  for opened classes and widened access flags. See [docs/release-safety.md](docs/release-safety.md).
 - **Also for classes you cannot annotate.** `@GlassBoxFor` in test code opens members of dependencies and of
   other modules of the build, only for the test classes that declare it.
 - **Correct.** Opening a method can change virtual dispatch (since Java 11 even `this.m()` compiles to
   `invokevirtual`). GlassBox detects every such case across your code and fails the build.
 - **Compile-time feedback.** A javac plugin reports invalid declarations and every access a test is not allowed to
   make at the source line.
-- **Gradle and Maven.** Gradle 8.13, 8.14 and 9.x; Maven 3.9 and Maven 4. Java 17, 21, 25, the latest release
-  and early-access builds.
-- **Fast.** 10,000 classes in under 2 seconds (checked by a benchmark in the build); Gradle build cache and configuration cache compatible.
+- **Gradle and Maven.** Built and tested against Gradle 8.13, 8.14.x and the current 9 release; Maven 3.9 and
+  Maven 4. Java 17, 21, 25, the latest release and early-access builds.
+- **Fast.** 10,000 classes in under 2 seconds (`TransformerPerformanceTest`); Gradle build cache and
+  configuration cache compatible.
 
 ## Why GlassBox
 
@@ -66,6 +68,8 @@ other member: type-safe, refactoring-safe and checked by `javac`.
 - [Limitations](#limitations)
 - [FAQ](#faq)
 - [Documentation](#documentation)
+- [Roadmap](#roadmap)
+- [License](#license)
 
 ## Setup in 30 seconds
 
@@ -203,8 +207,9 @@ glassbox {
 }
 ```
 
-Maven uses the same options in `<configuration>`. All patterns are regular expressions that must match the whole
-name. Reference: [docs/configuration.md](docs/configuration.md).
+Maven has the same options in `<configuration>`, under different names where Gradle nests them in a block (for
+example `targets { deny(...) }` is `<denyTargets>`, `members { deny(...) }` is `<denyMemberNames>`). All patterns
+are regular expressions that must match the whole name. Reference: [docs/configuration.md](docs/configuration.md).
 
 ## JaCoCo, JPMS, IDEs
 
@@ -214,9 +219,12 @@ name. Reference: [docs/configuration.md](docs/configuration.md).
   Surefire's default). For blackbox test modules the test copy of `module-info` exports every package with an
   opened element; the published descriptor stays unchanged.
 - **IDEs:** plugins for IntelliJ IDEA, Eclipse, VS Code and NetBeans remove the access errors in test code exactly
-  where the build allows the access, offer quick fixes that open a member with `@GlassBox` or `@GlassBoxFor`, and
-  rewrite reflection in tests (`ReflectionTestUtils`, `Whitebox`, `FieldUtils`, `getDeclaredField` …) into plain
-  Java. Delegate test runs to Gradle or Maven; see [docs/ide.md](docs/ide.md).
+  where the build allows the access (Eclipse, VS Code and NetBeans: with the limits listed in
+  [docs/ide.md](docs/ide.md#limits-of-the-agents-eclipse-vs-code-netbeans)), offer quick fixes that open a member
+  with `@GlassBox` or `@GlassBoxFor`, and rewrite reflection in tests (`ReflectionTestUtils`, `Whitebox`,
+  `FieldUtils`, `getDeclaredField` …) into plain Java. Delegate test runs to Gradle or Maven. Get the plugin for
+  your IDE from the [GitHub release](https://github.com/macstab/glassbox/releases) once published, or build it
+  from source; see [docs/ide.md](docs/ide.md).
 
 ## Limitations
 
@@ -246,8 +254,8 @@ changing the compiler's AST (as Lombok does) ties a build to compiler internals.
 untouched: it copies the compiled classes and changes only access flags in the copy. Code, constant pool and
 stack maps stay byte for byte the same.
 
-**Does it slow down the build?** 10,000 classes take under 2 seconds (`TransformerPerformanceTest`); the Gradle task is cacheable and
-up-to-date checked.
+**Does it slow down the build?** No — see "Fast" above; the Gradle task is also cacheable and up-to-date
+checked.
 
 ## Documentation
 
@@ -259,15 +267,14 @@ up-to-date checked.
 | [docs/release-safety.md](docs/release-safety.md) | how the guarantees are implemented and verified |
 | [docs/ide.md](docs/ide.md) | IntelliJ IDEA, Eclipse, VS Code, NetBeans: features, setup, troubleshooting |
 | [docs/development.md](docs/development.md) | building and testing GlassBox itself |
-| [docs/design/concept.md](docs/design/concept.md) | the full design, including upcoming features |
+| [docs/design/concept.md](docs/design/concept.md) | historical design concept, written before any code existed; superseded where it differs from the docs above |
 
 ## Roadmap
 
 | Release | Content |
 |---|---|
-| 0.1 snapshot | `@GlassBox` with `until` and `accept`, `@GlassBoxAudit`, `@GlassBoxFor` for classes of dependencies and other modules, access checks at compile time, javac plugin, Gradle and Maven plugins, leak verification, dispatch and framework analysis, JaCoCo |
-| 0.1 | everything above, plus the plugins for IntelliJ IDEA, Eclipse, VS Code and NetBeans: no false access errors, quick fixes, reflection rewrite |
-| 0.1.x | marketplace publication of the IDE plugins, completion of opened members outside IntelliJ |
+| 0.1 | `@GlassBox` with `until` and `accept`, `@GlassBoxAudit`, `@GlassBoxFor` for classes of dependencies and other modules, access checks at compile time, javac plugin, Gradle and Maven plugins, leak verification, dispatch and framework analysis, JaCoCo, plugins for IntelliJ IDEA, Eclipse, VS Code and NetBeans: no false access errors, quick fixes, reflection rewrite |
+| 0.1.x | marketplace publication of the IDE plugins |
 | 0.2 | Spring proxy unwrapping, `@GlassBoxFor` for generated classes of the project itself, `mutable` and `until` for `@GlassBoxFor`, risk level and audit enforcement, budgets with ratchet, PR diff report, SARIF, presets |
 | 0.3 | OpenRewrite migration from reflection, candidate report, company annotations |
 

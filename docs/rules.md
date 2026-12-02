@@ -18,8 +18,8 @@ Reported by the javac plugin at the annotation, and again by the transformation.
 | <a id="gb0105"></a>GB0105 | error | A regular expression does not compile. | Fix the pattern; the message names the position. |
 | <a id="gb0106"></a>GB0106 | error | The type is denied by `targets.deny`. | Do not open it, or change the policy. |
 | <a id="gb0107"></a>GB0107 | error | The member is denied by `members.deny` (name) or `members.denyTypes` (field type). | Do not open it, or change the policy. |
-| <a id="gb0108"></a>GB0108 | error | Audit data required by the policy is missing. | Add `@GlassBoxAudit`. |
-| <a id="gb0109"></a>GB0109 | error | The risk level exceeds the allowed maximum. | Lower the risk or do not open the element. |
+| <a id="gb0108"></a>GB0108 | error | Reserved: audit data required by the policy is missing. Not reported yet. | – |
+| <a id="gb0109"></a>GB0109 | error | Reserved: the risk level exceeds the allowed maximum. Not reported yet. | – |
 | <a id="gb0110"></a>GB0110 | error | `accept` is used without a reason. | `@GlassBox(value = "why", accept = …)`. |
 | <a id="gb0111"></a>GB0111 | info | A type is opened, but its implicit constructor keeps the original visibility. | Add `constructors = true`. |
 
@@ -54,16 +54,16 @@ by `glassboxLibraries<Suite>` (Gradle) or the `transform` goal (Maven), naming t
 
 | Id | Default | Meaning |
 |---|---|---|
-| <a id="gb0401"></a>GB0401 | warn | A dependency-injection proxy was unwrapped; the listed advisors are bypassed for calls through that field. |
+| <a id="gb0401"></a>GB0401 | warn | Reserved: a dependency-injection proxy was unwrapped; the listed advisors are bypassed for calls through that field. Not reported yet. |
 
 ## Governance (`GB05xx`)
 
 | Id | Default | Meaning |
 |---|---|---|
-| <a id="gb0501"></a>GB0501 | none | An opened element is not used by any test. |
+| <a id="gb0501"></a>GB0501 | none | Reserved: an opened element is not used by any test. Not reported yet. |
 | <a id="gb0502"></a>GB0502 | error | The element expired: the project version reached `until`. `2.0.0-SNAPSHOT` is lower than `2.0.0`. |
-| <a id="gb0503"></a>GB0503 | error | A budget is exceeded. |
-| <a id="gb0504"></a>GB0504 | error | The baseline is exceeded. |
+| <a id="gb0503"></a>GB0503 | error | Reserved: a budget is exceeded. Not reported yet. |
+| <a id="gb0504"></a>GB0504 | error | Reserved: the baseline is exceeded. Not reported yet. |
 
 ## Release safety (`GB06xx`)
 

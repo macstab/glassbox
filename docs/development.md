@@ -22,7 +22,7 @@ project directory.
 | Stage 2 part | Where |
 |---|---|
 | Unit tests on JDK 17, 21, 27 and the early-access JDK | every library module (`testJdk17`, `testJdk21`, `testJdk27`, `testJdkEa`) |
-| Gradle TestKit tests and the compatibility matrix (Gradle 8.13, 8.14, 9.x × toolchains 17, 21, 25, 27, EA × configuration cache on and off) | `:glassbox-gradle-plugin:functionalTest` |
+| Gradle TestKit tests and the compatibility matrix (Gradle 8.13, 8.14.x and the current 9 release × toolchains 17, 21, 25, 27, EA × configuration cache on and off) | `:glassbox-gradle-plugin:functionalTest` |
 | Golden release test of the Gradle examples | `:glassbox-gradle-plugin:functionalTest` |
 | Maven invoker integration tests on Maven 3.9 and Maven 4 × JDK 17, 21, 25, 27, EA | `:glassbox-maven-plugin:mavenIt*` |
 | Golden release test of the Maven examples | `:glassbox-maven-plugin:mavenExamples` |
@@ -70,7 +70,8 @@ Properties: `-Pglassbox.gradleVersions=8.13,9.9.3`, `-Pglassbox.mavenJdks=17,25`
 
 ## Conventions
 
-- Java 17 bytecode (`--release 17`), JSpecify nullness annotations, no Lombok.
+- Java 17 bytecode (`--release 17`) for the libraries (`glassbox-annotation` through `glassbox-maven-plugin`);
+  the IDE modules and the IntelliJ plugin compile at `--release 21`. JSpecify nullness annotations, no Lombok.
 - `-Xlint:all -Werror` for main code, `-Xdoclint:all -Werror` for Javadoc, google-java-format through Spotless
   (`./gradlew spotlessApply`).
 - Error messages name the class, the member and the reason.
@@ -83,14 +84,14 @@ Nothing has to be released or signed to try GlassBox in a real project or IDE.
 
 ```bash
 ./gradlew publishToMavenLocal
-./mvnw -f glassbox-maven-plugin/pom.xml install -Drevision=0.1.0 -DskipTests -Dinvoker.skip=true
+./mvnw -f glassbox-maven-plugin/pom.xml install -Drevision=X.Y.Z -DskipTests -Dinvoker.skip=true
 ```
 
 - Gradle project: add `mavenLocal()` to `pluginManagement { repositories { ... } }` and to
-  `repositories { ... }`, then `id("com.macstab.glassbox") version "0.1.0"`. The examples need nothing:
+  `repositories { ... }`, then `id("com.macstab.glassbox") version "X.Y.Z"`. The examples need nothing:
   `./gradlew -p examples/gradle-basic build` uses this repository through a composite build.
 - Maven project: the plugin and the libraries resolve from `~/.m2`, for example
-  `./mvnw -f examples/maven-basic/pom.xml verify -Dglassbox.version=0.1.0`.
+  `./mvnw -f examples/maven-basic/pom.xml verify -Dglassbox.version=X.Y.Z`.
 
 **IDE plugins**, installed from the built files:
 
@@ -134,8 +135,11 @@ NetBeans (downloads Apache NetBeans once into the Gradle user home):
 ```
 
 Then open `examples/gradle-basic`: IntelliJ *File → Open*; Eclipse *File → Import → Gradle → Existing Gradle
-Project*; NetBeans *File → Open Project*; VS Code opens it itself. The sandboxes (`ide/<ide>/.sandbox`,
-`~/.glassbox/sandbox`) survive `clean`, so the next start is fast; delete them for a fresh start.
+Project*; NetBeans *File → Open Project*; VS Code opens it itself. The sandboxed IDE installs survive `clean`,
+so the next start is fast; delete them for a fresh start: `ide/eclipse/.sandbox`, `ide/netbeans/.sandbox`,
+`ide/jdtls/.sandbox` (the VS Code extensions) and their per-user data under `~/.glassbox/sandbox` (`vscode`,
+`eclipse-workspace`). IntelliJ's sandbox, `ide/intellij/build/idea-sandbox`, is removed by `clean` instead,
+because it lives under `build/`.
 
 When installed from the built files, Eclipse, VS Code and NetBeans ask once whether they may add the GlassBox
 agent; restart the IDE afterwards. Then open a project that uses GlassBox (one of the `examples/`) and check: no access errors

@@ -32,6 +32,11 @@ IntelliJ plugin and the VS Code extension read it from `gradle.properties`.
 | `feat!:` or a `BREAKING CHANGE:` footer | major | `feat!: rename the access rules` |
 | `docs:`, `test:`, `build:`, `ci:`, `style:` | none | `docs: explain @GlassBoxFor scopes` |
 
+The actual bump rules live in the release image's `/configs/.releaserc-gradle.json`, not in this
+repository; `semantic-release.yml` only names the image (pinned by digest) and that config file
+(`CONFIG_FILE`). The table above describes the Angular preset it configures; verify against that
+file, not this table, if the two ever disagree.
+
 `CHANGELOG.md` is written by semantic-release from these messages. Describe a change in its commit
 message, not by editing the changelog.
 
@@ -120,29 +125,47 @@ again; it rebuilds those artifacts (the build is reproducible) and continues wit
    export MAVEN_GPG_KEY="$(gpg --armor --export-secret-keys <KEY-ID>)"
    export MAVEN_GPG_PASSPHRASE='<passphrase>'
    ```
+6. **Publish the fingerprint.** Add the release key's fingerprint to a `KEYS` file served next to the
+   release artifacts, so downloaders can verify the signer identity without trusting the key servers
+   alone:
+   ```bash
+   gpg --fingerprint <KEY-ID>
+   ```
+   Fingerprint: `<PLACEHOLDER: fill in the release key fingerprint>`.
 
 ### Maven Central
 
 Every release, from the tag, after `publish-release.yml` succeeded:
+
+Publishing to Central is gated behind `-Pglassbox.central=true` (build-logic refuses the OSSRH
+publish tasks without it, to keep a plain `./gradlew publish` from ever reaching Central by accident).
 
 ```bash
 git fetch --tags && git checkout X.Y.Z
 ./gradlew clean check
 
 # 1. Libraries and the Gradle plugin, signed, into the Central staging area
-./gradlew publishAllPublicationsToOSSRHRepository
+./gradlew publishAllPublicationsToOSSRHRepository -Pglassbox.central=true
 
-# 2. The Maven plugin, signed, into the same staging area
-./gradlew :glassbox-maven-plugin:publishLibraries
+# 2. The Maven plugin, signed, into the same staging area. cleanMavenRepository removes any GlassBox
+#    artifacts a previous local build left in build/m2-repo; -Dmaven.repo.local points Maven at that
+#    same repository, so a stale ~/.m2 copy can never be deployed by mistake.
+./gradlew :glassbox-maven-plugin:publishLibraries :glassbox-maven-plugin:cleanMavenRepository -Pglassbox.central=true
 ./mvnw -f glassbox-maven-plugin/pom.xml -Prelease deploy -Drevision=X.Y.Z -DskipTests -Dinvoker.skip=true \
+  -Dmaven.repo.local=build/m2-repo \
   -DaltDeploymentRepository=ossrh::https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/
 
-# 3. Hand the staged uploads over to the Central Portal as one deployment
+# 3. Find the open staging repository's key for the verified namespace (com.macstab) - do not assume
+#    it matches an artifact id such as com.macstab.glassbox.
+curl -H "Authorization: Bearer $(printf '%s:%s' 'TOKEN-USER' 'TOKEN-PASSWORD' | base64)" \
+  "https://ossrh-staging-api.central.sonatype.com/manual/search/repositories?ip=any&profile_id=com.macstab&state=open"
+
+# 4. Hand the staged uploads over to the Central Portal as one deployment, using that key
 curl -X POST -H "Authorization: Bearer $(printf '%s:%s' 'TOKEN-USER' 'TOKEN-PASSWORD' | base64)" \
-  https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/com.macstab.glassbox
+  https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/<key-from-step-3>
 ```
 
-4. On https://central.sonatype.com -> *Deployments*: check the files (every jar, POM and `.asc`), then
+5. On https://central.sonatype.com -> *Deployments*: check the files (every jar, POM and `.asc`), then
    **Publish**. The artifacts appear on Maven Central within about 10 to 30 minutes.
 
 Use `publishAllPublicationsToOSSRHRepository`, not `./gradlew publish`: the latter also uploads to GitHub
@@ -159,10 +182,15 @@ upload of the plugin id `com.macstab.glassbox` is reviewed by the portal.
 
 ### IDE marketplaces
 
-The signed files come from the GitHub release of the tag.
+The signed files come from the GitHub release of the tag. Before uploading anything: confirm the
+release commit is on `main` (`git merge-base --is-ancestor X.Y.Z main`) - the plugin descriptions
+and READMEs link to `github.com/.../blob/main/...`, not to the tag, so a marketplace listing
+published before the merge points at stale or missing pages.
 
-- **JetBrains Marketplace**: upload `glassbox-intellij-X.Y.Z.zip` at https://plugins.jetbrains.com
-  (*Upload plugin* for the first version, then *Upload update*).
+- **JetBrains Marketplace**: run `./gradlew -p ide/intellij verifyPlugin` once by hand first (CI
+  already ran it, but a marketplace upload is not reversible); then upload
+  `glassbox-intellij-X.Y.Z.zip` at https://plugins.jetbrains.com (*Upload plugin* for the first
+  version, then *Upload update*).
 - **VS Code Marketplace / Open VSX**: with a personal access token of the publisher,
   `npx @vscode/vsce publish --packagePath glassbox-X.Y.Z.vsix` and
   `npx ovsx publish glassbox-X.Y.Z.vsix -p <open-vsx-token>`.
@@ -188,13 +216,15 @@ publish then waits for an approval, and the signing secrets are readable only th
   in two stages on Ubuntu and Windows. Stage 1: formatting, compilation, every module's unit tests on the
   default JDK and the static checks. Stage 2 starts only when stage 1 passed, one job per part, all in
   parallel: the other JDKs (17, 21, 27, early access), the Maven 3 and Maven 4 integration tests, the
-  Gradle TestKit matrix, the Eclipse integration test, the performance benchmark, the coverage
-  thresholds, the IntelliJ plugin against IntelliJ IDEA 2026.2 and the VS Code extension. Nightly, to
-  catch new early-access JDKs.
+  Gradle TestKit matrix, the Eclipse integration test, the NetBeans integration test, the performance
+  benchmark, the coverage thresholds, the IntelliJ plugin against IntelliJ IDEA 2026.2 and the VS Code
+  extension. Nightly, to catch new early-access JDKs.
 - `publish-release.yml` - on a release tag; see *Publishing*. A wrong `SIGNING_KEY` or
   `SIGNING_PASSWORD` fails the run before anything is uploaded.
 - `semantic-release.yml` - after a successful *Build & Test* of a push to `main`; the release image
   is pinned by digest, and the bot token reaches git as a request header, never in a remote URL
   (`.github/scripts/back-merge.sh`).
 
-Every workflow validates the Gradle wrapper and checks out with `persist-credentials: false`.
+`build.yml` and `publish-release.yml` validate the Gradle wrapper before running it; `semantic-release.yml`
+never runs Gradle, so it has nothing to validate. Every workflow checks out with
+`persist-credentials: false`.

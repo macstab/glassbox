@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposal, checkpoint 3 |
+| Status | Decided and implemented: option G, as `OutputDirectorySwitch` (an `ExecutionListener`, not the `MojoExecutionListener` this document first proposed). |
 | Date | 2026-11-29 |
 | Decision needed | Which mechanism makes `testCompile`, Surefire and Failsafe see the opened classes |
 
@@ -70,9 +70,10 @@ How it works:
 5. `glassbox:verify` (phase `verify`) runs the same `LeakVerifier` as Gradle over the main jar, the
    `test-jar` and every attached artifact.
 
-Which mojos are swapped is a list with defaults (`maven-compiler-plugin:testCompile`,
+Which mojos are swapped is a fixed list (`maven-compiler-plugin:testCompile`,
 `maven-surefire-plugin:test`, `maven-failsafe-plugin:integration-test`, `jacoco-maven-plugin:report`,
-`jacoco-maven-plugin:check`) that users can extend, for example for Kotlin or Groovy test compilers.
+`jacoco-maven-plugin:report-integration`, `jacoco-maven-plugin:check`); users cannot extend it, for
+example for Kotlin or Groovy test compilers.
 
 ## Risks to verify in checkpoint 4
 

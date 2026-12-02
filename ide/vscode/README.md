@@ -20,7 +20,9 @@ members like any other member, while main code keeps every Java access check.
 ## Features
 
 - **No false errors** — access to members opened with `@GlassBox` or `@GlassBoxFor` is accepted in tests,
-  exactly where the build allows it; main code stays strict.
+  exactly where the build allows it, with the limits of the agent listed in
+  [docs/ide.md](https://github.com/macstab/glassbox/blob/main/docs/ide.md#limits-of-the-agents-eclipse-vs-code-netbeans);
+  main code stays strict.
 - **Completion** of opened members in tests, and of the members not opened yet, last in the list and marked
   *(not opened: choosing it opens it with @GlassBox)*: choosing one inserts it and opens it.
 - **Quick fixes** (`Ctrl+.`) on *"… is not visible"* in a test: *Open 'Calc.state' for tests with @GlassBox*, the

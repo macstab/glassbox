@@ -2,6 +2,9 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org).
 From 0.1.0 on, semantic-release writes the entries from the commit messages ([RELEASE.md](RELEASE.md)).
+The exact heading format of those entries comes from the pinned release image's changelog plugin
+config (`CONFIG_FILE` in `.github/workflows/semantic-release.yml`), which is not checked into this
+repository; this initial section predates that and is written by hand.
 
 ## Initial feature set
 
@@ -57,5 +60,6 @@ From 0.1.0 on, semantic-release writes the entries from the commit messages ([RE
   nor GlassBox's engine (`glassbox-core`, `glassbox-javac`, `glassbox-rules`) may be on the runtime classpath of
   the main code or in a produced archive: the build refuses it.
 - Leak verification of every produced archive, including Spring Boot jars and repackaged copies.
-- Examples for Gradle (basic, multi-module, JPMS) and Maven (basic, JPMS) with golden release tests.
+- Examples for Gradle (basic, multi-module, JPMS, `@GlassBoxFor`) and Maven (basic, JPMS) with golden
+  release tests.
 - Tests on JDK 17, 21, 25, 27 and early access; Gradle 8.13, 8.14, 9.x; Maven 3.9.16 and 4.0.0-rc-7.

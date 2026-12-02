@@ -49,8 +49,12 @@ What GlassBox opens, how it does it, and why some elements are never opened.
     visibility = GlassBox.PACKAGE,         // PACKAGE, PROTECTED or PUBLIC (default)
     all = true,                            // on a type: also fields, methods, constructors, nested types
     unseal = true,                         // on a sealed type: tests may extend or implement it
+    until = "2.0.0",                       // the declaration expires once the project reaches this version
     accept = GlassBox.OVERRIDE)            // accept a conflict for this element (needs a reason)
 ```
+
+The full attribute list: `value`, `visibility`, `all`, `fields`, `methods`, `constructors`, `types`, `unseal`,
+`testPackages`, `testClasses`, `denyTestPackages`, `denyTestClasses`, `allow`, `deny`, `until`, `accept`.
 
 - **`visibility`** only goes up. `PACKAGE` lets only tests in the same package use the element; javac enforces
   it. A top-level type cannot be `PROTECTED`.
@@ -60,6 +64,12 @@ What GlassBox opens, how it does it, and why some elements are never opened.
   extend the class or implement the interface; the published class stays sealed. Tests that `switch` over the
   type need a `default` branch, because it is not sealed for them. On a member, or on a type that is not
   sealed, it is an error (`GB0104`).
+- **`testPackages`, `testClasses`, `denyTestPackages`, `denyTestClasses`, `allow`, `deny`** restrict which test
+  classes may use the element, and with which access kinds; see [test access](#test-access).
+- **`until`** is the project version from which the element must no longer be opened, for example `"2.0.0"`.
+  Compared with semantic versioning (`2.0.0-SNAPSHOT` is lower than `2.0.0`); once the project version reaches
+  it, the declaration is reported as expired (`GB0502`), and `closeExpired` stops opening it instead of only
+  reporting it. (`@GlassBoxFor` has its own `until`, not supported yet; see [limits](#limits).)
 - **Implicit constructors.** Opening a type does not open its implicit constructor (the default constructor of a
   class, the canonical constructor of a record). javac gives them the type's original visibility. Add
   `constructors = true`; the javac plugin points this out (`GB0111`).
@@ -120,12 +130,19 @@ the source line.
 
 - The **accessing class** is the innermost class around the access. Lambdas belong to their class.
 - The **project rules** (`access { testClasses, testPackages, denyTestClasses, denyTestPackages }`) and the rules
-  of a `@GlassBox` (`testClasses`, `allow`, `deny`, …) are matched against the **top-level** class around the
-  access. Nested classes, local and anonymous classes and lambdas of `FooTest` count as `FooTest`.
+  of a `@GlassBox` (`testClasses`, `testPackages`, `denyTestClasses`, `denyTestPackages`, `allow`, `deny`) are
+  matched against the **top-level** class around the access. Nested classes, local and anonymous classes and
+  lambdas of `FooTest` count as `FooTest`.
 - Accesses that the original visibility allows are not checked, for example a package-private field used by a
   test in the same package.
 - Access kinds: `read` and `write` (fields; `x += 1` and `x++` are both), `call`, `reference` (method
   references, type names), `new` (constructors, `super(…)`), `extend`.
+- **Placeholders** in `testPackages`, `testClasses`, `denyTestPackages` and `denyTestClasses` patterns (both the
+  project rules and `@GlassBox`'s own): `{package}` the element's package, `{class}` its simple name, `{outer}`
+  the simple name of its top-level (or directly enclosing) class, `{fqcn}` the fully qualified name, `{member}`
+  the member name, `{module}` the module name. Substituted as quoted literals before the pattern compiles, so a
+  value such as `com.acme` never acts as a wildcard; for example `"{outer}Test"` allows only a type's own test
+  class.
 
 Violations: `GB0201` (no declaration), `GB0202` (test class not allowed), `GB0206` (access kind not allowed).
 Without the javac plugin (`javacPlugin = false`) these checks do not run; the opened elements are then visible to

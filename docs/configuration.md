@@ -31,6 +31,7 @@ glassbox {
     // Framework package prefixes; setting them replaces the defaults (see semantics.md).
     frameworkPackages = listOf("org.springframework.", "com.example.framework.")
     allowAccept = true                               // allow @GlassBox(accept = …)
+    closeExpired = false                             // true: an expired `until` stops opening instead of only reporting it
     javacPlugin = true                               // compile-time checks
     failOnLeak = true                                // false logs GB0602 on every build
     allowGlassBoxInMain = false                      // true: GB0212 findings warn (also -P/env)
@@ -67,9 +68,30 @@ and `jacoco<Suite>CoverageVerification` of those suites read the opened classes.
     <denyMemberTypes>
       <denyMemberType>char\[\]</denyMemberType>
     </denyMemberTypes>
+    <!-- Which test classes may use opened elements, by simple name and package (see semantics.md#test-access).
+         Flat elements here, unlike Gradle's nested access { } block. -->
+    <testPackages>
+      <testPackage>com\.acme\.shop\..*</testPackage>
+    </testPackages>
+    <testClasses>
+      <testClass>{outer}Test</testClass>
+    </testClasses>
+    <denyTestPackages>
+      <denyTestPackage>.*\.legacy</denyTestPackage>
+    </denyTestPackages>
+    <denyTestClasses>
+      <denyTestClass>.*Flaky</denyTestClass>
+    </denyTestClasses>
     <severities>
       <GB0301>warn</GB0301>
     </severities>
+    <!-- Setting it replaces the defaults (see semantics.md). -->
+    <frameworkPackages>
+      <frameworkPackage>org.springframework.</frameworkPackage>
+    </frameworkPackages>
+    <allowAccept>true</allowAccept>
+    <!-- true: an expired `until` stops opening instead of only reporting it. -->
+    <closeExpired>false</closeExpired>
     <javacPlugin>true</javacPlugin>
   </configuration>
   <executions>
@@ -83,6 +105,9 @@ and `jacoco<Suite>CoverageVerification` of those suites read the opened classes.
   </executions>
 </plugin>
 ```
+
+`verify` also accepts `<additionalArtifacts>` (a list of `<additionalArtifact>` paths): further archives to check
+that are not attached to the project, for example a standalone assembly.
 
 | Goal | Default phase | Description |
 |---|---|---|

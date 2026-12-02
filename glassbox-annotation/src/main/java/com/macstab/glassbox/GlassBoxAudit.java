@@ -11,8 +11,8 @@ import java.lang.annotation.Target;
  * Governance data for a {@link GlassBox} element that must not end up in published artifacts.
  *
  * <p>The annotation has {@link RetentionPolicy#SOURCE} retention: javac discards it, so risk
- * ratings and ticket ids never reach a class file. The GlassBox build plugins read it from the
- * sources and put it into the build report.
+ * ratings and ticket ids never reach a class file. It is recorded for tooling; GlassBox does not
+ * evaluate it yet.
  *
  * <pre>{@code
  * @GlassBox("rate cache must be reset per scenario")

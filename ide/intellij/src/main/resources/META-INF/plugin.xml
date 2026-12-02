@@ -48,12 +48,21 @@ main code keeps every Java access check.</p>
 
 <h2>Getting started</h2>
 <p>Gradle (Kotlin DSL):</p>
+<pre><code>// settings.gradle.kts: the plugin comes from Maven Central
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}</code></pre>
 <pre><code>plugins {
+    java
     id("com.macstab.glassbox") version "X.Y.Z"
 }
+
 dependencies {
     compileOnly("com.macstab.glassbox:glassbox-annotation:X.Y.Z")
-    testImplementation("com.macstab.glassbox:glassbox-api:X.Y.Z") // only for @GlassBoxFor
+    testImplementation("com.macstab.glassbox:glassbox-api:X.Y.Z")   // only for @GlassBoxFor
 }</code></pre>
 <p>Maven: add <code>com.macstab.glassbox:glassbox-maven-plugin</code> with
 <code>&lt;extensions&gt;true&lt;/extensions&gt;</code>. Then annotate and test:</p>
@@ -67,7 +76,7 @@ the opened classes the tests run against.</p>
 
 <h2>Requirements</h2>
 <ul>
-  <li>IntelliJ IDEA 2025.2 or newer, with Java support</li>
+  <li>IntelliJ IDEA, with Java support: declared minimum 2025.2, built and tested against 2026.2</li>
   <li>Projects on Java 17 or newer, built with Gradle 8.13+ or Maven 3.9+</li>
 </ul>
 
