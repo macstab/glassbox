@@ -17,18 +17,21 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * Transforms 10,000 generated classes and requires less than 2 seconds for the best of three runs.
+ * Transforms 10,000 generated classes and requires less than 2 seconds for the best of five runs.
  * Every tenth class is annotated, every class has fields, methods and virtual call sites, so the
  * dispatch analysis has real work to do.
  *
  * <p>Wall-clock limits need an otherwise idle machine, so this test only runs in the dedicated
- * {@code performanceTest} task, never in parallel with the other test tasks.
+ * {@code performanceTest} task, never in parallel with the other test tasks. Five runs, because a
+ * shared CI runner has slow phases that can cover three runs in a row (about 1.1 s usually, 2.0 s
+ * once).
  */
 @Tag("performance")
 class TransformerPerformanceTest {
 
   private static final int CLASSES = 10_000;
   private static final long LIMIT_MILLIS = 2_000;
+  private static final int RUNS = 5;
 
   @Test
   void transformsTenThousandClassesInUnderTwoSeconds(@TempDir Path dir) throws IOException {
@@ -36,14 +39,14 @@ class TransformerPerformanceTest {
 
     long best = Long.MAX_VALUE;
     Report report = null;
-    for (int run = 0; run < 3; run++) {
+    for (int run = 0; run < RUNS; run++) {
       report = GlassBoxTransformer.transform(input, dir.resolve("out" + run), Options.defaults());
       best = Math.min(best, report.durationNanos() / 1_000_000);
     }
 
     System.out.printf(
-        "GlassBox performance: %,d classes, %,d rewritten, best of 3 runs: %d ms (JDK %s)%n",
-        report.stats().classes(), report.stats().rewritten(), best, Runtime.version());
+        "GlassBox performance: %,d classes, %,d rewritten, best of %d runs: %d ms (JDK %s)%n",
+        report.stats().classes(), report.stats().rewritten(), RUNS, best, Runtime.version());
     assertThat(report.hasErrors()).isFalse();
     assertThat(report.stats().classes()).isEqualTo(CLASSES);
     assertThat(report.stats().rewritten()).isEqualTo(CLASSES / 10);
