@@ -109,6 +109,9 @@ val integrationTests = buildList {
                         add("-Dglassbox.buildDirectory=${buildDirectory.get().asFile.absolutePath}")
                         add("-Dglassbox.flattenedPom=.flattened-pom-$variant.xml")
                         addAll(listOf("-Daether.syncContext.named.factory=file-lock", "-Daether.syncContext.named.nameMapper=file-gav"))
+                        // Windows locks files mandatorily: with several variants resolving at once, the
+                        // resolver's default of 5 attempts 50 ms apart gives up on a busy .lock file.
+                        addAll(listOf("-Daether.named.file-lock.attempts=100", "-Daether.named.file-lock.sleepMillis=100"))
                         add("-Dglassbox.itJavaHome=${itJavaHome.get()}")
                         add("-Dinvoker.reportsDirectory=${reports.get().asFile.absolutePath}")
                         if (itMavenHome.get().isNotEmpty()) {

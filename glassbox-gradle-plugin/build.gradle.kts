@@ -93,11 +93,11 @@ testing {
                 testTask.configure {
                     dependsOn(":unitTests")
                     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+                    // The version the fixtures depend on: the one this build publishes to build/local-repo.
+                    systemProperty("glassbox.version", project.version.toString())
                     // Test classes marked @Execution(CONCURRENT) (the Gradle/JDK matrix, the golden
                     // examples) run their builds in parallel; each build is a TestKit daemon, so half the
                     // cores at a time.
-                    // The version the fixtures depend on: the one this build publishes to build/local-repo.
-                    systemProperty("glassbox.version", project.version.toString())
                     systemProperty("junit.jupiter.execution.parallel.enabled", "true")
                     systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
                     systemProperty("junit.jupiter.execution.parallel.config.strategy", "dynamic")

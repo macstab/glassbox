@@ -48,13 +48,15 @@ class CompatibilityMatrixTest {
     FixtureProject project = FixtureProject.in(dir).toolchain(toolchain).daemonJdk(daemon).write();
     String cacheFlag = configurationCache ? "--configuration-cache" : "--no-configuration-cache";
 
-    BuildResult result = project.runner(gradle, "build", cacheFlag).build();
+    BuildResult result =
+        FixtureProject.buildConcurrently(project.runner(gradle, "build", cacheFlag));
 
     assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     assertThat(result.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     if (configurationCache) {
-      BuildResult again = project.runner(gradle, "build", cacheFlag).build();
+      BuildResult again =
+          FixtureProject.buildConcurrently(project.runner(gradle, "build", cacheFlag));
       assertThat(again.getOutput()).contains("Configuration cache entry reused");
       assertThat(again.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
     }

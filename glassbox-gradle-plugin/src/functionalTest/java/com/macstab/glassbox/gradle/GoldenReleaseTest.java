@@ -48,12 +48,12 @@ class GoldenReleaseTest {
   }
 
   private static void run(Path project, String task) {
-    GradleRunner.create()
-        .withProjectDir(project.toFile())
-        .withPluginClasspath()
-        .withTestKitDir(Path.of(System.getProperty("glassbox.testKitDir")).toFile())
-        .withArguments(task, "--stacktrace")
-        .build();
+    FixtureProject.buildConcurrently(
+        GradleRunner.create()
+            .withProjectDir(project.toFile())
+            .withPluginClasspath()
+            .withTestKitDir(Path.of(System.getProperty("glassbox.testKitDir")).toFile())
+            .withArguments(task, "--stacktrace"));
   }
 
   private static Path copy(String example, Path target, boolean withGlassBox) throws IOException {

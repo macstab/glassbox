@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 
 /** A small consumer project for TestKit builds, written with the Kotlin DSL. */
@@ -186,6 +187,34 @@ final class FixtureProject {
       }
     }
     return runner;
+  }
+
+  /**
+   * Runs a build that runs next to others (@Execution(CONCURRENT)), once more if its daemon could
+   * not be reached: under that load a Windows runner sometimes misses the connect timeout of a
+   * daemon the client just started. Any other failure, and every failed assertion, is reported at
+   * once.
+   */
+  static BuildResult buildConcurrently(GradleRunner runner) {
+    try {
+      return runner.build();
+    } catch (RuntimeException e) {
+      if (!unreachableDaemon(e)) {
+        throw e;
+      }
+      return runner.build();
+    }
+  }
+
+  private static boolean unreachableDaemon(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      String name = cause.getClass().getSimpleName();
+      if (name.equals("DaemonInitialConnectException")
+          || name.equals("NoUsableDaemonFoundException")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static List<String> gradleVersions() {
