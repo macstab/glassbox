@@ -118,7 +118,9 @@ class StandaloneProjectTest {
     // FileUtil.toFileObject needs; HintTest's own constructor is the simplest public way to do
     // this outside a running IDE.
     HintTest.create();
-    src = Files.createDirectories(dir.resolve("src"));
+    // The real path: on Windows the temp directory has an 8.3 short name (RUNNER~1), and NetBeans
+    // hands back the long one, which the results are looked up by.
+    src = Files.createDirectories(dir.resolve("src")).toRealPath();
     write("main/com/acme/Calc.java", CALC);
     write("main/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
     write("test/com/macstab/glassbox/api/GlassBoxFor.java", API);
