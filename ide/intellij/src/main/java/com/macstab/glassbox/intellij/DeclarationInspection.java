@@ -112,21 +112,39 @@ public final class DeclarationInspection extends LocalInspectionTool {
     Diagnostics diagnostics = new Diagnostics(OpenedMembers.policy(annotation));
     GlassBoxForSpec spec = GlassBoxForSpec.parse(values, "@GlassBoxFor", diagnostics);
     for (Diagnostic diagnostic : diagnostics.all()) {
-      holder.registerProblem(annotation, "[" + diagnostic.rule() + "] " + diagnostic.message(), type(diagnostic));
+      holder.registerProblem(
+          annotation, "[" + diagnostic.rule() + "] " + diagnostic.message(), type(diagnostic));
     }
-    check(annotation, holder, spec, target, "fields", spec.fields(), fieldNames(target, false), fieldNames(target, true));
-    check(annotation, holder, spec, target, "methods", spec.methods(), methodNames(target, false), methodNames(target, true));
+    check(
+        annotation,
+        holder,
+        spec,
+        target,
+        "fields",
+        spec.fields(),
+        fieldNames(target, false),
+        fieldNames(target, true));
+    check(
+        annotation,
+        holder,
+        spec,
+        target,
+        "methods",
+        spec.methods(),
+        methodNames(target, false),
+        methodNames(target, true));
     check(annotation, holder, spec, target, "types", spec.types(), typeNames(target), List.of());
   }
 
   /**
    * Whether every attribute of {@code @GlassBoxFor} is literal syntax, not merely a
-   * compile-time-constant value: GB0205 is about what the pre-compile declaration scan can read,
-   * so a reference to a {@code static final} field is rejected even though it resolves to a
-   * literal value, the same as the javac plugin's {@code TestCodeChecker}.
+   * compile-time-constant value: GB0205 is about what the pre-compile declaration scan can read, so
+   * a reference to a {@code static final} field is rejected even though it resolves to a literal
+   * value, the same as the javac plugin's {@code TestCodeChecker}.
    */
   private static boolean literalSyntax(PsiAnnotation annotation) {
-    for (com.intellij.psi.PsiNameValuePair attribute : annotation.getParameterList().getAttributes()) {
+    for (com.intellij.psi.PsiNameValuePair attribute :
+        annotation.getParameterList().getAttributes()) {
       String name = attribute.getAttributeName() == null ? "value" : attribute.getAttributeName();
       com.intellij.psi.PsiAnnotationMemberValue value = attribute.getValue();
       if (value != null && !literalSyntax(name, value)) {
@@ -136,7 +154,8 @@ public final class DeclarationInspection extends LocalInspectionTool {
     return true;
   }
 
-  private static boolean literalSyntax(String attribute, com.intellij.psi.PsiAnnotationMemberValue value) {
+  private static boolean literalSyntax(
+      String attribute, com.intellij.psi.PsiAnnotationMemberValue value) {
     if (value instanceof com.intellij.psi.PsiArrayInitializerMemberValue array) {
       for (com.intellij.psi.PsiAnnotationMemberValue item : array.getInitializers()) {
         if (!literalSyntax(attribute, item)) {
@@ -148,14 +167,16 @@ public final class DeclarationInspection extends LocalInspectionTool {
     if (value instanceof com.intellij.psi.PsiLiteralExpression) {
       return true;
     }
-    if (attribute.equals("type") && value instanceof com.intellij.psi.PsiClassObjectAccessExpression) {
+    if (attribute.equals("type")
+        && value instanceof com.intellij.psi.PsiClassObjectAccessExpression) {
       return true;
     }
     return value instanceof com.intellij.psi.PsiReferenceExpression reference
         && reference.resolve() instanceof com.intellij.psi.PsiEnumConstant;
   }
 
-  private static @org.jetbrains.annotations.Nullable PsiClass target(PsiAnnotation annotation, Map<String, Object> values, ProblemsHolder holder) {
+  private static @org.jetbrains.annotations.Nullable PsiClass target(
+      PsiAnnotation annotation, Map<String, Object> values, ProblemsHolder holder) {
     if (annotation.getOwner() instanceof com.intellij.psi.PsiModifierList modifiers
         && modifiers.getParent() instanceof PsiVariable variable) {
       PsiTypeElement typeElement = variable.getTypeElement();
@@ -168,17 +189,23 @@ public final class DeclarationInspection extends LocalInspectionTool {
       }
       if (!(variable.getType() instanceof PsiClassType classType) || classType.resolve() == null) {
         holder.registerProblem(
-            annotation, "[GB0204] @GlassBoxFor opens classes; " + variable.getType().getPresentableText()
-                + " is not a class type", ProblemHighlightType.GENERIC_ERROR);
+            annotation,
+            "[GB0204] @GlassBoxFor opens classes; "
+                + variable.getType().getPresentableText()
+                + " is not a class type",
+            ProblemHighlightType.GENERIC_ERROR);
         return null;
       }
       return jdkCheck(classType.resolve(), annotation, holder);
     }
     if (values.get("typeName") instanceof String binary && !binary.isBlank()) {
-      PsiClass found = JavaPsiFacade.getInstance(annotation.getProject())
-          .findClass(binary.replace('$', '.'), annotation.getResolveScope());
+      PsiClass found =
+          JavaPsiFacade.getInstance(annotation.getProject())
+              .findClass(binary.replace('$', '.'), annotation.getResolveScope());
       if (found == null) {
-        holder.registerProblem(annotation, "[GB0204] " + binary + " is not on the test classpath",
+        holder.registerProblem(
+            annotation,
+            "[GB0204] " + binary + " is not on the test classpath",
             ProblemHighlightType.GENERIC_ERROR);
       }
       return found == null ? null : jdkCheck(found, annotation, holder);
@@ -187,15 +214,20 @@ public final class DeclarationInspection extends LocalInspectionTool {
       return jdkCheck(type, annotation, holder);
     }
     holder.registerProblem(
-        annotation, "[GB0103] @GlassBoxFor on a test class needs type = X.class or typeName = \"...\"",
+        annotation,
+        "[GB0103] @GlassBoxFor on a test class needs type = X.class or typeName = \"...\"",
         ProblemHighlightType.GENERIC_ERROR);
     return null;
   }
 
-  private static @org.jetbrains.annotations.Nullable PsiClass jdkCheck(PsiClass type, PsiAnnotation annotation, ProblemsHolder holder) {
+  private static @org.jetbrains.annotations.Nullable PsiClass jdkCheck(
+      PsiClass type, PsiAnnotation annotation, ProblemsHolder holder) {
     String name = type.getQualifiedName();
-    if (name != null && (name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("jdk."))) {
-      holder.registerProblem(annotation, "[GB0204] " + name + " is a JDK class; JDK classes cannot be opened",
+    if (name != null
+        && (name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("jdk."))) {
+      holder.registerProblem(
+          annotation,
+          "[GB0204] " + name + " is a JDK class; JDK classes cannot be opened",
           ProblemHighlightType.GENERIC_ERROR);
       return null;
     }
@@ -203,25 +235,43 @@ public final class DeclarationInspection extends LocalInspectionTool {
   }
 
   private static void check(
-      PsiAnnotation annotation, ProblemsHolder holder, GlassBoxForSpec spec, PsiClass target,
-      String attribute, List<Pattern> patterns, List<String> own, List<String> inherited) {
+      PsiAnnotation annotation,
+      ProblemsHolder holder,
+      GlassBoxForSpec spec,
+      PsiClass target,
+      String attribute,
+      List<Pattern> patterns,
+      List<String> own,
+      List<String> inherited) {
     for (Pattern pattern : patterns) {
       if (own.stream().anyMatch(name -> pattern.matcher(name).matches())) {
         continue;
       }
-      if (!spec.inherited() && inherited.stream().anyMatch(name -> pattern.matcher(name).matches())) {
+      if (!spec.inherited()
+          && inherited.stream().anyMatch(name -> pattern.matcher(name).matches())) {
         holder.registerProblem(
             annotation,
-            "[GB0207] " + attribute + " pattern \"" + pattern.pattern()
-                + "\" matches only members of a superclass of " + target.getName() + "; add inherited = true",
+            "[GB0207] "
+                + attribute
+                + " pattern \""
+                + pattern.pattern()
+                + "\" matches only members of a superclass of "
+                + target.getName()
+                + "; add inherited = true",
             ProblemHighlightType.GENERIC_ERROR,
             LocalQuickFix.from(new AddInheritedFix(annotation)));
-      } else if (spec.inherited() && inherited.stream().anyMatch(name -> pattern.matcher(name).matches())) {
+      } else if (spec.inherited()
+          && inherited.stream().anyMatch(name -> pattern.matcher(name).matches())) {
         continue;
       } else {
         holder.registerProblem(
             annotation,
-            "[GB0203] " + attribute + " pattern \"" + pattern.pattern() + "\" matches nothing in " + target.getName(),
+            "[GB0203] "
+                + attribute
+                + " pattern \""
+                + pattern.pattern()
+                + "\" matches nothing in "
+                + target.getName(),
             ProblemHighlightType.GENERIC_ERROR);
       }
     }
@@ -279,8 +329,9 @@ public final class DeclarationInspection extends LocalInspectionTool {
 
     @Override
     protected void invoke(ActionContext context, PsiAnnotation annotation, ModPsiUpdater updater) {
-      var value = JavaPsiFacade.getElementFactory(annotation.getProject())
-          .createExpressionFromText("true", annotation);
+      var value =
+          JavaPsiFacade.getElementFactory(annotation.getProject())
+              .createExpressionFromText("true", annotation);
       annotation.setDeclaredAttributeValue("inherited", value);
     }
   }

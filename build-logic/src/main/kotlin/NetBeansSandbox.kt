@@ -132,7 +132,9 @@ object NetBeansSandbox {
     /** `root.resolve(name)`, refusing to resolve outside `root` (zip-slip). */
     private fun entryTarget(root: Path, name: String): Path {
         val target = root.resolve(name).normalize()
-        check(target.startsWith(root)) { "Zip entry escapes its destination: $name" }
+        if (!target.startsWith(root)) {
+            throw IllegalStateException("Zip entry escapes its destination: $name")
+        }
         return target
     }
 

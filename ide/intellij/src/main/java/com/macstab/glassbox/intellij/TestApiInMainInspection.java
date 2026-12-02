@@ -21,8 +21,10 @@ public final class TestApiInMainInspection extends LocalInspectionTool {
   @Override
   public PsiElementVisitor buildVisitor(ProblemsHolder holder, boolean isOnTheFly) {
     var file = holder.getFile().getOriginalFile().getVirtualFile();
-    if (file == null || GlassBoxErrorFilter.isTestCode(holder.getFile())
-        || !com.intellij.openapi.roots.ProjectFileIndex.getInstance(holder.getProject()).isInSourceContent(file)) {
+    if (file == null
+        || GlassBoxErrorFilter.isTestCode(holder.getFile())
+        || !com.intellij.openapi.roots.ProjectFileIndex.getInstance(holder.getProject())
+            .isInSourceContent(file)) {
       return PsiElementVisitor.EMPTY_VISITOR;
     }
     return new JavaElementVisitor() {
@@ -35,7 +37,9 @@ public final class TestApiInMainInspection extends LocalInspectionTool {
             && !(reference.getParent() instanceof com.intellij.psi.PsiImportStatement)) {
           holder.registerProblem(
               reference,
-              "[GB0212] " + type.getName() + " is GlassBox's test API; it belongs in test code only",
+              "[GB0212] "
+                  + type.getName()
+                  + " is GlassBox's test API; it belongs in test code only",
               ProblemHighlightType.GENERIC_ERROR);
         }
       }

@@ -39,7 +39,9 @@ public class OpenFixTest extends GlassBoxTestCase {
 
     myFixture.launchAction(intention("Open 'Calc.state' for tests with @GlassBox"));
 
-    assertTrue(text("com/acme/Calc.java"), text("com/acme/Calc.java").contains("@GlassBox(\"used directly by CalcTest\")"));
+    assertTrue(
+        text("com/acme/Calc.java"),
+        text("com/acme/Calc.java").contains("@GlassBox(\"used directly by CalcTest\")"));
     assertTrue(text("com/acme/Calc.java").contains("import com.macstab.glassbox.GlassBox;"));
     assertEquals(List.of(), accessErrors());
   }
@@ -58,8 +60,11 @@ public class OpenFixTest extends GlassBoxTestCase {
 
     myFixture.launchAction(intention("Open 'Calc.state' only for CalcTest with @GlassBox"));
 
-    assertTrue(text("com/acme/Calc.java"), text("com/acme/Calc.java")
-        .contains("@GlassBox(value = \"used directly by CalcTest\", testClasses = \"CalcTest\")"));
+    assertTrue(
+        text("com/acme/Calc.java"),
+        text("com/acme/Calc.java")
+            .contains(
+                "@GlassBox(value = \"used directly by CalcTest\", testClasses = \"CalcTest\")"));
     assertEquals(List.of(), accessErrors());
   }
 
@@ -74,8 +79,11 @@ public class OpenFixTest extends GlassBoxTestCase {
         }
         """);
     var vault = myFixture.findClass("com.acme.Vault");
-    assertEquals("com.macstab.glassbox.api.Risk.HIGH", Openers.riskFor(vault.findFieldByName("pin", false)));
-    assertEquals("com.macstab.glassbox.api.Risk.HIGH", Openers.riskFor(vault.findFieldByName("apiToken", false)));
+    assertEquals(
+        "com.macstab.glassbox.api.Risk.HIGH", Openers.riskFor(vault.findFieldByName("pin", false)));
+    assertEquals(
+        "com.macstab.glassbox.api.Risk.HIGH",
+        Openers.riskFor(vault.findFieldByName("apiToken", false)));
     assertNull(Openers.riskFor(vault.findFieldByName("count", false)));
   }
 
@@ -93,10 +101,16 @@ public class OpenFixTest extends GlassBoxTestCase {
     myFixture.configureFromTempProjectFile("test/com/acme/ClientTest.java");
     moveCaretTo("reset");
 
-    myFixture.launchAction(intention("Open 'Client.reset()' for this test class with @GlassBoxFor"));
+    myFixture.launchAction(
+        intention("Open 'Client.reset()' for this test class with @GlassBoxFor"));
 
-    assertTrue(myFixture.getFile().getText(), myFixture.getFile().getText()
-        .contains("@GlassBoxFor(methods = \"reset\", reason = \"used directly by ClientTest\")\n  Client client"));
+    assertTrue(
+        myFixture.getFile().getText(),
+        myFixture
+            .getFile()
+            .getText()
+            .contains(
+                "@GlassBoxFor(methods = \"reset\", reason = \"used directly by ClientTest\")\n  Client client"));
     assertEquals(List.of(), accessErrors());
   }
 
@@ -115,10 +129,16 @@ public class OpenFixTest extends GlassBoxTestCase {
     myFixture.configureFromTempProjectFile("test/com/acme/ClientTest.java");
     moveCaretTo("retries;");
 
-    myFixture.launchAction(intention("Open 'Client.retries' for this test class with @GlassBoxFor"));
+    myFixture.launchAction(
+        intention("Open 'Client.retries' for this test class with @GlassBoxFor"));
 
-    assertTrue(myFixture.getFile().getText(), myFixture.getFile().getText()
-        .contains("@GlassBoxFor(methods = \"reset\", fields = \"retries\", reason = \"retries\")"));
+    assertTrue(
+        myFixture.getFile().getText(),
+        myFixture
+            .getFile()
+            .getText()
+            .contains(
+                "@GlassBoxFor(methods = \"reset\", fields = \"retries\", reason = \"retries\")"));
     assertEquals(List.of(), accessErrors());
   }
 
@@ -135,10 +155,16 @@ public class OpenFixTest extends GlassBoxTestCase {
     myFixture.configureFromTempProjectFile("test/com/acme/SessionTest.java");
     moveCaretTo("Client(\"x\")");
 
-    myFixture.launchAction(intention("Open 'Client.Client()' for this test class with @GlassBoxFor"));
+    myFixture.launchAction(
+        intention("Open 'Client.Client()' for this test class with @GlassBoxFor"));
 
-    assertTrue(myFixture.getFile().getText(), myFixture.getFile().getText()
-        .contains("@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"used directly by SessionTest\")"));
+    assertTrue(
+        myFixture.getFile().getText(),
+        myFixture
+            .getFile()
+            .getText()
+            .contains(
+                "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"used directly by SessionTest\")"));
     assertEquals(List.of(), accessErrors());
   }
 

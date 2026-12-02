@@ -7,9 +7,9 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Reads {@code expected.txt} of a golden case: one line per implementation ({@code javac:},
- * {@code jdt:}, {@code intellij:}), listing {@code RULEID@file:line} entries, or {@code n/a:
- * <reason>} where the implementation does not check the rule at all.
+ * Reads {@code expected.txt} of a golden case: one line per implementation ({@code javac:}, {@code
+ * jdt:}, {@code intellij:}), listing {@code RULEID@file:line} entries, or {@code n/a: <reason>}
+ * where the implementation does not check the rule at all.
  */
 final class GoldenCases {
 

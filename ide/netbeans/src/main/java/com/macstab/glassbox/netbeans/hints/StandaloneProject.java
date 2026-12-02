@@ -134,6 +134,19 @@ final class StandaloneProject implements GlassBoxFixes.Project {
   }
 
   /**
+   * The name the compiler is given for a unit: the file's absolute path, as for the units it finds
+   * on the source path itself. A bare file name does not match them on Windows, so the compiler
+   * would load the type a second time from the source path, and bindings of the two copies differ.
+   *
+   * @param file the file
+   * @return its absolute path, or its name if it is not on disk
+   */
+  static String unitName(FileObject file) {
+    File local = FileUtil.toFile(file);
+    return local != null ? local.getAbsolutePath() : file.getNameExt();
+  }
+
+  /**
    * Parses the file the hint fires on and remembers it, so that a {@code Change} for it (from
    * {@link #apply}) can be written back.
    *
@@ -142,7 +155,7 @@ final class StandaloneProject implements GlassBoxFixes.Project {
    * @return the parsed unit
    */
   CompilationUnit parseAnchor(FileObject file, String source) {
-    CompilationUnit unit = parse(source, file.getNameExt());
+    CompilationUnit unit = parse(source, unitName(file));
     unitFiles.put(unit, file);
     unitSources.put(unit, source);
     return unit;
@@ -207,7 +220,7 @@ final class StandaloneProject implements GlassBoxFixes.Project {
   private @Nullable Session newSession(FileObject file) {
     try {
       String text = textOf(file);
-      CompilationUnit unit = parse(text, file.getNameExt());
+      CompilationUnit unit = parse(text, unitName(file));
       unitFiles.put(unit, file);
       unitSources.put(unit, text);
       return new Session(unit, text);

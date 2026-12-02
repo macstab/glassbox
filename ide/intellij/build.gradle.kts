@@ -4,6 +4,7 @@ import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 plugins {
     java
     id("org.jetbrains.intellij.platform") version "2.20.1"
+    id("com.diffplug.spotless") version "8.12.0"
 }
 
 group = "com.macstab.glassbox"
@@ -98,4 +99,22 @@ tasks.withType<JavaCompile>().configureEach {
     options.release = 21
     options.encoding = "UTF-8"
     options.compilerArgs.addAll(listOf("-Xlint:all,-processing,-serial", "-Werror"))
+}
+
+// The same formatting as the main build (build-logic glassbox.java-conventions), which does not reach this build.
+spotless {
+    java {
+        target("src/**/*.java")
+        googleJavaFormat("2.0.0")
+        importOrder("java", "javax", "org", "com", "")
+        removeUnusedImports()
+        trimTrailingWhitespace()
+        endWithNewline()
+        licenseHeader("/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */")
+    }
+    kotlinGradle {
+        target("*.gradle.kts")
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
 }

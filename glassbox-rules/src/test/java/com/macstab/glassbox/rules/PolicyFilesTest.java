@@ -16,7 +16,7 @@ class PolicyFilesTest {
   void aRewrittenPolicyIsReadAgainAndABrokenOneIsNotCached(@TempDir Path dir) throws Exception {
     Path file = dir.resolve("policy.json");
     Files.writeString(file, "{\"testSourceRoots\": [\"/p/src/test/java\"]}");
-    assertThat(PolicyFiles.read(file).testSourceRoots()).containsExactly("/p/src/test/java");
+    assertThat(PolicyFiles.read(file).testSourceRoots()).containsExactly(abs("/p/src/test/java"));
 
     Files.writeString(file, "{\"testSourceRoots\": [\"/p/src/it/java\", \"/p/src/test/java\"]}");
     Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() + 2000));
@@ -28,7 +28,7 @@ class PolicyFilesTest {
 
     Files.writeString(file, "{\"testSourceRoots\": [\"/p/src/test/java\"]}");
     Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() + 6000));
-    assertThat(PolicyFiles.read(file).testSourceRoots()).containsExactly("/p/src/test/java");
+    assertThat(PolicyFiles.read(file).testSourceRoots()).containsExactly(abs("/p/src/test/java"));
   }
 
   @Test
@@ -38,7 +38,8 @@ class PolicyFilesTest {
     Files.writeString(policy, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
     Path source = dir.resolve("app/src/test/java/a/ATest.java");
 
-    assertThat(PolicyFiles.near(source).testSourceRoots()).containsExactly("/app/src/test/java");
+    assertThat(PolicyFiles.near(source).testSourceRoots())
+        .containsExactly(abs("/app/src/test/java"));
     assertThat(PolicyFiles.near(dir.resolve("other/A.java"))).isEqualTo(Policy.defaults());
   }
 
@@ -49,14 +50,16 @@ class PolicyFilesTest {
     Files.createDirectories(policy.getParent());
     Files.writeString(policy, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
     Path source = dir.resolve("app/src/test/java/a/ATest.java");
-    assertThat(PolicyFiles.near(source).testSourceRoots()).containsExactly("/app/src/test/java");
+    assertThat(PolicyFiles.near(source).testSourceRoots())
+        .containsExactly(abs("/app/src/test/java"));
 
     Files.writeString(policy, "{\"testSourceRoots\": [\"/app/src/it/java\"]}");
     Files.setLastModifiedTime(policy, FileTime.fromMillis(System.currentTimeMillis() + 2000));
 
     // Still within the two-second window: the rewrite is not picked up yet, so the file is not
     // stated again either (unlike PolicyFiles.read, called directly, every time).
-    assertThat(PolicyFiles.near(source).testSourceRoots()).containsExactly("/app/src/test/java");
+    assertThat(PolicyFiles.near(source).testSourceRoots())
+        .containsExactly(abs("/app/src/test/java"));
   }
 
   @Test
@@ -69,7 +72,8 @@ class PolicyFilesTest {
     Files.writeString(policy, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
     Thread.sleep(2_100); // the lookup of a directory is reused for two seconds
 
-    assertThat(PolicyFiles.near(source).testSourceRoots()).containsExactly("/app/src/test/java");
+    assertThat(PolicyFiles.near(source).testSourceRoots())
+        .containsExactly(abs("/app/src/test/java"));
   }
 
   @Test
@@ -86,5 +90,10 @@ class PolicyFilesTest {
                 dir.resolve("app/src/test/java/a/ATest.java").toString(),
                 PolicyFiles.read(policy).testSourceRoots()))
         .isTrue();
+  }
+
+  /** An absolute path as the policy resolves it on this system ({@code C:/p/...} on Windows). */
+  private static String abs(String path) {
+    return Path.of(path).toAbsolutePath().normalize().toString().replace('\\', '/');
   }
 }

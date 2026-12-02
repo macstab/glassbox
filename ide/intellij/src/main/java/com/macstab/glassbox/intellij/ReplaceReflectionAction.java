@@ -21,7 +21,8 @@ import com.intellij.psi.util.PsiTreeUtil;
  * Replaces reflective access with plain Java and opens the target with {@code @GlassBox} or
  * {@code @GlassBoxFor} ({@link ReflectionRewriter}, {@link Openers}).
  */
-public final class ReplaceReflectionAction extends PsiUpdateModCommandAction<PsiMethodCallExpression> {
+public final class ReplaceReflectionAction
+    extends PsiUpdateModCommandAction<PsiMethodCallExpression> {
 
   /** Creates the intention; the platform instantiates it. */
   public ReplaceReflectionAction() {
@@ -34,19 +35,23 @@ public final class ReplaceReflectionAction extends PsiUpdateModCommandAction<Psi
   }
 
   @Override
-  protected @Nullable Presentation getPresentation(ActionContext context, PsiMethodCallExpression call) {
+  protected @Nullable Presentation getPresentation(
+      ActionContext context, PsiMethodCallExpression call) {
     if (!GlassBoxErrorFilter.isTestCode(call.getContainingFile())) {
       return null;
     }
     ReflectionRewriter.Rewrite rewrite = ReflectionRewriter.find(call);
     return rewrite == null
         ? null
-        : Presentation.of("Replace reflection with direct access to "
-            + OpenFix.describe(rewrite.targets().get(0)) + " (GlassBox)");
+        : Presentation.of(
+            "Replace reflection with direct access to "
+                + OpenFix.describe(rewrite.targets().get(0))
+                + " (GlassBox)");
   }
 
   @Override
-  protected void invoke(ActionContext context, PsiMethodCallExpression call, ModPsiUpdater updater) {
+  protected void invoke(
+      ActionContext context, PsiMethodCallExpression call, ModPsiUpdater updater) {
     ReflectionRewriter.Rewrite rewrite = ReflectionRewriter.find(call);
     if (rewrite == null) {
       return;

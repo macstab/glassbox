@@ -82,7 +82,8 @@ final class ReflectionRewriter {
     private static List<PsiMember> withClass(PsiMember target) {
       List<PsiMember> targets = new ArrayList<>();
       targets.add(target);
-      PsiClass owner = target instanceof PsiClass type ? type.getContainingClass() : target.getContainingClass();
+      PsiClass owner =
+          target instanceof PsiClass type ? type.getContainingClass() : target.getContainingClass();
       for (PsiClass current = target instanceof PsiClass type ? type : owner;
           current != null;
           current = current.getContainingClass()) {
@@ -97,7 +98,8 @@ final class ReflectionRewriter {
   private static final String SPRING = "org.springframework.test.util.ReflectionTestUtils";
   private static final String FIELD_UTILS = "org.apache.commons.lang3.reflect.FieldUtils";
   private static final String METHOD_UTILS = "org.apache.commons.lang3.reflect.MethodUtils";
-  private static final String CONSTRUCTOR_UTILS = "org.apache.commons.lang3.reflect.ConstructorUtils";
+  private static final String CONSTRUCTOR_UTILS =
+      "org.apache.commons.lang3.reflect.ConstructorUtils";
   private static final Set<String> WHITEBOX =
       Set.of("org.mockito.internal.util.reflection.Whitebox", "org.powermock.reflect.Whitebox");
 
@@ -165,8 +167,10 @@ final class ReflectionRewriter {
 
   private static @Nullable Rewrite methodUtils(PsiMethodCallExpression call, String name) {
     PsiExpression[] args = call.getArgumentList().getExpressions();
-    if (!name.equals("invokeMethod") && !name.equals("invokeExactMethod")
-        && !name.equals("invokeStaticMethod") && !name.equals("invokeExactStaticMethod")) {
+    if (!name.equals("invokeMethod")
+        && !name.equals("invokeExactMethod")
+        && !name.equals("invokeStaticMethod")
+        && !name.equals("invokeExactStaticMethod")) {
       return null;
     }
     // invokeMethod(object, forceAccess, name, args...) or invokeMethod(object, name, args...)
@@ -179,20 +183,23 @@ final class ReflectionRewriter {
   private static @Nullable Rewrite whitebox(PsiMethodCallExpression call, String name) {
     PsiExpression[] args = call.getArgumentList().getExpressions();
     return switch (name) {
-      case "setInternalState" -> args.length == 3 ? write(call, args[0], string(args[1]), args[2]) : null;
+      case "setInternalState" ->
+          args.length == 3 ? write(call, args[0], string(args[1]), args[2]) : null;
       case "getInternalState" -> args.length == 2 ? read(call, args[0], string(args[1])) : null;
       case "invokeMethod" ->
           args.length >= 2 && string(args[1]) != null
               ? invoke(call, args[0], string(args[1]), arguments(call, 2))
               : null;
-      case "invokeConstructor" -> args.length >= 1 ? construct(call, args[0], arguments(call, 1)) : null;
+      case "invokeConstructor" ->
+          args.length >= 1 ? construct(call, args[0], arguments(call, 1)) : null;
       default -> null;
     };
   }
 
   // -------------------------------------------------------------- JDK
 
-  private static @Nullable Rewrite jdk(PsiMethodCallExpression call, PsiMethod method, String owner) {
+  private static @Nullable Rewrite jdk(
+      PsiMethodCallExpression call, PsiMethod method, String owner) {
     PsiLocalVariable variable = null;
     PsiMethodCallExpression lookup = null;
     PsiExpression qualifier = call.getMethodExpression().getQualifierExpression();
@@ -253,13 +260,15 @@ final class ReflectionRewriter {
     }
     return switch (name) {
       case "getDeclaredField", "getField" -> {
-        PsiField field = args.length == 1 && string(args[0]) != null
-            ? owner.findFieldByName(string(args[0]), !name.startsWith("getDeclared"))
-            : null;
+        PsiField field =
+            args.length == 1 && string(args[0]) != null
+                ? owner.findFieldByName(string(args[0]), !name.startsWith("getDeclared"))
+                : null;
         yield field == null ? null : new Found(field, owner);
       }
       case "getDeclaredMethod", "getMethod" -> {
-        PsiMethod found = args.length >= 1 ? methodByTypes(owner, string(args[0]), classes(args, 1)) : null;
+        PsiMethod found =
+            args.length >= 1 ? methodByTypes(owner, string(args[0]), classes(args, 1)) : null;
         yield found == null ? null : new Found(found, owner);
       }
       case "getDeclaredConstructor", "getConstructor" -> {
@@ -332,19 +341,31 @@ final class ReflectionRewriter {
       if (name.startsWith("get") && args.length == 1) {
         return new Use(use, target(field, args[0]) + "." + field.getName(), field);
       }
-      if (name.startsWith("set") && args.length == 2 && use.getParent() instanceof PsiExpressionStatement) {
-        return new Use(use, target(field, args[0]) + "." + field.getName() + " = " + args[1].getText(), field);
+      if (name.startsWith("set")
+          && args.length == 2
+          && use.getParent() instanceof PsiExpressionStatement) {
+        return new Use(
+            use, target(field, args[0]) + "." + field.getName() + " = " + args[1].getText(), field);
       }
       return null;
     }
     if (member instanceof PsiMethod method && method.isConstructor()) {
       return name.equals("newInstance")
-          ? new Use(use, "new " + typeName(found.owner()) + "(" + spread(method, args, 0) + ")", method)
+          ? new Use(
+              use, "new " + typeName(found.owner()) + "(" + spread(method, args, 0) + ")", method)
           : null;
     }
     if (member instanceof PsiMethod method) {
       return name.equals("invoke") && args.length >= 1
-          ? new Use(use, target(method, args[0]) + "." + method.getName() + "(" + spread(method, args, 1) + ")", method)
+          ? new Use(
+              use,
+              target(method, args[0])
+                  + "."
+                  + method.getName()
+                  + "("
+                  + spread(method, args, 1)
+                  + ")",
+              method)
           : null;
     }
     if (member instanceof PsiClass type) {
@@ -359,7 +380,8 @@ final class ReflectionRewriter {
         PsiMethod constructor = constructorByTypes(type, classes(args, 0));
         if (constructor != null) {
           PsiExpression[] values = creation.getArgumentList().getExpressions();
-          return new Use(creation, "new " + typeName(type) + "(" + texts(values, 0) + ")", constructor);
+          return new Use(
+              creation, "new " + typeName(type) + "(" + texts(values, 0) + ")", constructor);
         }
       }
       return null;
@@ -369,7 +391,8 @@ final class ReflectionRewriter {
 
   // ------------------------------------------------------------ builders
 
-  private static @Nullable Rewrite read(PsiMethodCallExpression call, PsiExpression target, @Nullable String name) {
+  private static @Nullable Rewrite read(
+      PsiMethodCallExpression call, PsiExpression target, @Nullable String name) {
     PsiClass owner = classOf(target);
     PsiField field = owner == null || name == null ? null : owner.findFieldByName(name, true);
     if (field == null) {
@@ -380,10 +403,14 @@ final class ReflectionRewriter {
   }
 
   private static @Nullable Rewrite write(
-      PsiMethodCallExpression call, PsiExpression target, @Nullable String name, PsiExpression value) {
+      PsiMethodCallExpression call,
+      PsiExpression target,
+      @Nullable String name,
+      PsiExpression value) {
     PsiClass owner = classOf(target);
     PsiField field = owner == null || name == null ? null : owner.findFieldByName(name, true);
-    if (field == null || field.hasModifierProperty(PsiModifier.FINAL)
+    if (field == null
+        || field.hasModifierProperty(PsiModifier.FINAL)
         || !(call.getParent() instanceof PsiExpressionStatement)) {
       return null;
     }
@@ -392,7 +419,10 @@ final class ReflectionRewriter {
   }
 
   private static @Nullable Rewrite invoke(
-      PsiMethodCallExpression call, PsiExpression target, @Nullable String name, PsiExpression[] args) {
+      PsiMethodCallExpression call,
+      PsiExpression target,
+      @Nullable String name,
+      PsiExpression[] args) {
     PsiClass owner = classOf(target);
     if (owner == null || name == null) {
       return null;
@@ -405,7 +435,8 @@ final class ReflectionRewriter {
     return new Rewrite(method, call, () -> done(replace(call, text)));
   }
 
-  private static @Nullable Rewrite construct(PsiMethodCallExpression call, @Nullable PsiExpression type, PsiExpression[] args) {
+  private static @Nullable Rewrite construct(
+      PsiMethodCallExpression call, @Nullable PsiExpression type, PsiExpression[] args) {
     PsiClass owner = classOf(type);
     PsiMethod constructor = owner == null ? null : constructorByArguments(owner, args);
     if (constructor == null) {
@@ -417,7 +448,9 @@ final class ReflectionRewriter {
 
   // ------------------------------------------------------------- helpers
 
-  /** {@code Owner} for a static member or a {@code Class} target, the target expression otherwise. */
+  /**
+   * {@code Owner} for a static member or a {@code Class} target, the target expression otherwise.
+   */
   private static String target(PsiMember member, PsiExpression target) {
     PsiClass owner = member.getContainingClass();
     if (member.hasModifierProperty(PsiModifier.STATIC) || isClassValue(target)) {
@@ -476,7 +509,8 @@ final class ReflectionRewriter {
   }
 
   private static @Nullable String string(@Nullable PsiExpression expression) {
-    return expression instanceof PsiLiteralExpression literal && literal.getValue() instanceof String text
+    return expression instanceof PsiLiteralExpression literal
+            && literal.getValue() instanceof String text
         ? text
         : null;
   }
@@ -510,7 +544,9 @@ final class ReflectionRewriter {
     return texts(args, from);
   }
 
-  /** The class literals {@code X.class} of a parameter type list; {@code null} if not all literal. */
+  /**
+   * The class literals {@code X.class} of a parameter type list; {@code null} if not all literal.
+   */
   private static @Nullable List<PsiType> classes(PsiExpression[] args, int from) {
     List<PsiType> types = new ArrayList<>();
     for (int i = from; i < args.length; i++) {
@@ -522,7 +558,8 @@ final class ReflectionRewriter {
     return types;
   }
 
-  private static @Nullable PsiMethod methodByTypes(PsiClass owner, @Nullable String name, @Nullable List<PsiType> types) {
+  private static @Nullable PsiMethod methodByTypes(
+      PsiClass owner, @Nullable String name, @Nullable List<PsiType> types) {
     if (name == null || types == null) {
       return null;
     }
@@ -534,7 +571,8 @@ final class ReflectionRewriter {
     return null;
   }
 
-  private static @Nullable PsiMethod constructorByTypes(PsiClass owner, @Nullable List<PsiType> types) {
+  private static @Nullable PsiMethod constructorByTypes(
+      PsiClass owner, @Nullable List<PsiType> types) {
     if (types == null) {
       return null;
     }
@@ -553,14 +591,17 @@ final class ReflectionRewriter {
     }
     for (int i = 0; i < parameters.length; i++) {
       PsiType erased = TypeConversionUtil.erasure(parameters[i].getType());
-      if (!erased.getCanonicalText().equals(TypeConversionUtil.erasure(types.get(i)).getCanonicalText())) {
+      if (!erased
+          .getCanonicalText()
+          .equals(TypeConversionUtil.erasure(types.get(i)).getCanonicalText())) {
         return false;
       }
     }
     return true;
   }
 
-  private static @Nullable PsiMethod methodByArguments(PsiClass owner, String name, PsiExpression[] args) {
+  private static @Nullable PsiMethod methodByArguments(
+      PsiClass owner, String name, PsiExpression[] args) {
     PsiMethod single = null;
     for (PsiMethod method : owner.findMethodsByName(name, true)) {
       if (method.getParameterList().getParametersCount() == args.length) {
@@ -614,11 +655,21 @@ final class ReflectionRewriter {
       }
     }
     if (file instanceof com.intellij.psi.PsiJavaFile javaFile) {
-      com.intellij.psi.codeStyle.JavaCodeStyleManager.getInstance(project).removeRedundantImports(javaFile);
+      com.intellij
+          .psi
+          .codeStyle
+          .JavaCodeStyleManager
+          .getInstance(project)
+          .removeRedundantImports(javaFile);
     }
     for (PsiElement statement : statements) {
       if (statement.isValid()) {
-        com.intellij.psi.codeStyle.JavaCodeStyleManager.getInstance(project).shortenClassReferences(statement);
+        com.intellij
+            .psi
+            .codeStyle
+            .JavaCodeStyleManager
+            .getInstance(project)
+            .shortenClassReferences(statement);
       }
     }
     PsiElement method = PsiTreeUtil.getParentOfType(code.get(0), com.intellij.psi.PsiMethod.class);
@@ -638,7 +689,8 @@ final class ReflectionRewriter {
     if (outer.getParent() instanceof PsiTypeCastExpression cast) {
       PsiTypeElement castType = cast.getCastType();
       PsiType createdType = created.getType();
-      if (castType != null && createdType != null
+      if (castType != null
+          && createdType != null
           && TypeConversionUtil.isAssignable(castType.getType(), createdType)
           && (castType.getType().equals(createdType)
               || castType.getType().equals(TypeConversionUtil.erasure(createdType))
@@ -650,13 +702,16 @@ final class ReflectionRewriter {
   }
 
   private static @Nullable String boxedName(PsiType type) {
-    return type instanceof com.intellij.psi.PsiPrimitiveType primitive ? primitive.getBoxedTypeName() : null;
+    return type instanceof com.intellij.psi.PsiPrimitiveType primitive
+        ? primitive.getBoxedTypeName()
+        : null;
   }
 
   /** A {@code try} that only caught reflection exceptions and no longer needs to is unwrapped. */
   private static void unwrapTry(PsiElement replaced) {
     PsiTryStatement tryStatement = PsiTreeUtil.getParentOfType(replaced, PsiTryStatement.class);
-    if (tryStatement == null || tryStatement.getFinallyBlock() != null
+    if (tryStatement == null
+        || tryStatement.getFinallyBlock() != null
         || tryStatement.getResourceList() != null) {
       return;
     }
@@ -686,20 +741,29 @@ final class ReflectionRewriter {
       tryStatement.delete();
     } else {
       PsiElementFactory factory = JavaPsiFacade.getElementFactory(tryStatement.getProject());
-      PsiBlockStatement block = (PsiBlockStatement) factory.createStatementFromText("{}", tryStatement);
+      PsiBlockStatement block =
+          (PsiBlockStatement) factory.createStatementFromText("{}", tryStatement);
       block.getCodeBlock().addRange(statements[0], statements[statements.length - 1]);
       tryStatement.replace(block);
     }
   }
 
   private static boolean containsReflection(PsiElement element) {
-    for (PsiMethodCallExpression call : PsiTreeUtil.findChildrenOfType(element, PsiMethodCallExpression.class)) {
+    for (PsiMethodCallExpression call :
+        PsiTreeUtil.findChildrenOfType(element, PsiMethodCallExpression.class)) {
       PsiMethod method = call.resolveMethod();
       PsiClass owner = method == null ? null : method.getContainingClass();
       String name = owner == null ? null : owner.getQualifiedName();
-      if (name != null && (name.startsWith("java.lang.reflect.") || name.equals("java.lang.Class")
-          && Set.of("forName", "getDeclaredField", "getDeclaredMethod", "getDeclaredConstructor",
-              "newInstance").contains(method.getName()))) {
+      if (name != null
+          && (name.startsWith("java.lang.reflect.")
+              || name.equals("java.lang.Class")
+                  && Set.of(
+                          "forName",
+                          "getDeclaredField",
+                          "getDeclaredMethod",
+                          "getDeclaredConstructor",
+                          "newInstance")
+                      .contains(method.getName()))) {
         return true;
       }
     }
@@ -711,7 +775,8 @@ final class ReflectionRewriter {
     private PsiTypes() {}
 
     static boolean isBoolean(@Nullable PsiType type) {
-      return type != null && (type.equalsToText("boolean") || type.equalsToText("java.lang.Boolean"));
+      return type != null
+          && (type.equalsToText("boolean") || type.equalsToText("java.lang.Boolean"));
     }
   }
 }

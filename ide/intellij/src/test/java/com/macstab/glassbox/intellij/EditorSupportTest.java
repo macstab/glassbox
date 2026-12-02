@@ -49,7 +49,9 @@ public class EditorSupportTest extends GlassBoxTestCase {
     // Opened: usable as they are. Not opened: offered too, and marked.
     assertTrue(tails.toString(), tails.get("state").contains("(GlassBox)"));
     assertTrue(tails.toString(), tails.get("step").contains("(GlassBox)"));
-    assertTrue(tails.toString(), tails.get("hidden").contains("not opened: choosing it opens it with @GlassBox"));
+    assertTrue(
+        tails.toString(),
+        tails.get("hidden").contains("not opened: choosing it opens it with @GlassBox"));
   }
 
   public void testChoosingAMemberThatIsNotOpenedOpensItWithGlassBox() {
@@ -62,27 +64,42 @@ public class EditorSupportTest extends GlassBoxTestCase {
         }
         """);
     myFixture.configureFromTempProjectFile("test/com/acme/other/CalcTest.java");
-    int caret = myFixture.getEditor().getDocument().getText().indexOf("calc.hid;") + "calc.hid".length();
+    int caret =
+        myFixture.getEditor().getDocument().getText().indexOf("calc.hid;") + "calc.hid".length();
     myFixture.getEditor().getCaretModel().moveToOffset(caret);
 
     var items = myFixture.completeBasic();
     if (items != null) {
-      myFixture.getLookup().setCurrentItem(
-          java.util.Arrays.stream(items).filter(i -> i.getLookupString().equals("hidden")).findFirst().orElseThrow());
+      myFixture
+          .getLookup()
+          .setCurrentItem(
+              java.util.Arrays.stream(items)
+                  .filter(i -> i.getLookupString().equals("hidden"))
+                  .findFirst()
+                  .orElseThrow());
       myFixture.finishLookup(com.intellij.codeInsight.lookup.Lookup.NORMAL_SELECT_CHAR);
     }
 
-    assertTrue(myFixture.getEditor().getDocument().getText(), myFixture.getEditor().getDocument().getText().contains("calc.hidden;"));
+    assertTrue(
+        myFixture.getEditor().getDocument().getText(),
+        myFixture.getEditor().getDocument().getText().contains("calc.hidden;"));
     String calc = myFixture.findClass("com.acme.Calc").getContainingFile().getText();
-    assertTrue(calc, calc.matches("(?s).*@GlassBox\\(\"used directly by CalcTest\"\\)\\s+private int hidden;.*"));
+    assertTrue(
+        calc,
+        calc.matches(
+            "(?s).*@GlassBox\\(\"used directly by CalcTest\"\\)\\s+private int hidden;.*"));
   }
 
   /** The tail text of every lookup element, by its lookup string. */
   private java.util.Map<String, String> tails() {
     java.util.Map<String, String> tails = new java.util.HashMap<>();
     for (var element : myFixture.getLookupElements()) {
-      var presentation = com.intellij.codeInsight.lookup.LookupElementPresentation.renderElement(element);
-      tails.merge(element.getLookupString(), String.valueOf(presentation.getTailText()), (a, b) -> a + "|" + b);
+      var presentation =
+          com.intellij.codeInsight.lookup.LookupElementPresentation.renderElement(element);
+      tails.merge(
+          element.getLookupString(),
+          String.valueOf(presentation.getTailText()),
+          (a, b) -> a + "|" + b);
     }
     return tails;
   }
@@ -100,7 +117,8 @@ public class EditorSupportTest extends GlassBoxTestCase {
         }
         """);
     myFixture.configureFromTempProjectFile("test/com/acme/ClientTest.java");
-    int caret = myFixture.getEditor().getDocument().getText().indexOf("client.re }") + "client.re".length();
+    int caret =
+        myFixture.getEditor().getDocument().getText().indexOf("client.re }") + "client.re".length();
     myFixture.getEditor().getCaretModel().moveToOffset(caret);
 
     myFixture.completeBasic();
@@ -113,7 +131,9 @@ public class EditorSupportTest extends GlassBoxTestCase {
     var tails = tails();
     assertTrue(tails.toString(), tails.get("reset").contains("(GlassBox)"));
     // Not declared: offered as one to open, with @GlassBoxFor, never as usable.
-    assertTrue(tails.toString(), tails.get("retries").contains("not opened: choosing it opens it with @GlassBoxFor"));
+    assertTrue(
+        tails.toString(),
+        tails.get("retries").contains("not opened: choosing it opens it with @GlassBoxFor"));
   }
 
   public void testGutterIconOnOpenedElements() {
@@ -122,7 +142,9 @@ public class EditorSupportTest extends GlassBoxTestCase {
     List<GutterMark> gutters = myFixture.findAllGutters();
     List<String> tooltips = gutters.stream().map(GutterMark::getTooltipText).toList();
 
-    assertTrue(tooltips.toString(), tooltips.contains("Opened for tests by @GlassBox: the state is reset per scenario"));
+    assertTrue(
+        tooltips.toString(),
+        tooltips.contains("Opened for tests by @GlassBox: the state is reset per scenario"));
     assertTrue(tooltips.toString(), tooltips.contains("Opened for tests by @GlassBox"));
   }
 
@@ -150,15 +172,20 @@ public class EditorSupportTest extends GlassBoxTestCase {
     myFixture.configureFromTempProjectFile("com/acme/Calc.java");
     var marker =
         myFixture.findAllGutters().stream()
-            .filter(gutter -> String.valueOf(gutter.getTooltipText()).contains("reset per scenario"))
-            .map(gutter -> (com.intellij.codeInsight.daemon.LineMarkerInfo.LineMarkerGutterIconRenderer<?>) gutter)
+            .filter(
+                gutter -> String.valueOf(gutter.getTooltipText()).contains("reset per scenario"))
+            .map(gutter ->
+                (com.intellij.codeInsight.daemon.LineMarkerInfo.LineMarkerGutterIconRenderer<?>)
+                    gutter)
             .findFirst()
             .orElseThrow()
             .getLineMarkerInfo();
     var targets =
-        ((com.intellij.codeInsight.daemon.RelatedItemLineMarkerInfo<?>) marker).createGotoRelatedItems();
+        ((com.intellij.codeInsight.daemon.RelatedItemLineMarkerInfo<?>) marker)
+            .createGotoRelatedItems();
     assertEquals(1, targets.size());
-    assertEquals("StateTest.java", targets.iterator().next().getElement().getContainingFile().getName());
+    assertEquals(
+        "StateTest.java", targets.iterator().next().getElement().getContainingFile().getName());
   }
 
   public void testDeclarationProblemsShowWithTheirRuleIds() {
@@ -195,9 +222,17 @@ public class EditorSupportTest extends GlassBoxTestCase {
 
     List<String> problems = messages(myFixture.doHighlighting(HighlightSeverity.ERROR));
 
-    assertTrue(problems.toString(), problems.contains("[GB0203] methods pattern \"rest\" matches nothing in Client"));
-    assertTrue(problems.toString(), problems.contains("[GB0204] java.lang.String is a JDK class; JDK classes cannot be opened"));
-    assertTrue(problems.toString(), problems.contains("[GB0204] @GlassBoxFor needs the declared type; write the type instead of var"));
+    assertTrue(
+        problems.toString(),
+        problems.contains("[GB0203] methods pattern \"rest\" matches nothing in Client"));
+    assertTrue(
+        problems.toString(),
+        problems.contains(
+            "[GB0204] java.lang.String is a JDK class; JDK classes cannot be opened"));
+    assertTrue(
+        problems.toString(),
+        problems.contains(
+            "[GB0204] @GlassBoxFor needs the declared type; write the type instead of var"));
   }
 
   public void testTheTestApiIsAnErrorInMainCode() {
@@ -213,7 +248,10 @@ public class EditorSupportTest extends GlassBoxTestCase {
 
     List<String> problems = messages(myFixture.doHighlighting(HighlightSeverity.ERROR));
 
-    assertTrue(problems.toString(), problems.contains("[GB0212] GlassBoxFor is GlassBox's test API; it belongs in test code only"));
+    assertTrue(
+        problems.toString(),
+        problems.contains(
+            "[GB0212] GlassBoxFor is GlassBox's test API; it belongs in test code only"));
   }
 
   private static List<String> messages(List<HighlightInfo> infos) {

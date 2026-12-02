@@ -58,13 +58,16 @@ public final class GlassBoxLineMarkers extends RelatedItemLineMarkerProvider {
     }
     PsiAnnotationMemberValue value = annotation.findDeclaredAttributeValue("value");
     String reason =
-        value instanceof PsiLiteralExpression literal && literal.getValue() instanceof String text && !text.isBlank()
+        value instanceof PsiLiteralExpression literal
+                && literal.getValue() instanceof String text
+                && !text.isBlank()
             ? ": " + text
             : "";
     NotNullLazyValue<Collection<? extends PsiElement>> usages =
         NotNullLazyValue.lazy(() -> {
           List<PsiElement> found = new ArrayList<>();
-          ReferencesSearch.search(member, GlobalSearchScopesCore.projectTestScope(member.getProject()))
+          ReferencesSearch.search(
+                  member, GlobalSearchScopesCore.projectTestScope(member.getProject()))
               .forEach(reference -> {
                 found.add(reference.getElement());
                 return true;

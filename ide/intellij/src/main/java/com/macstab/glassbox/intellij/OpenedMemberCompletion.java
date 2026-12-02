@@ -6,10 +6,10 @@ import com.intellij.codeInsight.completion.CompletionParameters;
 import com.intellij.codeInsight.completion.CompletionProvider;
 import com.intellij.codeInsight.completion.CompletionResultSet;
 import com.intellij.codeInsight.completion.CompletionType;
-import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.codeInsight.completion.PrioritizedLookupElement;
-import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.completion.util.ParenthesesInsertHandler;
+import com.intellij.codeInsight.lookup.LookupElement;
+import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.patterns.PlatformPatterns;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiClass;
@@ -24,8 +24,8 @@ import com.intellij.psi.util.PsiUtil;
 import com.intellij.util.ProcessingContext;
 
 /**
- * Offers the members GlassBox opens for the test class after {@code value.}: Java completion
- * leaves out members it considers inaccessible, which are exactly the opened ones.
+ * Offers the members GlassBox opens for the test class after {@code value.}: Java completion leaves
+ * out members it considers inaccessible, which are exactly the opened ones.
  */
 public final class OpenedMemberCompletion extends CompletionContributor {
 
@@ -37,16 +37,20 @@ public final class OpenedMemberCompletion extends CompletionContributor {
         new CompletionProvider<>() {
           @Override
           protected void addCompletions(
-              CompletionParameters parameters, ProcessingContext context, CompletionResultSet result) {
+              CompletionParameters parameters,
+              ProcessingContext context,
+              CompletionResultSet result) {
             PsiElement position = parameters.getPosition();
             if (!GlassBoxErrorFilter.isTestCode(parameters.getOriginalFile())
                 || !(position.getParent() instanceof PsiReferenceExpression reference)) {
               return;
             }
             PsiExpression qualifier = reference.getQualifierExpression();
-            PsiClass type = qualifier == null ? null : PsiUtil.resolveClassInType(qualifier.getType());
+            PsiClass type =
+                qualifier == null ? null : PsiUtil.resolveClassInType(qualifier.getType());
             boolean statics = false;
-            if (type == null && qualifier instanceof PsiReferenceExpression ref
+            if (type == null
+                && qualifier instanceof PsiReferenceExpression ref
                 && ref.resolve() instanceof PsiClass named) {
               type = named;
               statics = true;
@@ -54,10 +58,12 @@ public final class OpenedMemberCompletion extends CompletionContributor {
             if (type == null) {
               return;
             }
-            PsiResolveHelper helper = JavaPsiFacade.getInstance(position.getProject()).getResolveHelper();
+            PsiResolveHelper helper =
+                JavaPsiFacade.getInstance(position.getProject()).getResolveHelper();
             for (PsiField field : type.getAllFields()) {
               if (canOpen(field, statics, helper, position)) {
-                result.addElement(notOpened(field, field.getType().getPresentableText(), "", position));
+                result.addElement(
+                    notOpened(field, field.getType().getPresentableText(), "", position));
               }
               if (offer(field, statics, helper, position)) {
                 result.addElement(
@@ -72,7 +78,9 @@ public final class OpenedMemberCompletion extends CompletionContributor {
                 result.addElement(
                     notOpened(
                         method,
-                        method.getReturnType() == null ? "" : method.getReturnType().getPresentableText(),
+                        method.getReturnType() == null
+                            ? ""
+                            : method.getReturnType().getPresentableText(),
                         method.getParameterList().getText(),
                         position));
               }
@@ -82,7 +90,9 @@ public final class OpenedMemberCompletion extends CompletionContributor {
                         .withIcon(method.getIcon(0))
                         .withTailText(method.getParameterList().getText() + "  (GlassBox)", true)
                         .withTypeText(
-                            method.getReturnType() == null ? "" : method.getReturnType().getPresentableText())
+                            method.getReturnType() == null
+                                ? ""
+                                : method.getReturnType().getPresentableText())
                         .withInsertHandler(
                             method.getParameterList().isEmpty()
                                 ? ParenthesesInsertHandler.NO_PARAMETERS
@@ -94,11 +104,12 @@ public final class OpenedMemberCompletion extends CompletionContributor {
   }
 
   /**
-   * A member the test cannot access yet that GlassBox can open: offered too, after the opened
-   * ones; choosing it opens it, with {@code @GlassBox} in the main code or {@code @GlassBoxFor} in
-   * the test class, like the quick fix on the access error.
+   * A member the test cannot access yet that GlassBox can open: offered too, after the opened ones;
+   * choosing it opens it, with {@code @GlassBox} in the main code or {@code @GlassBoxFor} in the
+   * test class, like the quick fix on the access error.
    */
-  private static boolean canOpen(PsiMember member, boolean statics, PsiResolveHelper helper, PsiElement place) {
+  private static boolean canOpen(
+      PsiMember member, boolean statics, PsiResolveHelper helper, PsiElement place) {
     if (statics && !member.hasModifierProperty(com.intellij.psi.PsiModifier.STATIC)) {
       return false;
     }
@@ -111,14 +122,16 @@ public final class OpenedMemberCompletion extends CompletionContributor {
         || way == Openers.Way.GLASSBOX && !member.hasAnnotation(Openers.GLASSBOX);
   }
 
-  private static LookupElement notOpened(PsiMember member, String type, String parameters, PsiElement place) {
+  private static LookupElement notOpened(
+      PsiMember member, String type, String parameters, PsiElement place) {
     String how = Openers.way(member, place) == Openers.Way.GLASSBOX ? "@GlassBox" : "@GlassBoxFor";
     boolean method = member instanceof PsiMethod;
     LookupElementBuilder element =
         LookupElementBuilder.create(member, String.valueOf(member.getName()))
             .withIcon(member.getIcon(0))
             .withTypeText(type)
-            .withTailText(parameters + "  (not opened: choosing it opens it with " + how + ")", true)
+            .withTailText(
+                parameters + "  (not opened: choosing it opens it with " + how + ")", true)
             .withItemTextForeground(com.intellij.ui.JBColor.GRAY)
             .withInsertHandler((context, item) -> {
               if (method) {
@@ -143,7 +156,8 @@ public final class OpenedMemberCompletion extends CompletionContributor {
     return PrioritizedLookupElement.withPriority(element, -1);
   }
 
-  private static boolean offer(PsiMember member, boolean statics, PsiResolveHelper helper, PsiElement place) {
+  private static boolean offer(
+      PsiMember member, boolean statics, PsiResolveHelper helper, PsiElement place) {
     if (statics && !member.hasModifierProperty(com.intellij.psi.PsiModifier.STATIC)) {
       return false;
     }

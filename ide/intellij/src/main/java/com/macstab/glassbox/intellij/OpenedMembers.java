@@ -1,8 +1,6 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.intellij;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -254,7 +252,8 @@ final class OpenedMembers {
     }
     boolean declaredHere = owner.equals(declared);
     boolean inherited =
-        spec.inherited() && !(target instanceof PsiMethod m && m.isConstructor())
+        spec.inherited()
+            && !(target instanceof PsiMethod m && m.isConstructor())
             && !(target instanceof PsiClass)
             && declared.isInheritor(owner, true);
     if (!declaredHere && !inherited) {
@@ -296,7 +295,8 @@ final class OpenedMembers {
 
   /** Tells whether the access compiles once the element has the given visibility. */
   private static boolean reachable(PsiMember target, Visibility visibility, PsiClass accessing) {
-    PsiClass owner = target instanceof PsiClass type ? type.getContainingClass() : target.getContainingClass();
+    PsiClass owner =
+        target instanceof PsiClass type ? type.getContainingClass() : target.getContainingClass();
     String targetPackage = packageOf(target);
     boolean samePackage = targetPackage.equals(packageOf(accessing));
     return switch (visibility) {
@@ -327,13 +327,17 @@ final class OpenedMembers {
   private static String packageOf(PsiElement element) {
     PsiClass top = PsiUtil.getTopLevelClass(element);
     String name = top == null ? null : top.getQualifiedName();
-    return name == null || name.lastIndexOf('.') < 0 ? "" : name.substring(0, name.lastIndexOf('.'));
+    return name == null || name.lastIndexOf('.') < 0
+        ? ""
+        : name.substring(0, name.lastIndexOf('.'));
   }
 
   private static List<PsiClass> withSuperclasses(PsiClass type) {
     List<PsiClass> result = new ArrayList<>();
     Set<PsiClass> seen = new LinkedHashSet<>();
-    for (PsiClass current = type; current != null && seen.add(current); current = current.getSuperClass()) {
+    for (PsiClass current = type;
+        current != null && seen.add(current);
+        current = current.getSuperClass()) {
       result.add(current);
     }
     return result;
@@ -392,7 +396,10 @@ final class OpenedMembers {
       descriptor = ClassUtil.getAsmMethodSignature(method);
     } else {
       PsiClass type = (PsiClass) target;
-      kind = type.isEnum() ? ElementKind.ENUM : type.isRecord() ? ElementKind.RECORD : ElementKind.CLASS;
+      kind =
+          type.isEnum()
+              ? ElementKind.ENUM
+              : type.isRecord() ? ElementKind.RECORD : ElementKind.CLASS;
       name = type.getName() == null ? "" : type.getName();
     }
     Set<ElementInfo.Flag> flags = EnumSet.noneOf(ElementInfo.Flag.class);
@@ -403,12 +410,19 @@ final class OpenedMembers {
       flags.add(ElementInfo.Flag.FINAL);
     }
     ElementKind ownerKind =
-        owner.isInterface() ? ElementKind.INTERFACE : owner.isEnum() ? ElementKind.ENUM : owner.isRecord() ? ElementKind.RECORD : ElementKind.CLASS;
+        owner.isInterface()
+            ? ElementKind.INTERFACE
+            : owner.isEnum()
+                ? ElementKind.ENUM
+                : owner.isRecord() ? ElementKind.RECORD : ElementKind.CLASS;
     if (owner.isAnnotationType()) {
       ownerKind = ElementKind.ANNOTATION_TYPE;
     }
     if (target instanceof PsiClass type) {
-      kind = type.isAnnotationType() ? ElementKind.ANNOTATION_TYPE : type.isInterface() ? ElementKind.INTERFACE : kind;
+      kind =
+          type.isAnnotationType()
+              ? ElementKind.ANNOTATION_TYPE
+              : type.isInterface() ? ElementKind.INTERFACE : kind;
       PsiClass enclosing = type.getContainingClass();
       ownerKind = enclosing == null ? null : ElementKind.CLASS;
       if (PsiUtil.isLocalOrAnonymousClass(type)) {
@@ -425,7 +439,9 @@ final class OpenedMembers {
     if (member.hasModifierProperty(PsiModifier.PROTECTED)) {
       return Visibility.PROTECTED;
     }
-    return member.hasModifierProperty(PsiModifier.PRIVATE) ? Visibility.PRIVATE : Visibility.PACKAGE;
+    return member.hasModifierProperty(PsiModifier.PRIVATE)
+        ? Visibility.PRIVATE
+        : Visibility.PACKAGE;
   }
 
   private static @Nullable PsiAnnotation annotation(PsiModifierListOwner owner, String name) {
@@ -466,7 +482,9 @@ final class OpenedMembers {
       return items;
     }
     if (value instanceof PsiClassObjectAccessExpression classLiteral) {
-      return classLiteral.getOperand().getType() instanceof PsiClassType type ? type.resolve() : null;
+      return classLiteral.getOperand().getType() instanceof PsiClassType type
+          ? type.resolve()
+          : null;
     }
     if (value instanceof PsiReferenceExpression reference
         && reference.resolve() instanceof PsiEnumConstant constant) {

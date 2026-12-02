@@ -12,17 +12,17 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaResolveResult;
 import com.intellij.psi.PsiAnonymousClass;
 import com.intellij.psi.PsiClass;
-import com.intellij.psi.PsiJavaCodeReferenceElement;
-import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiJavaCodeReferenceElement;
 import com.intellij.psi.PsiMember;
+import com.intellij.psi.PsiModifier;
 import com.macstab.glassbox.rules.TestSources;
 
 /**
- * Suppresses the access errors that GlassBox makes go away in the build: test code using an
- * element opened by {@code @GlassBox} or {@code @GlassBoxFor}, where the GlassBox rules allow it.
- * Main code and every access the rules do not allow keep their errors.
+ * Suppresses the access errors that GlassBox makes go away in the build: test code using an element
+ * opened by {@code @GlassBox} or {@code @GlassBoxFor}, where the GlassBox rules allow it. Main code
+ * and every access the rules do not allow keep their errors.
  */
 public final class GlassBoxErrorFilter implements JavaErrorFilter {
 
@@ -42,8 +42,7 @@ public final class GlassBoxErrorFilter implements JavaErrorFilter {
             JavaErrorKinds.ACCESS_PACKAGE_LOCAL);
     if (access.isPresent()) {
       PsiElement target = access.get().context().getElement();
-      return target instanceof PsiMember member
-          && OpenedMembers.allows(access.get().psi(), member);
+      return target instanceof PsiMember member && OpenedMembers.allows(access.get().psi(), member);
     }
     Optional<JavaCompilationError<PsiElement, PsiClass>> type =
         error.forKind(JavaErrorKinds.CLASS_NOT_ACCESSIBLE, JavaErrorKinds.TYPE_INACCESSIBLE);
@@ -84,7 +83,8 @@ public final class GlassBoxErrorFilter implements JavaErrorFilter {
             JavaErrorKinds.CLASS_SEALED_INHERITOR_EXPECTED_MODIFIERS_CAN_BE_FINAL);
     if (modifiers.isPresent()) {
       for (PsiClass supertype : modifiers.get().psi().getSupers()) {
-        if (supertype.hasModifierProperty(PsiModifier.SEALED) && OpenedMembers.unsealed(supertype)) {
+        if (supertype.hasModifierProperty(PsiModifier.SEALED)
+            && OpenedMembers.unsealed(supertype)) {
           return true;
         }
       }

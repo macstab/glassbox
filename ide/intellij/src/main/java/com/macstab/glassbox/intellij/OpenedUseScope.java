@@ -1,12 +1,13 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.intellij;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.search.GlobalSearchScopesCore;
 import com.intellij.psi.search.SearchScope;
 import com.intellij.psi.search.UseScopeEnlarger;
-import org.jetbrains.annotations.Nullable;
 
 /**
  * Tests use the members {@code @GlassBox} opens: IntelliJ limits the use scope of a private member

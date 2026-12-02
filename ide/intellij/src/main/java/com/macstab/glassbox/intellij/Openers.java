@@ -67,7 +67,10 @@ final class Openers {
       return Way.NONE;
     }
     String name = owner.getQualifiedName();
-    if (name == null || name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("jdk.")) {
+    if (name == null
+        || name.startsWith("java.")
+        || name.startsWith("javax.")
+        || name.startsWith("jdk.")) {
       return Way.NONE;
     }
     if (target instanceof PsiMethod method && method.isConstructor() && owner.isEnum()) {
@@ -99,7 +102,8 @@ final class Openers {
    * a first reason (which test needs the access) and, if {@code onlyThisTestClass}, restricted to
    * that test class with {@code testClasses}. The author refines the reason.
    */
-  static void openWithGlassBox(PsiModifierListOwner target, PsiElement place, boolean onlyThisTestClass) {
+  static void openWithGlassBox(
+      PsiModifierListOwner target, PsiElement place, boolean onlyThisTestClass) {
     PsiModifierList modifiers = target.getModifierList();
     if (modifiers == null || modifiers.hasAnnotation(GLASSBOX)) {
       return;
@@ -116,8 +120,10 @@ final class Openers {
       // Only the reason: the short form, as everywhere in the code.
       attributes.set(0, attributes.get(0).substring("value = ".length()));
     }
-    String text = "@" + GLASSBOX + (attributes.isEmpty() ? "" : "(" + String.join(", ", attributes) + ")");
-    PsiAnnotation created = JavaPsiFacade.getElementFactory(target.getProject()).createAnnotationFromText(text, target);
+    String text =
+        "@" + GLASSBOX + (attributes.isEmpty() ? "" : "(" + String.join(", ", attributes) + ")");
+    PsiAnnotation created =
+        JavaPsiFacade.getElementFactory(target.getProject()).createAnnotationFromText(text, target);
     PsiAnnotation added = (PsiAnnotation) modifiers.addBefore(created, modifiers.getFirstChild());
     JavaCodeStyleManager.getInstance(target.getProject()).shortenClassReferences(added);
   }
@@ -126,7 +132,9 @@ final class Openers {
   static @Nullable String testClassName(PsiElement place) {
     PsiClass type = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
     PsiClass top = type;
-    for (PsiClass outer = type; outer != null; outer = PsiTreeUtil.getParentOfType(outer, PsiClass.class, true)) {
+    for (PsiClass outer = type;
+        outer != null;
+        outer = PsiTreeUtil.getParentOfType(outer, PsiClass.class, true)) {
       if (outer.getName() != null && !PsiUtil.isLocalClass(outer)) {
         top = outer;
       }
@@ -161,7 +169,8 @@ final class Openers {
    * risk {@code HIGH}.
    */
   static void openWithGlassBoxFor(PsiMember target, PsiElement place, boolean suggest) {
-    PsiClass owner = target instanceof PsiClass type ? ownerForType(type) : target.getContainingClass();
+    PsiClass owner =
+        target instanceof PsiClass type ? ownerForType(type) : target.getContainingClass();
     PsiClass testClass = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
     while (testClass != null && (testClass.getName() == null || PsiUtil.isLocalClass(testClass))) {
       testClass = PsiTreeUtil.getParentOfType(testClass, PsiClass.class, true);
@@ -220,7 +229,10 @@ final class Openers {
     JavaCodeStyleManager.getInstance(place.getProject()).shortenClassReferences(result);
   }
 
-  /** The type to declare for a nested type: its top-level class opens nested types with {@code types}. */
+  /**
+   * The type to declare for a nested type: its top-level class opens nested types with {@code
+   * types}.
+   */
   private static @Nullable PsiClass ownerForType(PsiClass type) {
     PsiClass outer = type.getContainingClass();
     return outer != null ? outer : type;
@@ -236,7 +248,9 @@ final class Openers {
     return null;
   }
 
-  /** A pattern that matches exactly this member: its name, or the parameter list of a constructor. */
+  /**
+   * A pattern that matches exactly this member: its name, or the parameter list of a constructor.
+   */
   static @Nullable String patternFor(PsiMember target) {
     if (target instanceof PsiMethod method && method.isConstructor()) {
       String parameters =
@@ -306,9 +320,11 @@ final class Openers {
     return null;
   }
 
-  private static final Set<String> LIST_ATTRIBUTES = Set.of("methods", "fields", "constructors", "types");
+  private static final Set<String> LIST_ATTRIBUTES =
+      Set.of("methods", "fields", "constructors", "types");
 
-  private static void read(PsiAnnotation annotation, Map<String, List<String>> lists, Map<String, String> others) {
+  private static void read(
+      PsiAnnotation annotation, Map<String, List<String>> lists, Map<String, String> others) {
     for (var attribute : annotation.getParameterList().getAttributes()) {
       String name = attribute.getAttributeName();
       PsiAnnotationMemberValue value = attribute.getValue();
@@ -319,11 +335,13 @@ final class Openers {
         List<String> items = new ArrayList<>();
         if (value instanceof PsiArrayInitializerMemberValue array) {
           for (PsiAnnotationMemberValue item : array.getInitializers()) {
-            if (item instanceof PsiLiteralExpression literal && literal.getValue() instanceof String text) {
+            if (item instanceof PsiLiteralExpression literal
+                && literal.getValue() instanceof String text) {
               items.add(text);
             }
           }
-        } else if (value instanceof PsiLiteralExpression literal && literal.getValue() instanceof String text) {
+        } else if (value instanceof PsiLiteralExpression literal
+            && literal.getValue() instanceof String text) {
           items.add(text);
         }
         lists.put(name, items);
@@ -333,7 +351,8 @@ final class Openers {
     }
   }
 
-  private static String annotationText(Map<String, List<String>> lists, Map<String, String> others) {
+  private static String annotationText(
+      Map<String, List<String>> lists, Map<String, String> others) {
     List<String> attributes = new ArrayList<>();
     String type = others.remove("type");
     String typeName = others.remove("typeName");
@@ -353,7 +372,9 @@ final class Openers {
       attributes.add(name + " = " + (unique.size() == 1 ? values : "{" + values + "}"));
     }
     others.forEach((name, text) -> attributes.add(name + " = " + text));
-    return "@" + GLASSBOX_FOR + (attributes.isEmpty() ? "" : "(" + String.join(", ", attributes) + ")");
+    return "@"
+        + GLASSBOX_FOR
+        + (attributes.isEmpty() ? "" : "(" + String.join(", ", attributes) + ")");
   }
 
   private static String literal(String text) {

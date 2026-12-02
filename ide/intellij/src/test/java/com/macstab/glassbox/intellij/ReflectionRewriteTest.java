@@ -356,7 +356,9 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
 
     var warnings =
         myFixture.doHighlighting().stream()
-            .filter(info -> info.getDescription() != null && info.getDescription().startsWith("Reflective access"))
+            .filter(info ->
+                info.getDescription() != null
+                    && info.getDescription().startsWith("Reflective access"))
             .toList();
 
     assertEquals(1, warnings.size());
@@ -396,11 +398,14 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     String calc = text("com/acme/Calc.java");
     int index = calc.indexOf(declaration);
     assertTrue(calc, index > 0);
-    String before = calc.substring(Math.max(0, calc.lastIndexOf('\n', calc.lastIndexOf('\n', index) - 1)), index);
+    String before =
+        calc.substring(
+            Math.max(0, calc.lastIndexOf('\n', calc.lastIndexOf('\n', index) - 1)), index);
     assertTrue("@GlassBox before " + declaration + " in\n" + calc, before.contains("@GlassBox"));
   }
 
   private static void assertContains(String text, String expected) {
-    assertTrue("expected <" + expected + "> in\n" + text, text.replaceAll("\\s+", " ").contains(expected));
+    assertTrue(
+        "expected <" + expected + "> in\n" + text, text.replaceAll("\\s+", " ").contains(expected));
   }
 }

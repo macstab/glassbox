@@ -248,8 +248,8 @@ public final class LibraryTransformer {
         // Also for a multi-release copy under META-INF/versions/<N>/: the leak verification needs
         // its original and opened bytes too, under the same path as in the jar.
         byte[] rewritten = ClassRewriter.rewrite(bytes, entry.plan());
-        writeFile(outputDir.resolve("opened").resolve(path), rewritten);
-        writeFile(outputDir.resolve("original").resolve(path), bytes);
+        writeFile(inside(outputDir.resolve("opened"), path), rewritten);
+        writeFile(inside(outputDir.resolve("original"), path), bytes);
         bytes = rewritten;
       }
       output.put(path, bytes);
@@ -259,7 +259,7 @@ public final class LibraryTransformer {
     } else {
       output.forEach((path, bytes) -> {
         if (!path.endsWith("/")) {
-          writeFile(target.resolve(path), bytes);
+          writeFile(inside(target, path), bytes);
         }
       });
     }
@@ -366,6 +366,20 @@ public final class LibraryTransformer {
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot clean " + output, e);
     }
+  }
+
+  /**
+   * {@code directory.resolve(name)} for the name of an entry of a library, refusing a name that
+   * leaves the directory ({@code ../}, an absolute path): a jar is third-party input, and its entry
+   * names must never write outside the build's own directory.
+   */
+  static Path inside(Path directory, String name) {
+    Path root = directory.toAbsolutePath().normalize();
+    Path target = root.resolve(name).normalize();
+    if (!target.startsWith(root)) {
+      throw new IllegalStateException("A library entry leaves its directory: " + name);
+    }
+    return target;
   }
 
   private static void writeFile(Path target, byte[] bytes) {

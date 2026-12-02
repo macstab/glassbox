@@ -520,6 +520,20 @@ class LibraryTransformerTest {
   }
 
   /** Packs classes into a jar with a manifest and the files of a jar signature. */
+  @Test
+  void anEntryNameThatLeavesItsDirectoryIsRefused() {
+    Path out = dir.resolve("out");
+
+    assertThat(LibraryTransformer.inside(out, "com/acme/sdk/Client.class"))
+        .isEqualTo(out.toAbsolutePath().normalize().resolve("com/acme/sdk/Client.class"));
+    for (String escaping : List.of("../escaped.class", "com/../../escaped.class")) {
+      org.assertj.core.api.Assertions.assertThatThrownBy(
+              () -> LibraryTransformer.inside(out, escaping))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("leaves its directory");
+    }
+  }
+
   private Path signedJar(Path classes) throws IOException {
     Path jar = dir.resolve("sdk.jar");
     String manifest =

@@ -29,9 +29,10 @@ public final class ReflectionInspection extends LocalInspectionTool {
       public void visitMethodCallExpression(PsiMethodCallExpression call) {
         super.visitMethodCallExpression(call);
         // The JDK pattern is reported once, at the lookup; its uses belong to it.
-        boolean use = call.getMethodExpression().getQualifierExpression()
-            instanceof com.intellij.psi.PsiReferenceExpression reference
-            && reference.resolve() instanceof PsiLocalVariable;
+        boolean use =
+            call.getMethodExpression().getQualifierExpression()
+                    instanceof com.intellij.psi.PsiReferenceExpression reference
+                && reference.resolve() instanceof PsiLocalVariable;
         if (use) {
           return;
         }
@@ -39,7 +40,8 @@ public final class ReflectionInspection extends LocalInspectionTool {
         if (rewrite != null) {
           holder.registerProblem(
               call,
-              "Reflective access to " + OpenFix.describe(rewrite.targets().get(0))
+              "Reflective access to "
+                  + OpenFix.describe(rewrite.targets().get(0))
                   + "; GlassBox turns it into plain Java that the compiler checks",
               ProblemHighlightType.WEAK_WARNING,
               LocalQuickFix.from(new ReplaceReflectionAction()));

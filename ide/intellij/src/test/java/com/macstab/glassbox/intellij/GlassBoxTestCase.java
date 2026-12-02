@@ -71,7 +71,8 @@ public abstract class GlassBoxTestCase extends LightJavaCodeInsightFixtureTestCa
     PsiTestUtil.addSourceRoot(getModule(), testRoot, true);
     if (usesLibrary()) {
       Path jar = Path.of(System.getProperty("glassbox.testLibrary"));
-      PsiTestUtil.addLibrary(getModule(), LIBRARY, jar.getParent().toString(), jar.getFileName().toString());
+      PsiTestUtil.addLibrary(
+          getModule(), LIBRARY, jar.getParent().toString(), jar.getFileName().toString());
     }
   }
 
@@ -115,7 +116,9 @@ public abstract class GlassBoxTestCase extends LightJavaCodeInsightFixtureTestCa
         .toList();
   }
 
-  /** The intention whose text starts with {@code prefix}, or a failure listing the available ones. */
+  /**
+   * The intention whose text starts with {@code prefix}, or a failure listing the available ones.
+   */
   protected IntentionAction intention(String prefix) {
     List<IntentionAction> available = myFixture.getAvailableIntentions();
     return available.stream()
@@ -123,12 +126,15 @@ public abstract class GlassBoxTestCase extends LightJavaCodeInsightFixtureTestCa
         .findFirst()
         .orElseThrow(() ->
             new AssertionError(
-                "No intention '" + prefix + "' in "
+                "No intention '"
+                    + prefix
+                    + "' in "
                     + available.stream().map(IntentionAction::getText).toList()));
   }
 
   protected boolean hasIntention(String prefix) {
-    return myFixture.getAvailableIntentions().stream().anyMatch(a -> a.getText().startsWith(prefix));
+    return myFixture.getAvailableIntentions().stream()
+        .anyMatch(a -> a.getText().startsWith(prefix));
   }
 
   /** The current text of a file of the project, by path below the source root. */

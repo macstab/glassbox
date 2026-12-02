@@ -10,9 +10,9 @@ import java.util.stream.Stream;
 
 /**
  * Runs every case of {@code ide/golden/reflection} through the "Replace reflection with direct
- * access" intention and compares the rewritten test source to the case's {@code Expected.java},
- * and the opened declarations to its {@code expected-openings.txt}. One data format, shared with
- * the jdt-fixes golden test.
+ * access" intention and compares the rewritten test source to the case's {@code Expected.java}, and
+ * the opened declarations to its {@code expected-openings.txt}. One data format, shared with the
+ * jdt-fixes golden test.
  */
 public class GoldenReflectionTest extends GlassBoxTestCase {
 
@@ -88,8 +88,8 @@ public class GoldenReflectionTest extends GlassBoxTestCase {
 
   /**
    * Isolates a case within the one fixture session: {@code com.acme} is renamed to {@code
-   * com.acme.<id>} on the fly, since every case reuses the same {@code Calc}/{@code CalcTest}
-   * names as the existing tests do.
+   * com.acme.<id>} on the fly, since every case reuses the same {@code Calc}/{@code CalcTest} names
+   * as the existing tests do.
    */
   private void checkCase(String id, Path caseDir) throws IOException {
     String pkg = "com.acme." + id.replace('-', '_');
@@ -111,7 +111,8 @@ public class GoldenReflectionTest extends GlassBoxTestCase {
     String main = text(pkg.replace('.', '/') + "/Calc.java");
     for (String opening : expectedOpenings) {
       if (!opening.isBlank()) {
-        assertTrue(id + ": " + opening + " not in\n" + main, normalize(main).contains(normalize(opening)));
+        assertTrue(
+            id + ": " + opening + " not in\n" + main, normalize(main).contains(normalize(opening)));
       }
     }
   }

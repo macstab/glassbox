@@ -107,7 +107,7 @@ final class TestUseCounter {
       return opened;
     }
     StandaloneProject main = new StandaloneProject(mainSources, compile);
-    CompilationUnit mainUnit = main.parse(text, file.getNameExt());
+    CompilationUnit mainUnit = main.parse(text, StandaloneProject.unitName(file));
     Map<DeclarationChecks.Opened, String> keys = new HashMap<>();
     Set<String> names = new LinkedHashSet<>();
     for (DeclarationChecks.Opened mark : opened) {
@@ -166,7 +166,7 @@ final class TestUseCounter {
     if (cached != null && cached.lastModified() == lastModified && cached.size() == size) {
       return cached.unit();
     }
-    CompilationUnit unit = tests.parse(source, test.getNameExt());
+    CompilationUnit unit = tests.parse(source, StandaloneProject.unitName(test));
     PARSED.put(test, new Cached(lastModified, size, unit));
     return unit;
   }
