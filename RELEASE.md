@@ -170,7 +170,7 @@ these required checks from `build.yml`: `DCO (Signed-off-by)`, `Unit tests (ubun
 | Workflow | Trigger | Does |
 |---|---|---|
 | `build.yml` (*Build & Test*) | push to `main` or `develop`, pull request into either, nightly 03:17 UTC, manual | DCO on pull requests; stage 1 (`spotlessCheck unitTests validatePlugins updateSiteVerification nbm`, Ubuntu and Windows); stage 2 in parallel: other JDKs, Maven, TestKit, Eclipse, NetBeans, performance, `coverageCheck`, IntelliJ `verifyPlugin`, VS Code. A feature branch builds once per commit, through its pull request. |
-| `codeql.yml` | push to `main`, `develop`, `feat/**`, `fix/**`; Mondays 06:00 UTC | CodeQL `security-and-quality`, java-kotlin, over `assemble -x test` |
+| `codeql.yml` | push to `main`, `develop`; every pull request; Mondays 06:00 UTC | CodeQL `security-and-quality`, java-kotlin, over `assemble -x test` |
 | `semantic-release.yml` | successful *Build & Test* of a push to `main` in this repository | release commit, tag, GitHub release, back-merge; image pinned by digest; the bot token reaches git as an extra header, never in a remote URL |
 | `publish-release.yml` | tag `X.Y.Z` | `verify` (no secrets): `check --no-build-cache`, IntelliJ tests. `publish` (`release` environment): GitHub Packages, skipping any GAV already there; IDE artifacts signed, verified, attached with `SHA256SUMS`; build provenance attested |
 

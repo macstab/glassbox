@@ -1,11 +1,15 @@
-# CodeQL security-and-quality analysis of the Java and Kotlin sources, on every branch push and
-# weekly (Monday 06:00 UTC) so that new queries reach unchanged code. Only compiled: nothing is
+# CodeQL security-and-quality analysis of the Java and Kotlin sources: pushes to main and develop,
+# every pull request (its merge commit, which GitHub's code-scanning check on the pull request waits
+# for), and weekly (Monday 06:00 UTC) so that new queries reach unchanged code. A feature branch is
+# analysed once per commit, through its pull request, as in build.yml. Only compiled: nothing is
 # published or deployed. Results go to the repository's code-scanning alerts.
 name: codeql
 
 on:
   push:
-    branches: [main, develop, "feat/**", "fix/**"]
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
   schedule:
     - cron: "0 6 * * 1"
 
@@ -13,7 +17,7 @@ permissions:
   contents: read
   security-events: write
 
-# A newer push to the same ref supersedes the running analysis.
+# A newer push to the same ref (branch or pull request) supersedes the running analysis.
 concurrency:
   group: codeql-${{ github.ref }}
   cancel-in-progress: true
