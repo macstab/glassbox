@@ -175,6 +175,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
+      # Compiling every module first and measuring in the same call made the measurement 2.5 times
+      # slower (median 986 ms against 387 ms on the same runners): the daemons were still busy with
+      # JIT and GC on the 4 cores. The measurement runs in a second call, after the build is done.
+      - name: Compile, before the measurement
+        run: ./gradlew testClasses --no-parallel
+
       - name: Benchmark, alone on its runner
         run: ./gradlew performanceTest --no-parallel
 
