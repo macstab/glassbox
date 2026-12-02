@@ -1,0 +1,138 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.rules;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The {@code policy.json} files the build plugins write, as the IDEs read them: found from a source
+ * file upwards and parsed once per version of the file, since editors and the compiler agents ask
+ * for the policy on every reconcile, search match and access check.
+ */
+public final class PolicyFiles {
+
+  /** Where the Gradle and the Maven plugin write the policy, relative to the project directory. */
+  public static final List<String> LOCATIONS =
+      List.of("build/glassbox/policy.json", "target/glassbox/policy.json");
+
+  /** How long a directory's lookup result is reused: compilers ask on every access check. */
+  private static final long LOOKUP_MILLIS = 2_000;
+
+  /**
+   * How many directories, respectively policy files, the caches below keep: an IDE session that
+   * walks many projects (a large workspace, a monorepo) must not grow these without bound; the
+   * least recently used entry is dropped first.
+   */
+  private static final int MAX_ENTRIES = 2_000;
+
+  private static final Map<Path, Cached> CACHE = bounded();
+  private static final Map<Path, Lookup> LOOKUPS = bounded();
+
+  private record Cached(FileTime modified, long size, Policy policy) {}
+
+  private record Lookup(@Nullable Path file, Policy policy, long at) {}
+
+  private PolicyFiles() {}
+
+  private static <V> Map<Path, V> bounded() {
+    return Collections.synchronizedMap(
+        new LinkedHashMap<>(16, 0.75f, true) {
+          @Override
+          protected boolean removeEldestEntry(Map.Entry<Path, V> eldest) {
+            return size() > MAX_ENTRIES;
+          }
+        });
+  }
+
+  /**
+   * The policy of the project a file belongs to: the nearest {@link #LOCATIONS} entry in the file's
+   * directory or above.
+   *
+   * @param file a source file or directory
+   * @return the policy, or the defaults before the first build
+   */
+  public static Policy near(Path file) {
+    Path start = file.toAbsolutePath().getParent();
+    if (start == null) {
+      return Policy.defaults();
+    }
+    long now = System.currentTimeMillis();
+    Lookup lookup = LOOKUPS.get(start);
+    if (lookup == null || now - lookup.at() > LOOKUP_MILLIS) {
+      // Not cached for good: the first build writes the policy while the IDE is running. The
+      // policy itself, not just the file found, is cached for the window too, so a repeated call
+      // within it (an access check asks for every member) does not stat the file again.
+      Path found = locate(start);
+      Policy policy = found == null ? Policy.defaults() : read(found);
+      lookup = new Lookup(found, policy, now);
+      LOOKUPS.put(start, lookup);
+    }
+    return lookup.policy();
+  }
+
+  private static @Nullable Path locate(Path start) {
+    for (Path dir = start; dir != null; dir = dir.getParent()) {
+      for (String candidate : LOCATIONS) {
+        Path policy = dir.resolve(candidate);
+        if (Files.isRegularFile(policy)) {
+          return policy;
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The policy with its test source roots absolute: the build writes them relative to the project
+   * directory, which is two levels above the policy's own directory ({@code build/glassbox} or
+   * {@code target/glassbox}).
+   */
+  private static Policy resolved(Policy policy, Path file) {
+    Path project = file.toAbsolutePath().getParent();
+    for (int i = 0; i < 2 && project != null; i++) {
+      project = project.getParent();
+    }
+    if (project == null || policy.testSourceRoots().isEmpty()) {
+      return policy;
+    }
+    Path base = project;
+    List<String> roots =
+        policy.testSourceRoots().stream()
+            .map(root -> base.resolve(root).normalize().toString())
+            .toList();
+    return policy.withTestSourceRoots(roots);
+  }
+
+  /**
+   * A policy file, parsed once per version (time and size). An unreadable or invalid file gives the
+   * defaults and is not cached, so the next build's policy is picked up.
+   *
+   * @param file the policy file
+   * @return the policy
+   */
+  public static Policy read(Path file) {
+    try {
+      FileTime modified = Files.getLastModifiedTime(file);
+      long size = Files.size(file);
+      Cached cached = CACHE.get(file);
+      if (cached != null && cached.modified().equals(modified) && cached.size() == size) {
+        return cached.policy();
+      }
+      Policy policy =
+          resolved(PolicyJson.read(Files.readString(file, StandardCharsets.UTF_8)), file);
+      CACHE.put(file, new Cached(modified, size, policy));
+      return policy;
+    } catch (IOException | IllegalArgumentException e) {
+      return Policy.defaults();
+    }
+  }
+}

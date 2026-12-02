@@ -1,0 +1,170 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.javac;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.ConflictKind;
+import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.ElementKind;
+import com.macstab.glassbox.rules.OpenedElement;
+import com.macstab.glassbox.rules.OpenedElements;
+import com.macstab.glassbox.rules.Visibility;
+
+class TestCodeCheckerTest {
+
+  private static final String CLIENT =
+      """
+      package com.acme.sdk;
+
+      public class Client {
+        public void reset() {}
+        public void run() { reset(); }
+      }
+      """;
+
+  @TempDir Path dir;
+
+  @Test
+  void reportsDeclarationsTheScanCannotRead() {
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/ClientTest.java",
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        import com.macstab.glassbox.api.Visibility;
+        import java.util.HashMap;
+
+        @GlassBoxFor(methods = "reset")
+        class ClientTest {
+          static final String NAME = "reset";
+
+          @GlassBoxFor(methods = NAME, visibility = Visibility.PACKAGE) Client constant;
+          @GlassBoxFor HashMap<String, String> jdk;
+          @GlassBoxFor ClientTest own;
+          @GlassBoxFor int primitive;
+          @GlassBoxFor(type = Client.class) Client valid;
+
+          void test() {
+            @GlassBoxFor var inferred = new Client();
+          }
+        }
+        """);
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(dir.resolve("test"), 17, sources, List.of(library()), true);
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(
+            tuple(8L, "[GB0103]"),
+            tuple(12L, "[GB0205]"),
+            tuple(13L, "[GB0204]"),
+            tuple(14L, "[GB0204]"),
+            tuple(15L, "[GB0204]"),
+            tuple(19L, "[GB0204]"));
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::message)
+        .contains(
+            "[GB0205] @GlassBoxFor: methods must be a literal: GlassBox reads the declarations"
+                + " before the tests compile",
+            "[GB0204] jdk: java.util.HashMap is a JDK class; JDK classes cannot be opened",
+            "[GB0204] own: com.acme.ClientTest is compiled together with the tests; @GlassBoxFor"
+                + " opens library classes",
+            "[GB0204] inferred: @GlassBoxFor needs the declared type; write the type instead of"
+                + " var");
+  }
+
+  @Test
+  void testMethodsMustNotOverrideOpenedPrivateMethods() throws IOException {
+    ElementInfo reset =
+        new ElementInfo(
+            ElementKind.METHOD,
+            "com.acme.sdk.Client",
+            "reset",
+            "()V",
+            Visibility.PRIVATE,
+            ElementKind.CLASS,
+            Set.of());
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/ClientTest.java",
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+
+        class ClientTest {
+          Client spy = new Client() {
+            @Override public void reset() {}
+          };
+
+          static class Fake extends Client {
+            public void reset() {}
+            public void reset(int times) {}
+          }
+        }
+        """);
+
+    PluginCompiler.Result conflict = compile(sources, reset, Set.of());
+    PluginCompiler.Result accepted = compile(sources, reset, Set.of(ConflictKind.OVERRIDE));
+
+    assertThat(conflict.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                7L,
+                "[GB0301] com.acme.sdk.Client.reset(): opening this method changes virtual"
+                    + " dispatch: com.acme.ClientTest.1 declares the same method and overrides it"
+                    + " once it is opened. Rename the test method or accept OVERRIDE with a"
+                    + " reason"),
+            tuple(
+                11L,
+                "[GB0301] com.acme.sdk.Client.reset(): opening this method changes virtual"
+                    + " dispatch: com.acme.ClientTest.Fake declares the same method and overrides"
+                    + " it once it is opened. Rename the test method or accept OVERRIDE with a"
+                    + " reason"));
+    assertThat(accepted.glassBox()).isEmpty();
+  }
+
+  private PluginCompiler.Result compile(
+      Map<String, String> sources, ElementInfo method, Set<ConflictKind> accept)
+      throws IOException {
+    OpenedElements opened =
+        OpenedElements.of(
+            List.of(
+                OpenedElement.glassBoxFor(
+                    method,
+                    Visibility.PUBLIC,
+                    List.of(new OpenedElement.Grant("com.acme.ClientTest", Set.of(), Set.of())),
+                    accept)));
+    Path work = Files.createDirectories(dir.resolve(accept.isEmpty() ? "conflict" : "accepted"));
+    Path access = Files.writeString(work.resolve("access.json"), opened.toJson());
+    return PluginCompiler.compile(
+        work, 17, sources, List.of(library()), true, "access=" + access.toUri());
+  }
+
+  /** The library as a separate classpath entry, as the tests see it. */
+  private Path library() {
+    Path classes = dir.resolve("library/classes");
+    if (!Files.isDirectory(classes)) {
+      PluginCompiler.compile(
+          dir.resolve("library"), 17, Map.of("com/acme/sdk/Client.java", CLIENT), false);
+    }
+    return classes;
+  }
+}

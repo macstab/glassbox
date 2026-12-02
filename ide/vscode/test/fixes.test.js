@@ -1,0 +1,112 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fixes = require('../fixes');
+const { requests, commandArguments, apply, offsetAt, lensTitle } = fixes;
+
+test('asks about the not visible problems only', () => {
+  const diagnostics = [
+    { code: '33554503', start: 10, end: 15 },
+    { code: '16777235', start: 20, end: 25 },
+    { code: { value: '67108965' }, start: 30, end: 35 },
+  ];
+  assert.deepStrictEqual(requests(diagnostics, 12, 'return calc.state;'), [
+    { kind: 'access', start: 10, length: 5 },
+    { kind: 'access', start: 30, length: 5 },
+  ]);
+});
+
+test('asks about reflection in documents that may hold it', () => {
+  assert.deepStrictEqual(requests([], 7, 'Field f = Calc.class.getDeclaredField("state");'), [
+    { kind: 'reflection', start: 7, length: 0 },
+  ]);
+  assert.deepStrictEqual(requests([], 7, 'ReflectionTestUtils.setField(calc, "state", 3);'), [
+    { kind: 'reflection', start: 7, length: 0 },
+  ]);
+  assert.deepStrictEqual(
+    requests([], 7, 'Field f = C.class.getDeclaredField("s");\nreturn f.getInt(c);'),
+    [{ kind: 'reflection', start: 7, length: 0 }]);
+  assert.deepStrictEqual(requests([], 7, 'int x = calc.state();'), []);
+});
+
+test('passes the URI, the place and the kind', () => {
+  assert.deepStrictEqual(
+    commandArguments('file:///a/B.java', { kind: 'access', start: 3, length: 4 }),
+    ['file:///a/B.java', 3, 4, 'access']);
+});
+
+test('applies the changes of a fix to several files', () => {
+  const texts = {
+    'file:///Calc.java': 'class Calc {\n  private int state;\n}\n',
+    'file:///CalcTest.java': 'a\r\nb\r\n',
+  };
+  const fix = {
+    title: 'Open',
+    changes: [
+      { uri: 'file:///Calc.java', range: range(1, 2, 1, 2), newText: '@GlassBox ' },
+      { uri: 'file:///Calc.java', range: range(0, 0, 0, 0), newText: 'import x.GlassBox;\n' },
+      { uri: 'file:///CalcTest.java', range: range(1, 0, 1, 1), newText: 'c' },
+    ],
+  };
+  assert.deepStrictEqual(apply(texts, fix), {
+    'file:///Calc.java': 'import x.GlassBox;\nclass Calc {\n  @GlassBox private int state;\n}\n',
+    'file:///CalcTest.java': 'a\r\nc\r\n',
+  });
+});
+
+test('positions count line ends like the language server', () => {
+  assert.strictEqual(offsetAt('a\r\nb\rc', { line: 2, character: 0 }), 5);
+  assert.strictEqual(offsetAt('ab', { line: 0, character: 1 }), 1);
+});
+
+function range(l1, c1, l2, c2) {
+  return { start: { line: l1, character: c1 }, end: { line: l2, character: c2 } };
+}
+
+test('the lens names the uses in tests', () => {
+  assert.strictEqual(lensTitle('Opened for tests by @GlassBox', 1),
+    'Opened for tests by @GlassBox · 1 use in tests');
+  assert.strictEqual(lensTitle('Opened for tests by @GlassBox: why', 3),
+    'Opened for tests by @GlassBox: why · 3 uses in tests');
+});
+
+test('a member completion starts after the dot before the cursor', () => {
+  assert.strictEqual(fixes.dotBefore('return calc.', 12), 11);
+  assert.strictEqual(fixes.dotBefore('return calc.st', 14), 11);
+  assert.strictEqual(fixes.dotBefore('return calc', 11), -1);
+  assert.strictEqual(fixes.dotBefore('a.b(x).$val', 11), 6);
+});
+
+test('a member GlassBox can open says what choosing it does', () => {
+  assert.deepStrictEqual(
+    fixes.completion({ name: 'state', method: false, parameters: '', type: 'int', how: '@GlassBox' }),
+    { label: 'state', detail: '', description: 'int  (not opened: choosing it opens it with @GlassBox)', insertText: 'state' });
+  assert.strictEqual(
+    fixes.completion({ name: 'twice', method: true, parameters: '(int)', type: 'int', how: '@GlassBox' }).insertText,
+    'twice($0)');
+  assert.strictEqual(
+    fixes.completion({ name: 'reset', method: true, parameters: '()', type: 'void', how: '@GlassBoxFor' }).insertText,
+    'reset()');
+});
+
+test('a member name with snippet syntax is escaped in the inserted text, not the label', () => {
+  const field = fixes.completion({ name: 'a$b', method: false, parameters: '', type: 'int', how: '@GlassBox' });
+  assert.strictEqual(field.label, 'a$b');
+  assert.strictEqual(field.insertText, 'a\\$b');
+  const method = fixes.completion({ name: 'c}d', method: true, parameters: '(int)', type: 'int', how: '@GlassBox' });
+  assert.strictEqual(method.label, 'c}d');
+  assert.strictEqual(method.insertText, 'c\\}d($0)');
+});
+
+test('reflection markers far from the cursor do not trigger a request', () => {
+  const nearLines = ['a', 'b', 'c', 'Field f = Calc.class.getDeclaredField("x");', 'cursor', 'e', 'f'];
+  const near = nearLines.join('\n');
+  const cursor = nearLines.slice(0, 4).join('\n').length + 1; // the start of the "cursor" line
+  assert.deepStrictEqual(requests([], cursor, near), [{ kind: 'reflection', start: cursor, length: 0 }]);
+
+  const farLines = ['Field f = Calc.class.getDeclaredField("x");', 'a', 'b', 'c', 'cursor', 'e', 'f', 'g'];
+  const far = farLines.join('\n');
+  const cursorFar = farLines.slice(0, 4).join('\n').length + 1; // the start of the "cursor" line
+  assert.deepStrictEqual(requests([], cursorFar, far), []);
+});

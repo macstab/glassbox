@@ -1,0 +1,82 @@
+# Maven test classpath
+
+Status: implemented as `OutputDirectorySwitch` (`org.apache.maven.execution.ExecutionListener`), installed by the
+build extension `GlassBoxExtension`.
+
+## Problem
+
+Maven derives the test classpath from `project.build.outputDirectory`:
+
+```
+MavenProject.getTestClasspathElements() = target/test-classes, target/classes, <dependencies>
+```
+
+`maven-compiler-plugin:testCompile` receives it through a read-only parameter; Surefire and Failsafe build their
+classpaths from the same project model. These goals, and only these, must see `target/glassbox-classes` instead
+of `target/classes`. `jar`, `install`, `deploy`, the `test-jar` and other reactor modules must keep
+`target/classes`. Constraints: never write into `target/classes` or `target/test-classes`; no leak into other
+modules even if the build stops after `test-compile`; Maven 3.9 and 4.
+
+## Options considered
+
+| | Mechanism | Outcome |
+|---|---|---|
+| A | Surefire/Failsafe `classesDirectory` | test compilation not covered |
+| B | Configure `classpathElements` of `testCompile` | read-only parameter |
+| C | Opened directory as an extra dependency | `target/classes` stays first; javac takes the first class it finds |
+| D | Swap `outputDirectory` in `process-classes`, restore in `prepare-package` | after `mvn test-compile` the reactor keeps the swapped value; downstream modules compile against opened classes |
+| E | Swap the contents of `target/classes` | an interrupted build leaves opened classes there |
+| F | Disable `default-testCompile`, compile tests in a GlassBox goal | works, but re-implements the compiler plugin |
+| G | Swap `outputDirectory` per mojo execution from a build extension | chosen |
+
+## Implementation
+
+The plugin must be declared with `<extensions>true</extensions>`:
+
+```xml
+<plugin>
+  <groupId>com.macstab.glassbox</groupId>
+  <artifactId>glassbox-maven-plugin</artifactId>
+  <version>1.0.0</version>
+  <extensions>true</extensions>
+  <executions>
+    <execution>
+      <goals><goal>transform</goal><goal>verify</goal></goals>
+    </execution>
+  </executions>
+</plugin>
+```
+
+1. `GlassBoxExtension.afterProjectsRead` marks every project that declares the plugin (and does not set
+   `glassbox.skip`), injects the javac plugin into the compiler configuration unless `javacPlugin` is `false`,
+   and wraps the session's `ExecutionListener` in `OutputDirectorySwitch`.
+2. `glassbox:transform` (phase `process-classes`) fails if the extension did not mark the project. It writes
+   `target/glassbox-classes` and the `@GlassBoxFor` copies below `target/glassbox/libraries`, and stores both
+   paths in the project context (`glassbox.openedClasses`, `glassbox.replacedEntries`).
+3. `mojoStarted` fires before Maven configures the mojo, so `${project.build.outputDirectory}` and
+   `${project.testClasspathElements}` resolve to the opened classes. For a goal in `SWITCHED_GOALS` the listener
+   sets `outputDirectory` to the opened classes and the `File` of each replaced dependency artifact to its copy.
+   For `testCompile` it also rewrites the javac plugin argument from `scope=main` to `scope=test` (`GB0212`).
+4. `mojoSucceeded`, `mojoFailed` and `mojoSkipped` restore both. The saved state lives in an
+   `IdentityHashMap<MojoExecution, ...>` of the listener instance, not in static fields.
+
+`SWITCHED_GOALS` is fixed; Kotlin or Groovy test compilers cannot be added:
+
+```
+org.apache.maven.plugins:maven-compiler-plugin:testCompile
+org.apache.maven.plugins:maven-surefire-plugin:test
+org.apache.maven.plugins:maven-failsafe-plugin:integration-test
+org.jacoco:jacoco-maven-plugin:report
+org.jacoco:jacoco-maven-plugin:report-integration
+org.jacoco:jacoco-maven-plugin:check
+```
+
+`glassbox:verify` (phase `verify`) runs `LeakVerifier` over the main and every attached artifact; see
+[release-safety.md](../release-safety.md).
+
+## Verification
+
+The invoker tests in `glassbox-maven-plugin/src/it` run on Maven 3.9 (wrapper) and Maven 4.0.0-rc-7
+(`mavenIt3Jdk*`, `mavenIt4Jdk*`). `reactor` runs `test-compile` and then `verify` over two modules and asserts
+that the downstream module sees the upstream member as `private`; `no-extension` asserts the failure without
+`<extensions>true</extensions>`; `jacoco` covers `jacoco:report`.

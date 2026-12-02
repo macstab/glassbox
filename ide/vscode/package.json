@@ -1,0 +1,72 @@
+{
+  "name": "glassbox",
+  "displayName": "GlassBox",
+  "description": "Test private code directly with GlassBox: no false access errors in tests, quick fixes that open a member, completion, and reflection rewritten into plain Java.",
+  "version": "0.0.0",
+  "publisher": "macstab",
+  "author": {
+    "name": "Christian Schnapka",
+    "url": "https://www.linkedin.com/in/christian-schnapka/"
+  },
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#0E2A33",
+    "theme": "dark"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/macstab/glassbox",
+    "directory": "ide/vscode"
+  },
+  "homepage": "https://github.com/macstab/glassbox",
+  "bugs": {
+    "url": "https://github.com/macstab/glassbox/issues"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Testing"
+  ],
+  "keywords": [
+    "java",
+    "testing",
+    "private",
+    "junit",
+    "reflection",
+    "gradle",
+    "maven",
+    "glassbox"
+  ],
+  "extensionDependencies": [
+    "redhat.java"
+  ],
+  "activationEvents": [
+    "onLanguage:java",
+    "workspaceContains:**/*.java"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "glassbox.enable",
+        "title": "GlassBox: Add the agent to the Java language server"
+      },
+      {
+        "command": "glassbox.disable",
+        "title": "GlassBox: Remove the agent from the Java language server"
+      }
+    ],
+    "javaExtensions": [
+      "./server/com.macstab.glassbox.jdtls.jar"
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "agent": "node scripts/copy-agent.js",
+    "package": "npm run agent && node scripts/package.js",
+    "test:integration": "node --test test/integration/*.test.js"
+  }
+}

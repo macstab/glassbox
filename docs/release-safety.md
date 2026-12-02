@@ -1,0 +1,151 @@
+# Release safety
+
+Guarantees, each held by the mechanism below and checked by the tests at the end:
+
+- No opened class, and no copy with wider access flags, in any archive the build produces; the main jar equals the
+  compiler output class for class.
+- Maven shows the opened classes only for the duration of single mojo executions of the same project.
+- Modules of a multi-module build compile and test against each other's original classes, never the opened ones.
+- The examples build byte-identical jars with and without GlassBox.
+
+## Separate output
+
+| | Gradle | Maven |
+|---|---|---|
+| Compiler output | `build/classes/java/main` | `target/classes` |
+| Opened classes | `build/glassbox/classes/main` | `target/glassbox-classes` |
+| Opened dependency copies (`@GlassBoxFor`) | `build/glassbox/libraries/<suite>` | `target/glassbox/libraries` |
+| Policy, reports | `build/glassbox/policy.json`, `build/glassbox/reports/` | `target/glassbox/policy.json`, `target/glassbox/*.json` |
+
+`glassboxClasses` (Gradle) and `glassbox:transform` (Maven, phase `process-classes`) copy the compiler output and
+open the copy: access flags, `InnerClasses` entries, `module-info` exports and, for `unseal = true`, the
+permitted subclasses change; method code and stack map frames stay byte for byte the same. A jar or class directory that declares a class named by `@GlassBoxFor` is copied as well; the
+library directories keep the opened classes and their originals side by side (`opened/`, `original/`). Nothing is
+written into the compiler output, `target/test-classes` or a dependency.
+
+## Who sees the opened classes
+
+Gradle (`SuiteWiring`): only the `JavaCompile` and `Test` tasks of the configured suites (`suites`, default
+`["test"]`), plus `jacoco<Suite>Report` and `jacoco<Suite>CoverageVerification` of those suites. On their classpath
+the opened classes replace the main class directories and the main jar, and `@GlassBoxFor` copies replace the
+original entries; main resources stay. `jar`, sources and javadoc jars, publications and every other consumer of
+the main source set keep the compiler output. During an IDE import (`idea.sync.active=true`) the suites get the
+plain classpath.
+
+Maven (`OutputDirectorySwitch`, an `ExecutionListener` installed by `GlassBoxExtension`): on `mojoStarted` of
+exactly these goals it sets `project.build.outputDirectory` to `target/glassbox-classes` and the files of
+`@GlassBoxFor` dependencies to their copies, and restores both on `mojoSucceeded`, `mojoFailed` and `mojoSkipped`:
+
+```
+org.apache.maven.plugins:maven-compiler-plugin:testCompile
+org.apache.maven.plugins:maven-surefire-plugin:test
+org.apache.maven.plugins:maven-failsafe-plugin:integration-test
+org.jacoco:jacoco-maven-plugin:report | report-integration | check
+```
+
+Other goals, other reactor modules, `jar`, `install` and `deploy` see `target/classes`, also when the build stops
+in the middle. State is keyed by `MojoExecution`, so `-T` builds do not share it. Details:
+[design/maven-classpath.md](design/maven-classpath.md).
+
+## Verification
+
+`verifyGlassBoxNoLeak` (Gradle; a dependency of `check` and of every task whose name starts with `publish`) and
+`glassbox:verify` (Maven, phase `verify`) both call `LeakVerifier`. Originals are the compiler output plus the
+`original/` library classes; opened classes are those in the opened trees whose bytes differ from the original.
+For every `.class` entry of every checked archive:
+
+1. Bytes equal to an opened class: leak.
+2. Name of an opened class, bytes different from the original, and access flags wider than the original
+   (`AccessSummary.widens`): leak. This catches repackaged or relocated copies.
+3. In the main jar, any class that exists in the compiler output must be byte-identical to it.
+   `module-info.class` is exempt, because packaging adds attributes such as `ModulePackages`.
+
+Entries below `BOOT-INF/classes/` and `WEB-INF/classes/` are compared by their path after that prefix. Only files
+that start with a zip header (`PK\3\4` or `PK\5\6`) are read; others, such as the Maven 4 consumer POM, are
+skipped.
+
+| | Archives checked | Main jar |
+|---|---|---|
+| Gradle | every `org.gradle.jvm.tasks.Jar` task of the project (`jar`, `war`, `bootJar`, `shadowJar`); not plain `Zip` tasks such as `distZip` | `jar` |
+| Maven | main artifact, attached artifacts (`test-jar`, attached assemblies), `additionalArtifacts` | main artifact |
+
+The same task and goal run `TestApiVerifier`, which reports GlassBox's test API or engine on the main runtime
+classpath or in the archives (`GB0212`; warnings with `allowGlassBoxInMain`). Gradle writes the findings to `build/glassbox/reports/leaks.json`.
+
+A leak is `GB0601` (error) and fails the build:
+
+```
+[GB0601] shop-1.0.0-leaky.jar!/com/acme/shop/PriceCalculator.class: the artifact contains the
+  GlassBox-opened version of com/acme/shop/PriceCalculator.class; opened classes must only be used by tests
+```
+
+`failOnLeak = false` (Gradle `glassbox { }`, Maven `glassbox.failOnLeak`) turns errors into warnings and logs
+`GB0602` on every build; on Gradle the task is then never up to date, so the warning repeats. `severities` cannot
+lower `GB0601`: `PolicySettings` rejects `none`, `info` and `warn` for it, so the switch above stays the only one.
+
+## Tests of the guarantees
+
+The golden release tests build every example with and without GlassBox and require byte-identical main, sources
+and javadoc jars: `GoldenReleaseTest` (Gradle TestKit; `gradle-basic`, `gradle-multimodule`, `gradle-jpms`,
+`gradle-glassboxfor`) and `MavenGoldenTest` (`build-logic`, task `mavenExamples`, part of `check`;
+`maven-basic`, `maven-jpms`, without GlassBox via `-Dglassbox.skip=true`). `GlassBoxPluginTest` compares class
+files with and without the javac plugin per `--release`. Module isolation: `CheckoutTest` in
+`gradle-multimodule` and the Maven invoker test `reactor` (`test-compile`, then `verify`) assert that the
+upstream member is still `private`. Invoker tests `basic` and `leak` cover main-jar identity and `GB0601`,
+`no-extension` the missing extension; `LeakVerifierTest` the rules above.
+
+## Threat model
+
+### Build plugins
+
+Sources, annotations and build configuration are trusted; they already control the build. The boundary is
+between test-only and published output, held by the separate directories, the per-task or per-mojo classpath
+switch, and `GB0601` over the packaged bytes.
+
+The policy file (`build/glassbox/policy.json`, `target/glassbox/policy.json`) is build output of
+`glassboxPolicy` or `glassbox:policy`, derived from that configuration and trusted by the javac plugin, the IDE
+agents and the IDE plugins.
+
+### IDE agents
+
+The editor compilers of Eclipse, VS Code and NetBeans have no extension point for access decisions; two Java
+agents weave them at class load:
+
+- `ide/jdt` (`GlassBoxAgent`; ECJ in Eclipse and the VS Code language server): `VisibilityWeaver` wraps
+  `canBeSeenBy(...)` and `SourceTypeBinding.isNestmateOf`; `ProblemWeaver` drops sealed-supertype problems for
+  `unseal = true`.
+- `ide/javac-agent` (`JavacAgent`; nb-javac in NetBeans): `ResolveWeaver` wraps `Resolve.isAccessible`;
+  `LogWeaver` wraps `Log.report(JCDiagnostic)` for the same sealed-type errors.
+
+The hooks (`JdtHook`, `JavacHook`) act only when the compiler denied an access, only for files under the
+policy's test source roots (`TestSources.isTest`), and keep the compiler's answer on any failure. Transport
+(`ide/agent-core`): the woven static initializer calls `HookLoader`, which loads the hook class through the
+system class loader by reflection and stores its `MethodHandle[]` in the synthetic field `glassbox$hooks`; on
+failure the field stays `null` and the compiler runs unmodified. The system property
+(`com.macstab.glassbox.jdt.hooks`, `com.macstab.glassbox.javac.hooks`) is only a `"true"` marker for the IDE
+plugins.
+
+The agents run with the IDE's permissions. After consent (Eclipse dialog, NetBeans notification, VS Code prompt
+with workspace/global choice and a persisted "Never"), the plugins copy the agent to `~/.glassbox/agents/`
+(atomic move) and add `-javaagent` to `eclipse.ini`, `java.jdt.ls.vmargs` or `netbeans_default_options` in
+`netbeans.conf`. IntelliJ uses `JavaErrorFilter` and needs no agent.
+
+### In scope
+
+- An opened class, or a copy with widened access flags, in a published artifact despite `verifyGlassBoxNoLeak`
+  or `glassbox:verify`.
+- Making the check pass or skip on a leaking build other than through `failOnLeak = false`, or that switch
+  without `GB0602`.
+- Agent weaving that changes an access decision for main code, or for test code the policy does not allow.
+- Code execution or path traversal from a crafted `policy.json`, annotation value or other project input.
+- The startup file edit: following a planted symlink, a non-atomic write, or adding the agent without consent.
+- Tampered release assets: a mismatch with the signature or `SHA256SUMS` (see [RELEASE.md](../RELEASE.md)), or a
+  compromised build or publishing pipeline.
+
+### Not in scope
+
+- Access the project configured with `@GlassBox`, `@GlassBoxFor` or the policy.
+- A test outside the `@GlassBoxFor` set failing to compile (`GB0201`): that is the control working.
+- An IDE, build tool or machine the attacker already controls; writing `-javaagent` into a startup file the
+  attacker can already write adds nothing.
+- Third-party code (JDK, ECJ, nb-javac, Gradle, Maven, the IDEs, the Red Hat Java extension): report upstream.

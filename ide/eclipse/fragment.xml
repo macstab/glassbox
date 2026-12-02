@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<fragment>
+   <extension id="scenario" point="org.eclipse.core.runtime.applications">
+      <application cardinality="singleton-global" thread="any" visible="true">
+         <run class="com.macstab.glassbox.eclipse.Scenario"/>
+      </application>
+   </extension>
+</fragment>

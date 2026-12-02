@@ -1,0 +1,782 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.intellij;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
+
+import org.jetbrains.annotations.Nullable;
+
+import com.intellij.psi.JavaPsiFacade;
+import com.intellij.psi.PsiBlockStatement;
+import com.intellij.psi.PsiCatchSection;
+import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiClassObjectAccessExpression;
+import com.intellij.psi.PsiClassType;
+import com.intellij.psi.PsiCodeBlock;
+import com.intellij.psi.PsiDeclarationStatement;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiElementFactory;
+import com.intellij.psi.PsiExpression;
+import com.intellij.psi.PsiExpressionStatement;
+import com.intellij.psi.PsiField;
+import com.intellij.psi.PsiLiteralExpression;
+import com.intellij.psi.PsiLocalVariable;
+import com.intellij.psi.PsiMember;
+import com.intellij.psi.PsiMethod;
+import com.intellij.psi.PsiMethodCallExpression;
+import com.intellij.psi.PsiModifier;
+import com.intellij.psi.PsiParenthesizedExpression;
+import com.intellij.psi.PsiReferenceExpression;
+import com.intellij.psi.PsiStatement;
+import com.intellij.psi.PsiTryStatement;
+import com.intellij.psi.PsiType;
+import com.intellij.psi.PsiTypeCastExpression;
+import com.intellij.psi.PsiTypeElement;
+import com.intellij.psi.search.GlobalSearchScope;
+import com.intellij.psi.search.searches.ReferencesSearch;
+import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.psi.util.PsiUtil;
+import com.intellij.psi.util.TypeConversionUtil;
+
+/**
+ * Turns reflective access to private members into plain Java, the access GlassBox makes possible,
+ * and opens the target ({@link Openers}).
+ *
+ * <p>Two shapes are recognized:
+ *
+ * <ul>
+ *   <li><b>One call</b> of a reflection utility: Spring's {@code ReflectionTestUtils}, the {@code
+ *       FieldUtils}, {@code MethodUtils} and {@code ConstructorUtils} of commons-lang3, the {@code
+ *       Whitebox} of Mockito and PowerMock.
+ *   <li><b>The JDK pattern</b>: a local variable holding a {@code Field}, {@code Method}, {@code
+ *       Constructor} or {@code Class} found by name ({@code getDeclaredField}, {@code
+ *       getDeclaredMethod}, {@code getDeclaredConstructor}, {@code Class.forName}), made accessible
+ *       ({@code setAccessible(true)}, {@code trySetAccessible()}) and used ({@code get}, {@code
+ *       getInt}, …, {@code set}, {@code setInt}, …, {@code invoke}, {@code newInstance}, {@code
+ *       getEnumConstants}). All uses are replaced, then the variable and the accessibility calls
+ *       are removed.
+ * </ul>
+ *
+ * <p>Casts that the direct access makes redundant are removed, and a {@code try} statement that
+ * only caught the reflection exceptions is unwrapped.
+ */
+final class ReflectionRewriter {
+
+  /**
+   * A recognized reflective access, ready to be replaced.
+   *
+   * @param targets what the direct access needs opened: the member, and its class if a test cannot
+   *     name it
+   * @param anchor where the access is
+   * @param apply replaces the access and returns the new code; runs in a write action
+   */
+  record Rewrite(List<PsiMember> targets, PsiElement anchor, Supplier<List<PsiElement>> apply) {
+
+    Rewrite(PsiMember target, PsiElement anchor, Supplier<List<PsiElement>> apply) {
+      this(withClass(target), anchor, apply);
+    }
+
+    private static List<PsiMember> withClass(PsiMember target) {
+      List<PsiMember> targets = new ArrayList<>();
+      targets.add(target);
+      PsiClass owner =
+          target instanceof PsiClass type ? type.getContainingClass() : target.getContainingClass();
+      for (PsiClass current = target instanceof PsiClass type ? type : owner;
+          current != null;
+          current = current.getContainingClass()) {
+        if (current != target && !current.hasModifierProperty(PsiModifier.PUBLIC)) {
+          targets.add(current);
+        }
+      }
+      return targets;
+    }
+  }
+
+  private static final String SPRING = "org.springframework.test.util.ReflectionTestUtils";
+  private static final String FIELD_UTILS = "org.apache.commons.lang3.reflect.FieldUtils";
+  private static final String METHOD_UTILS = "org.apache.commons.lang3.reflect.MethodUtils";
+  private static final String CONSTRUCTOR_UTILS =
+      "org.apache.commons.lang3.reflect.ConstructorUtils";
+  private static final Set<String> WHITEBOX =
+      Set.of("org.mockito.internal.util.reflection.Whitebox", "org.powermock.reflect.Whitebox");
+
+  private static final Set<String> REFLECTIVE_EXCEPTIONS =
+      Set.of(
+          "java.lang.ReflectiveOperationException",
+          "java.lang.NoSuchFieldException",
+          "java.lang.NoSuchMethodException",
+          "java.lang.IllegalAccessException",
+          "java.lang.InstantiationException",
+          "java.lang.ClassNotFoundException",
+          "java.lang.reflect.InvocationTargetException");
+
+  private ReflectionRewriter() {}
+
+  /** The rewrite of the reflective access at {@code call}, if it is one this class understands. */
+  static @Nullable Rewrite find(PsiMethodCallExpression call) {
+    PsiMethod method = call.resolveMethod();
+    PsiClass owner = method == null ? null : method.getContainingClass();
+    String ownerName = owner == null ? null : owner.getQualifiedName();
+    if (ownerName == null) {
+      return null;
+    }
+    if (ownerName.equals(SPRING)) {
+      return spring(call, method.getName());
+    }
+    if (ownerName.equals(FIELD_UTILS)) {
+      return fieldUtils(call, method.getName());
+    }
+    if (ownerName.equals(METHOD_UTILS)) {
+      return methodUtils(call, method.getName());
+    }
+    if (ownerName.equals(CONSTRUCTOR_UTILS) && method.getName().equals("invokeConstructor")) {
+      return construct(call, argument(call, 0), arguments(call, 1));
+    }
+    if (WHITEBOX.contains(ownerName)) {
+      return whitebox(call, method.getName());
+    }
+    return jdk(call, method, ownerName);
+  }
+
+  // ------------------------------------------------------------- one call
+
+  private static @Nullable Rewrite spring(PsiMethodCallExpression call, String name) {
+    PsiExpression[] args = call.getArgumentList().getExpressions();
+    return switch (name) {
+      case "setField" -> args.length >= 3 ? write(call, args[0], string(args[1]), args[2]) : null;
+      case "getField" -> args.length == 2 ? read(call, args[0], string(args[1])) : null;
+      case "invokeMethod" ->
+          args.length >= 2 ? invoke(call, args[0], string(args[1]), arguments(call, 2)) : null;
+      default -> null;
+    };
+  }
+
+  private static @Nullable Rewrite fieldUtils(PsiMethodCallExpression call, String name) {
+    PsiExpression[] args = call.getArgumentList().getExpressions();
+    return switch (name) {
+      case "readField", "readDeclaredField", "readStaticField", "readDeclaredStaticField" ->
+          args.length >= 2 ? read(call, args[0], string(args[1])) : null;
+      case "writeField", "writeDeclaredField", "writeStaticField", "writeDeclaredStaticField" ->
+          args.length >= 3 ? write(call, args[0], string(args[1]), args[2]) : null;
+      default -> null;
+    };
+  }
+
+  private static @Nullable Rewrite methodUtils(PsiMethodCallExpression call, String name) {
+    PsiExpression[] args = call.getArgumentList().getExpressions();
+    if (!name.equals("invokeMethod")
+        && !name.equals("invokeExactMethod")
+        && !name.equals("invokeStaticMethod")
+        && !name.equals("invokeExactStaticMethod")) {
+      return null;
+    }
+    // invokeMethod(object, forceAccess, name, args...) or invokeMethod(object, name, args...)
+    int nameIndex = args.length > 2 && PsiTypes.isBoolean(args[1].getType()) ? 2 : 1;
+    return args.length > nameIndex
+        ? invoke(call, args[0], string(args[nameIndex]), arguments(call, nameIndex + 1))
+        : null;
+  }
+
+  private static @Nullable Rewrite whitebox(PsiMethodCallExpression call, String name) {
+    PsiExpression[] args = call.getArgumentList().getExpressions();
+    return switch (name) {
+      case "setInternalState" ->
+          args.length == 3 ? write(call, args[0], string(args[1]), args[2]) : null;
+      case "getInternalState" -> args.length == 2 ? read(call, args[0], string(args[1])) : null;
+      case "invokeMethod" ->
+          args.length >= 2 && string(args[1]) != null
+              ? invoke(call, args[0], string(args[1]), arguments(call, 2))
+              : null;
+      case "invokeConstructor" ->
+          args.length >= 1 ? construct(call, args[0], arguments(call, 1)) : null;
+      default -> null;
+    };
+  }
+
+  // -------------------------------------------------------------- JDK
+
+  private static @Nullable Rewrite jdk(
+      PsiMethodCallExpression call, PsiMethod method, String owner) {
+    PsiLocalVariable variable = null;
+    PsiMethodCallExpression lookup = null;
+    PsiExpression qualifier = call.getMethodExpression().getQualifierExpression();
+    if (call.getParent() instanceof PsiLocalVariable local && local.getInitializer() == call) {
+      // The cursor is on the lookup itself: Field f = X.class.getDeclaredField("name");
+      variable = local;
+      lookup = call;
+    } else if (qualifier instanceof PsiReferenceExpression reference
+        && reference.resolve() instanceof PsiLocalVariable local
+        && local.getInitializer() instanceof PsiMethodCallExpression init) {
+      variable = local;
+      lookup = init;
+    } else if (qualifier instanceof PsiMethodCallExpression chained) {
+      lookup = chained;
+    }
+    if (lookup == null || !isReflectionOwner(owner)) {
+      return null;
+    }
+    Found found = lookup(lookup);
+    if (found == null) {
+      return null;
+    }
+    if (variable != null) {
+      return replaceAllUses(variable, found);
+    }
+    Use use = useOf(call, found);
+    return use == null
+        ? null
+        : new Rewrite(found.member(), call, () -> done(replace(use.node(), use.text())));
+  }
+
+  private static boolean isReflectionOwner(String owner) {
+    return owner.equals("java.lang.reflect.Field")
+        || owner.equals("java.lang.reflect.Method")
+        || owner.equals("java.lang.reflect.Constructor")
+        || owner.equals("java.lang.reflect.AccessibleObject")
+        || owner.equals("java.lang.reflect.Executable")
+        || owner.equals("java.lang.Class");
+  }
+
+  /** A member found by name through the JDK reflection API. */
+  private record Found(PsiMember member, PsiClass owner) {}
+
+  private static @Nullable Found lookup(PsiMethodCallExpression lookup) {
+    String name = lookup.getMethodExpression().getReferenceName();
+    PsiExpression qualifier = lookup.getMethodExpression().getQualifierExpression();
+    PsiExpression[] args = lookup.getArgumentList().getExpressions();
+    if (name == null) {
+      return null;
+    }
+    if (name.equals("forName") && args.length >= 1) {
+      PsiClass type = classByName(lookup, string(args[0]));
+      return type == null ? null : new Found(type, type);
+    }
+    PsiClass owner = classOf(qualifier);
+    if (owner == null) {
+      return null;
+    }
+    return switch (name) {
+      case "getDeclaredField", "getField" -> {
+        PsiField field =
+            args.length == 1 && string(args[0]) != null
+                ? owner.findFieldByName(string(args[0]), !name.startsWith("getDeclared"))
+                : null;
+        yield field == null ? null : new Found(field, owner);
+      }
+      case "getDeclaredMethod", "getMethod" -> {
+        PsiMethod found =
+            args.length >= 1 ? methodByTypes(owner, string(args[0]), classes(args, 1)) : null;
+        yield found == null ? null : new Found(found, owner);
+      }
+      case "getDeclaredConstructor", "getConstructor" -> {
+        PsiMethod found = constructorByTypes(owner, classes(args, 0));
+        yield found == null ? null : new Found(found, owner);
+      }
+      default -> null;
+    };
+  }
+
+  /** One use of a reflective handle and the plain Java that replaces it. */
+  private record Use(PsiExpression node, String text, PsiMember target) {}
+
+  /** Replaces every use of a variable holding a reflective handle, then removes it. */
+  private static @Nullable Rewrite replaceAllUses(PsiLocalVariable variable, Found found) {
+    List<Use> uses = new ArrayList<>();
+    List<PsiStatement> removals = new ArrayList<>();
+    for (var reference : ReferencesSearch.search(variable, variable.getUseScope()).findAll()) {
+      PsiElement element = reference.getElement();
+      if (!(element.getParent() instanceof PsiReferenceExpression select)
+          || !(select.getParent() instanceof PsiMethodCallExpression call)) {
+        return null;
+      }
+      String name = select.getReferenceName();
+      if ("setAccessible".equals(name) || "trySetAccessible".equals(name)) {
+        PsiStatement statement = PsiTreeUtil.getParentOfType(call, PsiStatement.class);
+        if (!(statement instanceof PsiExpressionStatement)) {
+          return null;
+        }
+        removals.add(statement);
+        continue;
+      }
+      Use use = useOf(call, found);
+      if (use == null) {
+        return null;
+      }
+      uses.add(use);
+    }
+    if (uses.isEmpty()) {
+      return null;
+    }
+    return new Rewrite(
+        uses.get(0).target(),
+        variable,
+        () -> {
+          List<PsiElement> touched = new ArrayList<>();
+          for (Use use : uses) {
+            touched.add(replace(use.node(), use.text()));
+          }
+          removals.forEach(PsiElement::delete);
+          if (variable.getParent() instanceof PsiDeclarationStatement statement
+              && statement.getDeclaredElements().length == 1) {
+            statement.delete();
+          } else {
+            variable.delete();
+          }
+          return touched;
+        });
+  }
+
+  /** The direct access for one use of a reflective handle, or {@code null}. */
+  private static @Nullable Use useOf(PsiMethodCallExpression use, Found found) {
+    String name = use.getMethodExpression().getReferenceName();
+    if (name == null) {
+      return null;
+    }
+    PsiExpression[] args = use.getArgumentList().getExpressions();
+    PsiMember member = found.member();
+    if (member instanceof PsiField field) {
+      if (name.startsWith("get") && args.length == 1) {
+        return new Use(use, target(field, args[0]) + "." + field.getName(), field);
+      }
+      if (name.startsWith("set")
+          && args.length == 2
+          && use.getParent() instanceof PsiExpressionStatement) {
+        return new Use(
+            use, target(field, args[0]) + "." + field.getName() + " = " + args[1].getText(), field);
+      }
+      return null;
+    }
+    if (member instanceof PsiMethod method && method.isConstructor()) {
+      return name.equals("newInstance")
+          ? new Use(
+              use, "new " + typeName(found.owner()) + "(" + spread(method, args, 0) + ")", method)
+          : null;
+    }
+    if (member instanceof PsiMethod method) {
+      return name.equals("invoke") && args.length >= 1
+          ? new Use(
+              use,
+              target(method, args[0])
+                  + "."
+                  + method.getName()
+                  + "("
+                  + spread(method, args, 1)
+                  + ")",
+              method)
+          : null;
+    }
+    if (member instanceof PsiClass type) {
+      if (name.equals("getEnumConstants") && args.length == 0 && type.isEnum()) {
+        return new Use(use, typeName(type) + ".values()", type);
+      }
+      // c.getDeclaredConstructor(A.class).newInstance(a)
+      if ((name.equals("getDeclaredConstructor") || name.equals("getConstructor"))
+          && use.getParent() instanceof PsiReferenceExpression select
+          && "newInstance".equals(select.getReferenceName())
+          && select.getParent() instanceof PsiMethodCallExpression creation) {
+        PsiMethod constructor = constructorByTypes(type, classes(args, 0));
+        if (constructor != null) {
+          PsiExpression[] values = creation.getArgumentList().getExpressions();
+          return new Use(
+              creation, "new " + typeName(type) + "(" + texts(values, 0) + ")", constructor);
+        }
+      }
+      return null;
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------ builders
+
+  private static @Nullable Rewrite read(
+      PsiMethodCallExpression call, PsiExpression target, @Nullable String name) {
+    PsiClass owner = classOf(target);
+    PsiField field = owner == null || name == null ? null : owner.findFieldByName(name, true);
+    if (field == null) {
+      return null;
+    }
+    String text = target(field, target) + "." + name;
+    return new Rewrite(field, call, () -> done(replace(call, text)));
+  }
+
+  private static @Nullable Rewrite write(
+      PsiMethodCallExpression call,
+      PsiExpression target,
+      @Nullable String name,
+      PsiExpression value) {
+    PsiClass owner = classOf(target);
+    PsiField field = owner == null || name == null ? null : owner.findFieldByName(name, true);
+    if (field == null
+        || field.hasModifierProperty(PsiModifier.FINAL)
+        || !(call.getParent() instanceof PsiExpressionStatement)) {
+      return null;
+    }
+    String text = target(field, target) + "." + name + " = " + value.getText();
+    return new Rewrite(field, call, () -> done(replace(call, text)));
+  }
+
+  private static @Nullable Rewrite invoke(
+      PsiMethodCallExpression call,
+      PsiExpression target,
+      @Nullable String name,
+      PsiExpression[] args) {
+    PsiClass owner = classOf(target);
+    if (owner == null || name == null) {
+      return null;
+    }
+    PsiMethod method = methodByArguments(owner, name, args);
+    if (method == null) {
+      return null;
+    }
+    String text = target(method, target) + "." + name + "(" + texts(args, 0) + ")";
+    return new Rewrite(method, call, () -> done(replace(call, text)));
+  }
+
+  private static @Nullable Rewrite construct(
+      PsiMethodCallExpression call, @Nullable PsiExpression type, PsiExpression[] args) {
+    PsiClass owner = classOf(type);
+    PsiMethod constructor = owner == null ? null : constructorByArguments(owner, args);
+    if (constructor == null) {
+      return null;
+    }
+    String text = "new " + typeName(owner) + "(" + texts(args, 0) + ")";
+    return new Rewrite(constructor, call, () -> done(replace(call, text)));
+  }
+
+  // ------------------------------------------------------------- helpers
+
+  /**
+   * {@code Owner} for a static member or a {@code Class} target, the target expression otherwise.
+   */
+  private static String target(PsiMember member, PsiExpression target) {
+    PsiClass owner = member.getContainingClass();
+    if (member.hasModifierProperty(PsiModifier.STATIC) || isClassValue(target)) {
+      return owner == null ? target.getText() : typeName(owner);
+    }
+    return target instanceof PsiReferenceExpression || target instanceof PsiMethodCallExpression
+        ? target.getText()
+        : "(" + target.getText() + ")";
+  }
+
+  private static boolean isClassValue(PsiExpression expression) {
+    return expression instanceof PsiClassObjectAccessExpression
+        || (expression.getType() instanceof PsiClassType type
+            && "java.lang.Class".equals(type.rawType().getCanonicalText()));
+  }
+
+  /** The class of a target: {@code X.class}, a {@code Class} value, or the static type. */
+  private static @Nullable PsiClass classOf(@Nullable PsiExpression expression) {
+    if (expression == null) {
+      return null;
+    }
+    PsiExpression stripped = PsiUtil.skipParenthesizedExprDown(expression);
+    if (stripped instanceof PsiClassObjectAccessExpression literal) {
+      return PsiUtil.resolveClassInType(literal.getOperand().getType());
+    }
+    if (stripped instanceof PsiMethodCallExpression call
+        && "getClass".equals(call.getMethodExpression().getReferenceName())) {
+      PsiExpression qualifier = call.getMethodExpression().getQualifierExpression();
+      return qualifier == null ? null : PsiUtil.resolveClassInType(qualifier.getType());
+    }
+    if (stripped instanceof PsiMethodCallExpression call
+        && "forName".equals(call.getMethodExpression().getReferenceName())
+        && call.getArgumentList().getExpressions().length >= 1) {
+      return classByName(call, string(call.getArgumentList().getExpressions()[0]));
+    }
+    PsiType type = stripped == null ? null : stripped.getType();
+    if (type instanceof PsiClassType classType
+        && "java.lang.Class".equals(classType.rawType().getCanonicalText())
+        && classType.getParameters().length == 1) {
+      return PsiUtil.resolveClassInType(classType.getParameters()[0]);
+    }
+    return PsiUtil.resolveClassInType(type);
+  }
+
+  private static @Nullable PsiClass classByName(PsiElement context, @Nullable String binaryName) {
+    if (binaryName == null) {
+      return null;
+    }
+    return JavaPsiFacade.getInstance(context.getProject())
+        .findClass(binaryName.replace('$', '.'), GlobalSearchScope.allScope(context.getProject()));
+  }
+
+  private static String typeName(PsiClass type) {
+    String name = type.getQualifiedName();
+    return name == null ? String.valueOf(type.getName()) : name;
+  }
+
+  private static @Nullable String string(@Nullable PsiExpression expression) {
+    return expression instanceof PsiLiteralExpression literal
+            && literal.getValue() instanceof String text
+        ? text
+        : null;
+  }
+
+  private static @Nullable PsiExpression argument(PsiMethodCallExpression call, int index) {
+    PsiExpression[] args = call.getArgumentList().getExpressions();
+    return index < args.length ? args[index] : null;
+  }
+
+  private static PsiExpression[] arguments(PsiMethodCallExpression call, int from) {
+    PsiExpression[] args = call.getArgumentList().getExpressions();
+    return from >= args.length ? new PsiExpression[0] : Arrays.copyOfRange(args, from, args.length);
+  }
+
+  private static String texts(PsiExpression[] args, int from) {
+    List<String> texts = new ArrayList<>();
+    for (int i = from; i < args.length; i++) {
+      texts.add(args[i].getText());
+    }
+    return String.join(", ", texts);
+  }
+
+  /** {@code invoke(target, new Object[] {a, b})} passes the elements, not the array. */
+  private static String spread(PsiMethod method, PsiExpression[] args, int from) {
+    if (args.length == from + 1
+        && args[from] instanceof com.intellij.psi.PsiNewExpression creation
+        && creation.getArrayInitializer() != null
+        && method.getParameterList().getParametersCount() != 1) {
+      return texts(creation.getArrayInitializer().getInitializers(), 0);
+    }
+    return texts(args, from);
+  }
+
+  /**
+   * The class literals {@code X.class} of a parameter type list; {@code null} if not all literal.
+   */
+  private static @Nullable List<PsiType> classes(PsiExpression[] args, int from) {
+    List<PsiType> types = new ArrayList<>();
+    for (int i = from; i < args.length; i++) {
+      if (!(args[i] instanceof PsiClassObjectAccessExpression literal)) {
+        return null;
+      }
+      types.add(literal.getOperand().getType());
+    }
+    return types;
+  }
+
+  private static @Nullable PsiMethod methodByTypes(
+      PsiClass owner, @Nullable String name, @Nullable List<PsiType> types) {
+    if (name == null || types == null) {
+      return null;
+    }
+    for (PsiMethod method : owner.findMethodsByName(name, false)) {
+      if (matches(method, types)) {
+        return method;
+      }
+    }
+    return null;
+  }
+
+  private static @Nullable PsiMethod constructorByTypes(
+      PsiClass owner, @Nullable List<PsiType> types) {
+    if (types == null) {
+      return null;
+    }
+    for (PsiMethod constructor : owner.getConstructors()) {
+      if (matches(constructor, types)) {
+        return constructor;
+      }
+    }
+    return null;
+  }
+
+  private static boolean matches(PsiMethod method, List<PsiType> types) {
+    var parameters = method.getParameterList().getParameters();
+    if (parameters.length != types.size()) {
+      return false;
+    }
+    for (int i = 0; i < parameters.length; i++) {
+      PsiType erased = TypeConversionUtil.erasure(parameters[i].getType());
+      if (!erased
+          .getCanonicalText()
+          .equals(TypeConversionUtil.erasure(types.get(i)).getCanonicalText())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static @Nullable PsiMethod methodByArguments(
+      PsiClass owner, String name, PsiExpression[] args) {
+    PsiMethod single = null;
+    for (PsiMethod method : owner.findMethodsByName(name, true)) {
+      if (method.getParameterList().getParametersCount() == args.length) {
+        if (single != null) {
+          return null; // ambiguous by count; the user picks by hand
+        }
+        single = method;
+      }
+    }
+    return single;
+  }
+
+  private static @Nullable PsiMethod constructorByArguments(PsiClass owner, PsiExpression[] args) {
+    PsiMethod single = null;
+    for (PsiMethod constructor : owner.getConstructors()) {
+      if (constructor.getParameterList().getParametersCount() == args.length) {
+        if (single != null) {
+          return null;
+        }
+        single = constructor;
+      }
+    }
+    return single;
+  }
+
+  private static List<PsiElement> done(PsiElement replaced) {
+    return List.of(replaced);
+  }
+
+  /**
+   * Tidies up after the rewrite and after the targets were opened: unwraps a {@code try} that only
+   * caught reflection exceptions, drops imports that are no longer used and formats the changed
+   * statements.
+   */
+  static void finish(List<PsiElement> code) {
+    if (code.isEmpty()) {
+      return;
+    }
+    var project = code.get(0).getProject();
+    var file = code.get(0).getContainingFile();
+    List<PsiElement> statements = new ArrayList<>();
+    for (PsiElement element : code) {
+      if (element.isValid()) {
+        PsiStatement statement = PsiTreeUtil.getParentOfType(element, PsiStatement.class, false);
+        statements.add(statement != null ? statement : element);
+      }
+    }
+    for (PsiElement statement : statements) {
+      if (statement.isValid()) {
+        unwrapTry(statement);
+      }
+    }
+    if (file instanceof com.intellij.psi.PsiJavaFile javaFile) {
+      com.intellij
+          .psi
+          .codeStyle
+          .JavaCodeStyleManager
+          .getInstance(project)
+          .removeRedundantImports(javaFile);
+    }
+    for (PsiElement statement : statements) {
+      if (statement.isValid()) {
+        com.intellij
+            .psi
+            .codeStyle
+            .JavaCodeStyleManager
+            .getInstance(project)
+            .shortenClassReferences(statement);
+      }
+    }
+    PsiElement method = PsiTreeUtil.getParentOfType(code.get(0), com.intellij.psi.PsiMethod.class);
+    if (method != null && method.isValid()) {
+      com.intellij.psi.codeStyle.CodeStyleManager.getInstance(project).reformat(method);
+    }
+  }
+
+  /** Replaces an expression, dropping a cast the new expression makes redundant. */
+  private static PsiElement replace(PsiExpression expression, String text) {
+    PsiElementFactory factory = JavaPsiFacade.getElementFactory(expression.getProject());
+    PsiElement outer = expression;
+    while (outer.getParent() instanceof PsiParenthesizedExpression parenthesized) {
+      outer = parenthesized;
+    }
+    PsiExpression created = factory.createExpressionFromText(text, expression);
+    if (outer.getParent() instanceof PsiTypeCastExpression cast) {
+      PsiTypeElement castType = cast.getCastType();
+      PsiType createdType = created.getType();
+      if (castType != null
+          && createdType != null
+          && TypeConversionUtil.isAssignable(castType.getType(), createdType)
+          && (castType.getType().equals(createdType)
+              || castType.getType().equals(TypeConversionUtil.erasure(createdType))
+              || castType.getType().getCanonicalText().equals(boxedName(createdType)))) {
+        return cast.replace(created);
+      }
+    }
+    return outer.replace(created);
+  }
+
+  private static @Nullable String boxedName(PsiType type) {
+    return type instanceof com.intellij.psi.PsiPrimitiveType primitive
+        ? primitive.getBoxedTypeName()
+        : null;
+  }
+
+  /** A {@code try} that only caught reflection exceptions and no longer needs to is unwrapped. */
+  private static void unwrapTry(PsiElement replaced) {
+    PsiTryStatement tryStatement = PsiTreeUtil.getParentOfType(replaced, PsiTryStatement.class);
+    if (tryStatement == null
+        || tryStatement.getFinallyBlock() != null
+        || tryStatement.getResourceList() != null) {
+      return;
+    }
+    PsiCodeBlock body = tryStatement.getTryBlock();
+    if (body == null || containsReflection(body)) {
+      return;
+    }
+    for (PsiCatchSection section : tryStatement.getCatchSections()) {
+      PsiType caught = section.getCatchType();
+      if (caught == null) {
+        return;
+      }
+      for (String name : caught.getCanonicalText().split("\\s*\\|\\s*")) {
+        if (!REFLECTIVE_EXCEPTIONS.contains(name)) {
+          return;
+        }
+      }
+    }
+    PsiElement parent = tryStatement.getParent();
+    PsiStatement[] statements = body.getStatements();
+    if (statements.length == 0) {
+      tryStatement.delete();
+      return;
+    }
+    if (parent instanceof PsiCodeBlock) {
+      parent.addRangeBefore(statements[0], statements[statements.length - 1], tryStatement);
+      tryStatement.delete();
+    } else {
+      PsiElementFactory factory = JavaPsiFacade.getElementFactory(tryStatement.getProject());
+      PsiBlockStatement block =
+          (PsiBlockStatement) factory.createStatementFromText("{}", tryStatement);
+      block.getCodeBlock().addRange(statements[0], statements[statements.length - 1]);
+      tryStatement.replace(block);
+    }
+  }
+
+  private static boolean containsReflection(PsiElement element) {
+    for (PsiMethodCallExpression call :
+        PsiTreeUtil.findChildrenOfType(element, PsiMethodCallExpression.class)) {
+      PsiMethod method = call.resolveMethod();
+      PsiClass owner = method == null ? null : method.getContainingClass();
+      String name = owner == null ? null : owner.getQualifiedName();
+      if (name != null
+          && (name.startsWith("java.lang.reflect.")
+              || name.equals("java.lang.Class")
+                  && Set.of(
+                          "forName",
+                          "getDeclaredField",
+                          "getDeclaredMethod",
+                          "getDeclaredConstructor",
+                          "newInstance")
+                      .contains(method.getName()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** {@code PsiTypes} without the platform helper, which moved between releases. */
+  private static final class PsiTypes {
+    private PsiTypes() {}
+
+    static boolean isBoolean(@Nullable PsiType type) {
+      return type != null
+          && (type.equalsToText("boolean") || type.equalsToText("java.lang.Boolean"));
+    }
+  }
+}

@@ -1,0 +1,242 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.maven;
+
+import java.io.File;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Set;
+import org.apache.maven.artifact.Artifact;
+import org.apache.maven.execution.ExecutionEvent;
+import org.apache.maven.execution.ExecutionListener;
+import org.apache.maven.plugin.MojoExecution;
+import org.apache.maven.project.MavenProject;
+
+/**
+ * Points {@code project.build.outputDirectory} to the opened classes and the dependency artifacts
+ * opened with {@code @GlassBoxFor} to their opened copies, for the duration of exactly the mojo
+ * executions that compile or run tests, and restores them right after.
+ *
+ * <p>Maven configures a mojo after the {@code MojoStarted} event, so expressions such as {@code
+ * ${project.testClasspathElements}} and {@code ${project.build.outputDirectory}} see the opened
+ * classes. Every other mojo, every other project of the reactor and all packaging see the compiler
+ * output, even if the build stops at any phase. State is kept per mojo execution, so parallel
+ * builds ({@code -T}) are safe.
+ */
+final class OutputDirectorySwitch implements ExecutionListener {
+
+  /** Mojos that see the opened classes: {@code groupId:artifactId:goal}. */
+  static final Set<String> SWITCHED_GOALS =
+      Set.of(
+          "org.apache.maven.plugins:maven-compiler-plugin:testCompile",
+          "org.apache.maven.plugins:maven-surefire-plugin:test",
+          "org.apache.maven.plugins:maven-failsafe-plugin:integration-test",
+          "org.jacoco:jacoco-maven-plugin:report",
+          "org.jacoco:jacoco-maven-plugin:report-integration",
+          "org.jacoco:jacoco-maven-plugin:check");
+
+  private final ExecutionListener delegate;
+  private final Map<MojoExecution, Switched> originals = new IdentityHashMap<>();
+
+  OutputDirectorySwitch(ExecutionListener delegate) {
+    this.delegate = delegate;
+  }
+
+  @Override
+  public void mojoStarted(ExecutionEvent event) {
+    switchToOpened(event);
+    if (delegate != null) {
+      delegate.mojoStarted(event);
+    }
+  }
+
+  @Override
+  public void mojoSucceeded(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.mojoSucceeded(event);
+    }
+    restore(event);
+  }
+
+  @Override
+  public void mojoFailed(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.mojoFailed(event);
+    }
+    restore(event);
+  }
+
+  @Override
+  public void mojoSkipped(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.mojoSkipped(event);
+    }
+    restore(event);
+  }
+
+  private void switchToOpened(ExecutionEvent event) {
+    MavenProject project = event.getProject();
+    MojoExecution execution = event.getMojoExecution();
+    if (project == null || execution == null || !isSwitched(execution)) {
+      return;
+    }
+    if (execution.getGoal().equals("testCompile")) {
+      markTestScope(execution);
+    }
+    Switched switched = new Switched();
+    Object opened = project.getContextValue(GlassBoxExtension.OPENED_CLASSES);
+    if (opened instanceof String path && new File(path).isDirectory()) {
+      switched.outputDirectory = project.getBuild().getOutputDirectory();
+      project.getBuild().setOutputDirectory(path);
+    }
+    if (project.getContextValue(GlassBoxExtension.REPLACED_ENTRIES) instanceof Map<?, ?> replaced
+        && !replaced.isEmpty()) {
+      for (Artifact artifact : project.getArtifacts()) {
+        File file = artifact.getFile();
+        Object copy = file == null ? null : replaced.get(file.getAbsolutePath());
+        if (copy instanceof String path) {
+          switched.artifacts.put(artifact, file);
+          artifact.setFile(new File(path));
+        }
+      }
+    }
+    synchronized (originals) {
+      originals.put(execution, switched);
+    }
+  }
+
+  private void restore(ExecutionEvent event) {
+    MojoExecution execution = event.getMojoExecution();
+    if (execution == null) {
+      return;
+    }
+    Switched switched;
+    synchronized (originals) {
+      switched = originals.remove(execution);
+    }
+    if (switched == null) {
+      return;
+    }
+    if (switched.outputDirectory != null) {
+      event.getProject().getBuild().setOutputDirectory(switched.outputDirectory);
+    }
+    switched.artifacts.forEach(Artifact::setFile);
+  }
+
+  /** The GlassBox javac plugin argument of the test compilation says scope=test (GB0212). */
+  private static void markTestScope(MojoExecution execution) {
+    org.codehaus.plexus.util.xml.Xpp3Dom configuration = execution.getConfiguration();
+    org.codehaus.plexus.util.xml.Xpp3Dom arguments =
+        configuration == null ? null : configuration.getChild("compilerArgs");
+    if (arguments == null) {
+      return;
+    }
+    for (org.codehaus.plexus.util.xml.Xpp3Dom argument : arguments.getChildren()) {
+      String value = argument.getValue();
+      if (value != null && value.startsWith("-Xplugin:GlassBox") && value.endsWith(" scope=main")) {
+        argument.setValue(value.substring(0, value.length() - "main".length()) + "test");
+      }
+    }
+  }
+
+  /** What one mojo execution sees instead of the originals. */
+  private static final class Switched {
+    private String outputDirectory;
+    private final Map<Artifact, File> artifacts = new IdentityHashMap<>();
+  }
+
+  private static boolean isSwitched(MojoExecution execution) {
+    return SWITCHED_GOALS.contains(
+        execution.getGroupId() + ":" + execution.getArtifactId() + ":" + execution.getGoal());
+  }
+
+  @Override
+  public void projectDiscoveryStarted(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.projectDiscoveryStarted(event);
+    }
+  }
+
+  @Override
+  public void sessionStarted(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.sessionStarted(event);
+    }
+  }
+
+  @Override
+  public void sessionEnded(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.sessionEnded(event);
+    }
+  }
+
+  @Override
+  public void projectSkipped(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.projectSkipped(event);
+    }
+  }
+
+  @Override
+  public void projectStarted(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.projectStarted(event);
+    }
+  }
+
+  @Override
+  public void projectSucceeded(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.projectSucceeded(event);
+    }
+  }
+
+  @Override
+  public void projectFailed(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.projectFailed(event);
+    }
+  }
+
+  @Override
+  public void forkStarted(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.forkStarted(event);
+    }
+  }
+
+  @Override
+  public void forkSucceeded(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.forkSucceeded(event);
+    }
+  }
+
+  @Override
+  public void forkFailed(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.forkFailed(event);
+    }
+  }
+
+  @Override
+  public void forkedProjectStarted(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.forkedProjectStarted(event);
+    }
+  }
+
+  @Override
+  public void forkedProjectSucceeded(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.forkedProjectSucceeded(event);
+    }
+  }
+
+  @Override
+  public void forkedProjectFailed(ExecutionEvent event) {
+    if (delegate != null) {
+      delegate.forkedProjectFailed(event);
+    }
+  }
+}

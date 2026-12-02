@@ -1,0 +1,64 @@
+// When and where the extension puts the agent into the JVM arguments of the Java language server,
+// and the stable, per-user location of the agent jar it references there.
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { withAgent } = require('./vmargs');
+
+// Quoted (paths with spaces) or plain, as vmargs.js writes it.
+const AGENT = /"-javaagent:([^"]*glassbox-jdt[^"]*\.jar)"|-javaagent:(\S*glassbox-jdt\S*\.jar)/;
+
+/** The agent path in JVM arguments, or null. */
+function agentIn(vmargs) {
+  const match = AGENT.exec(vmargs || '');
+  return match ? match[1] || match[2] : null;
+}
+
+/**
+ * Copies the bundled agent jar to a stable location outside the extension's own (per-machine,
+ * per-update) install path, so the setting does not have to be rewritten on every update: {@code
+ * <home>/.glassbox/agents/<name>}; reuses the copy already there if it is identical.
+ *
+ * @param agentJar the agent jar bundled with the extension
+ * @param name the file name to give the stable copy, including its version
+ * @param home the user's home directory
+ * @returns the stable path
+ */
+function stableAgentPath(agentJar, name, home) {
+  const target = path.join(home, '.glassbox', 'agents', name);
+  if (
+    fs.existsSync(target) &&
+    fs.statSync(target).size === fs.statSync(agentJar).size &&
+    fs.readFileSync(target).equals(fs.readFileSync(agentJar))
+  ) {
+    return target;
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.${process.pid}.tmp`;
+  fs.copyFileSync(agentJar, tmp);
+  fs.renameSync(tmp, target);
+  return target;
+}
+
+/**
+ * What to do on activation.
+ *
+ * @param settings {global, workspace}: the vmargs of both scopes (undefined if not set there)
+ * @param agent the stable path of the agent
+ * @param declined whether the user chose "Never"
+ * @returns {action: 'none'} | {action: 'ask', outdated: true, scope} | {action: 'ask'}
+ */
+function plan(settings, agent, declined) {
+  const current = agent.replace(/\\/g, '/');
+  for (const scope of ['workspace', 'global']) {
+    const found = agentIn(settings[scope]);
+    if (found !== null) {
+      // An older GlassBox agent is configured: ask before updating the setting to the new one.
+      return found === current ? { action: 'none' } : { action: 'ask', outdated: true, scope };
+    }
+  }
+  return declined ? { action: 'none' } : { action: 'ask' };
+}
+
+module.exports = { plan, agentIn, stableAgentPath };

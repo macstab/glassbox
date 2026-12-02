@@ -1,0 +1,95 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.core.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * Resolving a class or supertype outside the output lists and reads a classpath jar at most once,
+ * even for several misses or several indexes of the same transformation.
+ */
+class ClassIndexTest {
+
+  @Test
+  void cachesAResolvedExternalClassAndNeverReopensTheJar(@TempDir Path dir) throws IOException {
+    Path jar = jar(dir, "com/other/External");
+    ClassIndex index = new ClassIndex(Map.of(), List.of(jar));
+
+    assertThat(index.resolve("com/other/External")).isPresent();
+    Files.delete(jar);
+
+    assertThat(index.resolve("com/other/External"))
+        .as("cached, so the deleted jar is never read again")
+        .isPresent();
+  }
+
+  @Test
+  void cachesTheJarListingSoAFurtherMissNeverReopensTheJar(@TempDir Path dir) throws IOException {
+    Path jar = jar(dir, "com/other/External");
+    ClassIndex index = new ClassIndex(Map.of(), List.of(jar));
+
+    assertThat(index.resolve("com/other/FirstMiss")).isEmpty();
+    Files.delete(jar);
+
+    assertThat(index.resolve("com/other/SecondMiss"))
+        .as("the jar's entry names were already cached by the first lookup")
+        .isEmpty();
+  }
+
+  @Test
+  void sharesItsCachesWithAnotherIndexOfTheSameTransformation(@TempDir Path dir)
+      throws IOException {
+    Path jar = jar(dir, "com/other/External");
+    Map<String, Optional<ClassInfo>> external = new HashMap<>();
+    Map<Path, Set<String>> jarEntryNames = new HashMap<>();
+    ClassIndex first = new ClassIndex(Map.of(), List.of(jar), external, jarEntryNames);
+    ClassIndex second = new ClassIndex(Map.of(), List.of(jar), external, jarEntryNames);
+
+    assertThat(first.resolve("com/other/External")).isPresent();
+    Files.delete(jar);
+
+    assertThat(second.resolve("com/other/External"))
+        .as("the second index reuses the first index's cache")
+        .isPresent();
+  }
+
+  private static Path jar(Path dir, String internalName) throws IOException {
+    Path jar = dir.resolve("lib.jar");
+    try (OutputStream out = Files.newOutputStream(jar);
+        ZipOutputStream zip = new ZipOutputStream(out)) {
+      zip.putNextEntry(new ZipEntry(internalName + ".class"));
+      zip.write(classFile(internalName));
+      zip.closeEntry();
+    }
+    return jar;
+  }
+
+  private static byte[] classFile(String internalName) {
+    ClassWriter writer = new ClassWriter(0);
+    writer.visit(
+        Opcodes.V17,
+        Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+        internalName,
+        null,
+        "java/lang/Object",
+        null);
+    writer.visitEnd();
+    return writer.toByteArray();
+  }
+}

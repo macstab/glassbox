@@ -1,0 +1,127 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.gradle;
+
+import java.util.concurrent.Callable;
+
+import org.gradle.api.Project;
+import org.gradle.api.artifacts.ConfigurationContainer;
+import org.gradle.api.file.Directory;
+import org.gradle.api.file.FileCollection;
+import org.gradle.api.file.RegularFile;
+import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.SourceSet;
+import org.gradle.api.tasks.TaskProvider;
+import org.gradle.language.base.plugins.LifecycleBasePlugin;
+
+/**
+ * Registers {@code glassboxScan<Suite>} and {@code glassboxLibraries<Suite>} for a source set, and
+ * looks the libraries task up for the suite wiring and the leak verification.
+ */
+final class LibrariesWiring {
+
+  private LibrariesWiring() {}
+
+  /**
+   * Registers {@code glassboxScan<Suite>} and {@code glassboxLibraries<Suite>} for a source set.
+   * They only run for the configured suites, whose compile and test tasks use their outputs.
+   */
+  static void registerLibraryTasks(
+      Project project,
+      SourceSet suite,
+      Provider<Directory> buildDir,
+      Provider<RegularFile> policyFile,
+      FileCollection mainClasses,
+      FileCollection mainOutputs,
+      GlassBoxExtension extension) {
+    String name = suite.getName();
+    // Read lazily: suites from jvm-test-suite set their classpath after the tasks are created.
+    Callable<FileCollection> compileClasspath = suite::getCompileClasspath;
+    TaskProvider<GlassBoxScanTask> scan =
+        project
+            .getTasks()
+            .register(
+                GlassBoxGradlePlugin.SCAN_TASK + GlassBoxGradlePlugin.capitalize(name),
+                GlassBoxScanTask.class,
+                task -> {
+                  task.setDescription(
+                      "Collects the @GlassBoxFor declarations of the " + name + " sources.");
+                  task.getSources().from(suite.getJava());
+                  task.getSourceRoots().from(suite.getJava().getSourceDirectories());
+                  task.getClasspath().from(project.files(compileClasspath));
+                  task.getDeclarationsFile()
+                      .set(buildDir.map(dir -> dir.file("declarations/" + name + ".json")));
+                });
+    project
+        .getTasks()
+        .register(
+            GlassBoxGradlePlugin.LIBRARIES_TASK + GlassBoxGradlePlugin.capitalize(name),
+            GlassBoxLibrariesTask.class,
+            task -> {
+              task.setGroup(LifecycleBasePlugin.BUILD_GROUP);
+              task.setDescription(
+                  "Opens the classes the " + name + " sources declare with @GlassBoxFor.");
+              // Registered for every source set, but it only does something for the configured
+              // suites: their compile and test tasks are the ones that depend on its outputs.
+              task.onlyIf(
+                  "the " + name + " source set is a configured suite",
+                  t -> extension.getSuites().get().contains(name));
+              task.getDeclarationsFile().set(scan.flatMap(GlassBoxScanTask::getDeclarationsFile));
+              // The dependencies of compile and test runtime: a project dependency is a class
+              // directory for compilation and a jar at runtime. The source-set classpaths are not
+              // used, the runtime classpath holds the suite's own output.
+              ConfigurationContainer configurations = project.getConfigurations();
+              task.getClasspath()
+                  .from(
+                      project
+                          .files(
+                              configurations.named(suite.getCompileClasspathConfigurationName()),
+                              configurations.named(suite.getRuntimeClasspathConfigurationName()))
+                          .filter(new ExcludeFiles(mainOutputs)));
+              task.getProjectClasses().from(mainClasses);
+              task.getPolicyFile().set(policyFile);
+              task.getOutputDirectory().set(buildDir.map(dir -> dir.dir("libraries/" + name)));
+              task.getReplacementsFile()
+                  .set(buildDir.map(dir -> dir.file("libraries/" + name + ".replaced")));
+              task.getAccessFile()
+                  .set(buildDir.map(dir -> dir.file("access/opened-" + name + ".json")));
+              task.getReportFile()
+                  .set(buildDir.map(dir -> dir.file("reports/" + name + "-libraries.json")));
+            });
+  }
+
+  /**
+   * The {@code glassboxLibraries<Suite>} task; registered for every source set, so this always
+   * succeeds once the whole build is configured. Used where the configured suites are already known
+   * at configuration time (the leak verification).
+   */
+  static TaskProvider<GlassBoxLibrariesTask> librariesTask(Project project, String suiteName) {
+    return project
+        .getTasks()
+        .named(
+            GlassBoxGradlePlugin.LIBRARIES_TASK + GlassBoxGradlePlugin.capitalize(suiteName),
+            GlassBoxLibrariesTask.class);
+  }
+
+  /**
+   * The {@code glassboxLibraries<Suite>} task, looked up by name only when the returned provider is
+   * resolved, not when it is built.
+   *
+   * <p>Needed where a compile or test task of the suite may itself be realized before {@code
+   * glassboxLibraries<Suite>} is registered: with a {@code jvm-test-suite} suite and an eager
+   * realization of {@code JavaCompile} tasks (for example {@code tasks.withType<JavaCompile> { ...
+   * }}, which realizes every matching task from then on, including ones registered later), the
+   * suite's compile task can be created, running this lookup, before its sibling {@code
+   * glassboxLibraries<Suite>} is registered. {@link #librariesTask} would fail right there;
+   * resolving the name later, once the whole build is configured, does not.
+   */
+  static Provider<GlassBoxLibrariesTask> deferredLibrariesTask(Project project, String suiteName) {
+    String name = GlassBoxGradlePlugin.LIBRARIES_TASK + GlassBoxGradlePlugin.capitalize(suiteName);
+    return project.provider(
+        () -> project.getTasks().named(name, GlassBoxLibrariesTask.class).get());
+  }
+
+  /** The access file of a suite's {@code glassboxLibraries<Suite>} task. */
+  static Provider<RegularFile> accessFile(Project project, String suiteName) {
+    return deferredLibrariesTask(project, suiteName).flatMap(GlassBoxLibrariesTask::getAccessFile);
+  }
+}

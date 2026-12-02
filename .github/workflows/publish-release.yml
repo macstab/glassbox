@@ -1,0 +1,245 @@
+name: Publish Release
+
+on:
+  push:
+    # semantic-release tags a release with its bare version (1.0.0): the tag format comes from the
+    # release image's /configs/.releaserc-gradle.json (semantic-release.yml).
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+# CRITICAL: serialize release publishes - parallel runs corrupt artifacts.
+concurrency:
+  group: publish-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Verification never sees a secret and never needs the "release" environment's required
+  # reviewers: it is the gate publish waits for, not part of the release itself. --no-build-cache
+  # makes the release's own check run every test; the tests never see the signing key or the token.
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+
+      # 25 runs the build; 17, 21 and 27 are the toolchains of the tests (JDK 27: NetBeans). The
+      # released version is already in gradle.properties: semantic-release.yml committed it before
+      # tagging, and this checkout is that tagged commit.
+      - name: Set up the JDKs
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: 'temurin'
+          java-version: |
+            17
+            21
+            27
+            25
+          cache: 'gradle'
+
+      - name: Check
+        run: ./gradlew check --no-build-cache --no-daemon --stacktrace
+
+      - name: Test the IntelliJ plugin
+        run: ./gradlew -p ide/intellij test --no-daemon --stacktrace
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    # Required reviewers and the signing secrets live on this environment.
+    environment: release
+    timeout-minutes: 90
+    permissions:
+      # contents: write attaches the signed IDE artifacts to the GitHub release of the tag.
+      contents: write
+      packages: write
+      # Build provenance is signed with the workflow's OIDC identity.
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+
+      # server-id writes ~/.m2/settings.xml for the deploy of the Maven plugin to GitHub Packages.
+      - name: Set up the JDKs
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: 'temurin'
+          java-version: |
+            17
+            21
+            27
+            25
+          cache: 'gradle'
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+
+      - name: Set up Node.js (VS Code extension)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Extract version from tag
+        id: version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+
+      - name: Update version in gradle.properties
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          sed -i -E "s/^version *=.*/version = ${VERSION}/" gradle.properties
+          grep -qx "version = ${VERSION}" gradle.properties
+
+      # A re-run after a later step failed must not upload again: GitHub Packages refuses an existing
+      # release version. Then the artifacts are only rebuilt (reproducibly) for the attestation.
+      - name: Check what is already published
+        id: published
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          base="https://maven.pkg.github.com/${GITHUB_REPOSITORY}/com/macstab/glassbox"
+          check() {
+            if curl -sfI -u "${GITHUB_ACTOR}:${GITHUB_TOKEN}" \
+                "${base}/$1/${VERSION}/$1-${VERSION}.pom" > /dev/null; then
+              echo "$2=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$2=false" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          # Every GAV this workflow can publish to GitHub Packages: the library modules, the Gradle
+          # plugin and its marker artifact (java-gradle-plugin's second publication), and the Maven
+          # plugin (checked here too so the Maven step below can skip a GAV that already exists).
+          check glassbox-annotation annotation
+          check glassbox-api api
+          check glassbox-core core
+          check glassbox-javac javac
+          check glassbox-rules rules
+          check glassbox-gradle-plugin gradle-plugin
+          check com.macstab.glassbox.gradle.plugin gradle-plugin-marker
+          check glassbox-maven-plugin maven-plugin
+
+      - name: Publish the libraries and the Gradle plugin to GitHub Packages, skipping any GAV already there
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          # In-memory signing key (ASCII-armoured) and its passphrase; see RELEASE.md.
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.SIGNING_PASSWORD }}
+          ANNOTATION: ${{ steps.published.outputs.annotation }}
+          API: ${{ steps.published.outputs.api }}
+          CORE: ${{ steps.published.outputs.core }}
+          JAVAC: ${{ steps.published.outputs.javac }}
+          RULES: ${{ steps.published.outputs.rules }}
+          GRADLE_PLUGIN: ${{ steps.published.outputs.gradle-plugin }}
+          GRADLE_PLUGIN_MARKER: ${{ steps.published.outputs.gradle-plugin-marker }}
+        run: |
+          missing=()
+          [ "$ANNOTATION" = false ] && missing+=(":glassbox-annotation:publishMavenJavaPublicationToGitHubPackagesRepository")
+          [ "$API" = false ] && missing+=(":glassbox-api:publishMavenJavaPublicationToGitHubPackagesRepository")
+          [ "$CORE" = false ] && missing+=(":glassbox-core:publishMavenJavaPublicationToGitHubPackagesRepository")
+          [ "$JAVAC" = false ] && missing+=(":glassbox-javac:publishMavenJavaPublicationToGitHubPackagesRepository")
+          [ "$RULES" = false ] && missing+=(":glassbox-rules:publishMavenJavaPublicationToGitHubPackagesRepository")
+          [ "$GRADLE_PLUGIN" = false ] && missing+=(":glassbox-gradle-plugin:publishPluginMavenPublicationToGitHubPackagesRepository")
+          [ "$GRADLE_PLUGIN_MARKER" = false ] && missing+=(":glassbox-gradle-plugin:publishGlassboxPluginMarkerMavenPublicationToGitHubPackagesRepository")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            ./gradlew "${missing[@]}" --no-daemon --stacktrace
+          else
+            echo "Every GlassBox library, the Gradle plugin and its marker are already published."
+          fi
+
+      - name: Rebuild the published libraries for the attestation
+        # The staging repository (build/staging-deploy) is local only, never refused for an
+        # existing version: always rebuilt, so the attestation below has every jar to attest,
+        # whether or not GitHub Packages already had it.
+        run: ./gradlew publishAllPublicationsToStagingRepository --no-daemon --stacktrace
+        env:
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.SIGNING_PASSWORD }}
+
+      # The Maven plugin shades the libraries; Gradle puts them into build/local-repo first.
+      - name: Publish the Maven plugin to GitHub Packages
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          # Bouncy Castle signer of the maven-gpg-plugin (release profile).
+          MAVEN_GPG_KEY: ${{ secrets.SIGNING_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.SIGNING_PASSWORD }}
+          PUBLISHED: ${{ steps.published.outputs.maven-plugin }}
+        run: |
+          ./gradlew :glassbox-maven-plugin:publishLibraries --no-daemon --stacktrace
+          goal=deploy
+          if [ "${PUBLISHED}" = "true" ]; then goal=verify; fi
+          ./mvnw -B -ntp -f glassbox-maven-plugin/pom.xml -Prelease "${goal}" \
+            -Drevision="${VERSION}" -DskipTests -Dinvoker.skip=true
+
+      - name: Build the IDE plugins
+        run: |
+          ./gradlew :glassbox-jdt:shadowJar :glassbox-javac-agent:shadowJar :glassbox-jdtls:bundle \
+            :glassbox-eclipse:bundle :glassbox-eclipse:updateSiteZip :glassbox-netbeans:nbm \
+            --no-daemon --stacktrace
+          ./gradlew -p ide/intellij buildPlugin --no-daemon --stacktrace
+          (cd ide/vscode && npm run package)
+
+      # Every IDE artifact gets an .asc signature with the release key and a line in SHA256SUMS.
+      - name: Sign the IDE artifacts
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          mkdir -p build/ide-release
+          cp "ide/intellij/build/distributions/glassbox-intellij-${VERSION}.zip" \
+             "ide/vscode/glassbox-${VERSION}.vsix" \
+             ide/eclipse/build/bundle/com.macstab.glassbox.eclipse-"${VERSION}".jar \
+             ide/eclipse/build/update-site/glassbox-eclipse-update-site-"${VERSION}".zip \
+             ide/netbeans/build/nbm/com-macstab-glassbox-netbeans-"${VERSION}".nbm \
+             "ide/jdt/build/libs/glassbox-jdt-${VERSION}.jar" \
+             "ide/javac-agent/build/libs/glassbox-javac-agent-${VERSION}.jar" \
+             build/ide-release/
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          printf '%s' "$SIGNING_KEY" | gpg --batch --import
+          cd build/ide-release
+          artifacts=(*)
+          for file in "${artifacts[@]}"; do
+            printf '%s' "$SIGNING_PASSWORD" | gpg --batch --yes --pinentry-mode loopback \
+              --passphrase-fd 0 --armor --detach-sign "$file"
+            gpg --batch --verify "$file.asc" "$file"
+          done
+          sha256sum "${artifacts[@]}" > SHA256SUMS
+          rm -rf "$GNUPGHOME"
+
+      - name: Attach the IDE artifacts to the GitHub release
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${VERSION}" build/ide-release/* --clobber
+
+      - name: Attest build provenance of every published artifact
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            build/staging-deploy/**/*.jar
+            glassbox-maven-plugin/target/glassbox-maven-plugin-*.jar
+            build/ide-release/*.zip
+            build/ide-release/*.vsix
+            build/ide-release/*.jar
+            build/ide-release/*.nbm

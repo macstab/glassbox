@@ -1,0 +1,286 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.jdtls;
+
+import java.net.URI;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.jdt.core.ICompilationUnit;
+import org.eclipse.jdt.core.IJavaElement;
+import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.search.SearchMatch;
+import org.eclipse.jdt.ls.core.internal.IDelegateCommandHandler;
+import org.jspecify.annotations.Nullable;
+
+import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
+import com.macstab.glassbox.jdt.fixes.GlassBoxCompletions;
+import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.jdt.fixes.GlassBoxParticipant;
+import com.macstab.glassbox.jdt.fixes.JavaModelProject;
+import com.macstab.glassbox.jdt.fixes.TestUses;
+
+/**
+ * The GlassBox command of the Java language server, {@value #FIXES}: the fixes at a place of test
+ * code, for the code actions of the VS Code extension.
+ *
+ * <p>Arguments: the document URI, the offset, the length and the kind ({@value #ACCESS} for an
+ * access error, {@value #REFLECTION} for reflective access). Result: a list of fixes, each with
+ * {@code title} and {@code changes}, a list of {@code uri}, {@code range} and {@code newText}.
+ *
+ * <p>{@value #USES}: the uses in test code of the member at a place, for the code lens of the VS
+ * Code extension to resolve lazily instead of searching the whole project for every member {@value
+ * #OPENED} reports. Arguments: the document URI and the member's LSP position ({@code line}, {@code
+ * character}). Result: a list of locations, each with {@code uri} and {@code range}; a match
+ * without a resource location is left out.
+ */
+public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
+
+  static final String FIXES = "glassbox.fixes";
+  static final String DECLARATIONS = "glassbox.declarations";
+  static final String OPENED = "glassbox.opened";
+  static final String USES = "glassbox.uses";
+  static final String COMPLETIONS = "glassbox.completions";
+  static final String ACCESS = "access";
+  static final String REFLECTION = "reflection";
+
+  /** Creates the handler; the language server instantiates it. */
+  public GlassBoxCommandHandler() {}
+
+  @Override
+  public Object executeCommand(String commandId, List<Object> arguments, IProgressMonitor monitor)
+      throws Exception {
+    if (OPENED.equals(commandId) && !arguments.isEmpty()) {
+      return opened(String.valueOf(arguments.get(0)));
+    }
+    if (USES.equals(commandId) && arguments.size() >= 2) {
+      return uses(String.valueOf(arguments.get(0)), arguments.get(1), monitor);
+    }
+    if (COMPLETIONS.equals(commandId) && arguments.size() >= 2) {
+      return completions(
+          String.valueOf(arguments.get(0)), ((Number) arguments.get(1)).intValue(), monitor);
+    }
+    if (DECLARATIONS.equals(commandId) && !arguments.isEmpty()) {
+      return declarations(String.valueOf(arguments.get(0)));
+    }
+    if (!FIXES.equals(commandId) || arguments.size() < 4) {
+      return List.of();
+    }
+    ICompilationUnit unit = unit(String.valueOf(arguments.get(0)));
+    if (unit == null || !JavaModelProject.isTest(unit)) {
+      return List.of();
+    }
+    int offset = ((Number) arguments.get(1)).intValue();
+    int length = ((Number) arguments.get(2)).intValue();
+    String source = unit.getSource();
+    CompilationUnit ast = JavaModelProject.parse(unit);
+    JavaModelProject project = new JavaModelProject(unit.getJavaProject());
+    List<GlassBoxFixes.Fix> fixes =
+        switch (String.valueOf(arguments.get(3))) {
+          case ACCESS -> GlassBoxFixes.forAccessError(ast, source, offset, length, project);
+          case REFLECTION -> GlassBoxFixes.forReflection(ast, source, offset, project);
+          default -> List.of();
+        };
+    List<Object> result = new ArrayList<>();
+    for (GlassBoxFixes.Fix fix : fixes) {
+      Map<String, Object> converted = convert(fix);
+      if (converted != null) {
+        result.add(converted);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * The members after the dot at {@code dot} that the test cannot access yet and GlassBox can open:
+   * {@code name}, {@code method}, {@code parameters}, {@code type} and {@code how}.
+   */
+  private static List<Object> completions(String uri, int dot, IProgressMonitor monitor)
+      throws Exception {
+    ICompilationUnit unit = unit(uri);
+    if (unit == null || !JavaModelProject.isTest(unit)) {
+      return List.of();
+    }
+    List<Object> result = new ArrayList<>();
+    for (GlassBoxCompletions.Item item :
+        GlassBoxCompletions.notOpened(
+            JavaModelProject.parse(unit, monitor),
+            dot,
+            new JavaModelProject(unit.getJavaProject()))) {
+      Map<String, Object> converted = new LinkedHashMap<>();
+      converted.put("name", item.name());
+      converted.put("method", item.method());
+      converted.put("parameters", item.parameters());
+      converted.put("type", item.type());
+      converted.put("how", item.how());
+      result.add(converted);
+    }
+    return result;
+  }
+
+  /**
+   * The declaration problems of a document, as LSP diagnostics: {@code range}, {@code severity} (1
+   * error, 2 warning, 3 information) and {@code message}.
+   */
+  private static List<Object> declarations(String uri) throws Exception {
+    ICompilationUnit unit = unit(uri);
+    if (unit == null) {
+      return List.of();
+    }
+    String source = unit.getSource();
+    if (source == null || !source.contains("GlassBox")) {
+      return List.of();
+    }
+    List<Object> result = new ArrayList<>();
+    for (DeclarationChecks.Problem problem :
+        DeclarationChecks.check(
+            JavaModelProject.parse(unit),
+            JavaModelProject.isTest(unit),
+            new JavaModelProject(unit.getJavaProject()),
+            GlassBoxParticipant.policy(unit))) {
+      Map<String, Object> range = new LinkedHashMap<>();
+      range.put("start", LspEdits.position(source, problem.start()));
+      range.put("end", LspEdits.position(source, problem.start() + problem.length()));
+      Map<String, Object> diagnostic = new LinkedHashMap<>();
+      diagnostic.put("range", range);
+      diagnostic.put(
+          "severity",
+          switch (problem.severity()) {
+            case ERROR -> 1;
+            case WARN -> 2;
+            default -> 3;
+          });
+      diagnostic.put("message", problem.message());
+      result.add(diagnostic);
+    }
+    return result;
+  }
+
+  /** The members of a document {@code @GlassBox} opens: {@code range} of the name and message. */
+  private static List<Object> opened(String uri) throws Exception {
+    ICompilationUnit unit = unit(uri);
+    String source = unit == null ? null : unit.getSource();
+    if (source == null || !source.contains("GlassBox") || JavaModelProject.isTest(unit)) {
+      return List.of();
+    }
+    List<Object> result = new ArrayList<>();
+    for (DeclarationChecks.Opened opened : DeclarationChecks.opened(JavaModelProject.parse(unit))) {
+      Map<String, Object> range = new LinkedHashMap<>();
+      range.put("start", LspEdits.position(source, opened.start()));
+      range.put("end", LspEdits.position(source, opened.start() + opened.length()));
+      Map<String, Object> entry = new LinkedHashMap<>();
+      entry.put("range", range);
+      entry.put("message", opened.message());
+      result.add(entry);
+    }
+    return result;
+  }
+
+  /**
+   * The uses in test code of the element at a document position: every reference the search engine
+   * finds in test sources, also the ones it calls potential (it may not see the opening).
+   */
+  private static List<Object> uses(String uri, Object position, IProgressMonitor monitor)
+      throws Exception {
+    ICompilationUnit unit = unit(uri);
+    String source = unit == null ? null : unit.getSource();
+    int offset = source == null ? -1 : positionOffset(source, position);
+    if (offset < 0) {
+      return List.of();
+    }
+    IJavaElement element = TestUses.at(unit, offset);
+    if (element == null) {
+      return List.of();
+    }
+    List<Object> result = new ArrayList<>();
+    for (SearchMatch match : TestUses.of(element, monitor)) {
+      Map<String, Object> location = locationOf(match);
+      if (location != null) {
+        result.add(location);
+      }
+    }
+    return result;
+  }
+
+  /** The offset of an LSP position argument ({@code line}, {@code character}), or {@code -1}. */
+  static int positionOffset(String source, Object position) {
+    if (!(position instanceof Map<?, ?> map)
+        || !(map.get("line") instanceof Number line)
+        || !(map.get("character") instanceof Number character)) {
+      return -1;
+    }
+    return LspEdits.offset(source, line.intValue(), character.intValue());
+  }
+
+  /**
+   * The LSP location of a search match, or {@code null} if it has no resource location (for example
+   * a match inside a jar without a local file).
+   */
+  static @Nullable Map<String, Object> locationOf(SearchMatch match) throws Exception {
+    URI location = match.getResource() == null ? null : match.getResource().getLocationURI();
+    if (location == null || !(match.getElement() instanceof IJavaElement element)) {
+      return null;
+    }
+    if (!(element.getAncestor(IJavaElement.COMPILATION_UNIT) instanceof ICompilationUnit user)) {
+      return null;
+    }
+    String text = user.getSource();
+    Map<String, Object> range = new LinkedHashMap<>();
+    range.put("start", LspEdits.position(text, match.getOffset()));
+    range.put("end", LspEdits.position(text, match.getOffset() + match.getLength()));
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("uri", lspUri(location));
+    result.put("range", range);
+    return result;
+  }
+
+  private static @Nullable Map<String, Object> convert(GlassBoxFixes.Fix fix) throws Exception {
+    List<Object> changes = new ArrayList<>();
+    for (GlassBoxFixes.Change change : fix.changes()) {
+      IJavaElement element = change.unit().getJavaElement();
+      if (!(element instanceof ICompilationUnit unit) || unit.getResource() == null) {
+        return null;
+      }
+      URI location = unit.getResource().getLocationURI();
+      if (location == null) {
+        return null;
+      }
+      Map<String, Object> edit = new LinkedHashMap<>(LspEdits.of(unit.getSource(), change.edit()));
+      edit.put("uri", lspUri(location));
+      changes.add(edit);
+    }
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("title", fix.label());
+    result.put("changes", changes);
+    return result;
+  }
+
+  /**
+   * {@code file:///…}, as LSP clients write file URIs; {@link URI#toString} gives {@code file:/…}.
+   */
+  static String lspUri(URI location) {
+    return "file".equals(location.getScheme())
+        ? Path.of(location).toUri().toString()
+        : location.toString();
+  }
+
+  private static @Nullable ICompilationUnit unit(String uri) {
+    IFile[] files =
+        ResourcesPlugin.getWorkspace().getRoot().findFilesForLocationURI(URI.create(uri));
+    // A file can lie in several projects: a root project that contains the folders of its
+    // subprojects, or of an included build, is not a Java project, but JavaCore still hands out a
+    // handle for it. Only a unit that exists belongs to a Java project's source folder.
+    for (IFile file : files) {
+      if (JavaCore.create(file) instanceof ICompilationUnit unit && unit.exists()) {
+        return unit;
+      }
+    }
+    return null;
+  }
+}

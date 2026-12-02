@@ -1,0 +1,391 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.javac;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.AccessKind;
+import com.macstab.glassbox.rules.AccessRules;
+import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.ElementKind;
+import com.macstab.glassbox.rules.OpenedElement;
+import com.macstab.glassbox.rules.OpenedElements;
+import com.macstab.glassbox.rules.PatternList;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyJson;
+import com.macstab.glassbox.rules.Visibility;
+
+/**
+ * Compiles test code against classes as they look after opening (public members) and checks the
+ * accesses against the list of opened elements.
+ */
+class AccessCheckerTest {
+
+  /** The library class after opening: everything public, originally private or package-private. */
+  private static final String CLIENT =
+      """
+      package com.acme.sdk;
+
+      public class Client {
+        public int retries;
+        public Client(String url) {}
+        public void reset() {}
+        public static class Session { public Session() {} }
+        public class Call { public Call() {} }
+      }
+      """;
+
+  private static final ElementInfo RETRIES = field("com.acme.sdk.Client", "retries", "I");
+  private static final ElementInfo RESET =
+      method("com.acme.sdk.Client", "reset", "()V", Visibility.PRIVATE);
+  private static final ElementInfo CONSTRUCTOR =
+      method("com.acme.sdk.Client", "<init>", "(Ljava/lang/String;)V", Visibility.PRIVATE);
+  private static final ElementInfo SESSION =
+      new ElementInfo(
+          ElementKind.CLASS,
+          "com.acme.sdk.Client$Session",
+          "Session",
+          "",
+          Visibility.PRIVATE,
+          ElementKind.CLASS,
+          Set.of(ElementInfo.Flag.STATIC));
+  private static final ElementInfo CALL_CONSTRUCTOR =
+      method("com.acme.sdk.Client$Call", "<init>", "(Lcom/acme/sdk/Client;)V", Visibility.PRIVATE);
+
+  @TempDir Path dir;
+
+  @Test
+  void declaringClassItsNestedClassesLambdasAndSubclassesMayAccess() throws IOException {
+    OpenedElements opened = grantedTo("com.acme.ClientTest");
+    Map<String, String> sources =
+        sources(
+            "com/acme/ClientTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class ClientTest {
+              Client client = new Client("url");
+
+              void direct() {
+                client.reset();
+                client.retries = client.retries + 1;
+                Runnable lambda = () -> client.reset();
+                Runnable reference = client::reset;
+                Client.Session session = new Client.Session();
+                Client.Call call = client.new Call();
+              }
+
+              class Nested {
+                void nested() { client.retries++; }
+              }
+
+              static class Helper {
+                void anonymous() {
+                  new Object() {
+                    void run() { new Client("x").reset(); }
+                  };
+                }
+              }
+            }
+            """,
+            "com/acme/SubClientTest.java",
+            """
+            package com.acme;
+
+            class SubClientTest extends ClientTest {
+              void inherited() { client.reset(); }
+            }
+            """);
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox()).isEmpty();
+    assertThat(result.success()).as(result.findings().toString()).isTrue();
+  }
+
+  @Test
+  void otherTestClassesNeedTheirOwnDeclaration() throws IOException {
+    Map<String, String> sources =
+        sources(
+            "com/acme/OtherTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class OtherTest {
+              void use(Client client) {
+                client.reset();
+                int value = client.retries;
+                new Client("url");
+              }
+            }
+            """);
+
+    PluginCompiler.Result result =
+        compile(sources, grantedTo("com.acme.ClientTest"), Policy.defaults());
+
+    assertThat(result.success()).isFalse();
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(tuple(7L, "[GB0201]"), tuple(8L, "[GB0201]"), tuple(9L, "[GB0201]"));
+    assertThat(result.glassBox().get(0).message())
+        .contains(
+            "com.acme.sdk.Client.reset()",
+            "is private",
+            "com.acme.OtherTest has no @GlassBoxFor for com.acme.sdk.Client",
+            "declared by com.acme.ClientTest");
+  }
+
+  @Test
+  void projectRulesCanExcludeSubclassesOfTheDeclaringClass() throws IOException {
+    Map<String, String> sources =
+        sources(
+            "com/acme/ClientTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class ClientTest {
+              Client client;
+              void direct() { client.reset(); }
+            }
+            """,
+            "com/acme/LegacyClientTest.java",
+            """
+            package com.acme;
+
+            class LegacyClientTest extends ClientTest {
+              void inherited() { client.reset(); }
+            }
+            """);
+    Policy policy =
+        Policy.builder()
+            .access(
+                new AccessRules(
+                    PatternList.EMPTY,
+                    PatternList.EMPTY,
+                    PatternList.EMPTY,
+                    PatternList.of(List.of("Legacy.*"))))
+            .build();
+
+    PluginCompiler.Result result = compile(sources, grantedTo("com.acme.ClientTest"), policy);
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                4L,
+                "[GB0202] com.acme.sdk.Client.reset(): test class com.acme.LegacyClientTest is not"
+                    + " allowed by the project's GlassBox access rules"));
+  }
+
+  @Test
+  void declarationsRestrictAccessKinds() throws IOException {
+    OpenedElements opened =
+        OpenedElements.of(
+            List.of(
+                OpenedElement.glassBoxFor(
+                    RETRIES,
+                    Visibility.PUBLIC,
+                    List.of(
+                        new OpenedElement.Grant(
+                            "com.acme.ClientTest", Set.of(AccessKind.READ), Set.of())),
+                    Set.of())));
+    Map<String, String> sources =
+        sources(
+            "com/acme/ClientTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class ClientTest {
+              void use(Client client) {
+                int value = client.retries;
+                client.retries = 3;
+                client.retries += 1;
+              }
+            }
+            """);
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                8L,
+                "[GB0206] com.acme.sdk.Client.retries: write access is not allowed by the"
+                    + " @GlassBoxFor of com.acme.ClientTest"),
+            tuple(
+                9L,
+                "[GB0206] com.acme.sdk.Client.retries: write access is not allowed by the"
+                    + " @GlassBoxFor of com.acme.ClientTest"));
+  }
+
+  @Test
+  void glassBoxElementsFollowTheirOwnAndTheProjectRules() throws IOException {
+    ElementInfo state = field("com.acme.Calc", "state", "I");
+    OpenedElements opened =
+        OpenedElements.of(
+            List.of(
+                new OpenedElement(
+                    state,
+                    Visibility.PUBLIC,
+                    OpenedElement.Origin.GLASSBOX,
+                    new AccessRules(
+                        PatternList.EMPTY,
+                        PatternList.of(List.of("{class}Test")),
+                        PatternList.EMPTY,
+                        PatternList.EMPTY),
+                    Set.of(AccessKind.READ),
+                    Set.of(),
+                    List.of(),
+                    Set.of())));
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/Calc.java",
+        """
+        package com.acme;
+
+        public class Calc { public int state; }
+        """);
+    sources.put(
+        "com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+
+        class CalcTest {
+          int read(com.acme.Calc calc) { return calc.state; }
+          void write(com.acme.Calc calc) { calc.state = 1; }
+        }
+        """);
+    sources.put(
+        "com/acme/other/PricingTest.java",
+        """
+        package com.acme.other;
+
+        class PricingTest {
+          int read(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactlyInAnyOrder(tuple(5L, "[GB0206]"), tuple(4L, "[GB0202]"));
+  }
+
+  @Test
+  void accessesThatTheOriginalVisibilityAllowsAreNotChecked() throws IOException {
+    ElementInfo state =
+        new ElementInfo(
+            ElementKind.FIELD,
+            "com.acme.Calc",
+            "state",
+            "I",
+            Visibility.PACKAGE,
+            ElementKind.CLASS,
+            Set.of());
+    OpenedElements opened =
+        OpenedElements.of(
+            List.of(OpenedElement.glassBoxFor(state, Visibility.PUBLIC, List.of(), Set.of())));
+    Map<String, String> sources = new HashMap<>();
+    sources.put("com/acme/Calc.java", "package com.acme; public class Calc { public int state; }");
+    sources.put(
+        "com/acme/CalcTest.java",
+        "package com.acme; class CalcTest { int read(Calc c) { return c.state; } }");
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox()).isEmpty();
+  }
+
+  @Test
+  void withoutAccessFilesNothingIsChecked() {
+    Map<String, String> sources =
+        sources(
+            "com/acme/OtherTest.java",
+            """
+            package com.acme;
+
+            class OtherTest {
+              void use(com.acme.sdk.Client client) { client.reset(); }
+            }
+            """);
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir, 17, sources, true, "access=" + dir.resolve("missing.json").toUri());
+
+    assertThat(result.success()).as(result.findings().toString()).isTrue();
+    assertThat(result.glassBox()).isEmpty();
+  }
+
+  private OpenedElements grantedTo(String testClass) {
+    List<OpenedElement.Grant> grants =
+        List.of(new OpenedElement.Grant(testClass, Set.of(), Set.of()));
+    return OpenedElements.of(
+        List.of(
+            OpenedElement.glassBoxFor(RETRIES, Visibility.PUBLIC, grants, Set.of()),
+            OpenedElement.glassBoxFor(RESET, Visibility.PUBLIC, grants, Set.of()),
+            OpenedElement.glassBoxFor(CONSTRUCTOR, Visibility.PUBLIC, grants, Set.of()),
+            OpenedElement.glassBoxFor(SESSION, Visibility.PUBLIC, grants, Set.of()),
+            OpenedElement.glassBoxFor(CALL_CONSTRUCTOR, Visibility.PUBLIC, grants, Set.of())));
+  }
+
+  private PluginCompiler.Result compile(
+      Map<String, String> sources, OpenedElements opened, Policy policy) throws IOException {
+    Path access = Files.writeString(dir.resolve("access.json"), opened.toJson());
+    Path policyFile = Files.writeString(dir.resolve("policy.json"), PolicyJson.write(policy));
+    return PluginCompiler.compile(
+        dir.resolve("out"),
+        17,
+        sources,
+        true,
+        "policy=" + policyFile.toUri(),
+        "access=" + access.toUri());
+  }
+
+  private static Map<String, String> sources(String... pathsAndSources) {
+    Map<String, String> sources = new HashMap<>();
+    sources.put("com/acme/sdk/Client.java", CLIENT);
+    for (int i = 0; i < pathsAndSources.length; i += 2) {
+      sources.put(pathsAndSources[i], pathsAndSources[i + 1]);
+    }
+    return sources;
+  }
+
+  private static ElementInfo field(String owner, String name, String descriptor) {
+    return new ElementInfo(
+        ElementKind.FIELD,
+        owner,
+        name,
+        descriptor,
+        Visibility.PRIVATE,
+        ElementKind.CLASS,
+        Set.of());
+  }
+
+  private static ElementInfo method(
+      String owner, String name, String descriptor, Visibility visibility) {
+    ElementKind kind = "<init>".equals(name) ? ElementKind.CONSTRUCTOR : ElementKind.METHOD;
+    return new ElementInfo(kind, owner, name, descriptor, visibility, ElementKind.CLASS, Set.of());
+  }
+}

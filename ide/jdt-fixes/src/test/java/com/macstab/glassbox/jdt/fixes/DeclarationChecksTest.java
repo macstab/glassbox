@@ -1,0 +1,153 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.jdt.fixes;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.Severity;
+
+/** The declaration checks of the build, in the editor, on the Eclipse DOM. */
+class DeclarationChecksTest {
+
+  @TempDir Path dir;
+
+  @Test
+  void glassBoxInMainCodeIsCheckedWithTheRulesOfTheBuild() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                @GlassBox
+                class Calc {
+                  @GlassBox private int state;
+                  @GlassBox public int visible() { return 1; }
+                }
+                """)
+            .main(
+                "com/acme/Color.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                enum Color { RED; @GlassBox private Color() {} }
+                """)
+            .main(
+                "com/acme/Misplaced.java",
+                """
+                package com.acme;
+                class Misplaced { @com.macstab.glassbox.api.GlassBoxFor Object client; }
+                """)
+            .parse();
+
+    assertThat(messages(workspace, "main/com/acme/Calc.java", false))
+        .satisfiesExactly(
+            m -> assertThat(m).startsWith("INFO [GB0111]").contains("constructors = true"),
+            m -> assertThat(m).startsWith("WARN [GB0102]"));
+    assertThat(messages(workspace, "main/com/acme/Color.java", false))
+        .singleElement()
+        .satisfies(m -> assertThat(m).startsWith("ERROR [GB0101]"));
+    assertThat(messages(workspace, "main/com/acme/Misplaced.java", false))
+        .singleElement()
+        .satisfies(m -> assertThat(m).startsWith("ERROR [GB0212]"));
+  }
+
+  @Test
+  void glassBoxForInTestCodeIsCheckedAgainstTheTarget() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(
+                Map.of(
+                    "com/acme/sdk/Base.java",
+                    "package com.acme.sdk; public class Base { private int inheritedOnly; }",
+                    "com/acme/sdk/Client.java",
+                    "package com.acme.sdk; public class Client extends Base { private int retries; private void reset() {} }"))
+            .test(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+                import com.acme.sdk.Client;
+                import com.macstab.glassbox.api.GlassBoxFor;
+                class ClientTest {
+                  @GlassBoxFor(methods = "reset", fields = "retries") Client fine;
+                  @GlassBoxFor(methods = "missing") Client nothing;
+                  @GlassBoxFor(fields = "inheritedOnly") Client parent;
+                  @GlassBoxFor(fields = "inheritedOnly", inherited = true) Client inherited;
+                  @GlassBoxFor String jdk;
+                  void local() {
+                    @GlassBoxFor var client = new Client();
+                  }
+                }
+                """)
+            .parse("com.acme.sdk.Client", "com.acme.sdk.Base");
+
+    assertThat(messages(workspace, "test/com/acme/ClientTest.java", true))
+        .satisfiesExactly(
+            m ->
+                assertThat(m)
+                    .isEqualTo(
+                        "ERROR [GB0203] methods pattern \"missing\" matches nothing in Client"),
+            m -> assertThat(m).startsWith("ERROR [GB0207] fields pattern \"inheritedOnly\""),
+            m -> assertThat(m).startsWith("ERROR [GB0204] java.lang.String is a JDK class"),
+            m -> assertThat(m).startsWith("ERROR [GB0204] @GlassBoxFor needs the declared type"));
+  }
+
+  @Test
+  void glassBoxInTestCodeAndGlassBoxForInTestCodeAreNotMainCodeProblems() {
+    Workspace workspace =
+        new Workspace(dir)
+            .test(
+                "com/acme/Helper.java",
+                """
+                package com.acme;
+                class Helper { @com.macstab.glassbox.GlassBox private int x; }
+                """)
+            .parse();
+
+    assertThat(messages(workspace, "test/com/acme/Helper.java", true)).isEmpty();
+  }
+
+  @Test
+  void opensMembersMarkedLikeIntelliJsGutterIcons() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                class Calc {
+                  @GlassBox("the cache is reset per test") private int state;
+                  @GlassBox private int step() { return 1; }
+                  private int hidden;
+                }
+                """)
+            .parse();
+    String source = workspace.source("main/com/acme/Calc.java");
+
+    assertThat(DeclarationChecks.opened(workspace.unit("main/com/acme/Calc.java")))
+        .extracting(o -> source.substring(o.start(), o.start() + o.length()), o -> o.message())
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                "state", "Opened for tests by @GlassBox: the cache is reset per test"),
+            org.assertj.core.groups.Tuple.tuple("step", "Opened for tests by @GlassBox"));
+  }
+
+  private static List<String> messages(Workspace workspace, String path, boolean test) {
+    return DeclarationChecks.check(workspace.unit(path), test, workspace, Policy.defaults())
+        .stream()
+        .map(p -> p.severity() + " " + p.message())
+        .toList();
+  }
+
+  @SuppressWarnings("unused")
+  private static final Severity SEVERITY = Severity.ERROR;
+}

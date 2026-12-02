@@ -1,0 +1,121 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.netbeans;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class AgentCheckTest {
+
+  @TempDir Path dir;
+
+  @Test
+  void prefersTheInstallationConfWhenItIsWritable() throws IOException {
+    Path install = Files.createDirectories(dir.resolve("install/etc"));
+    Files.writeString(install.resolve("netbeans.conf"), "netbeans_default_options=\"\"");
+    Path userDir = Files.createDirectories(dir.resolve("user/etc"));
+    Files.writeString(userDir.resolve("netbeans.conf"), "netbeans_default_options=\"\"");
+    System.setProperty("netbeans.home", dir.resolve("install/bin").toString());
+    System.setProperty("netbeans.user", dir.resolve("user").toString());
+
+    try {
+      assertThat(AgentCheck.writableConfFile())
+          .isEqualTo(install.resolve("netbeans.conf").toFile());
+    } finally {
+      System.clearProperty("netbeans.home");
+      System.clearProperty("netbeans.user");
+    }
+  }
+
+  @Test
+  void fallsBackToTheUserConfWhenTheInstallationHasNone() throws IOException {
+    Path userDir = Files.createDirectories(dir.resolve("user/etc"));
+    Files.writeString(userDir.resolve("netbeans.conf"), "netbeans_default_options=\"\"");
+    System.setProperty("netbeans.home", dir.resolve("no-such-install/bin").toString());
+    System.setProperty("netbeans.user", dir.resolve("user").toString());
+
+    try {
+      assertThat(AgentCheck.writableConfFile())
+          .isEqualTo(userDir.resolve("netbeans.conf").toFile());
+    } finally {
+      System.clearProperty("netbeans.home");
+      System.clearProperty("netbeans.user");
+    }
+  }
+
+  @Test
+  void isNullWhenNeitherFileExists() {
+    System.setProperty("netbeans.home", dir.resolve("no-such-install/bin").toString());
+    System.setProperty("netbeans.user", dir.resolve("no-such-user").toString());
+
+    try {
+      assertThat(AgentCheck.writableConfFile()).isNull();
+    } finally {
+      System.clearProperty("netbeans.home");
+      System.clearProperty("netbeans.user");
+    }
+  }
+
+  @Test
+  void copiesTheAgentJarToAStableLocationNamedByItsContent() throws IOException {
+    Path source = agent("the agent jar content");
+    Path home = Files.createDirectory(dir.resolve("home"));
+
+    File stable = AgentCheck.stableAgentJar(source.toFile(), home.toFile());
+
+    assertThat(stable.getParentFile()).isEqualTo(home.resolve(".glassbox/agents").toFile());
+    assertThat(stable.getName()).matches("glassbox-javac-agent-[0-9a-f]{12}\\.jar");
+    assertThat(Files.readString(stable.toPath())).isEqualTo("the agent jar content");
+  }
+
+  @Test
+  void reusesTheStableCopyOfTheSameAgent() throws IOException {
+    Path source = agent("the agent jar content");
+    Path home = Files.createDirectory(dir.resolve("home"));
+    File first = AgentCheck.stableAgentJar(source.toFile(), home.toFile());
+    java.nio.file.attribute.FileTime before = Files.getLastModifiedTime(first.toPath());
+
+    File second = AgentCheck.stableAgentJar(source.toFile(), home.toFile());
+
+    assertThat(second).isEqualTo(first);
+    assertThat(Files.getLastModifiedTime(second.toPath())).isEqualTo(before);
+  }
+
+  @Test
+  void anUpdatedAgentGetsItsOwnCopyAndLeavesTheLoadedOneAlone() throws IOException {
+    Path home = Files.createDirectory(dir.resolve("home"));
+    File old = AgentCheck.stableAgentJar(agent("the old agent").toFile(), home.toFile());
+
+    File updated = AgentCheck.stableAgentJar(agent("the new agent").toFile(), home.toFile());
+
+    assertThat(updated).isNotEqualTo(old);
+    assertThat(Files.readString(old.toPath())).isEqualTo("the old agent");
+    assertThat(Files.readString(updated.toPath())).isEqualTo("the new agent");
+  }
+
+  @Test
+  void netbeansConfIsReplacedAsAWhole() throws IOException {
+    Path conf = dir.resolve("netbeans.conf");
+    Files.writeString(conf, "netbeans_default_options=\"-J-Xmx1g\"\n");
+
+    AgentCheck.writeAtomically(conf, "netbeans_default_options=\"-J-Xmx2g\"\n");
+
+    assertThat(Files.readString(conf)).isEqualTo("netbeans_default_options=\"-J-Xmx2g\"\n");
+    try (var siblings = Files.list(dir)) {
+      assertThat(siblings).containsExactly(conf);
+    }
+  }
+
+  private Path agent(String content) throws IOException {
+    Path moduleExt = Files.createDirectories(dir.resolve("install/modules/ext"));
+    Path source = moduleExt.resolve("glassbox-javac-agent.jar");
+    Files.writeString(source, content);
+    return source;
+  }
+}
