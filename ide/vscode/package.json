@@ -1,5 +1,5 @@
 {
-  "name": "glassbox",
+  "name": "glassbox-java",
   "displayName": "GlassBox",
   "description": "Test private code directly with GlassBox: no false access errors in tests, quick fixes that open a member, completion, and reflection rewritten into plain Java.",
   "version": "0.0.0",

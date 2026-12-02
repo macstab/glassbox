@@ -118,7 +118,7 @@ and `npm` on the `PATH` (or `-Pglassbox.code=`, `-Pglassbox.npm=`); answer the p
 ./gradlew :glassbox-jdtls:runVsCode
 ```
 
-Install from the VS Code Marketplace or Open VSX (`macstab.glassbox`) once listed, or `glassbox-X.Y.Z.vsix` via
+Install from the VS Code Marketplace or Open VSX (`macstab.glassbox-java`) once listed, or `glassbox-X.Y.Z.vsix` via
 *Extensions > Install from VSIX*; build it with `./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle` and
 `npm run package` in `ide/vscode`. Requires VS Code 1.90 and `redhat.java`.
 
