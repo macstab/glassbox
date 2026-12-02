@@ -49,7 +49,8 @@ tasks.withType<Test>().configureEach {
 }
 
 // The tests run the shaded agent (relocated ASM): coverage maps onto its classes, not the plain
-// ones. glassbox-agent-core is shaded in too, so its package is included here as well.
+// ones. glassbox-agent-core is shaded in too; its package comes from the Eclipse agent only
+// (ide/agent-core/build.gradle.kts says why).
 extra["coverageClasses"] = tasks.shadowJar.map { jar ->
-    zipTree(jar.archiveFile).matching { include("com/macstab/glassbox/javac/agent/**", "com/macstab/glassbox/agent/**") }
+    zipTree(jar.archiveFile).matching { include("com/macstab/glassbox/javac/agent/**") }
 }

@@ -3,14 +3,19 @@ package com.macstab.glassbox.netbeans.hints;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.Font;
+import java.awt.image.BufferedImage;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
+import javax.swing.JEditorPane;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.netbeans.modules.java.hints.test.api.HintTest;
+import org.netbeans.spi.editor.completion.CompletionProvider;
 import org.netbeans.spi.java.classpath.support.ClassPathSupport;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
@@ -69,6 +74,58 @@ class NotOpenedCompletionTest {
     assertThat(texts).containsKey(fixture.calc);
     assertThat(texts.get(fixture.calc))
         .contains("@GlassBox(\"used directly by CalcTest\") private int state;");
+  }
+
+  @Test
+  void choosingAnItemReplacesWhatWasTypedWithTheMember() throws Exception {
+    Fixture fixture = new Fixture();
+    int dot = TEST.indexOf("calc.st") + "calc.".length();
+    NotOpenedCompletion.Item item =
+        NotOpenedCompletion.items(fixture.test, TEST, dot, fixture.project()).stream()
+            .filter(candidate -> candidate.member().method())
+            .findFirst()
+            .orElseThrow();
+    JEditorPane editor = new JEditorPane();
+    editor.setText(TEST);
+    editor.setCaretPosition(dot + "st".length());
+
+    item.defaultAction(editor);
+
+    assertThat(editor.getText()).contains("return calc.twice();");
+    // The caret stands between the parentheses, for the argument.
+    assertThat(editor.getCaretPosition()).isEqualTo(dot + "twice(".length());
+  }
+
+  @Test
+  void anItemIsGreyedAndSortedBelowJavasOwnItems() throws Exception {
+    Fixture fixture = new Fixture();
+    int dot = TEST.indexOf("calc.st") + "calc.".length();
+    NotOpenedCompletion.Item item =
+        NotOpenedCompletion.items(fixture.test, TEST, dot + "st".length(), fixture.project())
+            .get(0);
+    var graphics = new BufferedImage(400, 20, BufferedImage.TYPE_INT_RGB).createGraphics();
+    Font font = new Font(Font.MONOSPACED, Font.PLAIN, 12);
+
+    assertThat(item.getSortPriority()).isGreaterThan(1000);
+    assertThat(item.getSortText()).hasToString("state");
+    assertThat(item.getInsertPrefix()).hasToString("state");
+    assertThat(item.instantSubstitution(null)).isFalse();
+    assertThat(item.createDocumentationTask()).isNull();
+    assertThat(item.createToolTipTask()).isNull();
+    assertThat(item.getPreferredWidth(graphics, font)).isPositive();
+    item.render(graphics, font, java.awt.Color.BLACK, java.awt.Color.WHITE, 400, 20, false);
+  }
+
+  @Test
+  void queriesOnlyCompletionAfterADot() {
+    NotOpenedCompletion provider = new NotOpenedCompletion();
+    JEditorPane editor = new JEditorPane();
+
+    assertThat(provider.getAutoQueryTypes(editor, "calc."))
+        .isEqualTo(CompletionProvider.COMPLETION_QUERY_TYPE);
+    assertThat(provider.getAutoQueryTypes(editor, "calc")).isZero();
+    assertThat(provider.createTask(CompletionProvider.COMPLETION_QUERY_TYPE, editor)).isNotNull();
+    assertThat(provider.createTask(CompletionProvider.DOCUMENTATION_QUERY_TYPE, editor)).isNull();
   }
 
   @Test

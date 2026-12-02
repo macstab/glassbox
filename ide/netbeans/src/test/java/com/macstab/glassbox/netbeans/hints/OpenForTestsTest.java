@@ -1,11 +1,18 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.netbeans.hints;
 
+import java.io.File;
 import java.net.URL;
 import java.util.Map;
 
+import org.netbeans.api.java.source.JavaSource;
 import org.netbeans.junit.NbTestCase;
 import org.netbeans.modules.java.hints.test.api.HintTest;
+import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
+
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.util.TreePath;
 
 /**
  * Ports the behavioural spec of {@code GlassBoxFixesTest} (Eclipse) to javac hints: that the hint
@@ -212,5 +219,77 @@ public class OpenForTestsTest extends NbTestCase {
             "package com.acme; class JdkTest { int use(String s) { return s.hashCode(); } }")
         .run(OpenForTests.class)
         .assertWarnings();
+  }
+
+  public void testComputesTheTextsTheChosenFixWrites() throws Exception {
+    String test =
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """;
+    // run() installs the classpaths javac needs to see the access error, as in the IDE.
+    withAnnotations(
+            HintTest.create()
+                .input("src/test/java/com/acme/other/CalcTest.java", test, false)
+                .input("src/main/java/com/acme/Calc.java", CALC))
+        .run(OpenForTests.class);
+    FileObject file = sourceFile("src/test/java/com/acme/other/CalcTest.java");
+    FileObject calc = sourceFile("src/main/java/com/acme/Calc.java");
+
+    HintResult forTests = compute(file, "calc.state", 0);
+    HintResult onlyFor = compute(file, "calc.state", 1);
+
+    assertEquals("Open 'Calc.state' for tests with @GlassBox", forTests.label());
+    assertTrue(forTests.newTexts().get(calc), forTests.newTexts().get(calc).contains("@GlassBox"));
+    assertEquals("Open 'Calc.state' only for CalcTest with @GlassBox", onlyFor.label());
+    assertNull("there are two fixes only", compute(file, "calc.state", 2));
+  }
+
+  public void testComputesNothingInMainCode() throws Exception {
+    String main =
+        """
+        package com.acme.other;
+        class Use {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """;
+    withAnnotations(
+            HintTest.create()
+                .input("src/main/java/com/acme/other/Use.java", main, false)
+                .input("src/main/java/com/acme/Calc.java", CALC))
+        .run(OpenForTests.class);
+
+    assertNull(compute(sourceFile("src/main/java/com/acme/other/Use.java"), "calc.state", 0));
+  }
+
+  /** The {@link FileObject} of a file {@code HintTest.input} wrote, under its source root. */
+  private FileObject sourceFile(String fileName) throws Exception {
+    File file = new File(new File(getWorkDir(), "src"), fileName);
+    FileUtil.refreshFor(file.getParentFile());
+    FileObject fileObject = FileUtil.toFileObject(FileUtil.normalizeFile(file));
+    assertNotNull("no FileObject for " + file, fileObject);
+    return fileObject;
+  }
+
+  /** Runs {@link OpenForTests#compute} on the member select at a marker, as the lazy fix does. */
+  private static HintResult compute(FileObject file, String marker, int index) throws Exception {
+    String source = file.asText("UTF-8");
+    int offset = source.indexOf(marker);
+    assertTrue("marker not found: " + marker, offset >= 0);
+    HintResult[] result = new HintResult[1];
+    JavaSource.forFileObject(file)
+        .runUserActionTask(
+            controller -> {
+              controller.toPhase(JavaSource.Phase.RESOLVED);
+              TreePath path = controller.getTreeUtilities().pathFor(offset + marker.length() - 1);
+              while (path != null && !(path.getLeaf() instanceof MemberSelectTree)) {
+                path = path.getParentPath();
+              }
+              result[0] = OpenForTests.compute(controller, path, index);
+            },
+            true);
+    return result[0];
   }
 }
