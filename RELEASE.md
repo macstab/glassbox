@@ -131,7 +131,11 @@ again; it rebuilds those artifacts (the build is reproducible) and continues wit
    ```bash
    gpg --fingerprint <KEY-ID>
    ```
-   Fingerprint: `<PLACEHOLDER: fill in the release key fingerprint>`.
+   The release key is *Macstab GmbH Release Signing Key (Christian Schnapka)*, used both locally
+   (`signing.keyId=A06CFDCC`) and by `publish-release.yml` (`SIGNING_KEY`), and published on
+   keys.openpgp.org and keyserver.ubuntu.com, where Maven Central looks it up:
+
+   Fingerprint: `3DB8 8A64 3734 82B6 40F9  113B 8412 1455 A06C FDCC`
 
 ### Maven Central
 
