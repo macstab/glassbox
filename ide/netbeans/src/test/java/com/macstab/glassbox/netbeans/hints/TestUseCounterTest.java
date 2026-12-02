@@ -163,7 +163,7 @@ class TestUseCounterTest {
 
   private static FileObject toFileObject(Path path) {
     FileUtil.refreshFor(path.toFile());
-    FileObject file = FileUtil.toFileObject(path.toFile());
+    FileObject file = FileUtil.toFileObject(FileUtil.normalizeFile(path.toFile()));
     if (file == null) {
       throw new AssertionError("no FileObject for " + path);
     }

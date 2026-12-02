@@ -49,7 +49,7 @@ final class LibraryJar {
       throw new IllegalStateException("could not compile the library sources");
     }
     FileUtil.refreshFor(classesDir.toFile());
-    var fileObject = FileUtil.toFileObject(classesDir.toFile());
+    var fileObject = FileUtil.toFileObject(FileUtil.normalizeFile(classesDir.toFile()));
     return fileObject != null ? fileObject.toURL() : classesDir.toUri().toURL();
   }
 }

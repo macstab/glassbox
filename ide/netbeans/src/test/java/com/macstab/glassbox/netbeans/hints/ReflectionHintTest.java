@@ -197,7 +197,7 @@ public class ReflectionHintTest extends NbTestCase {
   private FileObject testFile(String fileName) throws Exception {
     File file = new File(new File(getWorkDir(), "src"), fileName);
     FileUtil.refreshFor(file.getParentFile());
-    FileObject fileObject = FileUtil.toFileObject(file);
+    FileObject fileObject = FileUtil.toFileObject(FileUtil.normalizeFile(file));
     assertNotNull("no FileObject for " + file, fileObject);
     return fileObject;
   }

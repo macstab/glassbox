@@ -59,7 +59,7 @@ class ApplyFileEditsFixTest {
     HintTest.create(); // sets up the NetBeans file system mapping of local files
     Path path = dir.resolve("Calc.java");
     Files.writeString(path, "class Calc {}\n");
-    FileObject file = FileUtil.toFileObject(path.toFile());
+    FileObject file = FileUtil.toFileObject(FileUtil.normalizeFile(path.toFile()));
 
     ApplyFileEditsFix.write(file, "class Calc { int ä; }\n");
 

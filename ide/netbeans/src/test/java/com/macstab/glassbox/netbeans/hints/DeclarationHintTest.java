@@ -104,7 +104,7 @@ public class DeclarationHintTest extends NbTestCase {
     java.nio.file.Path file = getWorkDir().toPath().resolve("Color.java");
     Files.writeString(file, "package com.acme; class Color {}");
     FileUtil.refreshFor(file.getParent().toFile());
-    FileObject fileObject = FileUtil.toFileObject(file.toFile());
+    FileObject fileObject = FileUtil.toFileObject(FileUtil.normalizeFile(file.toFile()));
 
     Field field = DeclarationHint.class.getDeclaredField("CHECKED");
     field.setAccessible(true);
