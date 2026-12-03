@@ -52,8 +52,10 @@ jobs:
           languages: java-kotlin
           queries: security-and-quality
 
+      # CodeQL sees only what the compiler compiles in this step: classes from the build cache that
+      # setup-gradle restores would leave it nothing ("could not process any code"), so no cache here.
       - name: Build (no tests; CodeQL traces the compiler calls)
-        run: ./gradlew assemble -x test --stacktrace
+        run: ./gradlew assemble -x test --no-build-cache --stacktrace
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
