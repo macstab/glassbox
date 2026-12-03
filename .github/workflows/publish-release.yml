@@ -237,6 +237,30 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${VERSION}" build/ide-release/* --clobber
 
+      # The signed update site of this release goes to updates/VERSION/ on gh-pages, and the composite
+      # at updates/ lists every version: https://macstab.github.io/glassbox/updates/ (RELEASE.md).
+      - name: Publish the Eclipse update site to GitHub Pages
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The token travels in a request header, never in the remote URL (see back-merge.sh).
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            clone --depth 1 --branch gh-pages "https://github.com/${GITHUB_REPOSITORY}.git" build/gh-pages
+          .github/scripts/eclipse-update-site.sh \
+            "build/ide-release/glassbox-eclipse-update-site-${VERSION}.zip" "$VERSION" build/gh-pages
+          cd build/gh-pages
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Update site ${VERSION} is already published."
+          else
+            git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Eclipse update site ${VERSION}"
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push -q origin gh-pages
+          fi
+
       - name: Attest build provenance of every published artifact
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
