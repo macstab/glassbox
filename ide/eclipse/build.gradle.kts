@@ -39,7 +39,7 @@ dependencies {
         "org.eclipse.platform:org.eclipse.equinox.common:3.21.0",
         "org.eclipse.platform:org.eclipse.core.resources:3.24.100",
         "org.eclipse.platform:org.eclipse.core.jobs:3.15.900",
-        "org.eclipse.platform:org.eclipse.osgi:3.24.0",
+        "org.eclipse.platform:org.eclipse.osgi:3.24.300",
         "org.eclipse.platform:org.eclipse.swt.gtk.linux.x86_64:3.135.0",
     )) {
         eclipse(module)
