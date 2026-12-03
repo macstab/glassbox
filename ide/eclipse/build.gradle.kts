@@ -145,7 +145,7 @@ dependencies {
     eclipseRuntime("org.osgi:org.osgi.util.promise:1.3.0")
     eclipseRuntime("org.osgi:org.osgi.util.function:1.2.0")
     // The e4 bundles import jakarta.annotation [2.1,3); in one configuration Gradle keeps only 3.x.
-    eclipseRuntimeExtra("jakarta.annotation:jakarta.annotation-api:2.1.1")
+    eclipseRuntimeExtra("jakarta.annotation:jakarta.annotation-api:3.0.0")
 }
 
 val itLibraryJar = tasks.register<Jar>("itLibraryJar") {
