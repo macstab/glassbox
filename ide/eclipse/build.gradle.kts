@@ -36,7 +36,7 @@ dependencies {
         "org.eclipse.platform:org.eclipse.ui.workbench:3.140.0",
         "org.eclipse.platform:org.eclipse.ui.workbench.texteditor:3.20.200",
         "org.eclipse.platform:org.eclipse.core.runtime:3.35.0",
-        "org.eclipse.platform:org.eclipse.equinox.common:3.20.300",
+        "org.eclipse.platform:org.eclipse.equinox.common:3.21.0",
         "org.eclipse.platform:org.eclipse.core.resources:3.24.100",
         "org.eclipse.platform:org.eclipse.core.jobs:3.15.700",
         "org.eclipse.platform:org.eclipse.osgi:3.24.0",
