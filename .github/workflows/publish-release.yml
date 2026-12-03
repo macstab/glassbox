@@ -124,8 +124,9 @@ jobs:
             fi
           }
           # Every GAV this workflow can publish to GitHub Packages: the library modules, the Gradle
-          # plugin and its marker artifact (java-gradle-plugin's second publication), and the Maven
-          # plugin (checked here too so the Maven step below can skip a GAV that already exists).
+          # plugin and its marker artifact (java-gradle-plugin's second publication), the NetBeans
+          # module (packaging nbm), and the Maven plugin (checked here too so the Maven step below can
+          # skip a GAV that already exists).
           check glassbox-annotation annotation
           check glassbox-api api
           check glassbox-core core
@@ -133,9 +134,10 @@ jobs:
           check glassbox-rules rules
           check glassbox-gradle-plugin gradle-plugin
           check com.macstab.glassbox.gradle.plugin gradle-plugin-marker
+          check glassbox-netbeans netbeans
           check glassbox-maven-plugin maven-plugin
 
-      - name: Publish the libraries and the Gradle plugin to GitHub Packages, skipping any GAV already there
+      - name: Publish the libraries, the Gradle plugin and the NetBeans module to GitHub Packages, skipping any GAV already there
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
@@ -149,6 +151,7 @@ jobs:
           RULES: ${{ steps.published.outputs.rules }}
           GRADLE_PLUGIN: ${{ steps.published.outputs.gradle-plugin }}
           GRADLE_PLUGIN_MARKER: ${{ steps.published.outputs.gradle-plugin-marker }}
+          NETBEANS: ${{ steps.published.outputs.netbeans }}
         run: |
           missing=()
           [ "$ANNOTATION" = false ] && missing+=(":glassbox-annotation:publishMavenJavaPublicationToGitHubPackagesRepository")
@@ -158,10 +161,11 @@ jobs:
           [ "$RULES" = false ] && missing+=(":glassbox-rules:publishMavenJavaPublicationToGitHubPackagesRepository")
           [ "$GRADLE_PLUGIN" = false ] && missing+=(":glassbox-gradle-plugin:publishPluginMavenPublicationToGitHubPackagesRepository")
           [ "$GRADLE_PLUGIN_MARKER" = false ] && missing+=(":glassbox-gradle-plugin:publishGlassboxPluginMarkerMavenPublicationToGitHubPackagesRepository")
+          [ "$NETBEANS" = false ] && missing+=(":glassbox-netbeans:publishNbmPublicationToGitHubPackagesRepository")
           if [ "${#missing[@]}" -gt 0 ]; then
             ./gradlew "${missing[@]}" --no-daemon --stacktrace
           else
-            echo "Every GlassBox library, the Gradle plugin and its marker are already published."
+            echo "Every GlassBox library, the Gradle plugin, its marker and the NetBeans module are already published."
           fi
 
       - name: Rebuild the published libraries for the attestation
@@ -238,6 +242,7 @@ jobs:
         with:
           subject-path: |
             build/staging-deploy/**/*.jar
+            build/staging-deploy/**/*.nbm
             glassbox-maven-plugin/target/glassbox-maven-plugin-*.jar
             build/ide-release/*.zip
             build/ide-release/*.vsix
