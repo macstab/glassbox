@@ -1,3 +1,16 @@
+# [1.1.0](https://github.com/macstab/glassbox/compare/1.0.0...1.1.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **vscode:** display the extension as GlassBox for Java ([09ae7a7](https://github.com/macstab/glassbox/commit/09ae7a7fc6d0973749784a22e03ba8ac1e638b5d))
+* **vscode:** publish the extension as macstab.glassbox-java ([035d2d1](https://github.com/macstab/glassbox/commit/035d2d1ec4a3b62a7e2080630206bf8faf653e13))
+
+
+### Features
+
+* **netbeans:** publish the NBM to Maven Central as glassbox-netbeans ([b3fa15e](https://github.com/macstab/glassbox/commit/b3fa15e083c0c77ed433249d962125de1665e529))
+
 # 1.0.0 (2026-12-02)
 
 
