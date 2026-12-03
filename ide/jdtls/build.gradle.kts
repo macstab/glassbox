@@ -19,7 +19,7 @@ dependencies {
     compileOnly(libs.jdt.core)
     "jdtlsApiCompileOnly"(libs.jdt.core)
     compileOnly("org.eclipse.platform:org.eclipse.core.resources:3.24.100") { isTransitive = false }
-    compileOnly("org.eclipse.platform:org.eclipse.equinox.common:3.20.300") { isTransitive = false }
+    compileOnly("org.eclipse.platform:org.eclipse.equinox.common:3.21.0") { isTransitive = false }
     compileOnly("org.eclipse.platform:org.eclipse.text:3.14.800") { isTransitive = false }
     testImplementation(libs.jdt.core)
     testImplementation(jdtlsApi.output)

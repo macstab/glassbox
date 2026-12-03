@@ -58,14 +58,15 @@ Verify a download: `gpg --verify glassbox-rules-X.Y.Z.jar.asc glassbox-rules-X.Y
 | Artifact | Target | How |
 |---|---|---|
 | `glassbox-annotation`, `-api`, `-rules`, `-core`, `-javac`, `glassbox-gradle-plugin` + marker, `glassbox-maven-plugin` | GitHub Packages | `publish-release.yml` |
-| same | Maven Central | by hand, [Maven Central](#maven-central) |
+| same, and `glassbox-netbeans` (packaging `nbm`) | Maven Central | by hand, [Maven Central](#maven-central) |
 | `glassbox-gradle-plugin` | Gradle Plugin Portal | not set up, [Gradle Plugin Portal](#gradle-plugin-portal) |
 | IntelliJ zip, VS Code vsix, Eclipse bundle and update site, NetBeans nbm, JDT agent, javac agent | GitHub release, with `.asc` and `SHA256SUMS` | `publish-release.yml` |
+| Eclipse update site | `https://macstab.github.io/glassbox/updates/` (gh-pages: `updates/X.Y.Z/` plus a p2 composite over all versions) | `publish-release.yml`, `.github/scripts/eclipse-update-site.sh` |
 | same | JetBrains Marketplace, VS Code Marketplace, Open VSX, NetBeans Plugin Portal, p2 site | by hand, [IDE marketplaces](#ide-marketplaces) |
 
 The Gradle plugin is consumed from Central (jar plus marker
-`com.macstab.glassbox:com.macstab.glassbox.gradle.plugin`) with `mavenCentral()` in
-`pluginManagement.repositories` until it is on the Plugin Portal.
+`com.macstab.glassbox:com.macstab.glassbox.gradle.plugin`) with a plain `plugins` block: the Plugin Portal forwards
+requests for artifacts it does not host to Maven Central.
 
 ## Maven Central
 
@@ -148,8 +149,8 @@ descriptions and READMEs link to `blob/main/...`.
 | JetBrains Marketplace | `./gradlew -p ide/intellij verifyPlugin`, then upload `glassbox-intellij-X.Y.Z.zip` at https://plugins.jetbrains.com |
 | VS Code Marketplace | `npx @vscode/vsce publish --packagePath glassbox-X.Y.Z.vsix` (publisher token) |
 | Open VSX | `npx ovsx publish glassbox-X.Y.Z.vsix -p <open-vsx-token>` |
-| NetBeans Plugin Portal | upload `com-macstab-glassbox-netbeans-X.Y.Z.nbm` at https://plugins.netbeans.apache.org, request verification |
-| Eclipse | serve `glassbox-eclipse-update-site-X.Y.Z.zip` as a p2 site under a versioned path; optionally list it on the Eclipse Marketplace |
+| NetBeans Plugin Portal | lists Maven Central artifacts only: once `com.macstab.glassbox:glassbox-netbeans` is on Central, *Add plugin* at https://plugins.netbeans.apache.org with that groupId and artifactId, then request verification |
+| Eclipse Marketplace | list `https://macstab.github.io/glassbox/updates/` once; `publish-release.yml` adds every release to it |
 
 ## GitHub setup
 

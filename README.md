@@ -41,26 +41,20 @@ Releases, the Gradle plugin included, are on Maven Central.
 ### Gradle (Kotlin DSL)
 
 ```kotlin
-// settings.gradle.kts: the plugin is resolved from Maven Central, not the Gradle Plugin Portal
-pluginManagement {
-    repositories {
-        gradlePluginPortal()
-        mavenCentral()
-    }
-}
-```
-
-```kotlin
 plugins {
     java
-    id("com.macstab.glassbox") version "1.0.0"
+    id("com.macstab.glassbox") version "1.1.0"
 }
 
 dependencies {
-    compileOnly("com.macstab.glassbox:glassbox-annotation:1.0.0")
-    testImplementation("com.macstab.glassbox:glassbox-api:1.0.0")   // only for @GlassBoxFor
+    compileOnly("com.macstab.glassbox:glassbox-annotation:1.1.0")
+    testImplementation("com.macstab.glassbox:glassbox-api:1.1.0")   // only for @GlassBoxFor
 }
 ```
+
+No `pluginManagement` entry is needed: the Gradle Plugin Portal forwards requests for artifacts it does not host
+to Maven Central. A build that only reaches a company mirror adds `mavenCentral()` (or the mirror) to
+`pluginManagement.repositories`.
 
 `./gradlew build` runs `glassboxPolicy`, `glassboxClasses` (output `build/glassbox/classes/main`), the tests and
 `verifyGlassBoxNoLeak`.
@@ -71,20 +65,20 @@ dependencies {
 <dependency>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-annotation</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
   <scope>provided</scope>
 </dependency>
 <dependency>  <!-- only for @GlassBoxFor -->
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-api</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
   <scope>test</scope>
 </dependency>
 
 <plugin>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-maven-plugin</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
   <extensions>true</extensions>
   <executions>
     <execution>

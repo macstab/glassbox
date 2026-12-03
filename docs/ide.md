@@ -91,8 +91,8 @@ project. `-Pglassbox.eclipseRelease=` overrides the release (default `2026-09`):
 ./gradlew :glassbox-eclipse:runEclipse
 ```
 
-Install `glassbox-eclipse-update-site-X.Y.Z.zip` (`:glassbox-eclipse:updateSiteZip`) via *Help > Install New
-Software > Add > Archive*, or drop `com.macstab.glassbox.eclipse-X.Y.Z.jar` (`:glassbox-eclipse:bundle`) into
+Install from the update site `https://macstab.github.io/glassbox/updates/` (*Help > Install New Software > Add*),
+from `glassbox-eclipse-update-site-X.Y.Z.zip` (`:glassbox-eclipse:updateSiteZip`) via *Add > Archive*, or drop `com.macstab.glassbox.eclipse-X.Y.Z.jar` (`:glassbox-eclipse:bundle`) into
 `dropins`. The bundle declares no version ranges; it needs Java 21 (`Bundle-RequiredExecutionEnvironment`) and is
 built against JDT Core 3.47.
 
@@ -118,7 +118,7 @@ and `npm` on the `PATH` (or `-Pglassbox.code=`, `-Pglassbox.npm=`); answer the p
 ./gradlew :glassbox-jdtls:runVsCode
 ```
 
-Install from the VS Code Marketplace or Open VSX (`macstab.glassbox`) once listed, or `glassbox-X.Y.Z.vsix` via
+Install from the VS Code Marketplace or Open VSX (`macstab.glassbox-java`) once listed, or `glassbox-X.Y.Z.vsix` via
 *Extensions > Install from VSIX*; build it with `./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle` and
 `npm run package` in `ide/vscode`. Requires VS Code 1.90 and `redhat.java`.
 
