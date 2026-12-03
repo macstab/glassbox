@@ -91,8 +91,8 @@ project. `-Pglassbox.eclipseRelease=` overrides the release (default `2026-09`):
 ./gradlew :glassbox-eclipse:runEclipse
 ```
 
-Install `glassbox-eclipse-update-site-X.Y.Z.zip` (`:glassbox-eclipse:updateSiteZip`) via *Help > Install New
-Software > Add > Archive*, or drop `com.macstab.glassbox.eclipse-X.Y.Z.jar` (`:glassbox-eclipse:bundle`) into
+Install from the update site `https://macstab.github.io/glassbox/updates/` (*Help > Install New Software > Add*),
+from `glassbox-eclipse-update-site-X.Y.Z.zip` (`:glassbox-eclipse:updateSiteZip`) via *Add > Archive*, or drop `com.macstab.glassbox.eclipse-X.Y.Z.jar` (`:glassbox-eclipse:bundle`) into
 `dropins`. The bundle declares no version ranges; it needs Java 21 (`Bundle-RequiredExecutionEnvironment`) and is
 built against JDT Core 3.47.
 

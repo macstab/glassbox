@@ -41,16 +41,6 @@ Releases, the Gradle plugin included, are on Maven Central.
 ### Gradle (Kotlin DSL)
 
 ```kotlin
-// settings.gradle.kts: the plugin is resolved from Maven Central, not the Gradle Plugin Portal
-pluginManagement {
-    repositories {
-        gradlePluginPortal()
-        mavenCentral()
-    }
-}
-```
-
-```kotlin
 plugins {
     java
     id("com.macstab.glassbox") version "1.0.0"
@@ -61,6 +51,10 @@ dependencies {
     testImplementation("com.macstab.glassbox:glassbox-api:1.0.0")   // only for @GlassBoxFor
 }
 ```
+
+No `pluginManagement` entry is needed: the Gradle Plugin Portal forwards requests for artifacts it does not host
+to Maven Central. A build that only reaches a company mirror adds `mavenCentral()` (or the mirror) to
+`pluginManagement.repositories`.
 
 `./gradlew build` runs `glassboxPolicy`, `glassboxClasses` (output `build/glassbox/classes/main`), the tests and
 `verifyGlassBoxNoLeak`.
