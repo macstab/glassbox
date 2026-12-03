@@ -76,7 +76,7 @@ jobs:
             27
             25
 
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Formatting, compilation, unit tests, static checks
         run: >-
@@ -85,7 +85,7 @@ jobs:
 
       - name: Upload test reports
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unit-reports-${{ matrix.os }}
           path: "**/build/reports/"
@@ -138,7 +138,7 @@ jobs:
         shell: bash
         run: echo "GLASSBOX_JDK_EA=$(scripts/fetch-ea-jdk.sh)" >> "$GITHUB_ENV"
 
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: ${{ matrix.part }}
         shell: bash
@@ -147,7 +147,7 @@ jobs:
 
       - name: Upload test reports
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reports-${{ matrix.part }}-${{ matrix.os }}
           path: "**/build/reports/"
@@ -173,7 +173,7 @@ jobs:
             27
             25
 
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       # Compiling every module first and measuring in the same call made the measurement 2.5 times
       # slower (median 986 ms against 387 ms on the same runners): the daemons were still busy with
@@ -205,7 +205,7 @@ jobs:
             27
             25
 
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Aggregate of all modules (see CONTRIBUTING.md)
         run: ./gradlew coverageCheck --stacktrace
@@ -230,13 +230,13 @@ jobs:
             21
             25
 
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Test, build and verify the plugin against IntelliJ IDEA (downloads the IDEs under test)
         run: ./gradlew -p ide/intellij spotlessCheck test buildPlugin verifyPluginProjectConfiguration verifyPlugin --stacktrace
 
       - name: Upload the plugin
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: glassbox-intellij
           path: ide/intellij/build/distributions/*.zip
@@ -266,7 +266,7 @@ jobs:
         with:
           node-version: 22
 
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Build the JDT agent and the language server bundle
         run: ./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle
@@ -281,7 +281,7 @@ jobs:
           npm run package
 
       - name: Upload the extension
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: glassbox-vscode
           path: ide/vscode/*.vsix
