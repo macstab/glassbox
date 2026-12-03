@@ -4,6 +4,7 @@ import java.util.zip.ZipFile
 
 plugins {
     id("glassbox.java-conventions")
+    id("glassbox.publishing")
 }
 
 description = "NetBeans module: quick fixes, the reflection rewrite and the agent setup for GlassBox."
@@ -271,6 +272,17 @@ val nbm = tasks.register<Zip>("nbm") {
     from(rootProject.layout.projectDirectory.file("THIRD-PARTY-NOTICES"))
 }
 tasks.named("assemble") { dependsOn(nbm) }
+
+// The Apache NetBeans Plugin Portal lists only plugins on Maven Central, found by groupId and
+// artifactId: the NBM is published as com.macstab.glassbox:glassbox-netbeans with packaging nbm.
+// It bundles what it needs, so the POM declares no dependencies.
+publishing.publications.create<MavenPublication>("nbm") {
+    artifactId = "glassbox-netbeans"
+    artifact(nbm) { extension = "nbm" }
+    artifact(tasks.named("sourcesJar"))
+    artifact(tasks.named("javadocJar"))
+    pom { packaging = "nbm" }
+}
 
 // ./gradlew :glassbox-netbeans:runNetBeans: like runIde for IntelliJ. Downloads the Apache NetBeans IDE once
 // per machine (Gradle user home, caches/glassbox-ides), unpacks it into .sandbox, outside build/ so `clean`

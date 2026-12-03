@@ -16,8 +16,9 @@ val repositoryUrl = "https://github.com/macstab/glassbox"
 
 publishing {
     publications {
-        // java-gradle-plugin creates its own publication (pluginMaven) and the plugin markers.
-        if (!plugins.hasPlugin("java-gradle-plugin")) {
+        // java-gradle-plugin creates its own publication (pluginMaven) and the plugin markers; the
+        // NetBeans module publishes its NBM, not the module jar (ide/netbeans/build.gradle.kts).
+        if (!plugins.hasPlugin("java-gradle-plugin") && path != ":glassbox-netbeans") {
             create<MavenPublication>("mavenJava") {
                 from(components["java"])
             }

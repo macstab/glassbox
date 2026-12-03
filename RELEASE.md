@@ -58,7 +58,7 @@ Verify a download: `gpg --verify glassbox-rules-X.Y.Z.jar.asc glassbox-rules-X.Y
 | Artifact | Target | How |
 |---|---|---|
 | `glassbox-annotation`, `-api`, `-rules`, `-core`, `-javac`, `glassbox-gradle-plugin` + marker, `glassbox-maven-plugin` | GitHub Packages | `publish-release.yml` |
-| same | Maven Central | by hand, [Maven Central](#maven-central) |
+| same, and `glassbox-netbeans` (packaging `nbm`) | Maven Central | by hand, [Maven Central](#maven-central) |
 | `glassbox-gradle-plugin` | Gradle Plugin Portal | not set up, [Gradle Plugin Portal](#gradle-plugin-portal) |
 | IntelliJ zip, VS Code vsix, Eclipse bundle and update site, NetBeans nbm, JDT agent, javac agent | GitHub release, with `.asc` and `SHA256SUMS` | `publish-release.yml` |
 | same | JetBrains Marketplace, VS Code Marketplace, Open VSX, NetBeans Plugin Portal, p2 site | by hand, [IDE marketplaces](#ide-marketplaces) |
@@ -148,8 +148,8 @@ descriptions and READMEs link to `blob/main/...`.
 | JetBrains Marketplace | `./gradlew -p ide/intellij verifyPlugin`, then upload `glassbox-intellij-X.Y.Z.zip` at https://plugins.jetbrains.com |
 | VS Code Marketplace | `npx @vscode/vsce publish --packagePath glassbox-X.Y.Z.vsix` (publisher token) |
 | Open VSX | `npx ovsx publish glassbox-X.Y.Z.vsix -p <open-vsx-token>` |
-| NetBeans Plugin Portal | upload `com-macstab-glassbox-netbeans-X.Y.Z.nbm` at https://plugins.netbeans.apache.org, request verification |
-| Eclipse | serve `glassbox-eclipse-update-site-X.Y.Z.zip` as a p2 site under a versioned path; optionally list it on the Eclipse Marketplace |
+| NetBeans Plugin Portal | lists Maven Central artifacts only: once `com.macstab.glassbox:glassbox-netbeans` is on Central, *Add plugin* at https://plugins.netbeans.apache.org with that groupId and artifactId, then request verification |
+| Eclipse | unzip `glassbox-eclipse-update-site-X.Y.Z.zip` into `updates/X.Y.Z/` of the `gh-pages` branch (served at `https://macstab.github.io/glassbox/updates/X.Y.Z/`); list that URL on the Eclipse Marketplace |
 
 ## GitHub setup
 
