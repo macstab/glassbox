@@ -140,7 +140,7 @@ val eclipseRuntimeExtra: Configuration = configurations.create("eclipseRuntimeEx
 dependencies {
     eclipseRuntime("org.eclipse.jdt:org.eclipse.jdt.ui:3.39.0")
     eclipseRuntime("org.eclipse.platform:org.eclipse.swt.$swt:3.135.0")
-    eclipseRuntime("org.apache.felix:org.apache.felix.scr:2.2.12")
+    eclipseRuntime("org.apache.felix:org.apache.felix.scr:2.3.0")
     eclipseRuntime("org.osgi:org.osgi.service.component:1.5.1")
     eclipseRuntime("org.osgi:org.osgi.util.promise:1.3.0")
     eclipseRuntime("org.osgi:org.osgi.util.function:1.2.0")
@@ -275,7 +275,7 @@ dependencies {
     p2Runtime("org.eclipse.platform:org.eclipse.equinox.p2.director.app:1.3.1000")
     p2Runtime("org.eclipse.platform:org.eclipse.equinox.p2.updatesite:1.3.900")
     p2Runtime("org.eclipse.platform:org.eclipse.core.runtime:3.35.0")
-    p2Runtime("org.apache.felix:org.apache.felix.scr:2.2.12")
+    p2Runtime("org.apache.felix:org.apache.felix.scr:2.3.0")
     p2Runtime("org.osgi:org.osgi.service.component:1.5.1")
     p2Runtime("org.osgi:org.osgi.util.promise:1.3.0")
     p2Runtime("org.osgi:org.osgi.util.function:1.2.0")
