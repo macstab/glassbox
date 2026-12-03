@@ -1,6 +1,6 @@
 {
-  "name": "glassbox",
-  "displayName": "GlassBox",
+  "name": "glassbox-java",
+  "displayName": "GlassBox for Java",
   "description": "Test private code directly with GlassBox: no false access errors in tests, quick fixes that open a member, completion, and reflection rewritten into plain Java.",
   "version": "0.0.0",
   "publisher": "macstab",
