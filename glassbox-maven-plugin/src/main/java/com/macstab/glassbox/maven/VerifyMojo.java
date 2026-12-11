@@ -112,7 +112,9 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       leaks = new ArrayList<>(leaks);
       leaks.addAll(testApi);
     }
-    getLog().info("GlassBox: verified " + artifacts.size() + " archive(s)");
+    // Files that are no zip archive (the Maven 4 consumer POM, signatures) were looked at, not verified.
+    long archives = artifacts.stream().filter(LeakVerifier::isArchive).count();
+    getLog().info("GlassBox: verified " + archives + " archive(s)");
     if (leaks.isEmpty()) {
       return;
     }

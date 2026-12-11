@@ -5,6 +5,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -123,11 +124,13 @@ public final class LeakVerifier {
         continue;
       }
       if (!isArchive(artifact)) {
-        diagnostics.report(
-            RuleId.GB0603,
-            artifact.getFileName().toString(),
-            "the file is not a zip-based archive (jar, war, ear or zip); it was not checked for"
-                + " opened classes");
+        if (isOtherContainer(artifact)) {
+          diagnostics.report(
+              RuleId.GB0603,
+              artifact.getFileName().toString(),
+              "the file is an archive or compressed file GlassBox cannot read (only jar, war, ear"
+                  + " and zip are); it was not checked for opened classes");
+        }
         continue;
       }
       boolean main =
@@ -217,12 +220,16 @@ public final class LeakVerifier {
 
   private static void checkClassEntry(
       String location,
-      String name,
+      String entryPath,
       byte[] bytes,
       boolean main,
       Catalog catalog,
       Diagnostics diagnostics) {
     String openedMatch = catalog.openedByHash().get(sha256(bytes));
+    // A multi-release compiler output has its own META-INF/versions/<N>/ classes; only an entry the
+    // compiler output does not have at its exact path is compared with the base class.
+    boolean exact = catalog.originals().containsKey(entryPath);
+    String name = exact ? entryPath : MULTI_RELEASE_PREFIX.matcher(entryPath).replaceFirst("");
     byte[] original = catalog.originals().get(name);
     if (openedMatch != null) {
       diagnostics.report(
@@ -239,7 +246,7 @@ public final class LeakVerifier {
             RuleId.GB0601,
             location,
             "the artifact contains " + name + " with access flags wider than the compiler output");
-      } else if (main && !isModuleDescriptor(name) && !Arrays.equals(original, bytes)) {
+      } else if (main && exact && !isModuleDescriptor(name) && !Arrays.equals(original, bytes)) {
         diagnostics.report(
             RuleId.GB0601,
             location,
@@ -286,6 +293,41 @@ public final class LeakVerifier {
     }
   }
 
+  /**
+   * Tells whether a file that is no zip archive is another container that could hold classes: gzip,
+   * bzip2, xz, zstd, 7z, tar, rpm or ar (deb). Text files such as the consumer POM, signatures or
+   * SBOMs cannot, and are not reported.
+   */
+  private static boolean isOtherContainer(Path file) {
+    byte[] header;
+    try (InputStream in = Files.newInputStream(file)) {
+      header = in.readNBytes(265);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Cannot read " + file, e);
+    }
+    return startsWith(header, 0x1F, 0x8B)
+        || startsWith(header, 'B', 'Z', 'h')
+        || startsWith(header, 0xFD, '7', 'z', 'X', 'Z', 0x00)
+        || startsWith(header, 0x28, 0xB5, 0x2F, 0xFD)
+        || startsWith(header, '7', 'z', 0xBC, 0xAF, 0x27, 0x1C)
+        || startsWith(header, 0xED, 0xAB, 0xEE, 0xDB)
+        || startsWith(header, '!', '<', 'a', 'r', 'c', 'h', '>')
+        || (header.length >= 262
+            && new String(header, 257, 5, StandardCharsets.US_ASCII).equals("ustar"));
+  }
+
+  private static boolean startsWith(byte[] header, int... magic) {
+    if (header.length < magic.length) {
+      return false;
+    }
+    for (int i = 0; i < magic.length; i++) {
+      if ((header[i] & 0xFF) != magic[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   private static boolean isNestedArchiveName(String entryName) {
     String lower = entryName.toLowerCase(Locale.ROOT);
     return NESTED_ARCHIVE_SUFFIXES.stream().anyMatch(lower::endsWith);
@@ -316,7 +358,7 @@ public final class LeakVerifier {
         break;
       }
     }
-    return MULTI_RELEASE_PREFIX.matcher(name).replaceFirst("");
+    return name;
   }
 
   private static Map<String, byte[]> classes(Path dir) {

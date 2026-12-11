@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -115,17 +116,29 @@ class LeakVerifierTest {
   }
 
   @Test
-  void reportsFilesThatAreNoArchivesAsNotChecked() throws IOException {
+  void reportsContainersThatAreNoZipArchivesAsNotChecked() throws IOException {
+    Path tarGz = dir.resolve("app.tar.gz");
+    try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(tarGz))) {
+      out.write(new byte[512]);
+    }
+
+    assertThat(LeakVerifier.isArchive(tarGz)).isFalse();
+    assertThat(verify(List.of(tarGz), null))
+        .singleElement()
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(RuleId.GB0603, "app.tar.gz");
+  }
+
+  @Test
+  void skipsFilesThatCannotHoldClasses() throws IOException {
     Path pom = dir.resolve("consumer.pom");
     Files.writeString(pom, "<project/>");
+    Path signature = dir.resolve("main.jar.asc");
+    Files.writeString(signature, "-----BEGIN PGP SIGNATURE-----");
 
     assertThat(LeakVerifier.isArchive(pom)).isFalse();
     assertThat(LeakVerifier.isArchive(jar("x.jar", Map.of("a.txt", new byte[0])))).isTrue();
-
-    assertThat(verify(List.of(pom), pom))
-        .singleElement()
-        .extracting(Diagnostic::rule, Diagnostic::element)
-        .containsExactly(RuleId.GB0603, "consumer.pom");
+    assertThat(verify(List.of(pom, signature), pom)).isEmpty();
   }
 
   @Test
@@ -149,17 +162,36 @@ class LeakVerifierTest {
   }
 
   @Test
-  void honorsMultiReleasePrefixesInTheMainJarRule() throws IOException {
+  void acceptsTheVersionedClassesOfAMultiReleaseCompilerOutput() throws IOException {
+    byte[] versioned = withSourceAttribute(originalCalc);
+    Path versionedClass =
+        Files.createDirectories(classes.resolve("META-INF/versions/11/com/acme"))
+            .resolve("Calc.class");
+    Files.write(versionedClass, versioned);
     Path main =
         jar(
             "main.jar",
-            Map.of("META-INF/versions/11/com/acme/Plain.class", withSourceAttribute(plain)));
+            Map.of(
+                "com/acme/Calc.class",
+                originalCalc,
+                "META-INF/versions/11/com/acme/Calc.class",
+                versioned));
+
+    assertThat(verify(List.of(main), main)).isEmpty();
+  }
+
+  @Test
+  void detectsAWidenedCopyUnderAMultiReleasePrefix() throws IOException {
+    Path main =
+        jar(
+            "main.jar",
+            Map.of("META-INF/versions/11/com/acme/Calc.class", withSourceAttribute(openedCalc)));
 
     assertThat(verify(List.of(main), main))
         .singleElement()
         .extracting(Diagnostic::message)
         .asString()
-        .contains("must contain the compiler output unchanged");
+        .contains("access flags wider than the compiler output");
   }
 
   @Test

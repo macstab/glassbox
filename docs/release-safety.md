@@ -69,11 +69,13 @@ entry (for example `app.jar!/BOOT-INF/lib/lib.jar!/com/acme/Foo.class`):
 3. In the main jar, any class that exists in the compiler output must be byte-identical to it.
    `module-info.class` is exempt, because packaging adds attributes such as `ModulePackages`.
 
-Entries below `BOOT-INF/classes/` and `WEB-INF/classes/`, and `META-INF/versions/<N>/` prefixes, are compared by
-their path after stripping that prefix, so Spring Boot jars/wars and multi-release jars are covered by all three
-rules. Only files that start with a zip header (`PK\3\4` or `PK\5\6`) are read as archives; a file that exists but
-is not one, such as the Maven 4 consumer POM, is reported as not checked (`GB0603`, a warning) instead of being
-skipped silently.
+Entries below `BOOT-INF/classes/` and `WEB-INF/classes/` are compared by their path after stripping that prefix,
+so Spring Boot jars and wars are covered by all three rules. A `META-INF/versions/<N>/` entry is compared with the
+compiler output at its own path when the compiler wrote one (multi-release projects); otherwise rules 1 and 2
+compare it with the base class, while rule 3 does not apply. Only files that start with a zip header (`PK\3\4` or
+`PK\5\6`) are read as archives. Another archive or compressed file (gzip, bzip2, xz, zstd, 7z, tar, rpm, deb) is
+reported as not checked (`GB0603`, a warning) instead of being skipped silently; files that cannot hold classes,
+such as the Maven 4 consumer POM, signatures or SBOMs, are skipped.
 
 | | Archives checked | Main jar |
 |---|---|---|
