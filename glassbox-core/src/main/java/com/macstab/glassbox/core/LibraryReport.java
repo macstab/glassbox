@@ -11,6 +11,7 @@ import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Json;
 import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.SourceLocation;
 
 /**
  * The result of {@link LibraryTransformer}.
@@ -105,6 +106,11 @@ public record LibraryReport(
       entry.put("severity", diagnostic.severity().name());
       entry.put("element", diagnostic.element());
       entry.put("message", diagnostic.message());
+      SourceLocation location = diagnostic.location();
+      if (location != null) {
+        entry.put("file", location.file());
+        entry.put("line", location.line());
+      }
       findings.add(entry);
     }
     root.put("diagnostics", findings);

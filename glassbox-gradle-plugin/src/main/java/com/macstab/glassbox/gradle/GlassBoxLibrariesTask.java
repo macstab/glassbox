@@ -24,6 +24,7 @@ import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
@@ -83,6 +84,15 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
   public abstract ConfigurableFileCollection getProjectClasses();
 
   /**
+   * The source directories of the suite, to name the file of a {@code @GlassBoxFor} declaration in
+   * findings; its line is part of the declarations file.
+   *
+   * @return the source directories
+   */
+  @Internal
+  public abstract ConfigurableFileCollection getSourceRoots();
+
+  /**
    * The policy written by {@link GlassBoxPolicyTask}.
    *
    * @return the policy file
@@ -133,7 +143,8 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
       Options options =
           Options.defaults()
               .withPolicy(
-                  PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())));
+                  PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())))
+              .withSourceRoots(paths(getSourceRoots()));
       LibraryReport result =
           LibraryTransformer.transform(
               declarations,

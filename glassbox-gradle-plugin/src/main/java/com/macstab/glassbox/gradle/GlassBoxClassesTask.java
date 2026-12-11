@@ -20,6 +20,7 @@ import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
@@ -66,6 +67,15 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
   public abstract ConfigurableFileCollection getAnalysisClasspath();
 
   /**
+   * The source directories of the main classes, to name the file and line of findings. Not an
+   * input, so the cache entry stays relocatable: only the location of findings depends on them.
+   *
+   * @return the source directories
+   */
+  @Internal
+  public abstract ConfigurableFileCollection getSourceRoots();
+
+  /**
    * The policy written by {@link GlassBoxPolicyTask}.
    *
    * @return the policy file
@@ -103,12 +113,14 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
   public void transform() {
     List<Path> inputs = getClassesDirs().getFiles().stream().map(File::toPath).toList();
     List<Path> classpath = getAnalysisClasspath().getFiles().stream().map(File::toPath).toList();
+    List<Path> sourceRoots = getSourceRoots().getFiles().stream().map(File::toPath).toList();
     Path report = getReportFile().get().getAsFile().toPath();
     try {
       Options options =
           new Options(
               PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())),
-              classpath);
+              classpath,
+              sourceRoots);
       Report result =
           GlassBoxTransformer.transform(
               inputs, getOutputDirectory().get().getAsFile().toPath(), options);

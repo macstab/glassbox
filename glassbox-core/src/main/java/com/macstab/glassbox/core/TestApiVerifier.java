@@ -88,7 +88,7 @@ public final class TestApiVerifier {
    */
   public static List<Diagnostic> asWarnings(List<Diagnostic> findings) {
     return findings.stream()
-        .map(d -> new Diagnostic(d.rule(), Severity.WARN, d.element(), d.message()))
+        .map(d -> new Diagnostic(d.rule(), Severity.WARN, d.element(), d.message(), d.location()))
         .toList();
   }
 

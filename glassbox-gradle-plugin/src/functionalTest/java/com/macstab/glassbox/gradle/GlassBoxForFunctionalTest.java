@@ -154,7 +154,7 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
-  void invalidDeclarationsFailBeforeTheTestsCompile() {
+  void invalidDeclarationsFailBeforeTheTestsCompile() throws IOException {
     FixtureProject project =
         project()
             .file(
@@ -175,7 +175,9 @@ class GlassBoxForFunctionalTest {
 
     assertThat(result.task(":glassboxLibrariesTest").getOutcome()).isEqualTo(TaskOutcome.FAILED);
     assertThat(result.getOutput())
-        .contains("[GB0203] com.acme.sdk.Client: methods pattern \"rest\" matches nothing")
+        .contains(
+            dir.toRealPath().resolve("src/test/java/com/acme/shop/TypoTest.java")
+                + ":7: [GB0203] com.acme.sdk.Client: methods pattern \"rest\" matches nothing")
         .contains("com/acme/shop/TypoTest.java:7");
   }
 

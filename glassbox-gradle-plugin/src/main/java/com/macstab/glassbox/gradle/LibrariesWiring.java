@@ -78,6 +78,7 @@ final class LibrariesWiring {
                               configurations.named(suite.getRuntimeClasspathConfigurationName()))
                           .filter(new ExcludeFiles(mainOutputs)));
               task.getProjectClasses().from(mainClasses);
+              task.getSourceRoots().from(suite.getJava().getSourceDirectories());
               task.getPolicyFile().set(policyFile);
               task.getOutputDirectory().set(buildDir.map(dir -> dir.dir("libraries/" + name)));
               task.getReplacementsFile()

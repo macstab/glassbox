@@ -27,6 +27,7 @@ import com.macstab.glassbox.core.internal.FrameworkAnalyzer;
 import com.macstab.glassbox.core.internal.ModuleExports;
 import com.macstab.glassbox.core.internal.Plan;
 import com.macstab.glassbox.core.internal.Planner;
+import com.macstab.glassbox.core.internal.SourceLocator;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.RuleId;
@@ -89,10 +90,18 @@ public final class GlassBoxTransformer {
       }
     }
     Map<String, Path> files = collect(inputDirs);
-    Diagnostics diagnostics = new Diagnostics(options.policy());
     Map<String, byte[]> classBytes = new TreeMap<>();
     Map<String, ClassInfo> infos = new TreeMap<>();
     Map<String, String> pathByClass = new TreeMap<>();
+    // Locates only the elements with a finding, once the classes below are read.
+    SourceLocator sources =
+        new SourceLocator(
+            options.sourceRoots(),
+            name -> {
+              String path = pathByClass.get(name);
+              return path == null ? null : classBytes.get(path);
+            });
+    Diagnostics diagnostics = new Diagnostics(options.policy(), sources::locate);
     // Reading and scanning are independent per file and run in parallel; the results are merged in
     // path order, so diagnostics and output stay deterministic.
     List<Scanned> scanned =
