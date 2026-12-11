@@ -97,7 +97,10 @@ public @interface GlassBox {
    *
    * <p>The text is stored in the published class files.
    *
-   * @return the reason, or an empty string
+   * <p>A reason is required: a missing or blank one fails the build (GB0112, GB0110 with {@code
+   * accept}); the default only keeps the annotation compilable without the GlassBox plugins.
+   *
+   * @return the reason
    */
   String value() default "";
 

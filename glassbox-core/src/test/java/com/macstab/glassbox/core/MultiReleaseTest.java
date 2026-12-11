@@ -28,7 +28,7 @@ class MultiReleaseTest {
           package com.acme;
           import com.macstab.glassbox.GlassBox;
           public class Calc {
-            @GlassBox private int secret() { return 42; }
+            @GlassBox("exercised by the test") private int secret() { return 42; }
           }
           """);
 
@@ -84,7 +84,8 @@ class MultiReleaseTest {
                 new Declaration(
                     "com.acme.ClientTest",
                     "com.acme.sdk.Client",
-                    Map.of("fields", java.util.List.of("retries")),
+                    Map.of(
+                        "reason", "exercised by the test", "fields", java.util.List.of("retries")),
                     "com/acme/ClientTest.java",
                     3)),
             java.util.List.of(jar),

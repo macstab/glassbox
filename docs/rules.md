@@ -42,7 +42,7 @@ JSON reports carry the location as `file` and `line`. Leak findings (`V`) name t
 | <a id="gb0109"></a>GB0109 | error | - | Reserved: risk level above the allowed maximum. | |
 | <a id="gb0110"></a>GB0110 | error | J T L | `accept` without a reason. | `@GlassBox(value = "why", accept = ...)`, `@GlassBoxFor(reason = "why", accept = ...)`; the IDE fix "Add missing GlassBox attributes" inserts the empty placeholder. |
 | <a id="gb0111"></a>GB0111 | info | J | Type opened, implicit constructor keeps its visibility. | `constructors = true`. |
-| <a id="gb0112"></a>GB0112 | error | J T L | An attribute listed in `requiredAttributes` is missing or blank: `value` (`reason` on `@GlassBoxFor`), or `until` without a valid version. `@GlassBoxFor` has no `until` yet and is not checked for it. | Fill it in; the IDE fix "Add missing GlassBox attributes" inserts empty placeholders. |
+| <a id="gb0112"></a>GB0112 | error | J T L | The reason is missing or blank: `value` of `@GlassBox`, `reason` of `@GlassBoxFor` (always required; blank means only whitespace). Also `until` listed in `requiredAttributes` and missing or without a valid version; `@GlassBoxFor` has no `until` yet and is not checked for it. With `accept` and no reason the finding is `GB0110` instead, never both. | `@GlassBox("why")`, `@GlassBoxFor(reason = "why")`; the IDE fix "Add missing GlassBox attributes" inserts empty placeholders. Lower the severity with `severities` to make it a warning. |
 
 ## Test access
 

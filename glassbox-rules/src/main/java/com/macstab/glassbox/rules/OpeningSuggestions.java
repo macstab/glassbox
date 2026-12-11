@@ -25,20 +25,18 @@ public final class OpeningSuggestions {
   private OpeningSuggestions() {}
 
   /**
-   * The attributes a declaration must carry non-blank, in source order: {@code value} if it accepts
-   * a conflict (GB0110) or the policy requires a reason, {@code until} if the policy requires it
-   * (GB0112). The IDEs insert the missing ones as empty placeholders for the author to fill; they
-   * never invent a reason. On {@code @GlassBoxFor}, {@code value} is its {@code reason}.
+   * The attributes a declaration must carry non-blank, in source order: always {@code value}, the
+   * reason (GB0112, or GB0110 if it accepts a conflict), and {@code until} if the policy requires
+   * it (GB0112). The IDEs insert the missing ones as empty placeholders for the author to fill;
+   * they never invent a reason. On {@code @GlassBoxFor}, {@code value} is its {@code reason}.
    *
    * @param policy the project's policy
-   * @param accepts whether the declaration accepts a conflict
+   * @param accepts whether the declaration accepts a conflict; no longer changes the result, since
+   *     the reason is always required, and kept so the IDE plugins compile unchanged
    * @return the attribute names
    */
   public static List<String> requiredAttributes(Policy policy, boolean accepts) {
-    List<String> attributes = new ArrayList<>();
-    if (accepts || policy.requires("value")) {
-      attributes.add("value");
-    }
+    List<String> attributes = new ArrayList<>(List.of("value"));
     if (policy.requires("until")) {
       attributes.add("until");
     }

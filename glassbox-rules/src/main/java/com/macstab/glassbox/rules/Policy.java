@@ -22,8 +22,8 @@ import java.util.Objects;
  * @param allowAccept whether declarations may accept conflicts
  * @param closeExpired whether expired declarations stop opening instead of only being reported
  * @param requiredAttributes attributes every {@code @GlassBox} must carry non-blank, out of {@link
- *     #REQUIRABLE_ATTRIBUTES}; {@code value} also applies to the {@code reason} of
- *     {@code @GlassBoxFor}
+ *     #REQUIRABLE_ATTRIBUTES}; the reason ({@code value}, or {@code reason} of
+ *     {@code @GlassBoxFor}) is always required, so listing {@code value} is redundant but accepted
  * @param moduleName value of the {@code {module}} placeholder
  * @param projectVersion the project version used for expiry checks, empty if unknown
  * @param testSourceRoots the build's test source directories with {@code /}, relative to the
@@ -44,7 +44,9 @@ public record Policy(
     String projectVersion,
     List<String> testSourceRoots) {
 
-  /** The attributes a policy can require: the reason and the expiry version. */
+  /**
+   * The attributes a policy can name: the expiry version, and the reason, which is required anyway.
+   */
   public static final List<String> REQUIRABLE_ATTRIBUTES = List.of("value", "until");
 
   /** Package prefixes of frameworks that treat public members differently from private ones. */
@@ -179,7 +181,8 @@ public record Policy(
   }
 
   /**
-   * Tells whether every declaration must carry an attribute non-blank.
+   * Tells whether the policy lists an attribute as required. The reason is required whether or not
+   * {@code value} is listed.
    *
    * @param attribute an attribute of {@code @GlassBox}, for example {@code until}
    * @return {@code true} if listed in {@link #requiredAttributes()}

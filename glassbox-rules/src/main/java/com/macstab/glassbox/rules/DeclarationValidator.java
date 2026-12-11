@@ -59,9 +59,11 @@ public final class DeclarationValidator {
         reasonReported = true;
       }
     }
-    if (policy.requires("value") && spec.reason().isBlank() && !reasonReported) {
+    if (spec.reason().isBlank() && !reasonReported) {
       diagnostics.report(
-          RuleId.GB0112, element, "the project's GlassBox policy requires a reason in value");
+          RuleId.GB0112,
+          element,
+          "a reason is required: write @GlassBox(\"why the test needs this\")");
     }
     if (policy.requires("until") && spec.until().isEmpty()) {
       diagnostics.report(

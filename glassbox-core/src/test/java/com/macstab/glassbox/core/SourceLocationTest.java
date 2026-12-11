@@ -36,9 +36,9 @@ class SourceLocationTest {
       import com.macstab.glassbox.GlassBox;
       import java.util.List;
 
-      @GlassBox(all = true)
+      @GlassBox(value = "exercised by the test", all = true)
       public class Calc {
-        @GlassBox
+        @GlassBox("exercised by the test")
         private int count;
 
         private Calc(String name) {}
@@ -169,7 +169,7 @@ class SourceLocationTest {
                 import com.macstab.glassbox.GlassBox;
 
                 public class A {
-                  @GlassBox
+                  @GlassBox("exercised by the test")
                   private String m() { return "A"; }
 
                   public String call() { return m(); }
@@ -223,7 +223,7 @@ class SourceLocationTest {
         new Declaration(
             "com.acme.CalcTest",
             "com.acme.Calc",
-            Map.of("methods", List.of("rest")),
+            Map.of("reason", "exercised by the test", "methods", List.of("rest")),
             "com/acme/CalcTest.java",
             7);
 
@@ -248,12 +248,16 @@ class SourceLocationTest {
   void aLibraryFindingPointsAtTheDeclarationItIsAbout(@TempDir Path work) {
     Declaration valid =
         new Declaration(
-            "com.acme.CalcTest", "com.acme.Calc", Map.of(), "com/acme/CalcTest.java", 5);
+            "com.acme.CalcTest",
+            "com.acme.Calc",
+            Map.of("reason", "exercised by the test"),
+            "com/acme/CalcTest.java",
+            5);
     Declaration typo =
         new Declaration(
             "com.acme.TypoTest",
             "com.acme.Calc",
-            Map.of("methods", List.of("rest")),
+            Map.of("reason", "exercised by the test", "methods", List.of("rest")),
             "com/acme/TypoTest.java",
             9);
 
@@ -278,7 +282,11 @@ class SourceLocationTest {
     Files.writeString(test, "// the declaring test\n");
     Declaration unknown =
         new Declaration(
-            "com.acme.CalcTest", "com.acme.Missing", Map.of(), "com/acme/CalcTest.java", 3);
+            "com.acme.CalcTest",
+            "com.acme.Missing",
+            Map.of("reason", "exercised by the test"),
+            "com/acme/CalcTest.java",
+            3);
 
     LibraryReport report =
         LibraryTransformer.transform(

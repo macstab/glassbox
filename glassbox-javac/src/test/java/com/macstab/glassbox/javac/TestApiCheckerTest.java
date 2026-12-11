@@ -22,7 +22,7 @@ class TestApiCheckerTest {
           import com.macstab.glassbox.api.Visibility;
 
           class Shop {
-            @GlassBoxFor Object misplaced;
+            @GlassBoxFor(reason = "exercised by the test") Object misplaced;
             Visibility level = Visibility.PUBLIC;
           }
           """);

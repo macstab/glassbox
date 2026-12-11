@@ -4,6 +4,6 @@ import com.macstab.glassbox.api.GlassBoxFor;
 
 class Test {
 
-  @GlassBoxFor(methods = "nope")
+  @GlassBoxFor(reason = "exercised by the test", methods = "nope")
   Main m;
 }

@@ -16,11 +16,11 @@ the [placeholders](semantics.md#test-access); `{module}` is the Gradle project n
 | `access { testClasses }` | `<testClasses><testClass>` | empty | simple names of allowed test classes |
 | `access { denyTestPackages }` | `<denyTestPackages><denyTestPackage>` | empty | denied test packages; deny wins |
 | `access { denyTestClasses }` | `<denyTestClasses><denyTestClass>` | empty | denied test class names |
-| `severity("GB0301", "warn")` | `<severities><GB0301>warn</GB0301>` | per [rule](rules.md) | `none`, `info`, `warn`, `error`; `GB0601` only `error` |
+| `severity("GB0301", "warn")` | `<severities><GB0301>warn</GB0301>` | per [rule](rules.md) | `none`, `info`, `warn`, `error`; `GB0601` only `error`. `severity("GB0112", "warn")` turns a missing reason (or `until`) into a warning |
 | `frameworkPackages` | `<frameworkPackages><frameworkPackage>` | 14 prefixes ([frameworks](semantics.md#frameworks)) | annotation prefixes for `GB0302`; setting replaces the defaults (Maven: empty means defaults) |
 | `allowAccept` | `<allowAccept>` | `true` | `false` makes every `accept` a `GB0104` |
 | `closeExpired` | `<closeExpired>` | `false` | `true`: an expired `until` stops opening instead of only reporting `GB0502` |
-| `requiredAttributes` | `<requiredAttributes><requiredAttribute>` | empty | attributes every `@GlassBox` must carry non-blank: `value` (also the `reason` of `@GlassBoxFor`), `until` (a version); missing is `GB0112`. The IDE fixes insert them as empty placeholders |
+| `requiredAttributes` | `<requiredAttributes><requiredAttribute>` | empty | attributes beyond the reason that every `@GlassBox` must carry: `until` (a version); missing is `GB0112`. The reason (`value`, `reason` on `@GlassBoxFor`) is always required and needs no entry; `value` is accepted here for older configurations and changes nothing. The IDE fixes insert the missing ones as empty placeholders |
 | `javacPlugin` | `<javacPlugin>`, `glassbox.javacPlugin` | `true` | `false` removes the javac plugin: no compile-time checks, no [test access](semantics.md#test-access) rules |
 | `failOnLeak` | `<failOnLeak>`, `glassbox.failOnLeak` (`verify`) | `true` | `false` reports leaks as warnings and logs `GB0602` on every build; the only way to turn off the leak check, since on Gradle every archive checks itself regardless of whether `verifyGlassBoxNoLeak` runs. Also the only way to go on when the check itself would not run: a missing, skipped or unbound `glassbox:verify` (Maven), or `verifyGlassBoxNoLeak` excluded or disabled while something is published (Gradle) |
 | `allowGlassBoxInMain`, `-Pglassbox.allowGlassBoxInMain` | `<allowGlassBoxInMain>`, `glassbox.allowGlassBoxInMain` | `false` | `true` downgrades `GB0212` to warnings, logged on every build; also env `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN=true` |
@@ -38,7 +38,7 @@ glassbox {
     targets { deny(".*\\.api\\..*") }
     members { deny("(?i).*(password|secret|token|privateKey).*"); denyTypes("char\\[\\]", "javax\\.crypto\\..*") }
     access { testClasses.add("{outer}Test"); denyTestPackages.add(".*\\.legacy") }
-    requiredAttributes = listOf("value", "until")
+    requiredAttributes = listOf("until")
     severity("GB0301", "warn")
 }
 ```
@@ -52,7 +52,7 @@ glassbox {
   <configuration>
     <denyTargets><denyTarget>.*\.api\..*</denyTarget></denyTargets>
     <testClasses><testClass>{outer}Test</testClass></testClasses>
-    <requiredAttributes><requiredAttribute>value</requiredAttribute><requiredAttribute>until</requiredAttribute></requiredAttributes>
+    <requiredAttributes><requiredAttribute>until</requiredAttribute></requiredAttributes>
     <severities><GB0301>warn</GB0301></severities>
   </configuration>
   <executions>

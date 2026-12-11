@@ -3,5 +3,5 @@ package com.acme;
 import com.macstab.glassbox.GlassBox;
 
 public class Shop {
-  @GlassBox private int stock;
+  @GlassBox("exercised by the integration test") private int stock;
 }

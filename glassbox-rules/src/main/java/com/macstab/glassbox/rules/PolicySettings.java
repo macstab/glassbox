@@ -23,7 +23,8 @@ import java.util.TreeMap;
  * @param severities severity overrides by rule id, values {@code none|info|warn|error}
  * @param allowAccept whether conflicts may be accepted
  * @param closeExpired whether expired declarations stop opening
- * @param requiredAttributes attributes every declaration must carry, {@code value} or {@code until}
+ * @param requiredAttributes attributes every declaration must carry, {@code until} ({@code value}
+ *     is accepted but redundant: the reason is always required)
  * @param moduleName the module name
  * @param projectVersion the project version
  */

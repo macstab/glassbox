@@ -8,6 +8,7 @@ import static com.macstab.glassbox.rules.Elements.type;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -156,7 +157,7 @@ class DeclarationValidatorTest {
   @Test
   void acceptRequiresAReasonAndAPolicyThatAllowsIt() {
     Diagnostics withoutReason = new Diagnostics(Policy.defaults());
-    validate(PRIVATE_METHOD, Map.of("accept", List.of("override")), withoutReason);
+    validateAsWritten(PRIVATE_METHOD, Map.of("accept", List.of("override")), withoutReason);
 
     Diagnostics forbidden = new Diagnostics(Policy.builder().allowAccept(false).build());
     validate(PRIVATE_METHOD, Map.of("value", "why", "accept", List.of("override")), forbidden);
@@ -166,23 +167,59 @@ class DeclarationValidatorTest {
   }
 
   @Test
-  void thePolicyCanRequireAReasonAndAnExpiry() {
+  void thePolicyCanRequireAnExpiryAndListingValueIsRedundant() {
     Policy policy = Policy.builder().requiredAttributes(List.of("value", "until")).build();
     Diagnostics missing = new Diagnostics(policy);
     Diagnostics blank = new Diagnostics(policy);
     Diagnostics complete = new Diagnostics(policy);
 
-    assertThat(validate(PRIVATE_METHOD, Map.of(), missing)).isTrue();
-    validate(PRIVATE_METHOD, Map.of("value", " ", "until", ""), blank);
+    assertThat(validate(PRIVATE_METHOD, Map.of("value", "why"), missing)).isTrue();
+    validateAsWritten(PRIVATE_METHOD, Map.of("value", " ", "until", ""), blank);
     validate(PRIVATE_METHOD, Map.of("value", "why", "until", "2.0.0"), complete);
 
     assertThat(missing.all())
         .extracting(Diagnostic::rule, Diagnostic::message)
         .containsExactly(
-            tuple(RuleId.GB0112, "the project's GlassBox policy requires a reason in value"),
             tuple(RuleId.GB0112, "the project's GlassBox policy requires a version in until"));
     assertThat(rules(blank)).containsExactly(RuleId.GB0112, RuleId.GB0112);
     assertThat(complete.all()).isEmpty();
+  }
+
+  @Test
+  void aReasonIsAlwaysRequired() {
+    Diagnostics missing = new Diagnostics(Policy.defaults());
+    Diagnostics empty = new Diagnostics(Policy.defaults());
+    Diagnostics blank = new Diagnostics(Policy.defaults());
+    Diagnostics given = new Diagnostics(Policy.defaults());
+
+    assertThat(validateAsWritten(PRIVATE_METHOD, Map.of(), missing)).isTrue();
+    validateAsWritten(PRIVATE_METHOD, Map.of("value", ""), empty);
+    validateAsWritten(PRIVATE_METHOD, Map.of("value", " \t"), blank);
+    validateAsWritten(PRIVATE_METHOD, Map.of("value", "why"), given);
+
+    assertThat(missing.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity, Diagnostic::message)
+        .containsExactly(
+            tuple(
+                RuleId.GB0112,
+                Severity.ERROR,
+                "a reason is required: write @GlassBox(\"why the test needs this\")"));
+    assertThat(rules(empty)).containsExactly(RuleId.GB0112);
+    assertThat(rules(blank)).containsExactly(RuleId.GB0112);
+    assertThat(given.all()).isEmpty();
+  }
+
+  @Test
+  void theMissingReasonCanBeDowngradedToAWarning() {
+    Diagnostics diagnostics =
+        new Diagnostics(Policy.builder().severity(RuleId.GB0112, Severity.WARN).build());
+
+    validateAsWritten(PRIVATE_METHOD, Map.of(), diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity)
+        .containsExactly(tuple(RuleId.GB0112, Severity.WARN));
+    assertThat(diagnostics.hasErrors()).isFalse();
   }
 
   @Test
@@ -190,7 +227,7 @@ class DeclarationValidatorTest {
     Diagnostics diagnostics =
         new Diagnostics(Policy.builder().requiredAttributes(List.of("value")).build());
 
-    validate(PRIVATE_METHOD, Map.of("accept", List.of("override")), diagnostics);
+    validateAsWritten(PRIVATE_METHOD, Map.of("accept", List.of("override")), diagnostics);
 
     assertThat(rules(diagnostics)).containsExactly(RuleId.GB0110);
   }
@@ -270,7 +307,15 @@ class DeclarationValidatorTest {
     assertThat(DeclarationValidator.isSelectable(PRIVATE_METHOD)).isTrue();
   }
 
+  /** Validates with a reason added unless the declaration names one, to test everything else. */
   private static boolean validate(
+      ElementInfo element, Map<String, ?> raw, Diagnostics diagnostics) {
+    Map<String, Object> withReason = new HashMap<>(raw);
+    withReason.putIfAbsent("value", "why");
+    return validateAsWritten(element, withReason, diagnostics);
+  }
+
+  private static boolean validateAsWritten(
       ElementInfo element, Map<String, ?> raw, Diagnostics diagnostics) {
     GlassBoxSpec spec = GlassBoxSpec.parse(raw, element, diagnostics);
     return DeclarationValidator.validate(element, spec, diagnostics);

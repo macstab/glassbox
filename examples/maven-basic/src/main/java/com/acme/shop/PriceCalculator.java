@@ -32,9 +32,10 @@ public class PriceCalculator {
     return price.multiply(rate).setScale(2, RoundingMode.HALF_UP);
   }
 
-  @GlassBox(constructors = true)
+  @GlassBox(value = "tests build rate keys directly", constructors = true)
   private static final class RateKey {
-    @GlassBox private final String currency;
+    @GlassBox("tests read the currency of a key")
+    private final String currency;
 
     RateKey(String currency) {
       this.currency = currency;

@@ -145,9 +145,10 @@ public @interface GlassBoxFor {
   boolean unwrap() default true;
 
   /**
-   * Why the test needs access.
+   * Why the test needs access. Required: a missing or blank reason fails the build (GB0112, GB0110
+   * with {@code accept}).
    *
-   * @return the reason, or an empty string
+   * @return the reason
    */
   String reason() default "";
 

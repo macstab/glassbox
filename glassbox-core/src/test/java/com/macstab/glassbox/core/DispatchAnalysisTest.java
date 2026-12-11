@@ -69,7 +69,11 @@ class DispatchAnalysisTest {
         Fixtures.compile(
             dir.resolve("main"),
             release,
-            Map.of("com/acme/A.java", caller("@GlassBox"), "com/acme/B.java", SUBCLASS));
+            Map.of(
+                "com/acme/A.java",
+                caller("@GlassBox(\"exercised by the test\")"),
+                "com/acme/B.java",
+                SUBCLASS));
     Path out = dir.resolve("out");
 
     Report report = GlassBoxTransformer.transform(classes, out, Options.defaults());
@@ -113,7 +117,9 @@ class DispatchAnalysisTest {
   void callsKeepWorkingWithoutASubclass(int release, @TempDir Path dir) {
     Path classes =
         Fixtures.compile(
-            dir.resolve("main"), release, Map.of("com/acme/A.java", caller("@GlassBox")));
+            dir.resolve("main"),
+            release,
+            Map.of("com/acme/A.java", caller("@GlassBox(\"exercised by the test\")")));
     Path out = dir.resolve("out");
 
     Report report = GlassBoxTransformer.transform(classes, out, Options.defaults());
@@ -135,7 +141,7 @@ class DispatchAnalysisTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 public class P {
-                  @GlassBox String m() { return "P"; }
+                  @GlassBox("exercised by the test") String m() { return "P"; }
                   public String call() { return m(); }
                 }
                 """,
@@ -174,7 +180,7 @@ class DispatchAnalysisTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                public class Base { @GlassBox private String name() { return "base"; } }
+                public class Base { @GlassBox("exercised by the test") private String name() { return "base"; } }
                 """,
                 "com/acme/Child.java",
                 "package com.acme; public class Child extends Base implements Named {}"));
@@ -234,7 +240,7 @@ class DispatchAnalysisTest {
                 import com.macstab.glassbox.GlassBox;
                 import java.util.Comparator;
                 public class Base {
-                  @GlassBox private Comparator<Object> reversed() { return null; }
+                  @GlassBox("exercised by the test") private Comparator<Object> reversed() { return null; }
                 }
                 """,
                 "com/acme/Child.java",
@@ -265,9 +271,9 @@ class DispatchAnalysisTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 public class Base {
-                  @GlassBox private String hidden() { return "b"; }
-                  @GlassBox private String uncalled() { return "u"; }
-                  @GlassBox private static String util() { return "s"; }
+                  @GlassBox("exercised by the test") private String hidden() { return "b"; }
+                  @GlassBox("exercised by the test") private String uncalled() { return "u"; }
+                  @GlassBox("exercised by the test") private static String util() { return "s"; }
                   public String call() { return hidden() + util(); }
                 }
                 """,
@@ -301,7 +307,7 @@ class DispatchAnalysisTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 public class A {
-                  @GlassBox private String m() { return "A"; }
+                  @GlassBox("exercised by the test") private String m() { return "A"; }
                   public String call() { return m(); }
                 }
                 """,
@@ -336,7 +342,7 @@ class DispatchAnalysisTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 public class A {
-                  @GlassBox private String m() { return "A"; }
+                  @GlassBox("exercised by the test") private String m() { return "A"; }
                   public String call() { return m(); }
                 }
                 """,
@@ -372,7 +378,7 @@ class DispatchAnalysisTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 public interface J {
-                  @GlassBox private String m() { return "j"; }
+                  @GlassBox("exercised by the test") private String m() { return "j"; }
                 }
                 """,
                 "com/acme/Base.java",
@@ -401,7 +407,7 @@ class DispatchAnalysisTest {
                 """
                 package com.acme;
                 public class A {
-                  @com.macstab.glassbox.GlassBox private String m() { return "A.m"; }
+                  @com.macstab.glassbox.GlassBox("exercised by the test") private String m() { return "A.m"; }
                   public String callSelf() { return m(); }
                 }
                 """,
@@ -422,7 +428,11 @@ class DispatchAnalysisTest {
         Fixtures.compile(
             dir.resolve("main"),
             release,
-            Map.of("com/acme/A.java", caller("@GlassBox"), "com/acme/B.java", SUBCLASS));
+            Map.of(
+                "com/acme/A.java",
+                caller("@GlassBox(\"exercised by the test\")"),
+                "com/acme/B.java",
+                SUBCLASS));
     Options warn =
         Options.defaults()
             .withPolicy(Policy.builder().severity(RuleId.GB0301, Severity.WARN).build());
@@ -442,7 +452,7 @@ class DispatchAnalysisTest {
       import com.macstab.glassbox.GlassBox;
 
       public class A {
-        @GlassBox %s String m() { return "A.m"; }
+        @GlassBox("exercised by the test") %s String m() { return "A.m"; }
       }
       """;
 
