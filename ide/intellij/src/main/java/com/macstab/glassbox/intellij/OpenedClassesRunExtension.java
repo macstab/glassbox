@@ -107,5 +107,4 @@ public final class OpenedClassesRunExtension extends RunConfigurationExtension {
     }
     return null;
   }
-
 }
