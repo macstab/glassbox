@@ -3,6 +3,7 @@ package com.macstab.glassbox.maven;
 
 import com.macstab.glassbox.rules.RuleId;
 import java.util.List;
+import java.util.Set;
 import javax.inject.Named;
 import javax.inject.Singleton;
 import org.apache.maven.AbstractMavenLifecycleParticipant;
@@ -28,9 +29,12 @@ import org.slf4j.LoggerFactory;
  *   <li>It adds the GlassBox javac plugin to the compiler plugin of every project that uses
  *       GlassBox, unless {@code javacPlugin} is {@code false}; with {@code allowGlassBoxInMain} it
  *       reports test API uses in main code as warnings (GB0212).
- *   <li>It requires {@code glassbox:verify} to be bound to a real phase, on every execution, so a
- *       leak cannot pass unnoticed by a build that never runs it; {@code failOnLeak = false}
- *       accepts that risk and logs a warning instead (GB0602).
+ *   <li>Once the requested goals reach a default-lifecycle phase at or after {@code package}, where
+ *       an archive could first be produced, it requires {@code glassbox:verify} to be bound to a
+ *       real phase, on every execution, so a leak cannot pass unnoticed by a build that never runs
+ *       it; {@code failOnLeak = false} accepts that risk and logs a warning instead (GB0602). A
+ *       goal that never reaches {@code package} ({@code mvn clean}, {@code validate}, ...) is left
+ *       alone.
  *   <li>A project with {@code skip} set ({@code glassbox.skip}) is left alone; that is logged as a
  *       warning, because it turns off the leak check too.
  * </ul>
@@ -62,12 +66,39 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
    */
   static final String LIBRARIES = "glassbox.libraries";
 
+  /**
+   * Project context key: {@code glassbox:transform} ran in this build but skipped itself (its own
+   * {@code skip}, literal or resolved from an expression, possibly only on that execution); set by
+   * {@link TransformMojo}. {@link OutputDirectorySwitch} then stays silent instead of reporting
+   * that transform never ran.
+   */
+  static final String TRANSFORM_SKIPPED = "glassbox.transform.skipped";
+
+  /**
+   * Default-lifecycle phases at or after {@code package}, where an archive could first be
+   * produced; everything before it ({@code validate} .. {@code test}) never produces one. A direct
+   * plugin goal (for example {@code jar:jar}) is deliberately not treated the same way: matching
+   * that would need a maintained list of every packaging plugin's goals, for a path real builds
+   * rarely take alone, while these phases cover the way projects normally build, release and
+   * deploy.
+   */
+  private static final Set<String> PACKAGE_OR_LATER_PHASES =
+      Set.of(
+          "package",
+          "pre-integration-test",
+          "integration-test",
+          "post-integration-test",
+          "verify",
+          "install",
+          "deploy");
+
   /** Creates the extension; Maven instantiates it. */
   public GlassBoxExtension() {}
 
   @Override
   public void afterProjectsRead(MavenSession session) throws MavenExecutionException {
     boolean used = false;
+    boolean verifyMustBeBound = requestsPackageOrLater(session);
     for (MavenProject project : session.getProjects()) {
       Plugin plugin = project.getPlugin(PLUGIN_KEY);
       if (plugin == null) {
@@ -81,7 +112,9 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       }
       used = true;
       project.setContextValue(ACTIVE, Boolean.TRUE);
-      checkVerifyBinding(session, project, plugin);
+      if (verifyMustBeBound) {
+        checkVerifyBinding(session, project, plugin);
+      }
       if (!"false".equals(setting(session, project, plugin, "javacPlugin"))) {
         boolean allowMain =
             "true".equals(setting(session, project, plugin, "allowGlassBoxInMain"))
@@ -96,6 +129,16 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
         session.getRequest().setExecutionListener(new OutputDirectorySwitch(current));
       }
     }
+  }
+
+  /** @return whether the requested goals reach a default-lifecycle phase at or after package */
+  private static boolean requestsPackageOrLater(MavenSession session) {
+    for (String goal : session.getGoals()) {
+      if (PACKAGE_OR_LATER_PHASES.contains(goal)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -141,7 +184,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
    */
   private void checkVerifyBinding(MavenSession session, MavenProject project, Plugin plugin)
       throws MavenExecutionException {
-    String problem = verifyBindingProblem(plugin);
+    String problem = verifyBindingProblem(session, project, plugin);
     if (problem == null) {
       return;
     }
@@ -166,7 +209,8 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
    * @return why no {@code verify} execution of this plugin would run, or {@code null} if at least
    *     one does
    */
-  private static String verifyBindingProblem(Plugin plugin) {
+  private static String verifyBindingProblem(
+      MavenSession session, MavenProject project, Plugin plugin) {
     List<PluginExecution> executions = plugin.getExecutions();
     boolean found = false;
     for (PluginExecution execution : executions) {
@@ -174,10 +218,13 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
         continue;
       }
       found = true;
-      if ("none".equals(execution.getPhase())) {
+      if ("none".equals(resolveExpression(session, project, execution.getPhase()))) {
         continue;
       }
-      if ("true".equals(configValue(execution.getConfiguration(), "skip"))) {
+      if ("true"
+          .equals(
+              resolveExpression(
+                  session, project, configValue(execution.getConfiguration(), "skip")))) {
         continue;
       }
       return null;
@@ -185,5 +232,24 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
     return found
         ? "its verify goal is bound to phase none or skipped on every execution"
         : "its verify goal is not bound to any phase";
+  }
+
+  /**
+   * Resolves a value that is a single {@code ${...}} expression, such as {@code <skip>} or {@code
+   * <phase>} of a {@code verify} execution, the way Maven would configure that mojo: the command
+   * line first, then the project's own properties. Anything else (a literal such as {@code true},
+   * {@code null}, or a value mixing text and an expression) is returned unchanged.
+   */
+  private static String resolveExpression(
+      MavenSession session, MavenProject project, String value) {
+    if (value == null
+        || !value.startsWith("${")
+        || !value.endsWith("}")
+        || value.indexOf("${", 2) >= 0) {
+      return value;
+    }
+    String property = value.substring(2, value.length() - 1);
+    String resolved = session.getUserProperties().getProperty(property);
+    return resolved != null ? resolved : project.getProperties().getProperty(property);
   }
 }
