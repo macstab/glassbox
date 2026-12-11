@@ -293,6 +293,43 @@ class LeakVerifierTest {
   }
 
   @Test
+  void aLaunchScriptPrefixedTopLevelJarContainingAnOpenedClassIsDetected() throws IOException {
+    byte[] zipBytes =
+        Files.readAllBytes(jar("plain.zip", Map.of("com/acme/Calc.class", openedCalc)));
+    byte[] prefixed = new byte[300 + zipBytes.length];
+    byte[] script = "#!/bin/sh\nexec java -jar \"$0\" \"$@\"\n".getBytes(StandardCharsets.UTF_8);
+    for (int i = 0; i < 300; i++) {
+      prefixed[i] = script[i % script.length];
+    }
+    System.arraycopy(zipBytes, 0, prefixed, 300, zipBytes.length);
+    Path executable = dir.resolve("app.jar");
+    Files.write(executable, prefixed);
+
+    assertThat(LeakVerifier.isArchive(executable)).isFalse();
+
+    List<Diagnostic> leaks = verify(List.of(executable), null);
+
+    assertThat(leaks)
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(RuleId.GB0601, "app.jar!/com/acme/Calc.class"));
+  }
+
+  @Test
+  void aTopLevelFileNamedJarButNotAZipAtAllIsReportedAsNotChecked() throws IOException {
+    Path garbage = dir.resolve("app.jar");
+    Files.writeString(garbage, "not a zip at all");
+
+    assertThat(LeakVerifier.isArchive(garbage)).isFalse();
+
+    List<Diagnostic> leaks = verify(List.of(garbage), null);
+
+    assertThat(leaks)
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "app.jar"));
+  }
+
+  @Test
   void aNestedArchiveNamedJarButNotAZipAtAllIsReportedAsNotChecked() throws IOException {
     Path outer =
         jar(
