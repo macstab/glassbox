@@ -66,11 +66,26 @@ mismatch for the affected classes, not a crash.
 
 ## Verification
 
-`verifyGlassBoxNoLeak` (Gradle; a dependency of `check` and of every task whose name starts with `publish`) and
-`glassbox:verify` (Maven, phase `verify`) both call `LeakVerifier`. Originals are the compiler output plus the
-`original/` library classes; opened classes are those in the opened trees whose bytes differ from the original.
-For every `.class` entry of every checked archive, at any nesting depth inside a `.jar`, `.war`, `.ear` or `.zip`
-entry (for example `app.jar!/BOOT-INF/lib/lib.jar!/com/acme/Foo.class`):
+`verifyGlassBoxNoLeak` (Gradle) and `glassbox:verify` (Maven, phase `verify`) both call `LeakVerifier`. Both are
+also required to actually run, not only to pass:
+
+- Gradle: a dependency of `check`; a finalizer of every `AbstractArchiveTask` (`jar`, `war`, `bootJar`,
+  `shadowJar`, `distZip`, ...), so `assemble` or any single archive task alone still runs it; a dependency of
+  every task whose name starts with `publish` or whose group is `publishing` (`VerificationWiring`, by category
+  rather than the exact task name, so a plugin such as the Artifactory one is covered too, as long as it follows
+  that Gradle convention). A `whenReady` check fails the build if an archive or publishing task is scheduled but
+  `verifyGlassBoxNoLeak` was excluded (`-x`), disabled (`enabled = false`) or made a no-op (`onlyIf`), unless
+  `failOnLeak = false`, which then warns instead (`GB0602`).
+- Maven: `GlassBoxExtension.afterProjectsRead` fails the build for a project that uses GlassBox and is not
+  skipped if no `verify` execution of the plugin is bound to a real phase, or every bound one is set to phase
+  `none` or skipped on that execution alone (a plugin-level `skip` is already caught by the loop above); again
+  unless `glassbox.failOnLeak = false`, which warns instead. A project with `glassbox.skip = true` logs a warning
+  that its leak check is off too.
+
+Once running, both call `LeakVerifier`. Originals are the compiler output plus the `original/` library classes;
+opened classes are those in the opened trees whose bytes differ from the original. For every `.class` entry of
+every checked archive, at any nesting depth inside a `.jar`, `.war`, `.ear` or `.zip` entry (for example
+`app.jar!/BOOT-INF/lib/lib.jar!/com/acme/Foo.class`):
 
 1. Bytes equal to an opened class, wherever in the archive they are found: leak.
 2. Simple name and member shape (field and method names and descriptors, with package names stripped) of an
@@ -116,8 +131,13 @@ and javadoc jars: `GoldenReleaseTest` (Gradle TestKit; `gradle-basic`, `gradle-m
 files with and without the javac plugin per `--release`. Module isolation: `CheckoutTest` in
 `gradle-multimodule` and the Maven invoker test `reactor` (`test-compile`, then `verify`) assert that the
 upstream member is still `private`. Invoker tests `basic` and `leak` cover main-jar identity and `GB0601`,
-`no-extension` the missing extension, `transform-not-run` a switched goal run alone; `LeakVerifierTest` the rules
-above. `GlassBoxPluginFunctionalTest` covers the Gradle counterpart (`glassboxClasses` excluded or disabled).
+`no-extension` the missing extension, `transform-not-run` a switched goal run alone; `missing-verify`,
+`skip-verify-execution` and `verify-phase-none` that a `verify` goal which would not run fails the build, and that
+`failOnLeak = false` still accepts it; `skip-in-pom` the warning for a globally skipped project; `LeakVerifierTest`
+the rules above. On Gradle, `GlassBoxPluginFunctionalTest` covers the same ground: `glassboxClasses` excluded or
+disabled, an archive task alone still runs the check, excluding, disabling or an `onlyIf` on `verifyGlassBoxNoLeak`
+fails the build unless `failOnLeak = false`, and a task grouped `publishing` without the `publish` name prefix
+still runs the check first.
 
 ## Threat model
 
