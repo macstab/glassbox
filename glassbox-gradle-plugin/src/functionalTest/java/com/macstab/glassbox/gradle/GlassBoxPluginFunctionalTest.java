@@ -58,6 +58,24 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void aCustomBuildDirectoryWritesTheOpenedClassesLocationMarker() throws IOException {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build("layout.buildDirectory.set(layout.projectDirectory.dir(\"out\"))")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+
+    assertThat(result.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(dir.resolve("out/glassbox/classes/main/com/acme/shop/PriceCalculator.class"))
+        .exists();
+    // Relative to the project, as OpenedCopies.locate resolves it: the cache entry stays
+    // relocatable, and a renamed build directory is found without guessing "build" or "target".
+    assertThat(Files.readString(dir.resolve("out/glassbox/opened-classes.location")))
+        .isEqualTo("out/glassbox/classes/main");
+  }
+
+  @Test
   void testsUseOpenedInterfacesAnnotationTypesAndPrivateInterfaceMethods() {
     FixtureProject project =
         FixtureProject.in(dir)

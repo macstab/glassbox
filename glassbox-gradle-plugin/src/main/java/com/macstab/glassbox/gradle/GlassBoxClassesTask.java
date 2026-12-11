@@ -15,9 +15,11 @@ import org.gradle.api.GradleException;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
@@ -108,6 +110,25 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
   @OutputFile
   public abstract RegularFileProperty getAccessFile();
 
+  /**
+   * The marker with {@link #getLocation()}, read by {@code OpenedCopies} so an IDE finds the opened
+   * classes of a custom build directory too.
+   *
+   * @return the location file
+   */
+  @OutputFile
+  public abstract RegularFileProperty getLocationFile();
+
+  /**
+   * {@link #getOutputDirectory()}, relative to the project directory where that is possible: the
+   * marker's content does not depend on where the project is checked out, so the cache entry stays
+   * relocatable.
+   *
+   * @return the location to write
+   */
+  @Input
+  public abstract Property<String> getLocation();
+
   /** Runs the transformation and fails on errors. */
   @TaskAction
   public void transform() {
@@ -121,14 +142,16 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
               PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())),
               classpath,
               sourceRoots);
-      Report result =
-          GlassBoxTransformer.transform(
-              inputs, getOutputDirectory().get().getAsFile().toPath(), options);
+      Path output = getOutputDirectory().get().getAsFile().toPath();
+      Report result = GlassBoxTransformer.transform(inputs, output, options);
       Files.createDirectories(report.getParent());
       Files.writeString(report, result.toJson(), StandardCharsets.UTF_8);
       Path access = getAccessFile().get().getAsFile().toPath();
       Files.createDirectories(access.getParent());
       Files.writeString(access, result.opened().toJson(), StandardCharsets.UTF_8);
+      Path location = getLocationFile().get().getAsFile().toPath();
+      Files.createDirectories(location.getParent());
+      Files.writeString(location, getLocation().get(), StandardCharsets.UTF_8);
       log(result, report);
       if (result.hasErrors()) {
         throw new GradleException(

@@ -6,10 +6,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
-import com.intellij.execution.CantRunException;
 import com.intellij.execution.RunConfigurationExtension;
 import com.intellij.execution.configurations.JavaParameters;
+import com.intellij.notification.Notification;
+import com.intellij.notification.Notifications;
 import com.intellij.openapi.extensions.ExtensionPointName;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
@@ -19,8 +21,8 @@ import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
 
 /**
  * JUnit and TestNG runs of IntelliJ IDEA's own test runner get the opened classes of the last
- * Gradle or Maven build in front of the module output, or a GlassBox message instead of an
- * IllegalAccessError.
+ * Gradle or Maven build in front of the module output, or a GlassBox notification instead of a
+ * blocked run when they are missing or older than the code.
  */
 public class OpenedClassesRunExtensionTest extends LightJavaCodeInsightFixtureTestCase {
 
@@ -79,21 +81,32 @@ public class OpenedClassesRunExtensionTest extends LightJavaCodeInsightFixtureTe
         parameters.getClassPath().getPathList());
   }
 
-  public void testMissingOpenedClassesStopTheRunWithAGlassBoxMessage() {
+  public void testMissingOpenedClassesShowAGlassBoxNotificationAndRunWithoutTheCopy() {
     JavaParameters parameters = parameters(project.resolve("out/production/app"), annotation());
 
-    CantRunException error = refusal(parameters);
-    assertTrue(error.getMessage(), error.getMessage().contains("are missing"));
-    assertTrue(error.getMessage(), error.getMessage().contains("./gradlew glassboxClasses"));
+    Notification notification = notify(parameters);
+
+    assertEquals(
+        List.of(project.resolve("out/production/app").toString(), annotation()),
+        parameters.getClassPath().getPathList());
+    assertTrue(notification.getContent(), notification.getContent().contains("are missing"));
+    assertTrue(
+        notification.getContent(), notification.getContent().contains("./gradlew glassboxClasses"));
   }
 
-  public void testStaleOpenedClassesStopTheRunWithAGlassBoxMessage() throws Exception {
+  public void testStaleOpenedClassesShowAGlassBoxNotificationAndRunWithoutTheCopy()
+      throws Exception {
     build();
     touch(project.resolve("src/main/java/a/Calc.java"), BUILD + 5_000);
     JavaParameters parameters = parameters(project.resolve("out/production/app"), annotation());
 
-    CantRunException error = refusal(parameters);
-    assertTrue(error.getMessage(), error.getMessage().contains("are older than your code"));
+    Notification notification = notify(parameters);
+
+    assertEquals(
+        List.of(project.resolve("out/production/app").toString(), annotation()),
+        parameters.getClassPath().getPathList());
+    assertTrue(
+        notification.getContent(), notification.getContent().contains("are older than your code"));
   }
 
   public void testAModuleWithoutGlassBoxKeepsItsClasspath() throws Exception {
@@ -113,13 +126,24 @@ public class OpenedClassesRunExtensionTest extends LightJavaCodeInsightFixtureTe
     return opened;
   }
 
-  private CantRunException refusal(JavaParameters parameters) {
-    try {
-      OpenedClassesRunExtension.patch(getModule(), parameters);
-    } catch (CantRunException e) {
-      return e;
-    }
-    throw new AssertionError("the run was not refused: " + parameters.getClassPath());
+  /** Runs {@code patch} and returns the GlassBox notification it showed. */
+  private Notification notify(JavaParameters parameters) {
+    AtomicReference<Notification> shown = new AtomicReference<>();
+    getProject()
+        .getMessageBus()
+        .connect(getTestRootDisposable())
+        .subscribe(
+            Notifications.TOPIC,
+            new Notifications() {
+              @Override
+              public void notify(Notification notification) {
+                shown.compareAndSet(null, notification);
+              }
+            });
+    OpenedClassesRunExtension.patch(getModule(), parameters);
+    Notification notification = shown.get();
+    assertNotNull("no GlassBox notification was shown", notification);
+    return notification;
   }
 
   private static JavaParameters parameters(Object... entries) {

@@ -86,6 +86,10 @@ public class TransformMojo extends AbstractGlassBoxMojo {
       Path access = accessDirectory().toPath().resolve("opened-main.json");
       Files.createDirectories(access.getParent());
       Files.writeString(access, result.opened().toJson(), StandardCharsets.UTF_8);
+      Path location = workDirectory.toPath().resolve("opened-classes.location");
+      Files.createDirectories(location.getParent());
+      Files.writeString(
+          location, location(project.getBasedir().toPath(), output), StandardCharsets.UTF_8);
       log(result, report);
       if (result.hasErrors()) {
         throw new MojoFailureException(
@@ -231,6 +235,19 @@ public class TransformMojo extends AbstractGlassBoxMojo {
 
   private static List<Path> paths(List<String> paths) {
     return paths.stream().map(Path::of).toList();
+  }
+
+  /**
+   * The opened classes as {@code OpenedCopies} reads the location marker: relative to the project
+   * directory where that is possible, else absolute ({@code glassbox.openedClasses} set outside
+   * it).
+   */
+  private static String location(Path basedir, Path output) {
+    try {
+      return basedir.relativize(output).toString().replace('\\', '/');
+    } catch (IllegalArgumentException e) {
+      return output.toAbsolutePath().toString().replace('\\', '/');
+    }
   }
 
   private void log(Report result, Path report) {

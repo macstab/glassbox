@@ -103,7 +103,10 @@ output and the `@GlassBoxFor` library copies in place of their originals:
 | NetBeans | tests of Gradle and Maven projects always run through Gradle or Maven |
 
 Before such a run GlassBox checks the copy of the run's project (`build/glassbox/classes/main` for Gradle,
-`target/glassbox-classes` for Maven) and stops the run with a message instead of starting it:
+`target/glassbox-classes` for Maven, or the location a custom build directory's marker names, see below). The run
+never starts against a stale copy, but it also never stays blocked: on a missing or stale copy it starts on the
+IDE's own classpath, unpatched, and a warning explains why a test that uses an opened member will fail instead
+(IntelliJ: a balloon in the GlassBox notification group; VS Code: a warning message):
 
 - **missing**: *GlassBox: the opened classes of `<project>` are missing. Build them once with Gradle
   (`./gradlew glassboxClasses`) or run the tests through Gradle.* (Maven: `mvn process-classes`).
@@ -121,6 +124,12 @@ project is the Gradle or Maven project of the run configuration's module (Intell
 `build/glassbox/libraries/test.replaced`) or by file name if exactly one classpath entry has it (Maven); they are
 those of the last build, so a `@GlassBoxFor` added since then needs a build too, else that member fails with
 `IllegalAccessError`. Only the `test` suite's copies are used. Main classes on the module path are not replaced.
+
+A custom Gradle build directory (`layout.buildDirectory`), Maven `project.build.directory` or `glassbox.openedClasses`
+is found too: `glassboxClasses` and `transform` (the Maven goal) write a marker next to `policy.json`
+(`<build directory>/glassbox/opened-classes.location`), the opened classes below the project directory where that
+is possible, else absolute; a build from before this marker existed, or one that has not run yet, falls back to the
+default paths above.
 
 Eclipse's JUnit launches take their classpath from a classpath provider set per launch configuration, which m2e and
 Buildship already set; GlassBox would have to rewrite the user's launch configurations to change it. Instead, a run
