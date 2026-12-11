@@ -9,6 +9,7 @@ import java.util.Set;
 import org.gradle.api.Project;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.RegularFile;
+import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
@@ -27,7 +28,8 @@ final class MainTransformation {
   record Result(
       Provider<RegularFile> policyFile,
       Provider<Directory> opened,
-      Provider<RegularFile> mainAccess) {}
+      Provider<RegularFile> mainAccess,
+      Provider<Boolean> transformed) {}
 
   static Result register(
       Project project,
@@ -89,7 +91,27 @@ final class MainTransformation {
                 });
     Provider<Directory> opened = classes.flatMap(GlassBoxClassesTask::getOutputDirectory);
     Provider<RegularFile> mainAccess = classes.flatMap(GlassBoxClassesTask::getAccessFile);
-    return new Result(policyFile, opened, mainAccess);
+    return new Result(policyFile, opened, mainAccess, transformed(project, classes));
+  }
+
+  /**
+   * Whether {@code glassboxClasses} is part of this build's task graph and enabled, read once the
+   * graph is final so a suite's compile or test task can refuse to run on missing or stale opened
+   * classes (excluded with {@code -x glassboxClasses}, or disabled). A task must not read {@code
+   * Task.getProject()} at execution time under the configuration cache, so this is computed here,
+   * from the task graph, and only read back through the returned {@code Provider}.
+   */
+  private static Provider<Boolean> transformed(
+      Project project, TaskProvider<GlassBoxClassesTask> classes) {
+    Property<Boolean> transformed = project.getObjects().property(Boolean.class).convention(false);
+    project
+        .getGradle()
+        .getTaskGraph()
+        .whenReady(graph -> {
+          GlassBoxClassesTask task = classes.get();
+          transformed.set(graph.hasTask(task) && task.getEnabled());
+        });
+    return transformed;
   }
 
   /**

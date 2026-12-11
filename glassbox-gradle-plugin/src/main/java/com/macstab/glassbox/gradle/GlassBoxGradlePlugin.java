@@ -94,6 +94,7 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
     Provider<RegularFile> policyFile = transformation.policyFile();
     Provider<Directory> opened = transformation.opened();
     Provider<RegularFile> mainAccess = transformation.mainAccess();
+    Provider<Boolean> transformed = transformation.transformed();
 
     TaskProvider<Jar> jar = project.getTasks().named(JavaPlugin.JAR_TASK_NAME, Jar.class);
     Provider<RegularFile> mainJar = jar.flatMap(Jar::getArchiveFile);
@@ -110,7 +111,8 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
       }
     });
 
-    SuiteWiring.wire(project, extension, sourceSets, policyFile, opened, mainAccess, mainOutputs);
+    SuiteWiring.wire(
+        project, extension, sourceSets, policyFile, opened, mainAccess, mainOutputs, transformed);
     project
         .getPluginManager()
         .withPlugin(

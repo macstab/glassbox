@@ -30,7 +30,10 @@ Gradle (`SuiteWiring`): only the `JavaCompile` and `Test` tasks of the configure
 the opened classes replace the main class directories and the main jar, and `@GlassBoxFor` copies replace the
 original entries; main resources stay. `jar`, sources and javadoc jars, publications and every other consumer of
 the main source set keep the compiler output. During an IDE import (`idea.sync.active=true`) the suites get the
-plain classpath.
+plain classpath. If `glassboxClasses` is excluded from the task graph (`-x glassboxClasses`) or disabled, those
+tasks would use missing or stale opened classes; a `doFirst` check (reading the task graph once, from
+`taskGraph.whenReady`, into a `Provider` the configuration cache can serialize) fails them with a clear message
+instead.
 
 Maven (`OutputDirectorySwitch`, an `ExecutionListener` installed by `GlassBoxExtension`): on `mojoStarted` of
 exactly these goals it sets `project.build.outputDirectory` to `target/glassbox-classes` and the files of
@@ -51,6 +54,15 @@ in the middle. State is keyed by `MojoExecution`, so `-T` builds do not share it
 artifact's file, which `compile` sets to `target/classes`. Without that file Maven would fall back to the switched
 output directory, so `glassbox:transform` then fails the build; `glassbox.allowConcurrentBuilder=true` accepts
 the risk with a warning on every build. Details: [design/maven-classpath.md](design/maven-classpath.md).
+
+`glassbox:transform` runs at `process-classes`, in the same `mvn` process as the three goals above that fail
+outright without the opened classes (`testCompile`, `test`, `integration-test`); a lifecycle build always reaches
+it first. Running one of them alone, in its own process, skips transform and would otherwise fail with a
+misleading `IllegalAccessError`; `OutputDirectorySwitch` now fails that goal with a clear message instead, unless
+the goal itself is skipped (`maven.test.skip`, `skipTests`, ...) or the project never activated GlassBox. JaCoCo's
+report and check goals are not guarded the same way: they commonly run on their own, long after the tests, to
+regenerate a report from already-recorded execution data; without the opened classes they only report a coverage
+mismatch for the affected classes, not a crash.
 
 ## Verification
 
@@ -104,7 +116,8 @@ and javadoc jars: `GoldenReleaseTest` (Gradle TestKit; `gradle-basic`, `gradle-m
 files with and without the javac plugin per `--release`. Module isolation: `CheckoutTest` in
 `gradle-multimodule` and the Maven invoker test `reactor` (`test-compile`, then `verify`) assert that the
 upstream member is still `private`. Invoker tests `basic` and `leak` cover main-jar identity and `GB0601`,
-`no-extension` the missing extension; `LeakVerifierTest` the rules above.
+`no-extension` the missing extension, `transform-not-run` a switched goal run alone; `LeakVerifierTest` the rules
+above. `GlassBoxPluginFunctionalTest` covers the Gradle counterpart (`glassboxClasses` excluded or disabled).
 
 ## Threat model
 

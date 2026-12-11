@@ -8,6 +8,7 @@ import java.util.Set;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.execution.ExecutionEvent;
 import org.apache.maven.execution.ExecutionListener;
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
@@ -26,7 +27,9 @@ import org.slf4j.LoggerFactory;
  * builds ({@code -T}) are safe. Under Maven 4's concurrent builder other modules resolve this
  * project while its tests run; they get the project artifact's file, which {@code compile} sets
  * to the compiler output and this class never touches ({@code glassbox:transform} refuses a
- * concurrent build without that file).
+ * concurrent build without that file). Running a compile or test goal alone, so that {@code
+ * glassbox:transform} never ran in this process, fails that goal with a clear message instead of
+ * silently testing the unopened classes.
  *
  * <p>After Surefire or Failsafe, the JaCoCo execution data of the run is translated to the original
  * classes ({@link CoverageTranslation}), so JaCoCo's report goals, its aggregation and every other
@@ -37,6 +40,19 @@ final class OutputDirectorySwitch implements ExecutionListener {
 
   /** Mojos that see the opened classes: {@code groupId:artifactId:goal}. */
   static final Set<String> SWITCHED_GOALS =
+      Set.of(
+          "org.apache.maven.plugins:maven-compiler-plugin:testCompile",
+          "org.apache.maven.plugins:maven-surefire-plugin:test",
+          "org.apache.maven.plugins:maven-failsafe-plugin:integration-test");
+
+  /**
+   * Goals that fail outright without the opened classes, so running them alone must say why.
+   * JaCoCo's report and check goals are not here: they can run on their own, long after the tests,
+   * to regenerate a report from the recorded execution data without recompiling or retesting
+   * anything; without the opened classes they only report a coverage mismatch for the affected
+   * classes (see release-safety.md), not a crash.
+   */
+  private static final Set<String> NEEDS_OPENED_CLASSES =
       Set.of(
           "org.apache.maven.plugins:maven-compiler-plugin:testCompile",
           "org.apache.maven.plugins:maven-surefire-plugin:test",
@@ -109,6 +125,8 @@ final class OutputDirectorySwitch implements ExecutionListener {
       if (execution.getArtifactId().equals("maven-failsafe-plugin")) {
         useOpenedClasses(execution, path, switched);
       }
+    } else {
+      requireTransformed(event, execution);
     }
     if (project.getContextValue(GlassBoxExtension.REPLACED_ENTRIES) instanceof Map<?, ?> replaced
         && !replaced.isEmpty()) {
@@ -124,6 +142,73 @@ final class OutputDirectorySwitch implements ExecutionListener {
     synchronized (originals) {
       originals.put(execution, switched);
     }
+  }
+
+  /**
+   * {@code glassbox:transform} runs at {@code process-classes}, in the same {@code mvn} process as
+   * a switched goal; a lifecycle build ({@code mvn test}, {@code mvn verify}, ...) always reaches
+   * it first. Running the goal alone, in its own process, skips transform: without this check the
+   * tests would run against the unopened classes and fail with a misleading {@code
+   * IllegalAccessError} instead of a clear GlassBox message.
+   */
+  private static void requireTransformed(ExecutionEvent event, MojoExecution execution) {
+    MavenProject project = event.getProject();
+    if (!NEEDS_OPENED_CLASSES.contains(goalKey(execution))
+        || !Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.ACTIVE))
+        || isTestExecutionSkipped(event.getSession(), project, execution)) {
+      return;
+    }
+    throw new IllegalStateException(
+        "GlassBox needs the opened classes for "
+            + execution.getArtifactId()
+            + ":"
+            + execution.getGoal()
+            + ", but glassbox:transform did not run in this build; running it alone skips"
+            + " transform. Run `mvn test` or `mvn verify` instead.");
+  }
+
+  /**
+   * Whether the goal itself would do nothing, the way its own plugin decides it (surefire and
+   * failsafe: {@code skip}, {@code skipTests}, {@code maven.test.skip.exec}; failsafe also {@code
+   * skipITs}; the compiler plugin's {@code testCompile}: {@code maven.test.skip} only). Read the
+   * way Maven resolves {@code ${...}} for a mojo parameter: the command line before the project's
+   * own properties.
+   */
+  private static boolean isTestExecutionSkipped(
+      MavenSession session, MavenProject project, MojoExecution execution) {
+    if (property(session, project, "maven.test.skip") || configured(execution, "skip")) {
+      return true;
+    }
+    if (execution.getGoal().equals("testCompile")) {
+      return false;
+    }
+    if (property(session, project, "skipTests")
+        || property(session, project, "maven.test.skip.exec")
+        || configured(execution, "skipTests")
+        || configured(execution, "skipExec")) {
+      return true;
+    }
+    return execution.getGoal().equals("integration-test")
+        && (property(session, project, "skipITs") || configured(execution, "skipITs"));
+  }
+
+  /** A parameter the POM sets to {@code true} literally, such as {@code <skip>true</skip>}. */
+  private static boolean configured(MojoExecution execution, String parameter) {
+    Xpp3Dom configuration = execution.getConfiguration();
+    Xpp3Dom child = configuration == null ? null : configuration.getChild(parameter);
+    return child != null && "true".equalsIgnoreCase(child.getValue());
+  }
+
+  private static boolean property(MavenSession session, MavenProject project, String name) {
+    String value = session.getUserProperties().getProperty(name);
+    if (value == null) {
+      value = project.getProperties().getProperty(name);
+    }
+    return Boolean.parseBoolean(value);
+  }
+
+  private static String goalKey(MojoExecution execution) {
+    return execution.getGroupId() + ":" + execution.getArtifactId() + ":" + execution.getGoal();
   }
 
   /** Restores what {@link #switchToOpened} changed; tells whether it changed anything. */
@@ -203,8 +288,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
   }
 
   private static boolean isSwitched(MojoExecution execution) {
-    return SWITCHED_GOALS.contains(
-        execution.getGroupId() + ":" + execution.getArtifactId() + ":" + execution.getGoal());
+    return SWITCHED_GOALS.contains(goalKey(execution));
   }
 
   @Override

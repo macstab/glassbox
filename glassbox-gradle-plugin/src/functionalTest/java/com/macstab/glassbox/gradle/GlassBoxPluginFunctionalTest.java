@@ -310,6 +310,52 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void excludingGlassboxClassesFailsTheDependentTaskWithAClearMessage() {
+    FixtureProject project = FixtureProject.in(dir).write();
+
+    BuildResult result =
+        project.runner(CURRENT_GRADLE, "compileTestJava", "-x", "glassboxClasses").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("GlassBox needs the opened classes")
+        .contains("glassboxClasses")
+        .doesNotContain("Configuration cache problems");
+  }
+
+  @Test
+  void disablingGlassboxClassesFailsTheDependentTaskWithAClearMessage() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build("tasks.named(\"glassboxClasses\") { enabled = false }")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "compileTestJava").buildAndFail();
+
+    assertThat(result.getOutput()).contains("GlassBox needs the opened classes");
+  }
+
+  @Test
+  void excludingGlassboxClassesFailsCleanlyWithTheConfigurationCache() {
+    FixtureProject project = FixtureProject.in(dir).write();
+
+    BuildResult first =
+        project
+            .runner(CURRENT_GRADLE, "test", "-x", "glassboxClasses", "--configuration-cache")
+            .buildAndFail();
+    BuildResult second =
+        project
+            .runner(CURRENT_GRADLE, "test", "-x", "glassboxClasses", "--configuration-cache")
+            .buildAndFail();
+
+    assertThat(first.getOutput())
+        .contains("GlassBox needs the opened classes")
+        .doesNotContain("Configuration cache problems");
+    assertThat(second.getOutput())
+        .contains("GlassBox needs the opened classes")
+        .doesNotContain("Configuration cache problems");
+  }
+
+  @Test
   void reusesTheConfigurationCache() {
     FixtureProject project = FixtureProject.in(dir).write();
 
