@@ -1,0 +1,141 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.intellij;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.List;
+
+import com.intellij.execution.CantRunException;
+import com.intellij.execution.RunConfigurationExtension;
+import com.intellij.execution.configurations.JavaParameters;
+import com.intellij.openapi.extensions.ExtensionPointName;
+import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.testFramework.PsiTestUtil;
+import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
+
+/**
+ * JUnit and TestNG runs of IntelliJ IDEA's own test runner get the opened classes of the last
+ * Gradle or Maven build in front of the module output, or a GlassBox message instead of an
+ * IllegalAccessError.
+ */
+public class OpenedClassesRunExtensionTest extends LightJavaCodeInsightFixtureTestCase {
+
+  private static final long BUILD = System.currentTimeMillis() - 60_000;
+
+  private Path project;
+  private VirtualFile contentRoot;
+  private VirtualFile sourceRoot;
+
+  @Override
+  protected void setUp() throws Exception {
+    super.setUp();
+    project = FileUtil.createTempDirectory("glassbox", "project").toPath().toRealPath();
+    Files.writeString(project.resolve("build.gradle.kts"), "");
+    Path source = project.resolve("src/main/java/a/Calc.java");
+    Files.createDirectories(source.getParent());
+    Files.writeString(source, "package a; class Calc {}");
+    touch(source.getParent(), BUILD - 5_000);
+    touch(source, BUILD - 5_000);
+    touch(project.resolve("src/main/java"), BUILD - 5_000);
+    contentRoot = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(project);
+    sourceRoot =
+        LocalFileSystem.getInstance().refreshAndFindFileByNioFile(project.resolve("src/main/java"));
+    PsiTestUtil.addContentRoot(getModule(), contentRoot);
+    PsiTestUtil.addSourceRoot(getModule(), sourceRoot);
+  }
+
+  @Override
+  protected void tearDown() throws Exception {
+    try {
+      PsiTestUtil.removeSourceRoot(getModule(), sourceRoot);
+      PsiTestUtil.removeContentEntry(getModule(), contentRoot);
+    } catch (Throwable e) {
+      addSuppressedException(e);
+    } finally {
+      super.tearDown();
+    }
+  }
+
+  public void testIsARunConfigurationExtension() {
+    ExtensionPointName<RunConfigurationExtension> point =
+        ExtensionPointName.create("com.intellij.runConfigurationExtension");
+
+    assertTrue(
+        point.getExtensionList().stream().anyMatch(OpenedClassesRunExtension.class::isInstance));
+  }
+
+  public void testTheOpenedClassesGoInFrontOfTheModuleOutput() throws Exception {
+    Path opened = build();
+    JavaParameters parameters = parameters(project.resolve("out/production/app"), annotation());
+
+    OpenedClassesRunExtension.patch(getModule(), parameters);
+
+    assertEquals(
+        List.of(opened.toString(), project.resolve("out/production/app").toString(), annotation()),
+        parameters.getClassPath().getPathList());
+  }
+
+  public void testMissingOpenedClassesStopTheRunWithAGlassBoxMessage() {
+    JavaParameters parameters = parameters(project.resolve("out/production/app"), annotation());
+
+    CantRunException error = refusal(parameters);
+    assertTrue(error.getMessage(), error.getMessage().contains("are missing"));
+    assertTrue(error.getMessage(), error.getMessage().contains("./gradlew glassboxClasses"));
+  }
+
+  public void testStaleOpenedClassesStopTheRunWithAGlassBoxMessage() throws Exception {
+    build();
+    touch(project.resolve("src/main/java/a/Calc.java"), BUILD + 5_000);
+    JavaParameters parameters = parameters(project.resolve("out/production/app"), annotation());
+
+    CantRunException error = refusal(parameters);
+    assertTrue(error.getMessage(), error.getMessage().contains("are older than your code"));
+  }
+
+  public void testAModuleWithoutGlassBoxKeepsItsClasspath() throws Exception {
+    JavaParameters parameters = parameters(project.resolve("out/production/app"));
+
+    OpenedClassesRunExtension.patch(getModule(), parameters);
+
+    assertEquals(
+        List.of(project.resolve("out/production/app").toString()),
+        parameters.getClassPath().getPathList());
+  }
+
+  private Path build() throws IOException {
+    Path opened = project.resolve("build/glassbox/classes/main");
+    Files.createDirectories(opened.resolve("a"));
+    touch(Files.writeString(opened.resolve("a/Calc.class"), "class"), BUILD);
+    return opened;
+  }
+
+  private CantRunException refusal(JavaParameters parameters) {
+    try {
+      OpenedClassesRunExtension.patch(getModule(), parameters);
+    } catch (CantRunException e) {
+      return e;
+    }
+    throw new AssertionError("the run was not refused: " + parameters.getClassPath());
+  }
+
+  private static JavaParameters parameters(Object... entries) {
+    JavaParameters parameters = new JavaParameters();
+    for (Object entry : entries) {
+      parameters.getClassPath().add(entry.toString());
+    }
+    return parameters;
+  }
+
+  private String annotation() {
+    return project.resolve("lib/glassbox-annotation-1.0.0.jar").toString();
+  }
+
+  private static Path touch(Path path, long millis) throws IOException {
+    Files.setLastModifiedTime(path, FileTime.fromMillis(millis));
+    return path;
+  }
+}
