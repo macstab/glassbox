@@ -112,7 +112,7 @@ public final class OpenedCopies {
               + " or run the tests through "
               + (maven ? "Maven." : "Gradle."));
     }
-    Optional<Path> changed = newerThan(projectDir, mainSources, built);
+    Optional<Path> changed = newerThan(projectDir, mainSources, built, opened.workDir());
     if (changed.isPresent()) {
       return new Result(
           classpath,
@@ -271,9 +271,10 @@ public final class OpenedCopies {
     }
   }
 
-  private static Optional<Path> newerThan(Path projectDir, List<Path> roots, long built) {
+  private static Optional<Path> newerThan(
+      Path projectDir, List<Path> roots, long built, Path workDir) {
     for (Path root : roots) {
-      if (!Files.isDirectory(root) || isGenerated(projectDir, root)) {
+      if (!Files.isDirectory(root) || isGenerated(projectDir, root, workDir)) {
         continue;
       }
       try (Stream<Path> paths = Files.walk(root)) {
@@ -288,13 +289,21 @@ public final class OpenedCopies {
     return Optional.empty();
   }
 
-  private static boolean isGenerated(Path projectDir, Path root) {
+  /**
+   * Whether a root is below the project's fixed {@code build}/{@code target} directory, or below
+   * the build directory a custom {@link #LOCATION_FILE} marker named ({@code workDir}'s parent):
+   * a custom {@code layout.buildDirectory} with an annotation processor also generates sources
+   * there, which must not count as code either.
+   */
+  private static boolean isGenerated(Path projectDir, Path root, Path workDir) {
+    Path absoluteRoot = root.toAbsolutePath();
     for (String dir : GENERATED) {
-      if (root.toAbsolutePath().startsWith(projectDir.toAbsolutePath().resolve(dir))) {
+      if (absoluteRoot.startsWith(projectDir.toAbsolutePath().resolve(dir))) {
         return true;
       }
     }
-    return false;
+    Path buildDir = workDir.getParent();
+    return buildDir != null && absoluteRoot.startsWith(buildDir.toAbsolutePath());
   }
 
   private static long modified(Path path) {
