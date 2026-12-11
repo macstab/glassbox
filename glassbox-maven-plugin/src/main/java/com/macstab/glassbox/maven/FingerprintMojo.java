@@ -15,9 +15,12 @@ import org.apache.maven.plugins.annotations.Mojo;
  * survive on disk between them, and nothing is left behind for a later build without this goal to
  * misread as still current.
  *
- * <p>{@code process-sources} is the latest default phase before {@code compile}: a plugin that
+ * <p>{@code process-sources} is the latest default phase before {@code compile}, so a plugin that
  * adds a compile source root in {@code generate-sources} (for example {@code
- * build-helper-maven-plugin}) has already run, so the snapshot sees every root the compiler will.
+ * build-helper-maven-plugin}'s default binding) has already run by the time this goal executes. A
+ * root added later — bound after this goal within {@code process-sources} itself, or to {@code
+ * compile} or a later phase — is missing from the snapshot; {@link TransformMojo} notices and
+ * fingerprints that root itself, at the old, after-compile limit.
  */
 @Mojo(name = "fingerprint", defaultPhase = LifecyclePhase.PROCESS_SOURCES, threadSafe = true)
 public class FingerprintMojo extends AbstractGlassBoxMojo {

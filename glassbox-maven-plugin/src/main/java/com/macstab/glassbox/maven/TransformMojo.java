@@ -252,11 +252,26 @@ public class TransformMojo extends AbstractGlassBoxMojo {
    * back here instead of reusing another build's leftover state. The fallback keeps working at
    * the pre-existing limit docs/ide.md describes: a save landing between compilation and this
    * goal is not detected until the next build.
+   *
+   * <p>A root {@code sourceRoots} has that the handed-over snapshot does not — added after {@code
+   * fingerprint} ran, for example by {@code build-helper-maven-plugin} bound to {@code compile} or
+   * to {@code process-sources} after it — falls back the same way, over every current root, so
+   * that root's files are fingerprinted at all; the roots {@code fingerprint} already covered keep
+   * their before-compile snapshot only when none is late.
    */
   private SourceFingerprint.Fingerprint fingerprint(Path basedir, List<Path> sourceRoots) {
     Object handed = project.getContextValue(GlassBoxExtension.FINGERPRINT);
     if (handed instanceof SourceFingerprint.Fingerprint fingerprint) {
-      return fingerprint;
+      List<String> lateRoots = lateRoots(basedir, sourceRoots, fingerprint.roots());
+      if (lateRoots.isEmpty()) {
+        return fingerprint;
+      }
+      getLog()
+          .info(
+              "GlassBox: "
+                  + String.join(", ", lateRoots)
+                  + " was added as a compile source root after glassbox:fingerprint ran;"
+                  + " fingerprinting it at transform time, after compilation, instead.");
     }
     // policy.json itself, the way OpenedCopies reads it to decide staleness later: recomputing
     // policy() here instead could disagree with the file on disk, since test source roots other
@@ -268,9 +283,42 @@ public class TransformMojo extends AbstractGlassBoxMojo {
   }
 
   /**
-   * The opened classes as {@code OpenedCopies} reads the location marker: relative to the project
-   * directory where that is possible, else absolute ({@code glassbox.openedClasses} set outside
-   * it).
+   * The current, non-generated roots of {@code sourceRoots} that {@code recordedRoots} (relative
+   * to {@code basedir}, as {@link SourceFingerprint} records them) does not have.
+   */
+  private static List<String> lateRoots(
+      Path basedir, List<Path> sourceRoots, List<String> recordedRoots) {
+    List<String> late = new ArrayList<>();
+    for (Path root : sourceRoots) {
+      if (generated(basedir, root)) {
+        continue;
+      }
+      String relative = location(basedir, root);
+      if (!recordedRoots.contains(relative)) {
+        late.add(relative);
+      }
+    }
+    return late;
+  }
+
+  /**
+   * Whether {@code root} is below the project's {@code build} or {@code target} directory: the
+   * same generated roots {@link SourceFingerprint#of} itself excludes, so a root legitimately
+   * absent from the snapshot for that reason is never mistaken for a late one.
+   */
+  private static boolean generated(Path basedir, Path root) {
+    for (String dir : List.of("build", "target")) {
+      if (root.toAbsolutePath().startsWith(basedir.toAbsolutePath().resolve(dir))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * A path as {@code OpenedCopies} reads the location marker and the fingerprint's roots: relative
+   * to the project directory where that is possible, else absolute ({@code glassbox.openedClasses}
+   * set outside it, or a source root outside the project).
    */
   private static String location(Path basedir, Path output) {
     try {
