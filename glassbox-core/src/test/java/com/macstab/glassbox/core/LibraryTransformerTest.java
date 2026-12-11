@@ -429,6 +429,55 @@ class LibraryTransformerTest {
   }
 
   @Test
+  void annotationTypesAndAnonymousClassesOfALibraryCannotBeOpened() throws IOException {
+    Path jar =
+        signedJar(
+            Fixtures.compile(
+                dir.resolve("lib"),
+                17,
+                Map.of(
+                    "com/acme/sdk/Marker.java",
+                    "package com.acme.sdk; public @interface Marker { int value(); }",
+                    "com/acme/sdk/Factory.java",
+                    """
+                    package com.acme.sdk;
+
+                    public class Factory {
+                      public Runnable make() {
+                        return new Runnable() {
+                          private int runs;
+                          public void run() { runs++; }
+                        };
+                      }
+                    }
+                    """)));
+
+    LibraryReport report =
+        LibraryTransformer.transform(
+            List.of(
+                new Declaration(
+                    "com.acme.T", "com.acme.sdk.Marker", Map.of(), "com/acme/T.java", 3),
+                new Declaration(
+                    "com.acme.T", "com.acme.sdk.Factory$1", Map.of(), "com/acme/T.java", 4)),
+            List.of(jar),
+            List.of(),
+            dir.resolve("out"),
+            Options.defaults());
+
+    assertThat(report.diagnostics())
+        .extracting(Diagnostic::rule, Diagnostic::message)
+        .containsExactlyInAnyOrder(
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0204,
+                "annotation types cannot be opened (@GlassBoxFor in com.acme.T, com/acme/T.java:3)"),
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0204,
+                "local and anonymous classes cannot be opened (@GlassBoxFor in com.acme.T,"
+                    + " com/acme/T.java:4)"));
+    assertThat(report.replacements()).isEmpty();
+  }
+
+  @Test
   void detectsDispatchConflictsInTheLibraryUnlessAccepted() throws IOException {
     Map<String, String> library = new LinkedHashMap<>();
     library.put(

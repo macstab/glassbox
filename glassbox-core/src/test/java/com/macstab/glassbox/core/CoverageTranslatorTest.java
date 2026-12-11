@@ -24,6 +24,8 @@ import java.util.Set;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.jacoco.core.data.ExecutionDataStore;
 import org.jacoco.core.instr.Instrumenter;
@@ -319,6 +321,117 @@ class CoverageTranslatorTest {
       releaser.join();
       assertThat(translated).isEqualTo(1);
       assertThat(elapsedMillis).isGreaterThanOrEqualTo(200);
+    }
+  }
+
+  /**
+   * A thread interrupted while it waits for another channel's lock gives up with a message naming
+   * the cause, keeps its interrupt flag for its caller, and leaves the file as it was.
+   */
+  @Test
+  void aThreadInterruptedWhileWaitingForTheLockGivesUpAndKeepsItsInterruptFlag() throws Exception {
+    Path exec = dir.resolve("interrupted.exec");
+    byte[] content =
+        ExecutionData.toBytes(
+            List.of(
+                new ExecutionData.Header(ExecutionData.VERSION),
+                new ExecutionData.Session("s", 1, 2),
+                new ExecutionData.ClassData(0x1111L, "com/acme/A", new boolean[] {true})));
+    Files.write(exec, content);
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    AtomicBoolean flagKept = new AtomicBoolean();
+
+    try (FileChannel other =
+        FileChannel.open(exec, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+      FileLock held = other.lock();
+      Thread waiter =
+          new Thread(() -> {
+            try {
+              CoverageTranslator.translate(exec, Map.of(0x1111L, 0x2222L));
+            } catch (Throwable e) {
+              failure.set(e);
+              flagKept.set(Thread.currentThread().isInterrupted());
+            }
+          });
+      waiter.start();
+      // The waiter sleeps between two attempts at the lock the other channel holds.
+      while (waiter.isAlive() && waiter.getState() != Thread.State.TIMED_WAITING) {
+        Thread.onSpinWait();
+      }
+      waiter.interrupt();
+      waiter.join();
+      held.release();
+    }
+
+    assertThat(failure.get())
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining("Interrupted while waiting for the file lock");
+    assertThat(flagKept).isTrue();
+    assertThat(Files.readAllBytes(exec)).isEqualTo(content);
+  }
+
+  @Test
+  void withoutClassIdsOrWithADirectoryInsteadOfAFileNothingIsTranslated() throws IOException {
+    Path exec = dir.resolve("untouched.exec");
+    byte[] content =
+        ExecutionData.toBytes(
+            List.of(
+                new ExecutionData.Header(ExecutionData.VERSION),
+                new ExecutionData.ClassData(0x1111L, "com/acme/A", new boolean[] {true})));
+    Files.write(exec, content);
+    Path directory = Files.createDirectory(dir.resolve("dump.exec"));
+
+    assertThat(CoverageTranslator.translate(exec, Map.of())).isZero();
+    assertThat(CoverageTranslator.translate(directory, Map.of(0x1111L, 0x2222L))).isZero();
+    assertThat(Files.readAllBytes(exec)).isEqualTo(content);
+  }
+
+  @Test
+  void anOpenedClassWithoutAnOriginalAndADirectoryNamedLikeAClassAreNotMapped() throws IOException {
+    Map<Long, Long> expected = CoverageTranslator.classIds(List.of(original), List.of(opened));
+    Files.copy(opened.resolve("com/acme/Main.class"), opened.resolve("com/acme/OnlyOpened.class"));
+    Files.createDirectories(opened.resolve("com/acme/Folder.class"));
+    Files.createDirectories(original.resolve("com/acme/Folder.class"));
+
+    assertThat(CoverageTranslator.classIds(List.of(original), List.of(opened)))
+        .isEqualTo(expected)
+        .isNotEmpty();
+  }
+
+  @Test
+  void anUnreadableClassDirectoryNamesItselfInTheFailure() throws IOException {
+    Path locked = Files.createDirectories(dir.resolve("locked"));
+    withoutPermissions(
+        locked,
+        () ->
+            assertThatThrownBy(() -> CoverageTranslator.classIds(List.of(locked), List.of()))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasMessage("Cannot read " + locked));
+  }
+
+  @Test
+  void anUnreadableClassFileNamesItselfInTheFailure() throws IOException {
+    Path file = opened.resolve("com/acme/Main.class");
+    withoutPermissions(
+        file,
+        () ->
+            assertThatThrownBy(
+                    () -> CoverageTranslator.classIds(List.of(original), List.of(opened)))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasMessage("Cannot read " + file));
+  }
+
+  /**
+   * Runs the check with every permission of the path removed, skipping where that does not bind.
+   */
+  private static void withoutPermissions(Path path, Runnable check) throws IOException {
+    Set<PosixFilePermission> before = Files.getPosixFilePermissions(path);
+    Files.setPosixFilePermissions(path, Set.of());
+    try {
+      assumeTrue(!Files.isReadable(path), "permissions do not bind this user (root?)");
+      check.run();
+    } finally {
+      Files.setPosixFilePermissions(path, before);
     }
   }
 

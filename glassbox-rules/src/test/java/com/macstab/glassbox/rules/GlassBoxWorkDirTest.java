@@ -2,9 +2,13 @@
 package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,5 +39,20 @@ class GlassBoxWorkDirTest {
     Files.createDirectories(custom);
 
     assertThat(GlassBoxWorkDir.candidates(dir)).containsExactly(custom);
+  }
+
+  @Test
+  void aDirectoryThatCannotBeListedStillYieldsTheDefaults(@TempDir Path dir) throws Exception {
+    Path defaultDir = Files.createDirectories(dir.resolve("build/glassbox"));
+    Set<PosixFilePermission> before = Files.getPosixFilePermissions(dir);
+    // Searchable but not listable: the defaults are found by path, the custom scan cannot list.
+    Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("--x------"));
+    try {
+      assumeTrue(!Files.isReadable(dir), "permissions do not bind this user (root?)");
+
+      assertThat(GlassBoxWorkDir.candidates(dir)).containsExactly(defaultDir);
+    } finally {
+      Files.setPosixFilePermissions(dir, before);
+    }
   }
 }

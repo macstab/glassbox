@@ -2,13 +2,17 @@
 package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -398,6 +402,189 @@ class OpenedCopiesTest {
     } finally {
       Files.setPosixFilePermissions(
           unreadable, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+    }
+  }
+
+  @Test
+  void aMavenMarkerWithoutAFingerprintAsksForAMavenRebuild() throws Exception {
+    Path project = mavenProject();
+    Path opened = project.resolve("target/glassbox-classes");
+    Files.createDirectories(opened.resolve("a"));
+    Files.writeString(opened.resolve("a/Calc.class"), "class");
+    Path workDir = Files.createDirectories(project.resolve("target/glassbox"));
+    Files.writeString(workDir.resolve("opened-classes.location"), "target/glassbox-classes");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath());
+
+    assertThat(result.classpath()).isEqualTo(classpath());
+    assertThat(result.warning())
+        .contains("without a fingerprint")
+        .contains("`mvn process-classes`")
+        .doesNotContain("--rerun")
+        .contains("run the tests through Maven");
+  }
+
+  @Test
+  void aBuildFromBeforeTheMarkerIsFoundAtEitherDefaultLocation() throws Exception {
+    for (String relative : List.of("target/glassbox-classes", "build/glassbox/classes/main")) {
+      Path project = Files.createDirectories(dir.resolve("legacy-" + relative.hashCode()));
+      Files.writeString(project.resolve("build.gradle.kts"), "");
+      Files.createDirectories(project.resolve(relative).resolve("a"));
+      Files.writeString(project.resolve(relative).resolve("a/Calc.class"), "class");
+
+      assertThat(OpenedCopies.testClasspath(project, classpath()).warning())
+          .as(relative)
+          .contains("without a fingerprint")
+          .doesNotContain("are missing");
+    }
+  }
+
+  @Test
+  void withBothDefaultLocationsTheBuildWhoseOldestFileIsNewerIsTaken() throws Exception {
+    Path project = gradleProject();
+    Path gradle = project.resolve("build/glassbox/classes/main");
+    Path maven = project.resolve("target/glassbox-classes");
+    for (Path opened : List.of(gradle, maven)) {
+      Files.createDirectories(opened.resolve("a"));
+      Files.writeString(opened.resolve("a/Calc.class"), "class");
+    }
+
+    for (Path newer : List.of(maven, gradle)) {
+      Path older = newer.equals(maven) ? gradle : maven;
+      Files.setLastModifiedTime(older.resolve("a/Calc.class"), FileTime.fromMillis(1_000_000L));
+      Files.setLastModifiedTime(newer.resolve("a/Calc.class"), FileTime.fromMillis(9_000_000L));
+
+      // Neither has a marker: both are found, and the run is warned about the missing fingerprint.
+      assertThat(OpenedCopies.testClasspath(project, classpath()).warning())
+          .contains("without a fingerprint");
+    }
+  }
+
+  @Test
+  void withTwoBuildsOfAMarkerTheNewerOpenedClassesAreTaken() throws Exception {
+    Path project = gradleProject();
+    Path one = build(project, "one/glassbox/classes/main", project.resolve("one/glassbox"));
+    Path two = build(project, "two/glassbox/classes/main", project.resolve("two/glassbox"));
+
+    // Which one the directory listing yields first does not matter: the newer build wins.
+    Files.setLastModifiedTime(one.resolve("a/Calc.class"), FileTime.fromMillis(1_000_000L));
+    Files.setLastModifiedTime(two.resolve("a/Calc.class"), FileTime.fromMillis(9_000_000L));
+    assertThat(OpenedCopies.testClasspath(project, classpath()).classpath()).startsWith(two);
+
+    Files.setLastModifiedTime(one.resolve("a/Calc.class"), FileTime.fromMillis(19_000_000L));
+    assertThat(OpenedCopies.testClasspath(project, classpath()).classpath()).startsWith(one);
+  }
+
+  @Test
+  void aMarkerWithAnEmptyLocationFallsBackToTheDefaultPath() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+    Fingerprint fingerprint = SourceFingerprint.of(project, mainSources(project), POLICY);
+    Files.writeString(
+        project.resolve("build/glassbox/opened-classes.location"),
+        SourceFingerprint.write("", fingerprint));
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath());
+
+    // The default location is found, but the marker that named no location carries no usable
+    // fingerprint for it, so the run is warned instead of blocked.
+    assertThat(opened).isDirectory();
+    assertThat(result.classpath()).isEqualTo(classpath());
+    assertThat(result.warning()).contains("without a fingerprint");
+  }
+
+  @Test
+  void aMarkerThatCannotBeReadFallsBackToTheDefaultPath() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path marker = project.resolve("build/glassbox/opened-classes.location");
+
+    withoutPermissions(
+        marker,
+        () -> {
+          OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath());
+
+          assertThat(result.classpath()).isEqualTo(classpath());
+          assertThat(result.warning()).contains("without a fingerprint");
+        });
+  }
+
+  @Test
+  void aProjectDirectoryThatCannotBeListedNeverBlocksTheRun() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Set<PosixFilePermission> before = Files.getPosixFilePermissions(project);
+    // Searchable but not listable: the build files are found by path, the markers cannot be listed.
+    Files.setPosixFilePermissions(project, PosixFilePermissions.fromString("--x------"));
+    try {
+      assumeTrue(!Files.isReadable(project), "permissions do not bind this user (root?)");
+
+      OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath());
+
+      assertThat(result.classpath()).isEqualTo(classpath());
+      assertThat(result.warning()).startsWith("GlassBox: could not check the opened classes:");
+    } finally {
+      Files.setPosixFilePermissions(project, before);
+    }
+  }
+
+  @Test
+  void anOpenedDirectoryThatCannotBeListedNeverBlocksTheRun() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+
+    withoutPermissions(
+        opened,
+        () -> {
+          OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath());
+
+          assertThat(result.classpath()).isEqualTo(classpath());
+          assertThat(result.warning()).startsWith("GlassBox: could not check the opened classes:");
+        });
+  }
+
+  @Test
+  void aLibraryListThatCannotBeReadNeverBlocksTheRun() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path list = project.resolve("build/glassbox/libraries/test.replaced");
+    Files.createDirectories(list.getParent());
+    Files.writeString(list, dir.resolve("client.jar") + "\t" + dir.resolve("copy.jar") + "\n");
+
+    withoutPermissions(
+        list,
+        () -> {
+          OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath());
+
+          assertThat(result.classpath()).isEqualTo(classpath());
+          assertThat(result.warning()).startsWith("GlassBox: could not check the opened classes:");
+        });
+  }
+
+  @Test
+  void aMavenLibraryEntryThatIsNoDirectoryNeverBlocksTheRun() throws Exception {
+    Path project = mavenProject();
+    build(project, "target/glassbox-classes");
+    Path entries = Files.createDirectories(project.resolve("target/glassbox/libraries/entries"));
+    Files.writeString(entries.resolve("001"), "not a directory");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath());
+
+    assertThat(result.classpath()).isEqualTo(classpath());
+    assertThat(result.warning()).startsWith("GlassBox: could not check the opened classes:");
+  }
+
+  /**
+   * Runs the check with every permission of the path removed, skipping where that does not bind.
+   */
+  private static void withoutPermissions(Path path, Runnable check) throws Exception {
+    Set<PosixFilePermission> before = Files.getPosixFilePermissions(path);
+    Files.setPosixFilePermissions(path, Set.of());
+    try {
+      assumeTrue(!Files.isReadable(path), "permissions do not bind this user (root?)");
+      check.run();
+    } finally {
+      Files.setPosixFilePermissions(path, before);
     }
   }
 

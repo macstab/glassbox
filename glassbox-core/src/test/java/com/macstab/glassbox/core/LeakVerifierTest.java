@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -18,6 +19,9 @@ import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -481,6 +485,140 @@ class LeakVerifierTest {
         .singleElement()
         .extracting(Diagnostic::severity)
         .isEqualTo(Severity.WARN);
+  }
+
+  /**
+   * One magic number per container format {@code isOtherContainer} knows, and a name without a
+   * hint.
+   */
+  static Stream<Arguments> otherContainers() {
+    byte[] tar = new byte[512];
+    System.arraycopy("ustar".getBytes(StandardCharsets.US_ASCII), 0, tar, 257, 5);
+    return Stream.of(
+        Arguments.of("bzip2", "BZh91AY".getBytes(StandardCharsets.US_ASCII)),
+        Arguments.of("xz", new byte[] {(byte) 0xFD, '7', 'z', 'X', 'Z', 0, 0}),
+        Arguments.of("zstd", new byte[] {0x28, (byte) 0xB5, 0x2F, (byte) 0xFD, 0}),
+        Arguments.of("7z", new byte[] {'7', 'z', (byte) 0xBC, (byte) 0xAF, 0x27, 0x1C, 0}),
+        Arguments.of("rpm", new byte[] {(byte) 0xED, (byte) 0xAB, (byte) 0xEE, (byte) 0xDB, 3}),
+        Arguments.of("deb", "!<arch>\ndebian-binary".getBytes(StandardCharsets.US_ASCII)),
+        Arguments.of("tar", tar));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("otherContainers")
+  void everyKnownContainerFormatIsReportedAsNotChecked(String format, byte[] content)
+      throws IOException {
+    Path container = dir.resolve("app." + format);
+    Files.write(container, content);
+
+    assertThat(verify(List.of(container), null))
+        .singleElement()
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(RuleId.GB0603, "app." + format);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("otherContainers")
+  void aFileCutOffBeforeItsMagicNumberEndsIsNoContainer(String format, byte[] content)
+      throws IOException {
+    int length = format.equals("tar") ? 261 : 2;
+    Path truncated = dir.resolve("cut." + format);
+    Files.write(truncated, java.util.Arrays.copyOf(content, length));
+
+    assertThat(verify(List.of(truncated), null)).isEmpty();
+  }
+
+  @Test
+  void aFileWithoutAnyKnownSignatureIsNoContainer() throws IOException {
+    Path text = dir.resolve("notes.bin");
+    Files.writeString(text, "plain text, no signature");
+    Path empty = Files.createFile(dir.resolve("empty.bin"));
+
+    assertThat(verify(List.of(text, empty), null)).isEmpty();
+  }
+
+  @Test
+  void aWarOrEarThatIsNoZipIsReportedAsNotChecked() throws IOException {
+    Path war = dir.resolve("broken.war");
+    Files.writeString(war, "not a zip");
+    Path ear = dir.resolve("broken.ear");
+    Files.writeString(ear, "not a zip either");
+
+    assertThat(verify(List.of(war, ear), null))
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "broken.ear"),
+            org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "broken.war"));
+  }
+
+  @Test
+  void aScriptWithAShebangThatIsNoZipIsReportedAsNotChecked() throws IOException {
+    Path script = dir.resolve("launcher.sh");
+    Files.writeString(script, "#!/bin/sh\necho start\n");
+
+    assertThat(verify(List.of(script), null))
+        .singleElement()
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(RuleId.GB0603, "launcher.sh");
+  }
+
+  @Test
+  void aFileThatOnlyStartsWithAHashOrIsOneByteLongIsNoExecutableArchive() throws IOException {
+    Path comment = dir.resolve("comment.txt");
+    Files.writeString(comment, "# not a shebang");
+    Path single = dir.resolve("single.txt");
+    Files.writeString(single, "#");
+
+    assertThat(verify(List.of(comment, single), null)).isEmpty();
+  }
+
+  @Test
+  void aFileThatStartsLikeAZipButIsTooShortOrHasAnotherSignatureIsNoArchive() throws IOException {
+    Path shortFile = dir.resolve("short.dat");
+    Files.write(shortFile, new byte[] {'P', 'K'});
+    Path otherSignature = dir.resolve("other.dat");
+    Files.write(otherSignature, new byte[] {'P', 'K', 7, 8});
+    Path notPk = dir.resolve("notpk.dat");
+    Files.write(notPk, new byte[] {'P', 'X', 3, 4});
+
+    assertThat(LeakVerifier.isArchive(shortFile)).isFalse();
+    assertThat(LeakVerifier.isArchive(otherSignature)).isFalse();
+    assertThat(LeakVerifier.isArchive(notPk)).isFalse();
+    assertThat(LeakVerifier.isArchive(dir)).isFalse();
+  }
+
+  @Test
+  void aClassOnlyTheOpenedDirectoryHasIsNoOpenedCopyOfAnOriginal() throws IOException {
+    Path extra = Files.createDirectories(transformed.resolve("com/acme")).resolve("Extra.class");
+    Files.write(extra, plain);
+    Path artifact = jar("extra.jar", Map.of("com/acme/Extra.class", plain));
+
+    assertThat(verify(List.of(artifact), null)).isEmpty();
+  }
+
+  @Test
+  void aChangedCopyThatWidensNothingIsNoLeakInAnArtifactThatIsNotTheMainOne() throws IOException {
+    Path repackaged =
+        jar("repackaged.jar", Map.of("com/acme/Calc.class", withSourceAttribute(originalCalc)));
+
+    assertThat(verify(List.of(repackaged), null)).isEmpty();
+  }
+
+  @Test
+  void packagingToolsMayRewriteAModuleDescriptorBelowAPackageToo() throws IOException {
+    Path module = Files.createDirectories(classes.resolve("sub")).resolve("module-info.class");
+    Files.write(module, new byte[] {1, 2, 3});
+    Path main = jar("main.jar", Map.of("sub/module-info.class", new byte[] {1, 2, 3, 4}));
+
+    assertThat(verify(List.of(main), main)).isEmpty();
+  }
+
+  @Test
+  void filesThatAreNoClassesInTheCompilerOutputAreNotCompared() throws IOException {
+    Files.writeString(classes.resolve("notes.txt"), "resource");
+    Path main = jar("main.jar", Map.of("notes.txt", "changed".getBytes(StandardCharsets.UTF_8)));
+
+    assertThat(verify(List.of(main), main)).isEmpty();
   }
 
   private List<Diagnostic> verify(List<Path> artifacts, Path main) {

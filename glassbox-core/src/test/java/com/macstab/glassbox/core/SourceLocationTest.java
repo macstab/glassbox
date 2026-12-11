@@ -2,11 +2,14 @@
 package com.macstab.glassbox.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -305,6 +308,189 @@ class SourceLocationTest {
             throw new java.io.UncheckedIOException(e);
           }
         });
+  }
+
+  private static final String SHAPES =
+      """
+      package com.acme;
+
+      @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+      @interface Nn {}
+
+      public class Shapes<T> {
+        private int size;
+
+        Shapes(int capacity) {}
+
+        void put(T item) {}
+
+        void log(int level) {}
+
+        void log(String message) {}
+
+        void names(String @Nn [] names) {}
+
+        void qualified(java.lang.String name) {}
+
+        enum Color {
+          RED(1);
+
+          Color(int rgb) {}
+        }
+      }
+      """;
+
+  /**
+   * Locates in a source tree of its own, with no class files: the file name comes from the type.
+   */
+  private static Optional<SourceLocation> locateInSource(
+      Path root, String relative, String source, ElementInfo element) throws Exception {
+    Path file = root.resolve(relative);
+    Files.createDirectories(file.getParent());
+    Files.writeString(file, source);
+    return new SourceLocator(List.of(root), name -> null).locate(element);
+  }
+
+  @Test
+  void aTypeParameterOfTheClassMatchesItsErasedBoundInAMethodDescriptor(@TempDir Path root)
+      throws Exception {
+    assertThat(
+            locateInSource(
+                root,
+                "com/acme/Shapes.java",
+                SHAPES,
+                member(ElementKind.METHOD, "com.acme.Shapes", "put", "(Ljava/lang/Object;)V")))
+        .contains(new SourceLocation(root.resolve("com/acme/Shapes.java").toString(), 11));
+  }
+
+  @Test
+  void anOverloadIsToldApartByItsParameterTypes(@TempDir Path root) throws Exception {
+    assertThat(
+            locateInSource(
+                root,
+                "com/acme/Shapes.java",
+                SHAPES,
+                member(ElementKind.METHOD, "com.acme.Shapes", "log", "(Ljava/lang/String;)V")))
+        .get()
+        .extracting(SourceLocation::line)
+        .isEqualTo(15L);
+  }
+
+  @Test
+  void arrayAnnotatedAndQualifiedParameterTypesAreMatchedByTheirSimpleNames(@TempDir Path root)
+      throws Exception {
+    SourceLocator locator = writeAndLocator(root, "com/acme/Shapes.java", SHAPES);
+
+    assertThat(
+            locator.locate(
+                member(ElementKind.METHOD, "com.acme.Shapes", "names", "([Ljava/lang/String;)V")))
+        .get()
+        .extracting(SourceLocation::line)
+        .isEqualTo(17L);
+    assertThat(
+            locator.locate(
+                member(
+                    ElementKind.METHOD, "com.acme.Shapes", "qualified", "(Ljava/lang/String;)V")))
+        .get()
+        .extracting(SourceLocation::line)
+        .isEqualTo(19L);
+  }
+
+  @Test
+  void anEnumConstructorIsFoundThroughTheNameAndOrdinalTheClassFileAddsInFront(@TempDir Path root)
+      throws Exception {
+    SourceLocator locator = writeAndLocator(root, "com/acme/Shapes.java", SHAPES);
+
+    assertThat(
+            locator.locate(
+                member(
+                    ElementKind.CONSTRUCTOR,
+                    "com.acme.Shapes$Color",
+                    "<init>",
+                    "(Ljava/lang/String;II)V")))
+        .get()
+        .extracting(SourceLocation::line)
+        .isEqualTo(24L);
+  }
+
+  @Test
+  void aMemberTheSourceDoesNotDeclareIsLocatedAtItsType(@TempDir Path root) throws Exception {
+    SourceLocator locator = writeAndLocator(root, "com/acme/Shapes.java", SHAPES);
+    long typeLine = 6;
+
+    // A constructor whose parameters match no declared one, and a field that does not exist.
+    assertThat(
+            locator.locate(
+                member(
+                    ElementKind.CONSTRUCTOR, "com.acme.Shapes", "<init>", "(Ljava/lang/String;)V")))
+        .get()
+        .extracting(SourceLocation::line)
+        .isEqualTo(typeLine);
+    assertThat(locator.locate(member(ElementKind.FIELD, "com.acme.Shapes", "ghost", "I")))
+        .get()
+        .extracting(SourceLocation::line)
+        .isEqualTo(typeLine);
+    assertThat(locator.locate(member(ElementKind.FIELD, "com.acme.Shapes", "size", "I")))
+        .get()
+        .extracting(SourceLocation::line)
+        .isEqualTo(7L);
+  }
+
+  @Test
+  void aNestedTypeTheSourceDoesNotDeclareIsLocatedAtItsOutermostDeclaredType(@TempDir Path root)
+      throws Exception {
+    SourceLocator locator = writeAndLocator(root, "com/acme/Shapes.java", SHAPES);
+
+    assertThat(locator.locate(member(ElementKind.METHOD, "com.acme.Shapes$Hidden", "run", "()V")))
+        .get()
+        .extracting(SourceLocation::line)
+        .isEqualTo(6L);
+  }
+
+  @Test
+  void aFileThatDeclaresNoTypeOfThatNameIsLocatedWithoutLine(@TempDir Path root) throws Exception {
+    Path file = root.resolve("com/acme/Ghost.java");
+    Files.createDirectories(file.getParent());
+    Files.writeString(file, "package com.acme;\nclass Other {}\n");
+
+    assertThat(new SourceLocator(List.of(root), name -> null).locate(type("com.acme.Ghost")))
+        .contains(new SourceLocation(file.toString(), 0));
+  }
+
+  @Test
+  void aTypeInTheDefaultPackageIsLocatedAtTheRootOfASourceDirectory(@TempDir Path root)
+      throws Exception {
+    Path file = root.resolve("Top.java");
+    Files.writeString(file, "public class Top {\n  void run() {}\n}\n");
+    SourceLocator locator = new SourceLocator(List.of(root), name -> null);
+
+    assertThat(locator.locate(member(ElementKind.METHOD, "Top", "run", "()V")))
+        .contains(new SourceLocation(file.toString(), 2));
+  }
+
+  @Test
+  void aSourceThatCannotBeReadIsLocatedWithoutLine(@TempDir Path root) throws Exception {
+    Path file = root.resolve("com/acme/Locked.java");
+    Files.createDirectories(file.getParent());
+    Files.writeString(file, "package com.acme;\nclass Locked {}\n");
+    Set<PosixFilePermission> before = Files.getPosixFilePermissions(file);
+    Files.setPosixFilePermissions(file, Set.of());
+    try {
+      assumeTrue(!Files.isReadable(file), "permissions do not bind this user (root?)");
+
+      assertThat(new SourceLocator(List.of(root), name -> null).locate(type("com.acme.Locked")))
+          .contains(new SourceLocation(file.toString(), 0));
+    } finally {
+      Files.setPosixFilePermissions(file, before);
+    }
+  }
+
+  private static SourceLocator writeAndLocator(Path root, String relative, String source)
+      throws Exception {
+    Path file = root.resolve(relative);
+    Files.createDirectories(file.getParent());
+    Files.writeString(file, source);
+    return new SourceLocator(List.of(root), name -> null);
   }
 
   private static long line(SourceLocator locator, ElementInfo element) {
