@@ -718,6 +718,32 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void anArchiveThatDependsOnBuildCanStillBeBuiltDirectlyWithoutACycle() {
+    // Requesting bundle itself (rather than check, which never needs it) pulls
+    // verifyGlassBoxNoLeak into the graph through bundle -> build -> check, so ordering it after
+    // every archive, bundle included, would be a genuine cycle: Gradle would refuse to even start
+    // running, instead of reaching bundle's own self-check below.
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Zip>("bundle") {
+                    archiveClassifier = "bundle"
+                    from(tasks.named("glassboxClasses"))
+                    dependsOn(tasks.build)
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "bundle").buildAndFail();
+
+    assertThat(result.task(":bundle").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput())
+        .contains("[GB0601] shop-1.0.0-bundle.zip!/com/acme/shop/PriceCalculator.class")
+        .contains("GlassBox-opened version");
+  }
+
+  @Test
   void aProjectDependencyDoesNotBuildTheOtherProjectsPublicationArtifactsOrVerification() {
     FixtureProject project =
         FixtureProject.in(dir)
