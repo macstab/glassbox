@@ -147,6 +147,19 @@ A leak is `GB0601` (error) and fails the build:
 `GB0602` on every build; on Gradle the task is then never up to date, so the warning repeats. `severities` cannot
 lower `GB0601`: `PolicySettings` rejects `none`, `info` and `warn` for it, so the switch above stays the only one.
 
+## Not covered
+
+- A tool that builds a container image straight from the compiler output, with no archive in between (Gradle's or
+  Maven's Jib plugin, for example): the leak check only inspects archives (every `AbstractArchiveTask`, the main
+  and attached artifacts), and Jib reads `build/classes/java/main` / `target/classes` directly, never producing
+  one. GlassBox never writes into that directory, so the opened classes could only reach such an image through a
+  deliberate misconfiguration, for example pointing Jib at `build/glassbox/classes/main` instead.
+- Invoking a packaging or deploy goal directly on Maven, without the lifecycle (`mvn jar:jar`, `mvn
+  deploy:deploy`, ...): the check that a `verify` execution runs (`GlassBoxExtension.afterProjectsRead`) looks at
+  the requested goals reaching a lifecycle phase at or after `package`, so only a lifecycle build (`mvn package`,
+  `install`, `deploy`, also via `<defaultGoal>`) triggers it; a goal invoked on its own reaches no phase and is
+  not checked.
+
 ## Tests of the guarantees
 
 The golden release tests build every example with and without GlassBox and require byte-identical main, sources
