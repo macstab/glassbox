@@ -16,8 +16,9 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  *
  * <ul>
  *   <li>It installs {@link OutputDirectorySwitch}, which shows the opened classes and the opened
- *       dependency copies to test compilation, Surefire, Failsafe and JaCoCo only, for the duration
- *       of each of those mojo executions.
+ *       dependency copies to test compilation, Surefire and Failsafe only, for the duration of each
+ *       of those mojo executions, and translates the JaCoCo execution data of those test runs to
+ *       the original classes.
  *   <li>It adds the GlassBox javac plugin to the compiler plugin of every project that uses
  *       GlassBox, unless {@code javacPlugin} is {@code false}; with {@code allowGlassBoxInMain} it
  *       reports test API uses in main code as warnings (GB0212).
@@ -42,6 +43,12 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
    * absolute; set by {@link TransformMojo}.
    */
   static final String REPLACED_ENTRIES = "glassbox.replacedEntries";
+
+  /**
+   * Project context key: absolute path of the opened dependency copies, with the opened classes and
+   * their originals in {@code opened/} and {@code original/}; set by {@link TransformMojo}.
+   */
+  static final String LIBRARIES = "glassbox.libraries";
 
   /** Creates the extension; Maven instantiates it. */
   public GlassBoxExtension() {}

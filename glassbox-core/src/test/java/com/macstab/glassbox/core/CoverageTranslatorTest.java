@@ -1,0 +1,332 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+import org.jacoco.core.data.ExecutionDataStore;
+import org.jacoco.core.instr.Instrumenter;
+import org.jacoco.core.internal.data.CRC64;
+import org.jacoco.core.runtime.OfflineInstrumentationAccessGenerator;
+import org.jacoco.core.tools.ExecFileLoader;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.IntInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+
+import com.macstab.glassbox.core.internal.ClassId;
+import com.macstab.glassbox.core.internal.ExecutionData;
+
+/**
+ * The JaCoCo execution data of tests that ran on the opened classes, translated to the original
+ * class ids, is exactly the data the same run records on the original classes. Checked with the
+ * real JaCoCo agent.
+ */
+class CoverageTranslatorTest {
+
+  private static final Map<String, String> SOURCES =
+      Map.of(
+          "com/acme/Calc.java",
+          """
+          package com.acme;
+          import com.macstab.glassbox.GlassBox;
+          import java.util.HashMap;
+          import java.util.Map;
+          import java.util.function.IntUnaryOperator;
+          public class Calc {
+            @GlassBox private final Map<String, Integer> cache = new HashMap<>();
+            public int price(String code, int base) {
+              return cache.computeIfAbsent(code, c -> discount(base));
+            }
+            @GlassBox private int discount(int price) {
+              try {
+                return price > 10 ? price - 1 : Rate.of(price).apply(price);
+              } catch (IllegalStateException e) {
+                return -1;
+              }
+            }
+            public final int untouched(int x) {
+              switch (x) {
+                case 1: return 10;
+                case 2: return 20;
+                default: return x;
+              }
+            }
+            @GlassBox(constructors = true)
+            private static final class Rate {
+              @GlassBox private final IntUnaryOperator operator;
+              private Rate(IntUnaryOperator operator) { this.operator = operator; }
+              static Rate of(int price) { return new Rate(p -> p * 2); }
+              int apply(int price) { return operator.applyAsInt(price); }
+            }
+          }
+          """,
+          "com/acme/Shape.java",
+          """
+          package com.acme;
+          import com.macstab.glassbox.GlassBox;
+          @GlassBox(unseal = true)
+          public sealed interface Shape permits Circle {
+            default String describe() { return "shape " + area(); }
+            double area();
+          }
+          """,
+          "com/acme/Circle.java",
+          """
+          package com.acme;
+          public record Circle(double r) implements Shape {
+            public double area() { return r > 0 ? Math.PI * r * r : 0; }
+          }
+          """,
+          "com/acme/Main.java",
+          """
+          package com.acme;
+          public class Main {
+            public static void main(String[] args) {
+              Calc calc = new Calc();
+              calc.price("a", 5);
+              calc.price("b", 50);
+              calc.untouched(2);
+              System.out.println(new Circle(1).describe());
+            }
+          }
+          """);
+
+  @TempDir Path dir;
+  private Path original;
+  private Path opened;
+
+  @BeforeEach
+  void transform() {
+    original = Fixtures.compile(dir.resolve("main"), 17, SOURCES);
+    opened = dir.resolve("opened");
+    GlassBoxTransformer.transform(original, opened, Options.defaults());
+  }
+
+  @Test
+  void classIdsAreJacocosIds() throws IOException {
+    List<byte[]> classes = new ArrayList<>(Fixtures.files(original).values());
+    classes.addAll(Fixtures.files(opened).values());
+    byte[] java9 = classes.get(0).clone();
+    java9[7] = 53;
+    classes.add(java9);
+    byte[] java8 = classes.get(0).clone();
+    java8[7] = 52;
+    classes.add(java8);
+
+    for (byte[] bytes : classes) {
+      assertThat(ClassId.of(bytes)).isEqualTo(CRC64.classId(bytes));
+    }
+    assertThat(ClassId.of(java9)).isEqualTo(ClassId.of(java8));
+  }
+
+  @Test
+  void openingKeepsEveryProbeOfEveryClass() {
+    Map<String, byte[]> openedFiles = Fixtures.files(opened);
+    int changed = 0;
+    for (Map.Entry<String, byte[]> file : Fixtures.files(original).entrySet()) {
+      byte[] openedBytes = openedFiles.get(file.getKey());
+      if (!java.util.Arrays.equals(file.getValue(), openedBytes)) {
+        changed++;
+      }
+      assertThat(probeCount(openedBytes))
+          .as(file.getKey())
+          .isEqualTo(probeCount(file.getValue()))
+          .isPositive();
+    }
+    // Calc, Calc$Rate and Shape are opened.
+    assertThat(changed).isEqualTo(3);
+  }
+
+  @Test
+  void mapsTheOpenedIdOfEveryChangedClassToItsOriginalId() throws IOException {
+    Map<Long, Long> ids = CoverageTranslator.classIds(List.of(original), List.of(opened));
+
+    assertThat(ids)
+        .containsOnly(
+            entry("com/acme/Calc.class"),
+            entry("com/acme/Calc$Rate.class"),
+            entry("com/acme/Shape.class"));
+  }
+
+  @Test
+  void translatedDataOfTheOpenedClassesEqualsTheDataOfTheOriginalClasses() throws IOException {
+    Path fromOpened = run(opened, dir.resolve("opened.exec"));
+    Path fromOriginal = run(original, dir.resolve("original.exec"));
+    Map<Long, Long> ids = CoverageTranslator.classIds(List.of(original), List.of(opened));
+
+    int translated = CoverageTranslator.translate(fromOpened, ids);
+
+    assertThat(translated).isEqualTo(3);
+    ExecutionDataStore expected = load(fromOriginal);
+    ExecutionDataStore actual = load(fromOpened);
+    assertThat(actual.getContents())
+        .extracting(data -> data.getId(), data -> data.getName())
+        .containsExactlyInAnyOrderElementsOf(
+            expected.getContents().stream()
+                .map(data -> org.assertj.core.groups.Tuple.tuple(data.getId(), data.getName()))
+                .toList());
+    for (org.jacoco.core.data.ExecutionData data : expected.getContents()) {
+      assertThat(actual.get(data.getId()).getProbes())
+          .as(data.getName())
+          .isEqualTo(data.getProbes());
+    }
+  }
+
+  @Test
+  void translatesEverySessionOfAnAppendedFileOnceAndThenLeavesItAlone() throws IOException {
+    Path exec = dir.resolve("jacoco.exec");
+    run(opened, exec);
+    run(opened, exec);
+    Map<Long, Long> ids = CoverageTranslator.classIds(List.of(original), List.of(opened));
+    byte[] agentWritten = Files.readAllBytes(exec);
+
+    assertThat(ExecutionData.toBytes(ExecutionData.read(Files.newInputStream(exec))))
+        .as("written back unchanged")
+        .isEqualTo(agentWritten);
+    assertThat(CoverageTranslator.translate(exec, ids)).isEqualTo(6);
+    byte[] translated = Files.readAllBytes(exec);
+    assertThat(CoverageTranslator.translate(exec, ids)).isZero();
+    assertThat(Files.readAllBytes(exec)).isEqualTo(translated);
+
+    ExecFileLoader loader = new ExecFileLoader();
+    loader.load(exec.toFile());
+    assertThat(loader.getSessionInfoStore().getInfos()).hasSize(2);
+    for (long openedId : ids.keySet()) {
+      assertThat(loader.getExecutionDataStore().get(openedId)).isNull();
+    }
+  }
+
+  @Test
+  void aMissingFileHasNothingToTranslate() {
+    assertThat(CoverageTranslator.translate(dir.resolve("none.exec"), Map.of(1L, 2L))).isZero();
+  }
+
+  @Test
+  void namesTheFileItCannotTranslate() throws IOException {
+    Path exec =
+        Files.write(
+            dir.resolve("future.exec"), new byte[] {0x01, (byte) 0xC0, (byte) 0xC0, 0x10, 0x08});
+
+    assertThatThrownBy(() -> CoverageTranslator.translate(exec, Map.of(1L, 2L)))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessage(
+            "Cannot translate the JaCoCo execution data "
+                + exec
+                + " to the original classes: JaCoCo execution data format 0x1008; GlassBox reads"
+                + " format 0x1007 (JaCoCo 0.7.5 and later) only");
+    assertThat(Files.readAllBytes(exec)).hasSize(5);
+  }
+
+  @Test
+  void findsTheFilesOfTheJacocoAgentsOnACommandLine() {
+    Path basedir = Path.of("/work/shop").toAbsolutePath();
+    List<String> commandLines =
+        List.of(
+            "-javaagent:/m2/org.jacoco.agent-0.8.16-runtime.jar=destfile=/work/shop/target/jacoco.exec"
+                + " -Xmx1g",
+            "\"-javaagent:/my m2/org.jacoco.agent-0.8.16-runtime.jar=destfile=/my target/it.exec,"
+                + "append=true\" @{argLine}",
+            "-javaagent:lib/jacocoagent.jar=destfile=build/relative.exec,includes=com.*",
+            "-javaagent:lib/jacocoagent.jar",
+            "-javaagent:lib/jacocoagent.jar=output=tcpserver,port=6300",
+            "-javaagent:lib/byte-buddy-agent.jar=destfile=other.exec",
+            "-Dno.agent=here");
+
+    assertThat(CoverageTranslator.destinationFiles(basedir, commandLines))
+        .containsExactly(
+            Path.of("/work/shop/target/jacoco.exec").toAbsolutePath(),
+            Path.of("/my target/it.exec").toAbsolutePath(),
+            basedir.resolve("build/relative.exec"),
+            basedir.resolve("jacoco.exec"));
+  }
+
+  private Map.Entry<Long, Long> entry(String path) throws IOException {
+    return Map.entry(
+        ClassId.of(Files.readAllBytes(opened.resolve(path))),
+        ClassId.of(Files.readAllBytes(original.resolve(path))));
+  }
+
+  /** Runs {@code com.acme.Main} with the JaCoCo agent, appending to the given file. */
+  private static Path run(Path classes, Path exec) {
+    String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    String agent = System.getProperty("glassbox.test.jacocoAgent");
+    try {
+      Process process =
+          new ProcessBuilder(
+                  java,
+                  "-javaagent:" + agent + "=destfile=" + exec + ",append=true,includes=com.acme.*",
+                  "-cp",
+                  classes.toString() + File.pathSeparator + System.getProperty("java.class.path"),
+                  "com.acme.Main")
+              .redirectErrorStream(true)
+              .start();
+      String output = new String(process.getInputStream().readAllBytes());
+      assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
+      assertThat(process.exitValue()).as(output).isZero();
+      assertThat(output).contains("shape 3.14");
+      return exec;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError(e);
+    }
+  }
+
+  private static ExecutionDataStore load(Path exec) throws IOException {
+    ExecFileLoader loader = new ExecFileLoader();
+    loader.load(exec.toFile());
+    return loader.getExecutionDataStore();
+  }
+
+  /**
+   * The number of probes JaCoCo inserts into a class: offline instrumentation passes it to the
+   * runtime in {@code $jacocoInit}, right before the call that returns the probe array.
+   */
+  private static int probeCount(byte[] bytes) {
+    try {
+      byte[] instrumented =
+          new Instrumenter(new OfflineInstrumentationAccessGenerator())
+              .instrument(bytes, "fixture");
+      ClassNode node = new ClassNode();
+      new ClassReader(instrumented).accept(node, 0);
+      for (MethodNode method : node.methods) {
+        if (!method.name.equals("$jacocoInit")) {
+          continue;
+        }
+        for (AbstractInsnNode instruction : method.instructions) {
+          if (instruction instanceof MethodInsnNode call && call.name.equals("getProbes")) {
+            AbstractInsnNode count = call.getPrevious();
+            if (count instanceof IntInsnNode push) {
+              return push.operand;
+            }
+            if (count instanceof LdcInsnNode ldc) {
+              return (Integer) ldc.cst;
+            }
+            return count.getOpcode() - org.objectweb.asm.Opcodes.ICONST_0;
+          }
+        }
+      }
+      return 0;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+}

@@ -181,6 +181,33 @@ Build steps:
    declaring class, classes nested in it and subclasses (`GB0201`), with that declaration's access kinds
    (`GB0206`), under the project `access` rules (`GB0202`).
 
+## Coverage
+
+JaCoCo identifies a class by the CRC-64 checksum of its bytes, so the agent records the tests against the ids of
+the opened classes. Right after the tests ran, GlassBox replaces each opened id in the execution data by the id
+of the original class: opening changes no code, so JaCoCo inserts the same probes into both, and the translated
+data is the data the tests would have recorded on the original classes. Every consumer then reads the compiler
+output: `jacoco:report`, `report-aggregate`, `jacoco<Suite>Report`, `jacoco-report-aggregation`, custom
+`JacocoReport` tasks, Sonar and IDEs that import the file. Opened `@GlassBoxFor` classes are translated as well.
+
+- Maven: after `maven-surefire-plugin:test` and `maven-failsafe-plugin:integration-test`, the `destfile` of every
+  JaCoCo agent (a `-javaagent:` jar named `*jacoco*`) in the project and user properties and the execution's
+  `argLine`; `jacoco:prepare-agent` and `prepare-agent-integration` put it there under any `propertyName`. A
+  relative `destfile` is resolved against the project directory.
+- Gradle: the `destinationFile` of each configured suite's test task, as the task's last action; a test task
+  restored from the build cache holds translated data already.
+
+The file is rewritten only if it holds an opened id; translated data stays as it is, so appending agents and
+repeated runs are safe. Headers, sessions and dumps stay in place; within one dump, a class recorded under both ids
+is merged (a probe is executed if it is in either). GlassBox reads execution data format `0x1007`, the only format
+of JaCoCo 0.7.5 and later; another format version, an unknown block type or a class whose two ids carry different
+probe counts fails the build and leaves the file untouched.
+
+Limits: data that a JVM writes after the run ended (a process the tests started and left running, a `dump`
+over TCP, `output=tcpserver`) is not translated. On Gradle a failing test task stops before its last action, so
+a report built anyway (`--continue`) shows the classes opened in that run as not covered; Maven translates after
+failed tests too.
+
 ## Class-file versions
 
 The bundled ASM handles major versions up to 72 (Java 28). A newer class file is `GB0303`; no output is

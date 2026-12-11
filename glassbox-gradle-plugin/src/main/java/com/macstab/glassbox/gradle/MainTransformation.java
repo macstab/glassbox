@@ -14,13 +14,10 @@ import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
-import org.gradle.testing.jacoco.tasks.JacocoReportBase;
 
 /**
  * Registers {@code glassboxPolicy} and {@code glassboxClasses}: writes the policy and copies and
- * opens every {@code @GlassBox} element of the main code. With the {@code jacoco} plugin, also
- * points {@code jacoco<Suite>Report} and {@code jacoco<Suite>CoverageVerification} of the
- * configured suites at the opened classes.
+ * opens every {@code @GlassBox} element of the main code.
  */
 final class MainTransformation {
 
@@ -92,31 +89,7 @@ final class MainTransformation {
                 });
     Provider<Directory> opened = classes.flatMap(GlassBoxClassesTask::getOutputDirectory);
     Provider<RegularFile> mainAccess = classes.flatMap(GlassBoxClassesTask::getAccessFile);
-    project
-        .getPluginManager()
-        .withPlugin("jacoco", plugin -> configureJacoco(project, extension, opened));
-
     return new Result(policyFile, opened, mainAccess);
-  }
-
-  /**
-   * JaCoCo identifies classes by a checksum of their bytes, and the tests ran against the opened
-   * bytes; with the original classes the report would show no coverage at all.
-   */
-  private static void configureJacoco(
-      Project project, GlassBoxExtension extension, Provider<Directory> opened) {
-    project
-        .getTasks()
-        .withType(JacocoReportBase.class)
-        .configureEach(task -> {
-          for (String suite : extension.getSuites().get()) {
-            String name = GlassBoxGradlePlugin.capitalize(suite);
-            if (task.getName().equals("jacoco" + name + "Report")
-                || task.getName().equals("jacoco" + name + "CoverageVerification")) {
-              task.getClassDirectories().setFrom(opened);
-            }
-          }
-        });
   }
 
   /**

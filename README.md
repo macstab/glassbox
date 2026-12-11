@@ -93,7 +93,7 @@ to Maven Central. A build that only reaches a company mirror adds `mavenCentral(
 ```
 
 `<extensions>true</extensions>` is required: the extension points the output directory at the opened copy only
-for `testCompile`, Surefire, Failsafe and the JaCoCo report goals.
+for `testCompile`, Surefire and Failsafe.
 
 Runnable projects in [`examples/`](examples): `gradle-basic`, `gradle-multimodule`, `gradle-jpms`,
 `gradle-glassboxfor`, `maven-basic`, `maven-jpms`.
@@ -159,7 +159,8 @@ Maven uses flat names in `<configuration>` (`<denyTargets>`, `<denyMemberNames>`
 expressions matched against the whole name. Options: [docs/configuration.md](docs/configuration.md); rule ids:
 [docs/rules.md](docs/rules.md).
 
-JaCoCo report and verification are pointed at the opened bytes. For JPMS blackbox test modules the test copy of
+JaCoCo data recorded on the opened classes is translated to the original classes after each test run, so every
+report, aggregation and tool reads the compiler output ([docs/semantics.md](docs/semantics.md#coverage)). For JPMS blackbox test modules the test copy of
 `module-info` exports every package with an opened element. IDE plugins: [GitHub
 releases](https://github.com/macstab/glassbox/releases), setup and limits in [docs/ide.md](docs/ide.md).
 

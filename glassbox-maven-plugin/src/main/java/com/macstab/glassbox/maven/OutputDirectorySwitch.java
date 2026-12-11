@@ -11,6 +11,7 @@ import org.apache.maven.execution.ExecutionListener;
 import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
+import org.slf4j.LoggerFactory;
 
 /**
  * Points {@code project.build.outputDirectory} to the opened classes and the dependency artifacts
@@ -26,6 +27,11 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  * project while its tests run; they get the project artifact's file, which {@code compile} sets
  * to the compiler output and this class never touches ({@code glassbox:transform} refuses a
  * concurrent build without that file).
+ *
+ * <p>After Surefire or Failsafe, the JaCoCo execution data of the run is translated to the original
+ * classes ({@link CoverageTranslation}), so JaCoCo's report goals, its aggregation and every other
+ * tool read the compiler output, never the opened classes. If a file cannot be translated, a
+ * successful run fails with the reason; after failed tests, the reason is logged.
  */
 final class OutputDirectorySwitch implements ExecutionListener {
 
@@ -34,10 +40,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
       Set.of(
           "org.apache.maven.plugins:maven-compiler-plugin:testCompile",
           "org.apache.maven.plugins:maven-surefire-plugin:test",
-          "org.apache.maven.plugins:maven-failsafe-plugin:integration-test",
-          "org.jacoco:jacoco-maven-plugin:report",
-          "org.jacoco:jacoco-maven-plugin:report-integration",
-          "org.jacoco:jacoco-maven-plugin:check");
+          "org.apache.maven.plugins:maven-failsafe-plugin:integration-test");
 
   private final ExecutionListener delegate;
   private final Map<MojoExecution, Switched> originals = new IdentityHashMap<>();
@@ -59,7 +62,10 @@ final class OutputDirectorySwitch implements ExecutionListener {
     if (delegate != null) {
       delegate.mojoSucceeded(event);
     }
-    restore(event);
+    if (restore(event) && runsTests(event.getMojoExecution())) {
+      CoverageTranslation.afterTests(
+          event.getSession(), event.getProject(), event.getMojoExecution());
+    }
   }
 
   @Override
@@ -67,7 +73,15 @@ final class OutputDirectorySwitch implements ExecutionListener {
     if (delegate != null) {
       delegate.mojoFailed(event);
     }
-    restore(event);
+    if (restore(event) && runsTests(event.getMojoExecution())) {
+      try {
+        CoverageTranslation.afterTests(
+            event.getSession(), event.getProject(), event.getMojoExecution());
+      } catch (IllegalStateException e) {
+        // The build fails for the tests already; their failure is the one to report.
+        LoggerFactory.getLogger(OutputDirectorySwitch.class).warn(e.getMessage());
+      }
+    }
   }
 
   @Override
@@ -112,17 +126,18 @@ final class OutputDirectorySwitch implements ExecutionListener {
     }
   }
 
-  private void restore(ExecutionEvent event) {
+  /** Restores what {@link #switchToOpened} changed; tells whether it changed anything. */
+  private boolean restore(ExecutionEvent event) {
     MojoExecution execution = event.getMojoExecution();
     if (execution == null) {
-      return;
+      return false;
     }
     Switched switched;
     synchronized (originals) {
       switched = originals.remove(execution);
     }
     if (switched == null) {
-      return;
+      return false;
     }
     if (switched.outputDirectory != null) {
       event.getProject().getBuild().setOutputDirectory(switched.outputDirectory);
@@ -131,6 +146,12 @@ final class OutputDirectorySwitch implements ExecutionListener {
       switched.classesDirectory.setValue(switched.classesDirectoryValue);
     }
     switched.artifacts.forEach(Artifact::setFile);
+    return true;
+  }
+
+  /** Surefire and Failsafe; their JaCoCo data is translated to the original classes. */
+  private static boolean runsTests(MojoExecution execution) {
+    return !execution.getGoal().equals("testCompile");
   }
 
   /**
