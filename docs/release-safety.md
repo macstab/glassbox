@@ -78,7 +78,13 @@ also required to actually run, not only to pass:
   self-check compares only against this project's own classes (the compiler output and `glassboxClasses`), not
   the per-suite `@GlassBoxFor` library directories, to avoid a cycle with a same-project test suite that depends
   on this project's own jar (`implementation(project())`); `verifyGlassBoxNoLeak` itself, a separate graph node,
-  still checks every archive against those too, at `check`/publish time. An archive found `UP_TO_DATE` or restored
+  still checks every archive against those too, at `check`/publish time. It never depends on an archive task to
+  build it (that would force `check` to build every archive of the project, including ones no other task needs,
+  and cycle for one that in turn depends on `build`); instead it only runs after whichever archive tasks are
+  already in the graph (`mustRunAfter`), then checks the output file of every currently registered
+  `AbstractArchiveTask`, main jar included, that already exists on disk, whether built in this build or left over,
+  still worth checking, from an earlier one (a task no longer registered at all is not considered, so old output
+  of a removed task is never mistaken for one still worth publishing). An archive found `UP_TO_DATE` or restored
   `FROM_CACHE` is not re-checked: its content did not change since the build that wrote it, which already ran this
   same check; the opened and original classes are deliberately not inputs of archive tasks, so changing them
   alone never forces every archive to be rebuilt just to be re-checked. `verifyGlassBoxNoLeak` is also a
@@ -181,7 +187,12 @@ the build at that `Zip` task, excluding or disabling `verifyGlassBoxNoLeak` or g
 longer lets a leaking archive escape (it still fails, at the archive task, with or without the aggregate task
 in the graph), `failOnLeak = false` turns that into a warning instead, the configuration cache stays reusable
 and an unchanged archive is not re-checked, and a task grouped `publishing` without the `publish` name prefix,
-even one registered in a later `afterEvaluate`, still runs the check first.
+even one registered in a later `afterEvaluate`, still runs the check first. A `Zip` that itself depends on
+`build` does not cycle through the aggregate verification, and `check` does not build the `application` plugin's
+`distZip`/`distTar` just to check them. `GlassBoxForFunctionalTest` covers the `@GlassBoxFor` library case the
+same way: a `Zip` packing an opened library copy left over from an earlier, unrelated build (its task never part
+of this one's graph) still fails `check`, and publishing such a `Zip` still fails, caught before any publish task
+of that publication runs.
 
 ## Threat model
 

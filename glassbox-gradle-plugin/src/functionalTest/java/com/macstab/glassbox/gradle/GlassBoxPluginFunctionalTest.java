@@ -531,7 +531,8 @@ class GlassBoxPluginFunctionalTest {
                 """)
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "check").buildAndFail();
+    // build, not check, so assemble builds leakyJar; check alone would never need it.
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").buildAndFail();
 
     // leakyJar checks its own output as soon as it is written; the build never reaches the
     // aggregate verifyGlassBoxNoLeak.
@@ -568,7 +569,8 @@ class GlassBoxPluginFunctionalTest {
                 """)
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "check").build();
+    // build, not check, so assemble builds leakyJar; check alone would never need it.
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").build();
 
     assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     assertThat(result.getOutput())
@@ -604,7 +606,8 @@ class GlassBoxPluginFunctionalTest {
                 """)
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "check").buildAndFail();
+    // build, not check, so assemble builds leakyJar; check alone would never need it.
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").buildAndFail();
 
     // The leak fails the build, but it must not hide the not-checked report from the same run:
     // both are built before either is logged or thrown.
@@ -657,6 +660,43 @@ class GlassBoxPluginFunctionalTest {
         .contains("[GB0603]")
         .contains("shop-1.0.0.tar")
         .doesNotContain("GlassBox: opened classes leaked into produced artifacts:");
+  }
+
+  @Test
+  void checkDoesNotBuildTheApplicationPluginsDistributionArchives() {
+    // Both are AbstractArchiveTask, so the aggregate verification used to take them as its
+    // artifacts input, which made check build them even though nothing else needs them.
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("application")
+            .build("application { mainClass = \"com.acme.shop.PriceCalculator\" }")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check").build();
+
+    assertThat(result.task(":check").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":distZip")).isNull();
+    assertThat(result.task(":distTar")).isNull();
+  }
+
+  @Test
+  void anArchiveThatDependsOnBuildDoesNotCycleThroughTheAggregateVerification() {
+    // verifyGlassBoxNoLeak used to depend on every AbstractArchiveTask, including this one,
+    // closing a cycle: build -> check -> verifyGlassBoxNoLeak -> bundle -> build.
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Zip>("bundle") {
+                    dependsOn(tasks.build)
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check").build();
+
+    assertThat(result.task(":check").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":bundle")).isNull();
   }
 
   @Test
@@ -715,14 +755,15 @@ class GlassBoxPluginFunctionalTest {
                 """)
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "check").build();
+    // build, not check, so assemble builds leakyJar; check alone would never need it.
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").build();
 
     assertThat(result.getOutput())
         .contains("[GB0602] leak verification is disabled")
         .contains("GB0601");
 
     // The warning is not cached away: every build warns, not only the first one.
-    BuildResult second = project.runner(CURRENT_GRADLE, "check").build();
+    BuildResult second = project.runner(CURRENT_GRADLE, "build").build();
 
     assertThat(second.task(":verifyGlassBoxNoLeak").getOutcome())
         .isNotEqualTo(TaskOutcome.UP_TO_DATE);

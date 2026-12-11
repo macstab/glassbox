@@ -155,6 +155,69 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void aLeakyZipLeftOverFromAnEarlierBuildStillFailsTheAggregateVerification() {
+    FixtureProject project =
+        project()
+            .build(
+                """
+                tasks.register<Zip>("leakyLibraryZip") {
+                    archiveClassifier = "leaky"
+                    dependsOn("glassboxLibrariesTest")
+                    from(layout.buildDirectory.dir("glassbox/libraries/test/opened"))
+                }
+                """)
+            .write();
+
+    // Built once, directly, in a build of its own: check never asks for it.
+    project.runner(CURRENT_GRADLE, "leakyLibraryZip").build();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check").buildAndFail();
+
+    // leakyLibraryZip's task is not part of this build's graph at all, yet its file from the
+    // earlier build is still on disk, and its task is still registered; verifyGlassBoxNoLeak
+    // still finds and checks it, exactly as it would a leaking artifact kept around to publish.
+    assertThat(result.task(":leakyLibraryZip")).isNull();
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput()).contains("[GB0601]").contains("leaky.zip");
+  }
+
+  @Test
+  void publishingALeakyLibraryZipArtifactFailsThePublish() {
+    FixtureProject project =
+        project()
+            .plugins("`maven-publish`")
+            .build(
+                """
+                tasks.register<Zip>("leakyLibraryZip") {
+                    archiveClassifier = "leaky"
+                    dependsOn("glassboxLibrariesTest")
+                    from(layout.buildDirectory.dir("glassbox/libraries/test/opened"))
+                }
+                publishing {
+                    publications {
+                        create<MavenPublication>("maven") {
+                            from(components["java"])
+                            artifact(tasks.named("leakyLibraryZip"))
+                        }
+                    }
+                    repositories { maven { url = uri(layout.buildDirectory.dir("repo")) } }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "publish").buildAndFail();
+
+    // leakyLibraryZip builds and self-checks clean (it packs a library copy, not the main code);
+    // only the aggregate verifyGlassBoxNoLeak, ordered after it because it is part of this
+    // build's graph, catches the leak, before any publish task of that publication can run.
+    assertThat(result.task(":leakyLibraryZip").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput()).contains("[GB0601]").contains("leaky.zip");
+    assertThat(result.taskPaths(TaskOutcome.SUCCESS))
+        .noneMatch(path -> path.startsWith(":publish"));
+  }
+
+  @Test
   void otherTestClassesCannotUseMembersTheyDidNotDeclare() {
     FixtureProject project =
         project()
