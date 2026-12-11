@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.gradle;
 
+import java.util.List;
 import java.util.concurrent.Callable;
 
 import org.gradle.api.GradleException;
@@ -91,15 +92,14 @@ final class VerificationWiring {
     // its own PublishToMaven*/PublishToIvy* types) rather than by the task's own name, which a
     // third-party plugin need not start with "publish" (for example artifactoryPublish). The
     // group a task's own registration block sets is only final once the project is fully
-    // evaluated, so this reconciles after that, at the cost of realizing every task of the
-    // project (no configuration avoidance for this one check).
-    project.afterEvaluate(evaluated -> {
-      for (Task task : evaluated.getTasks()) {
-        if (isPublishing(task)) {
-          task.dependsOn(verify);
-        }
-      }
-    });
+    // evaluated; dependsOn(Provider) defers reading it to when the task graph resolves this
+    // task's dependencies, which is after that, without realizing the task any earlier than its
+    // own use already would and without missing one registered later (another afterEvaluate, a
+    // plugin applied after GlassBox).
+    project
+        .getTasks()
+        .configureEach(
+            task -> task.dependsOn(project.provider(() -> publishingDependency(task, verify))));
     requireVerifyForArchivesAndPublishing(project, extension, verify);
   }
 
@@ -107,12 +107,26 @@ final class VerificationWiring {
     return task.getName().startsWith("publish") || "publishing".equalsIgnoreCase(task.getGroup());
   }
 
+  private static Object publishingDependency(
+      Task task, TaskProvider<GlassBoxVerifyNoLeakTask> verify) {
+    return isPublishing(task) ? verify : List.of();
+  }
+
   /**
    * Fails the build if an archive is built or something is published while {@code
-   * verifyGlassBoxNoLeak} was excluded ({@code -x}), disabled ({@code enabled = false}) or made a
-   * no-op ({@code onlyIf}): {@code finalizedBy} and {@code dependsOn} above only run the task when
-   * it stays part of the graph; this closes that gap with the same guidance {@code failOnLeak =
-   * false} gives everywhere else.
+   * verifyGlassBoxNoLeak} was excluded ({@code -x}) or disabled ({@code enabled = false}): {@code
+   * finalizedBy} and {@code dependsOn} above only run the task when it stays part of the graph;
+   * this closes that gap with the same guidance {@code failOnLeak = false} gives everywhere else.
+   * An {@code onlyIf} on the task is not checked here: its predicate can read state that is only
+   * correct once the tasks it depends on have run, so evaluating it this early, before any task of
+   * the graph has executed, can answer either way wrongly; catching it would need to run after
+   * every execution instead, which this {@code whenReady} listener, registered once while the graph
+   * is built, cannot do. A build with such an {@code onlyIf} that skips the check is not caught.
+   *
+   * <p>This listener does not run again when the configuration cache reuses a cached graph (a
+   * {@code whenReady} action is part of configuration, which a cache hit skips entirely), so the
+   * {@code GB0602} warning for {@code failOnLeak = false} is only logged on the build that stores
+   * the cache entry, not on one that reuses it.
    */
   private static void requireVerifyForArchivesAndPublishing(
       Project project, GlassBoxExtension extension, TaskProvider<GlassBoxVerifyNoLeakTask> verify) {
@@ -129,18 +143,15 @@ final class VerificationWiring {
             return;
           }
           GlassBoxVerifyNoLeakTask verifyTask = verify.get();
-          boolean verifyWillRun =
-              graph.hasTask(verifyTask)
-                  && verifyTask.getEnabled()
-                  && verifyTask.getOnlyIf().isSatisfiedBy(verifyTask);
+          boolean verifyWillRun = graph.hasTask(verifyTask) && verifyTask.getEnabled();
           if (verifyWillRun) {
             return;
           }
           String message =
-              "GlassBox: verifyGlassBoxNoLeak was excluded, disabled or made a no-op (onlyIf),"
-                  + " but this build produces an archive or publishes one; remove -x"
-                  + " verifyGlassBoxNoLeak, enabled = false or onlyIf, or accept the risk with"
-                  + " glassbox { failOnLeak = false }, which warns on every build instead ("
+              "GlassBox: verifyGlassBoxNoLeak was excluded or disabled, but this build produces"
+                  + " an archive or publishes one; remove -x verifyGlassBoxNoLeak or enabled ="
+                  + " false, or accept the risk with glassbox { failOnLeak = false }, which warns"
+                  + " on every build instead ("
                   + RuleId.GB0602
                   + ").";
           if (extension.getFailOnLeak().get()) {

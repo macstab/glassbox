@@ -592,3 +592,36 @@ test(
     assert.deepStrictEqual(action.diagnostics, [diagnostic]);
   }),
 );
+
+test(
+  'a reflection usage next to an access error does not become preferred or claim the access error',
+  withHome(async () => {
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, uri, start, length, kind) => {
+        if (cmd !== 'glassbox.fixes') return undefined;
+        return kind === 'access'
+          ? [{ title: '@GlassBox the accessed member', changes: [] }]
+          : [{ title: "Replace reflection with direct access to 'Calc.state' (GlassBox)", changes: [] }];
+      },
+    });
+    await load(api).activate(context());
+    const text = 'class ATest {\n  void t(Calc c) {\n    setField(c, "state", 3);\n  }\n}\n';
+    const document = {
+      ...fakeDocument('file:///ATest.java', text),
+      offsetAt: (p) => text.split('\n').slice(0, p.line).join('\n').length + 1 + p.character,
+    };
+    const access = { code: '33554503', range: range(2, 4, 2, 27) };
+    const reflection = { code: 'reflection', range: range(2, 4, 2, 27) };
+
+    const actions = await handlers.codeActions.provideCodeActions(
+      document, range(2, 4, 2, 4), { diagnostics: [access, reflection] });
+
+    const accessAction = actions.find((a) => a.title === '@GlassBox the accessed member');
+    const reflectionAction = actions.find((a) => a.title.startsWith('Replace reflection'));
+    assert.strictEqual(accessAction.isPreferred, true);
+    assert.strictEqual(reflectionAction.kind, 'quickfix');
+    assert.strictEqual(reflectionAction.isPreferred, undefined);
+    assert.deepStrictEqual(reflectionAction.diagnostics, [reflection]);
+  }),
+);

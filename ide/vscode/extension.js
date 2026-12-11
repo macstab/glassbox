@@ -411,7 +411,7 @@ function toAction(fix, kind, diagnostics) {
     }
   }
   action.edit = edit;
-  if (quickFix) {
+  if (kind === 'access' || kind === 'attributes') {
     action.diagnostics = [...diagnostics];
     action.isPreferred = true;
   } else if (listed.length > 0) {
