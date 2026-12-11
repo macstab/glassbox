@@ -276,6 +276,11 @@ public final class DispatchAnalyzer {
   }
 
   private void report(Plan.Change change, String detail) {
+    // A final method stays a candidate even when accept = OVERRIDE (GB0305 cannot be silenced),
+    // but GB0301 itself still is: it must not fire just because the method happens to be final.
+    if (change.spec().accepts(ConflictKind.OVERRIDE)) {
+      return;
+    }
     diagnostics.report(
         RuleId.GB0301,
         change.element(),
