@@ -10,6 +10,7 @@ import java.nio.file.attribute.FileTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -197,6 +198,18 @@ class SourceFingerprintTest {
 
     assertThat(built.entries()).extracting(Entry::path).doesNotContain("src/main/java/a/.DS_Store");
     assertThat(SourceFingerprint.staleReason(built, now)).isEmpty();
+  }
+
+  @Test
+  void aFileThatVanishesBetweenListingAndReadingIsSkippedNotFailed() throws Exception {
+    // Stands in for a file the walk already listed as a regular file but that is gone by the time
+    // it is processed: an IDE's safe-write temp file (*___jb_tmp___), or a plain deletion mid-walk.
+    Path project = project();
+    Path vanished = project.resolve("src/main/java/a/___jb_tmp___.java");
+
+    Optional<Entry> entry = SourceFingerprint.fileEntry(project, vanished, new HashMap<>());
+
+    assertThat(entry).isEmpty();
   }
 
   @Test

@@ -4,6 +4,7 @@ package com.macstab.glassbox.rules;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -151,10 +152,7 @@ public final class SourceFingerprint {
       try (Stream<Path> files = Files.walk(root)) {
         for (Path file :
             files.filter(Files::isRegularFile).filter(file -> !excluded(root, file)).toList()) {
-          long size = Files.size(file);
-          long modified = Files.getLastModifiedTime(file).toMillis();
-          entries.add(
-              new Entry(relative(projectDir, file), size, hash(file, size, modified, hashCache)));
+          fileEntry(projectDir, file, hashCache).ifPresent(entries::add);
         }
       } catch (IOException e) {
         throw new UncheckedIOException(e);
@@ -162,6 +160,25 @@ public final class SourceFingerprint {
     }
     entries.sort(Comparator.comparing(Entry::path));
     return new Fingerprint(roots, List.copyOf(entries), digest(policy));
+  }
+
+  /**
+   * One file's entry, or empty if it vanished between being listed by the walk and being
+   * processed here: an IDE's safe-write temp file ({@code *___jb_tmp___}), or a plain deletion
+   * mid-walk. The next fingerprint sees whatever the file settles on, so skipping it here (rather
+   * than failing the whole walk) costs nothing but a one-build delay in noticing its final state.
+   */
+  static Optional<Entry> fileEntry(Path projectDir, Path file, Map<Path, CachedHash> hashCache) {
+    try {
+      long size = Files.size(file);
+      long modified = Files.getLastModifiedTime(file).toMillis();
+      return Optional.of(
+          new Entry(relative(projectDir, file), size, hash(file, size, modified, hashCache)));
+    } catch (NoSuchFileException e) {
+      return Optional.empty();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   /** Whether any path segment between {@code root} and {@code file} matches a default exclude. */
