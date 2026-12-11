@@ -63,10 +63,11 @@ JSON reports carry the location as `file` and `line`. Leak findings (`V`) name t
 
 | Id | Default | By | Trigger | Fix |
 |---|---|---|---|---|
-| <a id="gb0301"></a>GB0301 | error | T L J | Opening changes virtual dispatch: a subclass would override the method, it would win over an inherited default method, or a test class declares a method with its signature ([dispatch](semantics.md#dispatch)). | Narrow the selection, rename, or `accept = OVERRIDE` with a reason. |
+| <a id="gb0301"></a>GB0301 | error | T L J | Opening changes virtual dispatch: a subclass would override the method and existing calls would dispatch to it, it would win over an inherited default method, or a test class declares a method with its signature ([dispatch](semantics.md#dispatch)). | Narrow the selection, rename, or `accept = OVERRIDE` with a reason. |
 | <a id="gb0302"></a>GB0302 | error | T L | Opened element or its class carries an annotation under `frameworkPackages` ([frameworks](semantics.md#frameworks)). | `accept = FRAMEWORK` with a reason, or adjust `frameworkPackages`. |
 | <a id="gb0303"></a>GB0303 | error | T L | Class file newer than major 72 (Java 28). No output is written. | Upgrade GlassBox. |
 | <a id="gb0304"></a>GB0304 | warn | L | Jar signature removed from the test copy; code that verifies its signature at runtime fails in tests. | None needed; raise to `error` to forbid it. |
+| <a id="gb0305"></a>GB0305 | error | T L | A subclass declares a method that would override an opened `final` method; the JVM refuses to load the subclass in tests, with or without calls ([dispatch](semantics.md#dispatch)). No `accept`: accepting it cannot stop the JVM from refusing to load the class. | Narrow the selection, or rename or make the subclass method private or static. |
 
 ## Runtime and governance
 

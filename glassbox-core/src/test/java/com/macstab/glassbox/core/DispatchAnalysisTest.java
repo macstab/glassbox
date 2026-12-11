@@ -446,7 +446,7 @@ class DispatchAnalysisTest {
     // Why it is an error: lowered to a warning, the opened A makes B unloadable.
     Options warn =
         Options.defaults()
-            .withPolicy(Policy.builder().severity(RuleId.GB0301, Severity.WARN).build());
+            .withPolicy(Policy.builder().severity(RuleId.GB0305, Severity.WARN).build());
     Path out = dir.resolve("warned");
     GlassBoxTransformer.transform(classes, out, warn);
     assertThatThrownBy(() -> Fixtures.call("com.acme.B", "load", out))
@@ -454,6 +454,33 @@ class DispatchAnalysisTest {
         // "final method overridden".
         .isInstanceOf(LinkageError.class)
         .hasMessageContaining("final method");
+  }
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
+  void acceptOverrideDoesNotSilenceAnOpenedFinalMethodOverride(int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/A.java",
+                """
+                package com.acme;
+
+                import com.macstab.glassbox.GlassBox;
+
+                public class A {
+                  @GlassBox(value = "verified", accept = GlassBox.OVERRIDE)
+                  private final String m() { return "A.m"; }
+                }
+                """,
+                "com/acme/B.java",
+                FINAL_OVERRIDER.formatted("com.acme", "public")));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertFinalOverrideReported(report, "com.acme.B");
   }
 
   @ParameterizedTest(name = "--release {0}")
@@ -517,9 +544,11 @@ class DispatchAnalysisTest {
     assertThat(report.diagnostics())
         .singleElement()
         .satisfies(d -> {
-          assertThat(d.rule()).isEqualTo(RuleId.GB0301);
+          assertThat(d.rule()).isEqualTo(RuleId.GB0305);
           assertThat(d.element()).isEqualTo("com.acme.A.m()");
-          assertThat(d.message()).contains(subclass, "override a final method");
+          assertThat(d.message())
+              .contains(subclass, "override the opened final method")
+              .doesNotContain("accept");
         });
   }
 

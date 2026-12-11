@@ -65,6 +65,8 @@ public enum RuleId {
   GB0303(Severity.ERROR, "unsupported class-file version"),
   /** A jar signature was removed from the test copy. */
   GB0304(Severity.WARN, "signature removed"),
+  /** A subclass would override an opened final method; the JVM refuses to load it. */
+  GB0305(Severity.ERROR, "final method override"),
   /** A dependency-injection proxy was unwrapped. */
   GB0401(Severity.WARN, "proxy unwrapped"),
   /** The element is not used by any test. */
