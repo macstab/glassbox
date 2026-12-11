@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -30,16 +29,11 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
-import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiModifierList;
 import com.intellij.psi.PsiModifierListOwner;
 import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.PsiVariable;
 import com.intellij.psi.codeStyle.JavaCodeStyleManager;
-import com.intellij.psi.search.GlobalSearchScope;
-import com.intellij.psi.search.LocalSearchScope;
-import com.intellij.psi.search.searches.ClassInheritorsSearch;
-import com.intellij.psi.search.searches.ReferencesSearch;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.PsiUtil;
 import com.intellij.psi.util.TypeConversionUtil;
@@ -98,9 +92,9 @@ final class Openers {
   }
 
   /**
-   * Puts {@code @GlassBox} on an element of the main code, unless it has one, with what the build
-   * requires of it ({@link OpeningSuggestions#glassBox}): placeholders for the reason and the
-   * expiry the policy requires, and {@code accept} for the conflicts the opening causes. If {@code
+   * Puts {@code @GlassBox} on an element of the main code, unless it has one: an empty reason
+   * placeholder always, an {@code until} placeholder where the policy requires one, and {@code
+   * accept = FRAMEWORK} for a framework annotation ({@link OpeningSuggestions#glassBox}). If {@code
    * onlyThisTestClass}, it is restricted to the test class at {@code place} with {@code
    * testClasses}.
    *
@@ -108,14 +102,14 @@ final class Openers {
    * @param writable where to write: {@code target} itself, or its copy in a modification command
    * @param place the test code that needs the access, or {@code null} for no restriction
    */
-  static void openWithGlassBox(
+  static @Nullable PsiAnnotation openWithGlassBox(
       PsiMember target,
       PsiModifierListOwner writable,
       @Nullable PsiElement place,
       boolean onlyThisTestClass) {
     PsiModifierList modifiers = writable.getModifierList();
     if (modifiers == null || modifiers.hasAnnotation(GLASSBOX)) {
-      return;
+      return null;
     }
     Policy policy = OpenedMembers.policy(target);
     String testClass = place == null ? null : testClassName(place);
@@ -130,34 +124,19 @@ final class Openers {
             .createAnnotationFromText(text, writable);
     PsiAnnotation added = (PsiAnnotation) modifiers.addBefore(created, modifiers.getFirstChild());
     JavaCodeStyleManager.getInstance(writable.getProject()).shortenClassReferences(added);
+    return added;
   }
 
   /**
-   * The conflicts the build will report once an element is opened, as far as the PSI tells them
-   * cheaply and for certain; a conflict not found here is still reported by the build.
-   *
-   * <ul>
-   *   <li>{@link ConflictKind#FRAMEWORK} (GB0302): the element or its class carries an annotation
-   *       of the policy's framework packages.
-   *   <li>{@link ConflictKind#OVERRIDE} (GB0301): a method of a class, private or package-private,
-   *       that a subclass of the project would override once opened, as the transformer and the
-   *       javac plugin check it: the subclass is test code, the method is {@code final}, or the
-   *       class calls it. Calls from other classes of the package and inherited default methods are
-   *       left to the build.
-   * </ul>
+   * The conflicts to accept right away: only {@link ConflictKind#FRAMEWORK} (GB0302), when the
+   * element or its class carries an annotation of the policy's framework packages, the one conflict
+   * the PSI tells cheaply and for certain. An overriding subclass (GB0301) is left to the build and
+   * to the author's deliberate {@code accept}: the IDE never adds it on its own.
    */
   static Set<ConflictKind> conflicts(PsiMember target, Policy policy) {
-    Set<ConflictKind> conflicts = EnumSet.noneOf(ConflictKind.class);
-    if (hasFrameworkConflict(target, policy)) {
-      conflicts.add(ConflictKind.FRAMEWORK);
-    }
-    PsiClass owner = target.getContainingClass();
-    if (target instanceof PsiMethod method
-        && owner != null
-        && overriddenOnceOpened(method, owner)) {
-      conflicts.add(ConflictKind.OVERRIDE);
-    }
-    return conflicts;
+    return hasFrameworkConflict(target, policy)
+        ? EnumSet.of(ConflictKind.FRAMEWORK)
+        : EnumSet.noneOf(ConflictKind.class);
   }
 
   /** GB0302: the element, or the class of a member, carries a framework annotation. */
@@ -195,40 +174,6 @@ final class Openers {
     return false;
   }
 
-  private static boolean overriddenOnceOpened(PsiMethod method, PsiClass owner) {
-    boolean packagePrivate = method.hasModifierProperty(PsiModifier.PACKAGE_LOCAL);
-    if (method.isConstructor()
-        || method.hasModifierProperty(PsiModifier.STATIC)
-        || owner.isInterface()
-        || !(packagePrivate || method.hasModifierProperty(PsiModifier.PRIVATE))) {
-      return false;
-    }
-    String ownerPackage = PsiUtil.getPackageName(owner);
-    // forEach stops at the first subclass that overrides, and then answers false.
-    return !ClassInheritorsSearch.search(
-            owner, GlobalSearchScope.projectScope(owner.getProject()), true)
-        .forEach(subclass -> {
-          PsiMethod declared = subclass.findMethodBySignature(method, false);
-          if (declared == null
-              || declared.hasModifierProperty(PsiModifier.STATIC)
-              || declared.hasModifierProperty(PsiModifier.PRIVATE)
-              || packagePrivate && Objects.equals(ownerPackage, PsiUtil.getPackageName(subclass))) {
-            return true;
-          }
-          PsiFile file = subclass.getContainingFile();
-          return !(file != null && GlassBoxErrorFilter.isTestCode(file)
-              || method.hasModifierProperty(PsiModifier.FINAL)
-              || calledInItsClass(method));
-        });
-  }
-
-  /** Whether the top-level class of a method calls it or refers to it: virtual call sites. */
-  private static boolean calledInItsClass(PsiMethod method) {
-    PsiClass top = PsiUtil.getTopLevelClass(method);
-    return top != null
-        && ReferencesSearch.search(method, new LocalSearchScope(top)).findFirst() != null;
-  }
-
   /** The simple name of the top-level class of the code at {@code place}, the test class. */
   static @Nullable String testClassName(PsiElement place) {
     PsiClass type = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
@@ -260,15 +205,16 @@ final class Openers {
    * code. The declaration goes on the field the member is reached through, if it belongs to the
    * test class; otherwise on the test class, with {@code type = X.class}.
    */
-  static void openWithGlassBoxFor(PsiMember target, PsiElement place) {
-    openWithGlassBoxFor(target, place, false);
+  static @Nullable PsiAnnotation openWithGlassBoxFor(PsiMember target, PsiElement place) {
+    return openWithGlassBoxFor(target, place, false);
   }
 
   /**
    * As {@link #openWithGlassBoxFor(PsiMember, PsiElement)}; with {@code suggest}, a new declaration
    * also gets, for what looks like a secret, the risk {@code HIGH}.
    */
-  static void openWithGlassBoxFor(PsiMember target, PsiElement place, boolean suggest) {
+  static @Nullable PsiAnnotation openWithGlassBoxFor(
+      PsiMember target, PsiElement place, boolean suggest) {
     PsiClass owner =
         target instanceof PsiClass type ? ownerForType(type) : target.getContainingClass();
     PsiClass testClass = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
@@ -276,7 +222,7 @@ final class Openers {
       testClass = PsiTreeUtil.getParentOfType(testClass, PsiClass.class, true);
     }
     if (owner == null || testClass == null) {
-      return;
+      return null;
     }
     String attribute = attributeFor(target);
     String pattern = attribute == null ? null : patternFor(target);
@@ -285,8 +231,8 @@ final class Openers {
     PsiAnnotation existing = declarationFor(declaring, owner, through == null);
     Map<String, List<String>> lists = new LinkedHashMap<>();
     Map<String, String> others = new LinkedHashMap<>();
-    // What the build requires of the declaration: a reason by the policy or for an accepted
-    // framework conflict, left empty for the author to fill.
+    // A new declaration always gets an empty reason to fill; an existing one gets it only where the
+    // policy or an accepted framework conflict requires it.
     Policy policy = OpenedMembers.policy(place);
     boolean framework = hasFrameworkConflict(target, policy);
     boolean reasonRequired =
@@ -295,7 +241,7 @@ final class Openers {
       read(existing, lists, others);
       if (lists.isEmpty() && pattern != null) {
         // A declaration without selection opens every member already.
-        return;
+        return null;
       }
       if (reasonRequired) {
         others.putIfAbsent("reason", "\"\"");
@@ -304,9 +250,7 @@ final class Openers {
       if (through == null) {
         others.put("type", owner.getQualifiedName() + ".class");
       }
-      if (reasonRequired) {
-        others.put("reason", "\"\"");
-      }
+      others.put("reason", "\"\"");
       String risk = suggest ? riskFor(target) : null;
       if (risk != null) {
         others.put("risk", risk);
@@ -333,11 +277,12 @@ final class Openers {
     } else {
       PsiModifierList modifiers = declaring.getModifierList();
       if (modifiers == null) {
-        return;
+        return null;
       }
       result = (PsiAnnotation) modifiers.addBefore(created, modifiers.getFirstChild());
     }
     JavaCodeStyleManager.getInstance(place.getProject()).shortenClassReferences(result);
+    return result;
   }
 
   /**

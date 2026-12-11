@@ -7,15 +7,19 @@ import java.util.List;
 import java.util.Map;
 
 import org.eclipse.jdt.core.dom.ASTNode;
+import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
 import org.eclipse.jdt.core.dom.Annotation;
 import org.eclipse.jdt.core.dom.ArrayInitializer;
+import org.eclipse.jdt.core.dom.BodyDeclaration;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.Expression;
+import org.eclipse.jdt.core.dom.FieldDeclaration;
 import org.eclipse.jdt.core.dom.IBinding;
 import org.eclipse.jdt.core.dom.IMethodBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jdt.core.dom.MarkerAnnotation;
 import org.eclipse.jdt.core.dom.MemberValuePair;
+import org.eclipse.jdt.core.dom.MethodDeclaration;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.NodeFinder;
@@ -76,17 +80,6 @@ public final class GlassBoxFixes {
     default Policy policy() {
       return Policy.defaults();
     }
-
-    /**
-     * The classes of the project's sources that extend a type, directly or not: the ones that would
-     * take over an opened method.
-     *
-     * @param type a type of the main sources
-     * @return the subclasses, empty if unknown
-     */
-    default List<ITypeBinding> subclassesOf(ITypeBinding type) {
-      return List.of();
-    }
   }
 
   /**
@@ -103,7 +96,9 @@ public final class GlassBoxFixes {
    * @param label the text the IDE shows
    * @param changes the changes, the test unit's first
    * @param placeholders the offsets, in the first unit's text after the fix, of the empty values
-   *     the author has to fill, for the IDE to put the caret there; empty for none
+   *     the author has to fill, for the IDE to put the caret there; empty for none, and for a fix
+   *     that annotates another unit (an element of the main code opened from a test): the IDE
+   *     cannot put the caret into a file it has not opened
    */
   public record Fix(String label, List<Change> changes, List<Integer> placeholders) {
 
@@ -132,6 +127,12 @@ public final class GlassBoxFixes {
 
   /** The label of {@link #forMissingAttributes}, the same as in IntelliJ and NetBeans. */
   public static final String ADD_MISSING_ATTRIBUTES = "Add missing GlassBox attributes";
+
+  /** The label of {@link #forAudit}, the same in every IDE. */
+  public static final String ADD_AUDIT = "Add @GlassBoxAudit";
+
+  /** Qualified name of {@code @GlassBoxAudit}. */
+  static final String GLASSBOX_AUDIT = "com.macstab.glassbox.GlassBoxAudit";
 
   private GlassBoxFixes() {}
 
@@ -184,10 +185,12 @@ public final class GlassBoxFixes {
       if (!Openers.openWithGlassBoxForSuggested(session, node, target, project.policy())) {
         return List.of();
       }
+      TextEdit edit = session.edit();
       return List.of(
           new Fix(
               OpeningSuggestions.openForThisTestClass(name),
-              List.of(new Change(unit, session.edit()))));
+              List.of(new Change(unit, edit)),
+              session.placeholders(edit)));
     }
     return List.of();
   }
@@ -249,14 +252,16 @@ public final class GlassBoxFixes {
           session, rewrite.anchor(), glassBoxFor, rewrite.receiver(), project.policy());
     }
     List<Change> changes = new ArrayList<>();
-    changes.add(new Change(unit, session.edit()));
+    TextEdit edit = session.edit();
+    changes.add(new Change(unit, edit));
     others.values().forEach(other -> changes.add(new Change(other.unit(), other.edit())));
     return List.of(
         new Fix(
             "Replace reflection with direct access to "
                 + describe(rewrite.targets().get(0))
                 + " (GlassBox)",
-            changes));
+            changes,
+            session.placeholders(edit)));
   }
 
   /**
@@ -341,6 +346,69 @@ public final class GlassBoxFixes {
     }
     edit.addChild(new InsertEdit(at, text.append(after).toString()));
     return List.of(new Fix(ADD_MISSING_ATTRIBUTES, List.of(new Change(unit, edit)), placeholders));
+  }
+
+  /**
+   * The optional fix on an element that {@code @GlassBox} opens: add {@code @GlassBoxAudit} with
+   * the lowest risk and an empty ticket to fill, the caret in the ticket. Only offered in the
+   * element's header (its annotations, modifiers, type and name), never inside its body, and never
+   * where it has an audit annotation already. Never applied automatically.
+   *
+   * @param unit the unit, parsed with bindings
+   * @param source its source text
+   * @param offset a place in the element's header
+   * @return the fix, empty where nothing applies
+   */
+  public static List<Fix> forAudit(CompilationUnit unit, String source, int offset) {
+    BodyDeclaration declaration = null;
+    for (ASTNode node = NodeFinder.perform(unit, offset, 0);
+        node != null && declaration == null;
+        node = node.getParent()) {
+      if (node instanceof BodyDeclaration found) {
+        declaration = found;
+      }
+    }
+    if (declaration == null || !inHeader(declaration, source, offset)) {
+      return List.of();
+    }
+    boolean opened = false;
+    for (Object modifier : declaration.modifiers()) {
+      if (modifier instanceof Annotation annotation) {
+        if (annotation.getTypeName().getFullyQualifiedName().endsWith("GlassBoxAudit")) {
+          return List.of();
+        }
+        opened |= Openers.isGlassBox(annotation);
+      }
+    }
+    if (!opened) {
+      return List.of();
+    }
+    Session session = new Session(unit, source);
+    session.annotate(declaration, OpeningSuggestions.audit(session.typeName(GLASSBOX_AUDIT)));
+    TextEdit edit = session.edit();
+    return List.of(new Fix(ADD_AUDIT, List.of(new Change(unit, edit)), session.placeholders(edit)));
+  }
+
+  /** Whether {@code offset} is before the body of a method or type, anywhere in a field. */
+  private static boolean inHeader(BodyDeclaration declaration, String source, int offset) {
+    int start = declaration.getStartPosition();
+    int end = start + declaration.getLength();
+    if (offset < start || offset > end) {
+      return false;
+    }
+    if (declaration instanceof FieldDeclaration) {
+      return true;
+    }
+    int body;
+    if (declaration instanceof MethodDeclaration method) {
+      body = method.getBody() == null ? end : method.getBody().getStartPosition();
+    } else if (declaration instanceof AbstractTypeDeclaration type) {
+      // The first brace after the name: the ones in the annotations' arguments come before it.
+      body = source.indexOf('{', type.getName().getStartPosition() + type.getName().getLength());
+    } else {
+      return true;
+    }
+    return body < 0 || offset <= body;
   }
 
   /**

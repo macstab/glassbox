@@ -216,7 +216,7 @@ public final class Scenario implements IApplication {
     apply(fixFor(calcTest, IProblem.NotVisibleField), "Open 'Calc.state' for tests with @GlassBox");
     check(
         read(calc).contains("import com.macstab.glassbox.GlassBox;")
-            && read(calc).contains("@GlassBox private int state;"),
+            && read(calc).contains("@GlassBox(\"\") private int state;"),
         "Calc is annotated:\n" + read(calc));
 
     // Quick fix on a library: @GlassBoxFor on the field the member is reached through.
@@ -224,7 +224,7 @@ public final class Scenario implements IApplication {
         fixFor(clientTest, IProblem.NotVisibleMethod),
         "Open 'Client.reset()' for this test class with @GlassBoxFor");
     check(
-        read(clientTest).contains("@GlassBoxFor(methods = \"reset\") Client client"),
+        read(clientTest).contains("@GlassBoxFor(methods = \"reset\", reason = \"\") Client client"),
         "ClientTest declares the access:\n" + read(clientTest));
 
     // Quick assist: reflection becomes plain Java.
@@ -320,7 +320,8 @@ public final class Scenario implements IApplication {
         "the code mining counts the uses in CalcTest and the rewritten ReflectionTest: " + labels);
     check(
         minings.get(0).line()
-            == calcDocument.getLineOfOffset(calcSource.indexOf("@GlassBox private int state")),
+            == calcDocument.getLineOfOffset(
+                calcSource.indexOf("@GlassBox(\"\") private int state")),
         "the code mining sits above the field: " + minings.get(0).line());
     var provider =
         Arrays.stream(
@@ -445,30 +446,6 @@ public final class Scenario implements IApplication {
         new JavaModelProject(policed).policy().testSourceRoots().equals(List.of(testRoot)),
         "the policy of the build is read: " + new JavaModelProject(policed).policy());
 
-    // The subclasses of a type in the project's own sources, main and test: the ones that would
-    // take over a method once it is opened.
-    write(
-        project, "src/main/java/com/acme/Base.java", "package com.acme;\n\npublic class Base {}\n");
-    write(
-        project,
-        "src/main/java/com/acme/Derived.java",
-        "package com.acme;\n\nclass Derived extends Base {}\n");
-    write(
-        project,
-        "src/test/java/com/acme/TestDerived.java",
-        "package com.acme;\n\nclass TestDerived extends Base {}\n");
-    JavaModelProject model = new JavaModelProject(java);
-    List<String> subclasses =
-        model.subclassesOf(model.find("com.acme.Base")).stream()
-            .map(type -> type.getQualifiedName())
-            .sorted()
-            .toList();
-    check(
-        subclasses.equals(List.of("com.acme.Derived", "com.acme.TestDerived")),
-        "the subclasses are found in main and test sources: " + subclasses);
-    check(
-        model.subclassesOf(model.find("com.acme.Derived")).isEmpty(),
-        "a type nothing extends has no subclasses");
     workspace.save(true, MONITOR);
   }
 

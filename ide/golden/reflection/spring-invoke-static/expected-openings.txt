@@ -1,1 +1,1 @@
-@GlassBox private static String name()
+@GlassBox("") private static String name()

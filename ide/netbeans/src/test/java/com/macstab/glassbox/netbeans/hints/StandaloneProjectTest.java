@@ -2,21 +2,18 @@
 package com.macstab.glassbox.netbeans.hints;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.File;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 
 import javax.swing.text.StyledDocument;
 
 import org.eclipse.jdt.core.dom.CompilationUnit;
-import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.netbeans.api.java.classpath.ClassPath;
@@ -238,48 +235,6 @@ class StandaloneProjectTest {
   }
 
   @Test
-  void findsTheSubclassesInTheMainAndTestSources() throws Exception {
-    Project project = project();
-    write("main/com/acme/FastCalc.java", "package com.acme; public class FastCalc extends Calc {}");
-    write(
-        "test/com/acme/other/FasterCalc.java",
-        "package com.acme.other; class FasterCalc extends com.acme.FastCalc {}");
-    write(
-        "main/com/acme/Unrelated.java",
-        "package com.acme; class Unrelated { /* extends Calc */ Calc calc; }");
-
-    assertThat(project.standalone.subclassesOf(project.standalone.find("com.acme.Calc")))
-        .extracting(ITypeBinding::getQualifiedName)
-        .containsExactlyInAnyOrder("com.acme.FastCalc", "com.acme.other.FasterCalc");
-  }
-
-  @Test
-  void aProjectWithoutASourcePathHasNoSubclasses() throws Exception {
-    Project project = project();
-    ITypeBinding calc = project.standalone.find("com.acme.Calc");
-
-    assertThat(new StandaloneProject(null, null).subclassesOf(calc)).isEmpty();
-  }
-
-  @Test
-  void aSourceFileThatCannotBeReadIsLeftOutOfTheSubclasses() throws Exception {
-    Project project = project();
-    write("main/com/acme/FastCalc.java", "package com.acme; public class FastCalc extends Calc {}");
-    write("main/com/acme/Hidden.java", "package com.acme; public class Hidden extends Calc {}");
-    Path hidden = src.resolve("main/com/acme/Hidden.java");
-    Files.setPosixFilePermissions(hidden, PosixFilePermissions.fromString("---------"));
-    try {
-      assumeFalse(Files.isReadable(hidden), "running as a user that reads everything");
-
-      assertThat(project.standalone.subclassesOf(project.standalone.find("com.acme.Calc")))
-          .extracting(ITypeBinding::getQualifiedName)
-          .containsExactly("com.acme.FastCalc");
-    } finally {
-      Files.setPosixFilePermissions(hidden, PosixFilePermissions.fromString("rw-------"));
-    }
-  }
-
-  @Test
   void theOpenFixInsertsThePlaceholdersThePolicyRequires() throws Exception {
     Project project = project();
     requireAttributes("value", "until");
@@ -330,7 +285,7 @@ class StandaloneProjectTest {
   }
 
   @Test
-  void theReflectionRewriteAcceptsAnOverridingSubclass() throws Exception {
+  void theReflectionRewriteNeverAcceptsAnOverridingSubclassOnItsOwn() throws Exception {
     Project project = project();
     write(
         "main/com/acme/Calc.java",
@@ -363,8 +318,7 @@ class StandaloneProjectTest {
         project.reflectionFix("test/com/acme/CalcTest.java", "invokeMethod");
 
     assertThat(result.get("main/com/acme/Calc.java"))
-        .contains(
-            "@GlassBox(value = \"\", accept = GlassBox.OVERRIDE) private int twice(int value)");
+        .contains("@GlassBox(\"\") private int twice(int value)");
   }
 
   @Test
@@ -414,7 +368,7 @@ class StandaloneProjectTest {
         project.accessFix("test/com/acme/other/CalcTest.java", "state;", 1);
 
     assertThat(result.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox(testClasses = \"CalcTest\") private int state;")
+        .contains("@GlassBox(value = \"\", testClasses = \"CalcTest\") private int state;")
         .doesNotContain("@GlassBox(\"used directly by CalcTest\")");
   }
 
@@ -434,7 +388,7 @@ class StandaloneProjectTest {
 
     assertThat(result.get("main/com/acme/Calc.java"))
         .contains("import com.macstab.glassbox.GlassBox;")
-        .contains("@GlassBox private int state;");
+        .contains("@GlassBox(\"\") private int state;");
   }
 
   @Test
@@ -455,7 +409,7 @@ class StandaloneProjectTest {
 
     assertThat(result.get("test/com/acme/ClientTest.java"))
         .contains("import com.macstab.glassbox.api.GlassBoxFor;")
-        .contains("@GlassBoxFor(methods = \"reset\") Client client = new Client();");
+        .contains("@GlassBoxFor(methods = \"reset\", reason = \"\") Client client = new Client();");
   }
 
   @Test
@@ -487,7 +441,7 @@ class StandaloneProjectTest {
         .contains("@GlassBoxFor(methods = \"reset\", fields = \"retries\", reason = \"retries\")");
     assertThat(constructor)
         .contains(
-            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\")\nclass ClientTest");
+            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"\")\nclass ClientTest");
   }
 
   @Test
@@ -509,7 +463,8 @@ class StandaloneProjectTest {
     Map<String, String> result = project.reflectionFix("test/com/acme/CalcTest.java", "setField");
 
     assertThat(result.get("test/com/acme/CalcTest.java")).contains("calc.state = 3;");
-    assertThat(result.get("main/com/acme/Calc.java")).contains("@GlassBox private int state;");
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(\"\") private int state;");
   }
 
   @Test
@@ -632,10 +587,10 @@ class StandaloneProjectTest {
 
     assertThat(method.get("test/com/acme/CalcTest.java")).contains("return calc.twice(21);");
     assertThat(method.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox private int twice(int value)");
+        .contains("@GlassBox(\"\") private int twice(int value)");
     assertThat(constructor.get("test/com/acme/CalcTest.java")).contains("return new Calc(1);");
     assertThat(constructor.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox private Calc(int state)");
+        .contains("@GlassBox(\"\") private Calc(int state)");
   }
 
   @Test
@@ -662,9 +617,11 @@ class StandaloneProjectTest {
 
     assertThat(rate.get("test/com/acme/CalcTest.java")).contains("return new Calc.Rate();");
     assertThat(rate.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox\n  private static class Rate { @GlassBox private Rate() {} }");
+        .contains(
+            "@GlassBox(\"\")\n  private static class Rate { @GlassBox(\"\") private Rate() {} }");
     assertThat(modes.get("test/com/acme/CalcTest.java")).contains("return Calc.Mode.values();");
-    assertThat(modes.get("main/com/acme/Calc.java")).contains("@GlassBox\n  private enum Mode");
+    assertThat(modes.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(\"\")\n  private enum Mode");
   }
 
   @Test
@@ -720,7 +677,8 @@ class StandaloneProjectTest {
 
     assertThat(result)
         .contains("client.retries = 3;")
-        .contains("@GlassBoxFor(fields = \"retries\") Client client = new Client();");
+        .contains(
+            "@GlassBoxFor(fields = \"retries\", reason = \"\") Client client = new Client();");
   }
 
   @Test
@@ -745,7 +703,7 @@ class StandaloneProjectTest {
     Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
 
     assertThat(result.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox private int state;")
+        .contains("@GlassBox(\"\") private int state;")
         .contains("private int extra;");
   }
 
@@ -783,7 +741,7 @@ class StandaloneProjectTest {
 
     assertThat(result.get("main/com/acme/Calc.java"))
         .contains("// café")
-        .contains("@GlassBox private int state;")
+        .contains("@GlassBox(\"\") private int state;")
         .doesNotContain("�");
   }
 }

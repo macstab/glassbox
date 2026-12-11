@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
@@ -21,6 +22,14 @@ public final class OpeningSuggestions {
   private static final Pattern SECRET =
       Pattern.compile(
           "(?i).*(password|passwd|passphrase|secret|token|credential|apikey|api_key|privatekey|private_key).*");
+
+  /** The numeric core of a version: major, optional minor and patch. */
+  private static final Pattern CORE = Pattern.compile("(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?");
+
+  /**
+   * The risk constants of {@code @GlassBoxAudit}, in rising order: the choices when it is added.
+   */
+  public static final List<String> RISKS = List.of("UNRATED", "LOW", "MEDIUM", "HIGH", "CRITICAL");
 
   private OpeningSuggestions() {}
 
@@ -46,30 +55,27 @@ public final class OpeningSuggestions {
   }
 
   /**
-   * The source text of a new {@code @GlassBox}, the same in every IDE: what the opening needs to
-   * pass the build right away. A required reason (for an accepted conflict or by the policy) and a
-   * required {@code until} are empty placeholders the author has to fill; the IDE never invents a
-   * reason. Attributes in source order: {@code value}, {@code testClasses}, {@code until}, {@code
-   * accept}; a lone {@code value} takes the short form.
+   * The source text of a new {@code @GlassBox}, the same in every IDE. The reason is always an
+   * empty placeholder for the author to fill (the build rejects a blank one); the IDE never invents
+   * it. Attributes in source order: {@code value}, {@code testClasses}, {@code until}, {@code
+   * accept}; a lone {@code value} takes the short form, {@code @GlassBox("")}.
    *
    * @param typeName how the annotation type is written, for example {@code GlassBox}; the {@code
    *     accept} constants are qualified the same way
    * @param testClass the pattern for {@code testClasses}, or {@code null} for no restriction
    * @param policy the project's policy
-   * @param conflicts the conflicts the opening causes, accepted with {@code accept}
+   * @param conflicts the conflicts to accept with {@code accept}; the IDEs pass only {@link
+   *     ConflictKind#FRAMEWORK}, the one they detect for certain
    * @return the annotation's source text
    */
   public static String glassBox(
       String typeName, @Nullable String testClass, Policy policy, Set<ConflictKind> conflicts) {
-    List<String> required = requiredAttributes(policy, !conflicts.isEmpty());
     List<String> attributes = new ArrayList<>();
-    if (required.contains("value")) {
-      attributes.add("value = \"\"");
-    }
+    attributes.add("value = \"\"");
     if (testClass != null) {
       attributes.add("testClasses = " + GlassBoxForSource.literal(testClass));
     }
-    if (required.contains("until")) {
+    if (policy.requires("until")) {
       attributes.add("until = \"\"");
     }
     Set<ConflictKind> ordered = EnumSet.noneOf(ConflictKind.class);
@@ -83,11 +89,50 @@ public final class OpeningSuggestions {
           "accept = "
               + (accepted.size() == 1 ? accepted.get(0) : "{" + String.join(", ", accepted) + "}"));
     }
-    if (attributes.size() == 1 && attributes.get(0).startsWith("value = ")) {
-      // Only the required value: the short form, as everywhere in the code.
-      attributes.set(0, attributes.get(0).substring("value = ".length()));
+    if (attributes.size() == 1) {
+      // Only the reason: the short form, as everywhere in the code.
+      attributes.set(0, "\"\"");
     }
-    return "@" + typeName + (attributes.isEmpty() ? "" : "(" + String.join(", ", attributes) + ")");
+    return "@" + typeName + "(" + String.join(", ", attributes) + ")";
+  }
+
+  /**
+   * The source text of an optional {@code @GlassBoxAudit} the author adds on an opened element: the
+   * lowest risk to raise from and an empty ticket placeholder. Never added automatically.
+   *
+   * @param typeName how the annotation type is written, for example {@code GlassBoxAudit}; the risk
+   *     constant is qualified the same way
+   * @return the annotation's source text
+   */
+  public static String audit(String typeName) {
+    return "@" + typeName + "(risk = " + typeName + "." + RISKS.get(0) + ", ticket = \"\")";
+  }
+
+  /**
+   * The versions offered for {@code until}: the release of the project's pre-release version (for
+   * {@code 1.2.0-SNAPSHOT} that is {@code 1.2.0}, the version the opening expires with), the next
+   * minor and the next major. A release version is expired against itself (the build closes an
+   * opening once the project version reaches {@code until}), so it offers only the later two.
+   *
+   * @param projectVersion the project's version, empty or unparseable if unknown
+   * @return the versions in ascending order, empty if the project version is unknown
+   */
+  public static List<String> untilVersions(String projectVersion) {
+    String text = projectVersion.trim();
+    Matcher matcher = CORE.matcher(text);
+    if (Version.parse(text).isEmpty() || !matcher.lookingAt()) {
+      return List.of();
+    }
+    long major = Long.parseLong(matcher.group(1));
+    long minor = matcher.group(2) == null ? 0 : Long.parseLong(matcher.group(2));
+    String patch = matcher.group(3) == null ? "0" : matcher.group(3);
+    List<String> versions = new ArrayList<>();
+    if (text.contains("-")) {
+      versions.add(major + "." + minor + "." + patch);
+    }
+    versions.add(major + "." + (minor + 1) + ".0");
+    versions.add((major + 1) + ".0.0");
+    return List.copyOf(versions);
   }
 
   /**

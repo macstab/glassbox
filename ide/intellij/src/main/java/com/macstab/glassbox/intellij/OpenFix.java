@@ -3,13 +3,19 @@ package com.macstab.glassbox.intellij;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.intellij.codeInsight.template.impl.ConstantNode;
 import com.intellij.modcommand.ActionContext;
 import com.intellij.modcommand.ModPsiUpdater;
+import com.intellij.modcommand.ModTemplateBuilder;
 import com.intellij.modcommand.Presentation;
 import com.intellij.modcommand.PsiUpdateModCommandAction;
+import com.intellij.openapi.util.TextRange;
+import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiMember;
+import com.intellij.psi.PsiNameValuePair;
 import com.intellij.psi.SmartPointerManager;
 import com.intellij.psi.SmartPsiElementPointer;
 
@@ -63,10 +69,43 @@ final class OpenFix extends PsiUpdateModCommandAction<PsiElement> {
     if (member == null) {
       return;
     }
-    if (way == Openers.Way.GLASSBOX) {
-      Openers.openWithGlassBox(member, updater.getWritable(member), place, onlyThisTestClass);
-    } else {
-      Openers.openWithGlassBoxFor(member, place, true);
+    PsiAnnotation created =
+        way == Openers.Way.GLASSBOX
+            ? Openers.openWithGlassBox(
+                member, updater.getWritable(member), place, onlyThisTestClass)
+            : Openers.openWithGlassBoxFor(member, place, true);
+    placeCaret(updater, created, place);
+  }
+
+  /**
+   * Starts a template on the empty values of a new declaration (the reason, a required {@code
+   * until}): the caret between the quotes of the first, Tab to the next.
+   */
+  static void placeCaret(
+      ModPsiUpdater updater, @Nullable PsiAnnotation annotation, PsiElement place) {
+    if (annotation == null) {
+      return;
+    }
+    if (annotation.getContainingFile() != place.getContainingFile()) {
+      // A declaration in another file: templates work in the file the fix was invoked in only, so
+      // the editor goes to the declaration with the caret between the quotes of the reason.
+      for (PsiNameValuePair attribute : annotation.getParameterList().getAttributes()) {
+        if (attribute.getValue() instanceof PsiLiteralExpression literal
+            && "".equals(literal.getValue())) {
+          updater.moveCaretTo(literal);
+          updater.moveCaretTo(literal.getTextRange().getStartOffset() + 1);
+          return;
+        }
+      }
+      return;
+    }
+    ModTemplateBuilder template = updater.templateBuilder();
+    for (PsiNameValuePair attribute : annotation.getParameterList().getAttributes()) {
+      if (attribute.getValue() instanceof PsiLiteralExpression literal
+          && "".equals(literal.getValue())) {
+        String name = attribute.getName() == null ? "value" : attribute.getName();
+        template.field(literal, new TextRange(1, 1), name, new ConstantNode(""));
+      }
     }
   }
 

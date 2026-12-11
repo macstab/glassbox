@@ -307,30 +307,6 @@ final class Workspace implements GlassBoxFixes.Project {
   }
 
   @Override
-  public List<ITypeBinding> subclassesOf(ITypeBinding type) {
-    List<ITypeBinding> result = new ArrayList<>();
-    for (CompilationUnit unit : units.values()) {
-      unit.accept(
-          new org.eclipse.jdt.core.dom.ASTVisitor() {
-            @Override
-            public boolean visit(org.eclipse.jdt.core.dom.TypeDeclaration node) {
-              ITypeBinding binding = node.resolveBinding();
-              for (ITypeBinding current = binding == null ? null : binding.getSuperclass();
-                  current != null;
-                  current = current.getSuperclass()) {
-                if (current.getErasure().getKey().equals(type.getErasure().getKey())) {
-                  result.add(binding);
-                  break;
-                }
-              }
-              return true;
-            }
-          });
-    }
-    return result;
-  }
-
-  @Override
   public @Nullable ITypeBinding find(String binaryName) {
     ITypeBinding library = libraryTypes.get(binaryName);
     if (library != null) {

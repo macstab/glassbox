@@ -32,7 +32,8 @@ class OpenersTest {
 
     assertThat(changed).isTrue();
     assertThat(session.apply())
-        .contains("@GlassBoxFor(type = Client.class, methods = \"reset\")\nclass ClientTest");
+        .contains(
+            "@GlassBoxFor(type = Client.class, methods = \"reset\", reason = \"\")\nclass ClientTest");
   }
 
   @Test
@@ -46,7 +47,8 @@ class OpenersTest {
             session, call, call.resolveMethodBinding(), call.getExpression(), Policy.defaults());
 
     assertThat(changed).isTrue();
-    assertThat(session.apply()).contains("@GlassBoxFor(methods = \"reset\") Client client");
+    assertThat(session.apply())
+        .contains("@GlassBoxFor(methods = \"reset\", reason = \"\") Client client");
   }
 
   @Test

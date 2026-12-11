@@ -7,7 +7,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -124,9 +123,9 @@ class GlassBoxFixesTest {
     String calc = workspace.apply(fixes.get(0)).get("main/com/acme/Calc.java");
     assertThat(calc)
         .contains("import com.macstab.glassbox.GlassBox;")
-        .contains("@GlassBox private int state;");
+        .contains("@GlassBox(\"\") private int state;");
     assertThat(workspace.apply(fixes.get(1)).get("main/com/acme/Calc.java"))
-        .contains("@GlassBox(testClasses = \"CalcTest\") private int state;");
+        .contains("@GlassBox(value = \"\", testClasses = \"CalcTest\") private int state;");
   }
 
   @Test
@@ -160,7 +159,7 @@ class GlassBoxFixesTest {
             "Open 'Port.twice()' for tests with @GlassBox",
             "Open 'Port.twice()' only for PortTest with @GlassBox");
     assertThat(workspace.apply(fixes.get(0)).get("main/com/acme/Port.java"))
-        .contains("@GlassBox private int twice(int value)");
+        .contains("@GlassBox(\"\") private int twice(int value)");
   }
 
   @Test
@@ -188,7 +187,32 @@ class GlassBoxFixesTest {
         .containsExactly("Open 'Client.reset()' for this test class with @GlassBoxFor");
     assertThat(workspace.apply(fixes.get(0)).get(test))
         .contains("import com.macstab.glassbox.api.GlassBoxFor;")
-        .contains("@GlassBoxFor(methods = \"reset\") Client client = new Client();");
+        .contains("@GlassBoxFor(methods = \"reset\", reason = \"\") Client client = new Client();");
+  }
+
+  @Test
+  void aNewDeclarationNamesTheEmptyReasonForTheCaret() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(LIBRARY)
+            .test(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+                import com.acme.sdk.Client;
+                class ClientTest {
+                  Client client = new Client();
+                  void use() { client.reset(); }
+                }
+                """)
+            .parse();
+    String test = "test/com/acme/ClientTest.java";
+
+    GlassBoxFixes.Fix fix = accessFix(workspace, test, "reset();").get(0);
+    String result = workspace.apply(fix).get(test);
+
+    // Between the quotes of reason = "": the author types the reason right away.
+    assertThat(fix.placeholders()).containsExactly(result.indexOf("reason = \"\"") + 10);
   }
 
   @Test
@@ -227,9 +251,11 @@ class GlassBoxFixesTest {
 
     assertThat(token)
         .contains("import com.macstab.glassbox.api.Risk;")
-        .contains("@GlassBoxFor(fields = \"apiToken\", risk = Risk.HIGH)");
-    assertThat(key).contains("fields = \"key\", risk = Risk.HIGH)");
-    assertThat(size).contains("@GlassBoxFor(fields = \"size\") Vault vault").doesNotContain("Risk");
+        .contains("@GlassBoxFor(fields = \"apiToken\", reason = \"\", risk = Risk.HIGH)");
+    assertThat(key).contains("fields = \"key\", reason = \"\", risk = Risk.HIGH)");
+    assertThat(size)
+        .contains("@GlassBoxFor(fields = \"size\", reason = \"\") Vault vault")
+        .doesNotContain("Risk");
   }
 
   @Test
@@ -260,7 +286,7 @@ class GlassBoxFixesTest {
         .contains("@GlassBoxFor(methods = \"reset\", fields = \"retries\", reason = \"retries\")");
     assertThat(constructor)
         .contains(
-            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\")\nclass ClientTest");
+            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"\")\nclass ClientTest");
   }
 
   @Test
@@ -314,12 +340,12 @@ class GlassBoxFixesTest {
         .extracting(GlassBoxFixes.Fix::label)
         .startsWith("Open 'Box.secret' for tests with @GlassBox");
     assertThat(workspace.apply(fieldFix.get(0)).get("main/com/acme/Box.java"))
-        .contains("@GlassBox private T secret;");
+        .contains("@GlassBox(\"\") private T secret;");
     assertThat(methodFix)
         .extracting(GlassBoxFixes.Fix::label)
         .startsWith("Open 'Box.identity()' for tests with @GlassBox");
     assertThat(workspace.apply(methodFix.get(0)).get("main/com/acme/Box.java"))
-        .contains("@GlassBox private <U> U identity(U value)");
+        .contains("@GlassBox(\"\") private <U> U identity(U value)");
   }
 
   @Test
@@ -340,7 +366,8 @@ class GlassBoxFixesTest {
     Map<String, String> result = rewrite(workspace, "setField");
 
     assertThat(result.get("test/com/acme/CalcTest.java")).contains("calc.state = 3;");
-    assertThat(result.get("main/com/acme/Calc.java")).contains("@GlassBox private int state;");
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(\"\") private int state;");
   }
 
   @Test
@@ -442,10 +469,10 @@ class GlassBoxFixesTest {
 
     assertThat(method.get("test/com/acme/CalcTest.java")).contains("return calc.twice(21);");
     assertThat(method.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox private int twice(int value)");
+        .contains("@GlassBox(\"\") private int twice(int value)");
     assertThat(constructor.get("test/com/acme/CalcTest.java")).contains("return new Calc(1);");
     assertThat(constructor.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox private Calc(int state)");
+        .contains("@GlassBox(\"\") private Calc(int state)");
   }
 
   @Test
@@ -471,9 +498,11 @@ class GlassBoxFixesTest {
 
     assertThat(rate.get("test/com/acme/CalcTest.java")).contains("return new Calc.Rate();");
     assertThat(rate.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox\n  private static class Rate { @GlassBox private Rate() {} }");
+        .contains(
+            "@GlassBox(\"\")\n  private static class Rate { @GlassBox(\"\") private Rate() {} }");
     assertThat(modes.get("test/com/acme/CalcTest.java")).contains("return Calc.Mode.values();");
-    assertThat(modes.get("main/com/acme/Calc.java")).contains("@GlassBox\n  private enum Mode");
+    assertThat(modes.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(\"\")\n  private enum Mode");
   }
 
   @Test
@@ -527,7 +556,8 @@ class GlassBoxFixesTest {
 
     assertThat(result)
         .contains("client.retries = 3;")
-        .contains("@GlassBoxFor(fields = \"retries\") Client client = new Client();");
+        .contains(
+            "@GlassBoxFor(fields = \"retries\", reason = \"\") Client client = new Client();");
   }
 
   @Test
@@ -556,7 +586,8 @@ class GlassBoxFixesTest {
     String result = workspace.apply(workspace(workspace, test, "setField")).get(test);
 
     assertThat(result).contains("client.x = 1;").containsOnlyOnce("@GlassBoxFor");
-    assertThat(result).contains("@GlassBoxFor(fields = \"x\") Client client = new Client();");
+    assertThat(result)
+        .contains("@GlassBoxFor(fields = \"x\", reason = \"\") Client client = new Client();");
   }
 
   @Test
@@ -587,7 +618,8 @@ class GlassBoxFixesTest {
 
     assertThat(calcChanges).as("one merged Change for Calc.java, not one per target").hasSize(1);
     assertThat(result.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox\n  private static class Rate { @GlassBox private Rate() {} }");
+        .contains(
+            "@GlassBox(\"\")\n  private static class Rate { @GlassBox(\"\") private Rate() {} }");
   }
 
   @Test
@@ -618,8 +650,8 @@ class GlassBoxFixesTest {
 
     assertThat(result)
         .contains("return inner.secret;")
-        .contains("@GlassBoxFor(type = Outer.Inner.class, fields = \"secret\")")
-        .contains("@GlassBoxFor(type = Outer.class, types = \"Inner\")");
+        .contains("@GlassBoxFor(type = Outer.Inner.class, fields = \"secret\", reason = \"\")")
+        .contains("@GlassBoxFor(type = Outer.class, types = \"Inner\", reason = \"\")");
   }
 
   @Test
@@ -670,67 +702,43 @@ class GlassBoxFixesTest {
   }
 
   @Test
-  void acceptsAnOverrideOnlyWhenASubclassWouldTakeOverExistingCalls() {
-    String called =
+  void neverAcceptsAnOverrideOnItsOwn() {
+    // A subclass of the project takes over the method and calls dispatch to it; a final method
+    // cannot be accepted at all: the IDE leaves both to the build and the author's deliberate
+    // accept.
+    String calc =
         """
         package com.acme;
         public class Calc {
           private int twice(int value) { return 2 * value; }
+          final int thrice(int value) { return 3 * value; }
           int quadruple(int value) { return twice(twice(value)); }
         }
         class FastCalc extends Calc {
           int twice(int value) { return value << 1; }
         }
         """;
-    String uncalled =
-        """
-        package com.acme;
-        public class Calc {
-          private int twice(int value) { return 2 * value; }
-        }
-        class FastCalc extends Calc {
-          int twice(int value) { return value << 1; }
-          static int twice(String value) { return 2; }
-        }
-        """;
-    String test =
-        """
-        package com.acme;
-        class CalcTest {
-          int use(Calc calc) { return calc.twice(1); }
-        }
-        """;
-
-    assertThat(openedTwice(called, test))
-        .contains("@GlassBox(value = \"\", accept = GlassBox.OVERRIDE)");
-    assertThat(openedTwice(uncalled, test))
-        .contains("@GlassBox private int twice")
-        .doesNotContain("accept");
-    // A test subclass takes it over in the tests, calls or not (the javac plugin's GB0301).
-    assertThat(
-            openedTwice(
-                "package com.acme; public class Calc { private int twice(int value) { return 2; } }",
-                test,
-                "package com.acme; class SlowCalc extends Calc { int twice(int value) { return 0; } }"))
-        .contains("accept = GlassBox.OVERRIDE");
-  }
-
-  private String openedTwice(String calc, String test) {
-    return openedTwice(calc, test, null);
-  }
-
-  private String openedTwice(String calc, String test, @Nullable String testSubclass) {
     Workspace workspace =
-        new Workspace(dir.resolve(String.valueOf(calc.hashCode())))
+        new Workspace(dir)
             .main("com/acme/Calc.java", calc)
-            .test("com/acme/CalcTest.java", test);
-    if (testSubclass != null) {
-      workspace.test("com/acme/SlowCalc.java", testSubclass);
+            .test(
+                "com/acme/other/CalcTest.java",
+                """
+                package com.acme.other;
+                class CalcTest {
+                  int use(com.acme.Calc calc) { return calc.twice(1) + calc.thrice(1); }
+                }
+                """)
+            .parse();
+
+    for (String marker : List.of("twice(1)", "thrice(1)")) {
+      assertThat(
+              workspace
+                  .apply(accessFix(workspace, "test/com/acme/other/CalcTest.java", marker).get(0))
+                  .get("main/com/acme/Calc.java"))
+          .doesNotContain("accept")
+          .contains("@GlassBox(\"\") ");
     }
-    workspace.parse();
-    return workspace
-        .apply(accessFix(workspace, "test/com/acme/CalcTest.java", "twice(1)").get(0))
-        .get("main/com/acme/Calc.java");
   }
 
   @Test
@@ -834,6 +842,78 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void addsAnAuditToAnOpenedElementWithTheCaretInTheTicket() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                class Calc {
+                  @GlassBox("why") private int state;
+                  @GlassBox(accept = {GlassBox.OVERRIDE}, value = "x") private void step() { state++; }
+                  private int plain;
+                }
+                """)
+            .parse();
+    String main = "main/com/acme/Calc.java";
+
+    GlassBoxFixes.Fix fix =
+        GlassBoxFixes.forAudit(
+                workspace.unit(main),
+                workspace.source(main),
+                workspace.offset(main, "@GlassBox(\"why"))
+            .get(0);
+    String result = workspace.apply(fix).get(main);
+
+    assertThat(fix.label()).isEqualTo("Add @GlassBoxAudit");
+    assertThat(result)
+        .contains("import com.macstab.glassbox.GlassBoxAudit;")
+        .contains(
+            "@GlassBoxAudit(risk = GlassBoxAudit.UNRATED, ticket = \"\") @GlassBox(\"why\") private int state;");
+    assertThat(fix.placeholders()).containsExactly(result.indexOf("ticket = \"\"") + 10);
+    // Also on a method whose annotation has braces, and from its name.
+    assertThat(
+            GlassBoxFixes.forAudit(
+                workspace.unit(main), workspace.source(main), workspace.offset(main, "step()")))
+        .hasSize(1);
+  }
+
+  @Test
+  void offersNoAuditWhereItDoesNotApply() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                class Calc {
+                  @com.macstab.glassbox.GlassBoxAudit(risk = 2) @GlassBox("why") private int audited;
+                  private int plain;
+                  @GlassBox("why") private void step() { int inBody = 1; }
+                }
+                """)
+            .parse();
+    String main = "main/com/acme/Calc.java";
+
+    // Not opened, audited already, and inside the body of an opened method.
+    assertThat(
+            GlassBoxFixes.forAudit(
+                workspace.unit(main), workspace.source(main), workspace.offset(main, "plain")))
+        .isEmpty();
+    assertThat(
+            GlassBoxFixes.forAudit(
+                workspace.unit(main), workspace.source(main), workspace.offset(main, "audited")))
+        .isEmpty();
+    assertThat(
+            GlassBoxFixes.forAudit(
+                workspace.unit(main), workspace.source(main), workspace.offset(main, "inBody")))
+        .isEmpty();
+  }
+
+  @Test
   void theMissingAttributesFixNamesWhereThePlaceholdersAre() {
     Workspace workspace =
         new Workspace(dir)
@@ -908,95 +988,6 @@ class GlassBoxFixesTest {
         .contains(
             "@GlassBox(value = \"\", accept = GlassBox.FRAMEWORK)"
                 + " @org.springframework.stereotype.Service private int state;");
-  }
-
-  @Test
-  void aSuperCallOfTheSubclassIsACallTheOpeningRedirects() {
-    String calc =
-        """
-        package com.acme;
-        public class Calc {
-          private int twice(int value) { return 2 * value; }
-          static class Fast extends Calc {
-            int twice(int value) { return super.twice(value) + 0; }
-          }
-        }
-        """;
-
-    assertThat(openedFromAnotherPackage(calc, null)).contains("accept = GlassBox.OVERRIDE");
-  }
-
-  @Test
-  void aMethodReferenceIsACallTheOpeningRedirects() {
-    String calc =
-        """
-        package com.acme;
-        public class Calc {
-          private int twice(int value) { return 2 * value; }
-          java.util.function.IntUnaryOperator operator() { return this::twice; }
-        }
-        class Fast extends Calc {
-          int twice(int value) { return value << 1; }
-        }
-        """;
-
-    assertThat(openedFromAnotherPackage(calc, null)).contains("accept = GlassBox.OVERRIDE");
-  }
-
-  @Test
-  void aSubclassWithoutAMatchingMethodTakesNothingOver() {
-    String calc =
-        """
-        package com.acme;
-        public class Calc {
-          private int twice(int value) { return 2 * value; }
-          int quadruple(int value) { return twice(twice(value)); }
-        }
-        class Plain extends Calc {
-          int other(int value) { return value; }
-        }
-        """;
-
-    assertThat(openedFromAnotherPackage(calc, null))
-        .contains("@GlassBox private int twice")
-        .doesNotContain("accept");
-  }
-
-  @Test
-  void aPackagePrivateMethodIsOverriddenAlreadyInItsPackageAndOnlyOnceOpenElsewhere() {
-    String calc =
-        """
-        package com.acme;
-        public class Calc {
-          final int twice(int value) { return 2 * value; }
-          int thrice(int value) { return 3 * value; }
-          int use() { return thrice(1); }
-        }
-        class SamePackage extends Calc {
-          int thrice(int value) { return value; }
-        }
-        """;
-    String otherPackage =
-        """
-        package com.acme.sub;
-        public class Sub extends com.acme.Calc {
-          int twice(int value) { return value; }
-          int thrice(int value) { return value; }
-        }
-        """;
-
-    // Final: a subclass of another package that declares it would now override it, which the JVM
-    // refuses.
-    assertThat(openedFromAnotherPackage(calc, otherPackage, "twice(1)"))
-        .contains("accept = GlassBox.OVERRIDE");
-    // Package-private and called: Sub of another package would take the calls over once it is
-    // open, SamePackage overrides already.
-    assertThat(openedFromAnotherPackage(calc, otherPackage, "thrice(1)"))
-        .contains("accept = GlassBox.OVERRIDE");
-    // Only SamePackage declares it: it overrides already, opening changes nothing.
-    assertThat(openedFromAnotherPackage(calc, null, "thrice(1)"))
-        .contains("@GlassBox int thrice")
-        .doesNotContain("accept");
   }
 
   @Test
@@ -1075,33 +1066,6 @@ class GlassBoxFixesTest {
     assertThat(workspace.apply(last).get(calc))
         .contains(
             "@GlassBox(visibility = \"public\", value = \"\", until = \"\") private int count;");
-  }
-
-  private String openedFromAnotherPackage(String calc, @Nullable String subclass) {
-    return openedFromAnotherPackage(calc, subclass, "twice(1)");
-  }
-
-  /** The main class after the fix for a use of {@code marker} from a test of another package. */
-  private String openedFromAnotherPackage(String calc, @Nullable String subclass, String marker) {
-    Workspace workspace =
-        new Workspace(dir.resolve(String.valueOf((calc + subclass + marker).hashCode())))
-            .main("com/acme/Calc.java", calc)
-            .test(
-                "com/acme/other/CalcTest.java",
-                """
-                package com.acme.other;
-                class CalcTest {
-                  int use(com.acme.Calc calc) { return calc.%s; }
-                }
-                """
-                    .formatted(marker));
-    if (subclass != null) {
-      workspace.main("com/acme/sub/Sub.java", subclass);
-    }
-    workspace.parse();
-    return workspace
-        .apply(accessFix(workspace, "test/com/acme/other/CalcTest.java", marker).get(0))
-        .get("main/com/acme/Calc.java");
   }
 
   private static List<GlassBoxFixes.Fix> accessFix(
