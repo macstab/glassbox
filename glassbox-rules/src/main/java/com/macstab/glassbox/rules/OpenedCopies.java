@@ -29,7 +29,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A test run must never start against stale code, but it must also never be blocked: on a
  * missing or stale copy the run starts on the classpath the IDE computed, and {@link
- * Result#warning()} carries the message a plugin shows instead.
+ * Result#warning()} carries the message a plugin shows instead. The same for a failure to even
+ * decide that (a source tree that changes while walked, a build directory on another drive): the
+ * classpath stays as it is, with a short reason in the warning.
  */
 public final class OpenedCopies {
 
@@ -86,6 +88,17 @@ public final class OpenedCopies {
     if (!usesGlassBox(classpath)) {
       return new Result(classpath, null);
     }
+    try {
+      return decide(projectDir, mainSources, classpath);
+    } catch (RuntimeException e) {
+      // A directory walk or a build directory on another drive can fail in ways neither of them
+      // declares (Files.walk throws mid-stream, not at the call that opens it; Path.relativize
+      // across roots throws unchecked): the run must start regardless, on the classpath as is.
+      return new Result(classpath, "GlassBox: could not check the opened classes: " + reason(e));
+    }
+  }
+
+  private static Result decide(Path projectDir, List<Path> mainSources, List<Path> classpath) {
     boolean maven = isMaven(projectDir);
     Opened opened = opened(projectDir);
     long built = opened == null ? -1 : oldestFile(opened.classes());
@@ -123,6 +136,13 @@ public final class OpenedCopies {
       }
     }
     return new Result(List.copyOf(result), null);
+  }
+
+  /** The message of a failure to decide: the cause of an {@link UncheckedIOException}, else it. */
+  private static String reason(RuntimeException e) {
+    Throwable cause = e instanceof UncheckedIOException && e.getCause() != null ? e.getCause() : e;
+    String message = cause.getMessage();
+    return message != null ? message : cause.getClass().getSimpleName();
   }
 
   /**
