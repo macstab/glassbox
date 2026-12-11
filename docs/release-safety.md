@@ -73,9 +73,14 @@ also required to actually run, not only to pass:
   `shadowJar`, `distZip`, ...), so `assemble` or any single archive task alone still runs it; a dependency of
   every task whose name starts with `publish` or whose group is `publishing` (`VerificationWiring`, by category
   rather than the exact task name, so a plugin such as the Artifactory one is covered too, as long as it follows
-  that Gradle convention). A `whenReady` check fails the build if an archive or publishing task is scheduled but
-  `verifyGlassBoxNoLeak` was excluded (`-x`), disabled (`enabled = false`) or made a no-op (`onlyIf`), unless
-  `failOnLeak = false`, which then warns instead (`GB0602`).
+  that Gradle convention, read lazily when the task graph resolves that task's dependencies, so a task registered
+  after GlassBox, even in a later `afterEvaluate`, is covered too). A `whenReady` check fails the build if an
+  archive or publishing task is scheduled but `verifyGlassBoxNoLeak` was excluded (`-x`) or disabled (`enabled =
+  false`), unless `failOnLeak = false`, which then warns instead (`GB0602`). An `onlyIf` on the task is not
+  caught: its predicate can depend on state only correct once other tasks have run, so checking it this early,
+  before any task of the graph has executed, could answer wrongly either way; see `VerificationWiring` for why.
+  The same `whenReady` check does not run again when the configuration cache reuses a cached graph, so the
+  `GB0602` warning then only appears on the build that stores the cache entry, not on one that reuses it.
 - Maven: `GlassBoxExtension.afterProjectsRead` fails the build for a project that uses GlassBox and is not
   skipped if no `verify` execution of the plugin is bound to a real phase, or every bound one is set to phase
   `none` or skipped on that execution alone (a plugin-level `skip` is already caught by the loop above); again
@@ -135,9 +140,9 @@ upstream member is still `private`. Invoker tests `basic` and `leak` cover main-
 `skip-verify-execution` and `verify-phase-none` that a `verify` goal which would not run fails the build, and that
 `failOnLeak = false` still accepts it; `skip-in-pom` the warning for a globally skipped project; `LeakVerifierTest`
 the rules above. On Gradle, `GlassBoxPluginFunctionalTest` covers the same ground: `glassboxClasses` excluded or
-disabled, an archive task alone still runs the check, excluding, disabling or an `onlyIf` on `verifyGlassBoxNoLeak`
-fails the build unless `failOnLeak = false`, and a task grouped `publishing` without the `publish` name prefix
-still runs the check first.
+disabled, an archive task alone still runs the check, excluding or disabling `verifyGlassBoxNoLeak` fails the
+build unless `failOnLeak = false` (an `onlyIf` on it is not caught), and a task grouped `publishing` without the
+`publish` name prefix, even one registered in a later `afterEvaluate`, still runs the check first.
 
 ## Threat model
 

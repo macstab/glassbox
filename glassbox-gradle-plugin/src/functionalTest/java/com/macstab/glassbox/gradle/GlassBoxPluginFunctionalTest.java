@@ -454,8 +454,7 @@ class GlassBoxPluginFunctionalTest {
     BuildResult result =
         project.runner(CURRENT_GRADLE, "assemble", "-x", "verifyGlassBoxNoLeak").buildAndFail();
 
-    assertThat(result.getOutput())
-        .contains("verifyGlassBoxNoLeak was excluded, disabled or made a no-op");
+    assertThat(result.getOutput()).contains("verifyGlassBoxNoLeak was excluded or disabled");
   }
 
   @Test
@@ -467,21 +466,23 @@ class GlassBoxPluginFunctionalTest {
 
     BuildResult result = project.runner(CURRENT_GRADLE, "assemble").buildAndFail();
 
-    assertThat(result.getOutput())
-        .contains("verifyGlassBoxNoLeak was excluded, disabled or made a no-op");
+    assertThat(result.getOutput()).contains("verifyGlassBoxNoLeak was excluded or disabled");
   }
 
   @Test
-  void makingVerificationAnOnlyIfNoOpWhileAnArchiveIsBuiltFailsTheBuild() {
+  void makingVerificationAnOnlyIfNoOpWhileAnArchiveIsBuiltIsNotCaught() {
+    // Unlike -x and enabled = false, onlyIf is not a graph fact: its predicate can depend on
+    // state that is only correct once other tasks have run, so checking it before any task of
+    // the graph has executed could answer wrongly either way (see VerificationWiring); this is a
+    // known, documented gap, not a target of this test.
     FixtureProject project =
         FixtureProject.in(dir)
             .build("tasks.named(\"verifyGlassBoxNoLeak\") { onlyIf { false } }")
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").buildAndFail();
+    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").build();
 
-    assertThat(result.getOutput())
-        .contains("verifyGlassBoxNoLeak was excluded, disabled or made a no-op");
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SKIPPED);
   }
 
   @Test
@@ -744,6 +745,28 @@ class GlassBoxPluginFunctionalTest {
                 """
                 tasks.register("artifactoryPublish") {
                     group = "publishing"
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "artifactoryPublish", "--dry-run").build();
+
+    assertThat(result.getOutput()).contains(":verifyGlassBoxNoLeak SKIPPED");
+  }
+
+  @Test
+  void aPublishingTaskRegisteredInALaterAfterEvaluateStillRunsTheLeakVerificationFirst() {
+    // The plugin's own afterEvaluate (if it still used one) would run before this one, registered
+    // later by the build script, and so never see this task; wiring the dependency lazily, read
+    // when the task graph resolves it, must still catch it.
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                afterEvaluate {
+                    tasks.register("artifactoryPublish") {
+                        group = "publishing"
+                    }
                 }
                 """)
             .write();
