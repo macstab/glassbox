@@ -8,6 +8,7 @@
   <packaging>jar</packaging>
 
   <properties>
+    <ci.skip>false</ci.skip>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
@@ -42,6 +43,10 @@
         <artifactId>glassbox-maven-plugin</artifactId>
         <version>@project.version@</version>
         <extensions>true</extensions>
+        <configuration>
+          <!-- Plugin-level, so the auto-added fingerprint execution must pick it up too. -->
+          <skip>${ci.skip}</skip>
+        </configuration>
         <executions>
           <execution>
             <goals>

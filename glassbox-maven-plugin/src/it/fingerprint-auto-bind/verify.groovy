@@ -19,4 +19,13 @@ def marker = new File(basedir, 'target/glassbox/opened-classes.location').text
 assert marker.contains('format=4')
 assert marker.contains('root=src/main/java')
 assert marker.contains('file=src/main/java/com/acme/shop/Calc.java')
+
+// Run 2: the plugin-level configuration's <skip> (the auto-added fingerprint execution never
+// has one of its own) resolves to true; GlassBox is inactive for the whole project, so
+// addFingerprintExecution never even runs: fingerprint stays out of the build entirely, not just
+// skipped.
+assert log.count(':fingerprint (') == 1
+assert log.contains(
+    'GlassBox: skipped for fingerprint-auto-bind (glassbox.skip = true); its leak check does not'
+        + ' run either.')
 true

@@ -265,6 +265,11 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
    * build that reaches it only through a direct goal invocation (for example {@code mvn
    * glassbox:transform} alone) never evaluates this binding, so {@link TransformMojo} keeps its
    * own fallback for that case.
+   *
+   * <p>Carries over the plugin-level {@code <configuration>}, the way Maven's model builder
+   * already merges it into every execution declared in the POM itself, before this hook ever
+   * runs: an execution added here afterwards would otherwise read only its own, empty
+   * configuration.
    */
   private static void addFingerprintExecution(Plugin plugin) {
     for (PluginExecution execution : plugin.getExecutions()) {
@@ -276,6 +281,9 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
     execution.setId("glassbox-fingerprint");
     execution.setPhase("process-sources");
     execution.setGoals(new ArrayList<>(List.of("fingerprint")));
+    if (plugin.getConfiguration() instanceof Xpp3Dom configuration) {
+      execution.setConfiguration(new Xpp3Dom(configuration));
+    }
     plugin.addExecution(execution);
   }
 }
