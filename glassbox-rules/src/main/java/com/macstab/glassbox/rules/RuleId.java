@@ -76,7 +76,9 @@ public enum RuleId {
   /** An opened class leaked into a produced artifact. */
   GB0601(Severity.ERROR, "leak detected"),
   /** Leak verification is disabled. */
-  GB0602(Severity.WARN, "leak verification disabled");
+  GB0602(Severity.WARN, "leak verification disabled"),
+  /** An artifact is not a zip-based archive, so it was not checked for leaks. */
+  GB0603(Severity.WARN, "artifact not checked");
 
   private final Severity defaultSeverity;
   private final String title;

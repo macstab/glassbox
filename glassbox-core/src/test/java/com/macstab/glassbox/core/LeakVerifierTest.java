@@ -115,13 +115,105 @@ class LeakVerifierTest {
   }
 
   @Test
-  void skipsFilesThatAreNoArchives() throws IOException {
+  void reportsFilesThatAreNoArchivesAsNotChecked() throws IOException {
     Path pom = dir.resolve("consumer.pom");
     Files.writeString(pom, "<project/>");
 
     assertThat(LeakVerifier.isArchive(pom)).isFalse();
     assertThat(LeakVerifier.isArchive(jar("x.jar", Map.of("a.txt", new byte[0])))).isTrue();
-    assertThat(verify(List.of(pom), pom)).isEmpty();
+
+    assertThat(verify(List.of(pom), pom))
+        .singleElement()
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(RuleId.GB0603, "consumer.pom");
+  }
+
+  @Test
+  void missingArtifactsAreStillSkippedSilently() {
+    Path missing = dir.resolve("does-not-exist.jar");
+
+    assertThat(verify(List.of(missing), null)).isEmpty();
+  }
+
+  @Test
+  void detectsOpenedBytesUnderAnUnexpectedPath() throws IOException {
+    Path shaded = jar("x.jar", Map.of("shaded/com/acme/Calc.class", openedCalc));
+
+    List<Diagnostic> leaks = verify(List.of(shaded), null);
+
+    assertThat(leaks)
+        .singleElement()
+        .extracting(Diagnostic::element)
+        .isEqualTo("x.jar!/shaded/com/acme/Calc.class");
+    assertThat(leaks.get(0).message()).contains("GlassBox-opened version of com/acme/Calc.class");
+  }
+
+  @Test
+  void honorsMultiReleasePrefixesInTheMainJarRule() throws IOException {
+    Path main =
+        jar(
+            "main.jar",
+            Map.of("META-INF/versions/11/com/acme/Plain.class", withSourceAttribute(plain)));
+
+    assertThat(verify(List.of(main), main))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("must contain the compiler output unchanged");
+  }
+
+  @Test
+  void recursesIntoNestedArchives() throws IOException {
+    Path inner = jar("inner.jar", Map.of("com/acme/Calc.class", openedCalc));
+    Path outer = jar("outer.jar", Map.of("BOOT-INF/lib/inner.jar", Files.readAllBytes(inner)));
+
+    List<Diagnostic> leaks = verify(List.of(outer), null);
+
+    assertThat(leaks)
+        .singleElement()
+        .extracting(Diagnostic::element)
+        .isEqualTo("outer.jar!/BOOT-INF/lib/inner.jar!/com/acme/Calc.class");
+  }
+
+  @Test
+  void nestedArchivesWithoutLeaksStayClean() throws IOException {
+    Path inner = jar("inner.jar", Map.of("com/acme/Plain.class", plain));
+    Path outer = jar("outer.jar", Map.of("BOOT-INF/lib/inner.jar", Files.readAllBytes(inner)));
+
+    assertThat(verify(List.of(outer), null)).isEmpty();
+  }
+
+  @Test
+  void detectsARelocatedCopyWithWidenedAccess() throws IOException {
+    byte[] relocated = relocate(openedCalc, "shaded/com/acme/Calc");
+    Path shaded = jar("shaded.jar", Map.of("shaded/com/acme/Calc.class", relocated));
+
+    assertThat(verify(List.of(shaded), null))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("access flags wider than the compiler output");
+  }
+
+  @Test
+  void doesNotFlagARelocatedCopyOfTheOriginalClass() throws IOException {
+    byte[] relocated = relocate(originalCalc, "shaded/com/acme/Calc");
+    Path shaded = jar("shaded.jar", Map.of("shaded/com/acme/Calc.class", relocated));
+
+    assertThat(verify(List.of(shaded), null)).isEmpty();
+  }
+
+  @Test
+  void doesNotFlagAnUnrelatedClassWithTheSameSimpleName() throws IOException {
+    Path otherClasses =
+        Fixtures.compile(
+            dir.resolve("other"),
+            17,
+            Map.of("other/Calc.java", "package other; public class Calc { void run() {} }"));
+    byte[] otherCalc = Files.readAllBytes(otherClasses.resolve("other/Calc.class"));
+    Path jar = jar("other.jar", Map.of("other/Calc.class", otherCalc));
+
+    assertThat(verify(List.of(jar), null)).isEmpty();
   }
 
   @Test
@@ -180,6 +272,27 @@ class LeakVerifierTest {
       }
     }
     return jar;
+  }
+
+  /** Rewrites the class name, as a relocating shade plugin would, leaving members untouched. */
+  private static byte[] relocate(byte[] bytes, String newInternalName) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(0);
+    reader.accept(
+        new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) {
+          @Override
+          public void visit(
+              int version,
+              int access,
+              String name,
+              String signature,
+              String superName,
+              String[] interfaces) {
+            super.visit(version, access, newInternalName, signature, superName, interfaces);
+          }
+        },
+        0);
+    return writer.toByteArray();
   }
 
   private static byte[] withSourceAttribute(byte[] bytes) {

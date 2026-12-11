@@ -1,19 +1,27 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.core;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 
 import org.jspecify.annotations.Nullable;
 
@@ -26,24 +34,32 @@ import com.macstab.glassbox.rules.RuleId;
 /**
  * Proves that no opened class reached a produced artifact ({@link RuleId#GB0601}).
  *
- * <p>For every class entry of every artifact:
+ * <p>For every class entry of every archive, at any nesting depth ({@code outer.jar!/BOOT-INF/lib/
+ * inner.jar!/com/acme/Foo.class}):
  *
  * <ul>
- *   <li>it must not be the opened version of a class,
- *   <li>if it has the name of an opened class, none of its access flags may be wider than in the
- *       compiler output (this also catches repackaged or relocated copies),
- *   <li>in the main artifact it must be byte-identical to the compiler output; {@code
- *       module-info.class} is excluded, because packaging tools add attributes to it.
+ *   <li>its bytes must not be identical to an opened class, wherever in the archive it is found,
+ *   <li>a class file with the simple name and member shape of an opened class (its field and method
+ *       names and descriptors, with package names stripped, so relocation does not hide it) must
+ *       not have wider access flags than that class's compiler output,
+ *   <li>in the main artifact, a class that exists in the compiler output must be byte-identical to
+ *       it; {@code module-info.class} is excluded, because packaging tools add attributes to it.
  * </ul>
  *
- * <p>Only zip-based archives are read; other files are skipped.
+ * <p>Entries below {@code BOOT-INF/classes/} and {@code WEB-INF/classes/}, and {@code
+ * META-INF/versions/<N>/} prefixes, are stripped before comparison, so Spring Boot jars and wars
+ * and multi-release jars are covered.
  *
- * <p>Entries below {@code BOOT-INF/classes/} and {@code WEB-INF/classes/} are compared by their
- * class path, so Spring Boot jars and wars are covered.
+ * <p>Only zip-based archives are read. A file that exists but is not a zip-based archive is
+ * reported as not checked ({@link RuleId#GB0603}); a missing artifact is skipped.
  */
 public final class LeakVerifier {
 
   private static final List<String> CLASS_ROOTS = List.of("BOOT-INF/classes/", "WEB-INF/classes/");
+  private static final Pattern MULTI_RELEASE_PREFIX = Pattern.compile("^META-INF/versions/\\d+/");
+  private static final List<String> NESTED_ARCHIVE_SUFFIXES =
+      List.of(".jar", ".war", ".ear", ".zip");
+  private static final int MAX_NESTING_DEPTH = 8;
 
   private LeakVerifier() {}
 
@@ -100,74 +116,151 @@ public final class LeakVerifier {
             }
           });
     }
+    Catalog catalog = Catalog.of(originals, opened);
     Diagnostics diagnostics = new Diagnostics(policy);
     for (Path artifact : artifacts.stream().sorted().distinct().toList()) {
-      if (isArchive(artifact)) {
-        boolean main =
-            mainArtifact != null
-                && artifact
-                    .toAbsolutePath()
-                    .normalize()
-                    .equals(mainArtifact.toAbsolutePath().normalize());
-        verifyArtifact(artifact, main, originals, opened, diagnostics);
+      if (!Files.isRegularFile(artifact)) {
+        continue;
       }
+      if (!isArchive(artifact)) {
+        diagnostics.report(
+            RuleId.GB0603,
+            artifact.getFileName().toString(),
+            "the file is not a zip-based archive (jar, war, ear or zip); it was not checked for"
+                + " opened classes");
+        continue;
+      }
+      boolean main =
+          mainArtifact != null
+              && artifact
+                  .toAbsolutePath()
+                  .normalize()
+                  .equals(mainArtifact.toAbsolutePath().normalize());
+      verifyArtifact(artifact, main, catalog, diagnostics);
     }
     return diagnostics.all().stream().sorted(Diagnostic.ORDER).toList();
   }
 
-  private static void verifyArtifact(
-      Path artifact,
-      boolean main,
+  /** The original and opened classes, indexed for the lookups {@link #checkClassEntry} needs. */
+  private record Catalog(
       Map<String, byte[]> originals,
       Map<String, byte[]> opened,
-      Diagnostics diagnostics) {
+      Map<String, String> openedByHash,
+      Map<String, String> openedByIdentity) {
+
+    static Catalog of(Map<String, byte[]> originals, Map<String, byte[]> opened) {
+      Map<String, String> byHash = new HashMap<>();
+      Map<String, String> byIdentity = new HashMap<>();
+      opened.forEach((name, bytes) -> {
+        byHash.put(sha256(bytes), name);
+        byIdentity.put(AccessSummary.of(bytes).relocationIdentity(), name);
+      });
+      return new Catalog(originals, opened, byHash, byIdentity);
+    }
+  }
+
+  private static void verifyArtifact(
+      Path artifact, boolean main, Catalog catalog, Diagnostics diagnostics) {
     String artifactName = artifact.getFileName().toString();
     try (ZipFile zip = new ZipFile(artifact.toFile())) {
       Enumeration<? extends ZipEntry> entries = zip.entries();
       while (entries.hasMoreElements()) {
         ZipEntry entry = entries.nextElement();
-        if (entry.isDirectory() || !entry.getName().endsWith(".class")) {
+        if (entry.isDirectory()) {
           continue;
         }
-        String name = classPath(entry.getName());
-        byte[] bytes;
-        try (InputStream in = zip.getInputStream(entry)) {
-          bytes = in.readAllBytes();
-        }
-        String location = artifactName + "!/" + entry.getName();
-        byte[] openedBytes = opened.get(name);
-        byte[] original = originals.get(name);
-        if (openedBytes != null && Arrays.equals(openedBytes, bytes)) {
-          diagnostics.report(
-              RuleId.GB0601,
-              location,
-              "the artifact contains the GlassBox-opened version of "
-                  + name
-                  + "; opened classes must only be used by tests");
-        } else if (openedBytes != null
-            && original != null
-            && !Arrays.equals(original, bytes)
-            && AccessSummary.of(bytes).widens(AccessSummary.of(original))) {
-          diagnostics.report(
-              RuleId.GB0601,
-              location,
-              "the artifact contains "
-                  + name
-                  + " with access flags wider than the compiler output");
-        } else if (main
-            && original != null
-            && !isModuleDescriptor(name)
-            && !Arrays.equals(original, bytes)) {
-          diagnostics.report(
-              RuleId.GB0601,
-              location,
-              "the main artifact must contain the compiler output unchanged, but "
-                  + name
-                  + " differs");
+        String entryName = entry.getName();
+        String location = artifactName + "!/" + entryName;
+        if (isNestedArchiveName(entryName)) {
+          byte[] bytes;
+          try (InputStream in = zip.getInputStream(entry)) {
+            bytes = in.readAllBytes();
+          }
+          verifyNestedArchive(bytes, location + "!/", catalog, diagnostics, 1);
+        } else if (entryName.endsWith(".class")) {
+          byte[] bytes;
+          try (InputStream in = zip.getInputStream(entry)) {
+            bytes = in.readAllBytes();
+          }
+          checkClassEntry(location, classPath(entryName), bytes, main, catalog, diagnostics);
         }
       }
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read the artifact " + artifact, e);
+    }
+  }
+
+  private static void verifyNestedArchive(
+      byte[] bytes, String locationPrefix, Catalog catalog, Diagnostics diagnostics, int depth) {
+    if (depth > MAX_NESTING_DEPTH) {
+      return;
+    }
+    try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+      ZipEntry entry;
+      while ((entry = zip.getNextEntry()) != null) {
+        if (entry.isDirectory()) {
+          continue;
+        }
+        String entryName = entry.getName();
+        String location = locationPrefix + entryName;
+        byte[] entryBytes = zip.readAllBytes();
+        if (isNestedArchiveName(entryName)) {
+          verifyNestedArchive(entryBytes, location + "!/", catalog, diagnostics, depth + 1);
+        } else if (entryName.endsWith(".class")) {
+          checkClassEntry(location, classPath(entryName), entryBytes, false, catalog, diagnostics);
+        }
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException("Cannot read the nested archive at " + locationPrefix, e);
+    }
+  }
+
+  private static void checkClassEntry(
+      String location,
+      String name,
+      byte[] bytes,
+      boolean main,
+      Catalog catalog,
+      Diagnostics diagnostics) {
+    String openedMatch = catalog.openedByHash().get(sha256(bytes));
+    byte[] original = catalog.originals().get(name);
+    if (openedMatch != null) {
+      diagnostics.report(
+          RuleId.GB0601,
+          location,
+          "the artifact contains the GlassBox-opened version of "
+              + openedMatch
+              + "; opened classes must only be used by tests");
+    } else if (original != null) {
+      if (catalog.opened().containsKey(name)
+          && !Arrays.equals(original, bytes)
+          && AccessSummary.of(bytes).widens(AccessSummary.of(original))) {
+        diagnostics.report(
+            RuleId.GB0601,
+            location,
+            "the artifact contains " + name + " with access flags wider than the compiler output");
+      } else if (main && !isModuleDescriptor(name) && !Arrays.equals(original, bytes)) {
+        diagnostics.report(
+            RuleId.GB0601,
+            location,
+            "the main artifact must contain the compiler output unchanged, but "
+                + name
+                + " differs");
+      }
+    } else {
+      String relocatedFrom =
+          catalog.openedByIdentity().get(AccessSummary.of(bytes).relocationIdentity());
+      byte[] relocatedOriginal =
+          relocatedFrom == null ? null : catalog.originals().get(relocatedFrom);
+      if (relocatedOriginal != null
+          && AccessSummary.of(bytes).widens(AccessSummary.of(relocatedOriginal))) {
+        diagnostics.report(
+            RuleId.GB0601,
+            location,
+            "the artifact contains "
+                + relocatedFrom
+                + " with access flags wider than the compiler output");
+      }
     }
   }
 
@@ -193,6 +286,19 @@ public final class LeakVerifier {
     }
   }
 
+  private static boolean isNestedArchiveName(String entryName) {
+    String lower = entryName.toLowerCase(Locale.ROOT);
+    return NESTED_ARCHIVE_SUFFIXES.stream().anyMatch(lower::endsWith);
+  }
+
+  private static String sha256(byte[] bytes) {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    } catch (NoSuchAlgorithmException e) {
+      throw new AssertionError("SHA-256 is a mandatory JDK algorithm", e);
+    }
+  }
+
   /**
    * Packaging tools legitimately rewrite module descriptors (for example {@code maven-jar-plugin}
    * adds the {@code ModulePackages} attribute). GlassBox never changes them, so they are excluded
@@ -203,12 +309,14 @@ public final class LeakVerifier {
   }
 
   private static String classPath(String entryName) {
+    String name = entryName;
     for (String root : CLASS_ROOTS) {
-      if (entryName.startsWith(root)) {
-        return entryName.substring(root.length());
+      if (name.startsWith(root)) {
+        name = name.substring(root.length());
+        break;
       }
     }
-    return entryName;
+    return MULTI_RELEASE_PREFIX.matcher(name).replaceFirst("");
   }
 
   private static Map<String, byte[]> classes(Path dir) {
