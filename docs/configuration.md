@@ -84,7 +84,7 @@ JaCoCo report reads the main classes ([semantics](semantics.md#coverage)).
 | Goal | Default phase | Output |
 |---|---|---|
 | `glassbox:policy` | `initialize` | `target/glassbox/policy.json` |
-| `glassbox:fingerprint` | `process-sources` | `target/glassbox/source-fingerprint` |
+| `glassbox:fingerprint` | `process-sources` | hands its fingerprint to `glassbox:transform` in memory, nothing on disk |
 | `glassbox:transform` | `process-classes` | `target/glassbox-classes`, `target/glassbox/report.json`; `@GlassBoxFor` copies in `target/glassbox/libraries`, `libraries.json` |
 | `glassbox:verify` | `verify` | checks the main artifact and every attached archive |
 

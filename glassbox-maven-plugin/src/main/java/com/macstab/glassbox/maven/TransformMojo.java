@@ -244,18 +244,19 @@ public class TransformMojo extends AbstractGlassBoxMojo {
   }
 
   /**
-   * {@code fingerprint}'s snapshot, taken before {@code compile} read the sources, if that goal
-   * ran; else the fingerprint taken now, over whatever {@code compile} already read. The fallback
-   * keeps a build that binds only {@code transform} (for example a concurrent reactor without the
-   * project artifact's file yet) working, at the pre-existing limit docs/ide.md describes: a save
-   * landing between compilation and this goal is not detected until the next build.
+   * {@code fingerprint}'s snapshot, handed over through the project's context value if that goal
+   * ran in this very process; else the fingerprint taken now, over whatever {@code compile}
+   * already read. The context value is never read back from a different build, so a build that
+   * binds only {@code transform} (for example a concurrent reactor without the project artifact's
+   * file yet), or one that ran {@code fingerprint} earlier but not in this build, always falls
+   * back here instead of reusing another build's leftover state. The fallback keeps working at
+   * the pre-existing limit docs/ide.md describes: a save landing between compilation and this
+   * goal is not detected until the next build.
    */
-  private SourceFingerprint.Fingerprint fingerprint(Path basedir, List<Path> sourceRoots)
-      throws IOException {
-    Path snapshot = workDirectory.toPath().resolve("source-fingerprint");
-    if (Files.isRegularFile(snapshot)) {
-      return SourceFingerprint.read(Files.readString(snapshot, StandardCharsets.UTF_8))
-          .fingerprint();
+  private SourceFingerprint.Fingerprint fingerprint(Path basedir, List<Path> sourceRoots) {
+    Object handed = project.getContextValue(GlassBoxExtension.FINGERPRINT);
+    if (handed instanceof SourceFingerprint.Fingerprint fingerprint) {
+      return fingerprint;
     }
     // policy.json itself, the way OpenedCopies reads it to decide staleness later: recomputing
     // policy() here instead could disagree with the file on disk, since test source roots other
