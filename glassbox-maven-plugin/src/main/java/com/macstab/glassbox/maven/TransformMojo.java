@@ -63,6 +63,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
   public void execute() throws MojoExecutionException, MojoFailureException {
     if (skip) {
       getLog().info("GlassBox is skipped");
+      project.setContextValue(GlassBoxExtension.TRANSFORM_SKIPPED, Boolean.TRUE);
       return;
     }
     if (!Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.ACTIVE))) {

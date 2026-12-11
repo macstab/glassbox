@@ -8,6 +8,9 @@
   <packaging>jar</packaging>
 
   <properties>
+    <!-- The default leaves the verify execution skipped; -DskipLeaks=false on the command line
+         overrides it, the way Maven itself resolves a mojo parameter expression. -->
+    <skipLeaks>true</skipLeaks>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
@@ -47,8 +50,9 @@
       </plugin>
       <plugin>
         <!-- The plugin is active (policy, transform bound normally), but the verify execution
-             alone carries <skip>true</skip>: the plugin-level skip the extension reads stays
-             unset, so it never notices by itself. -->
+             alone carries <skip>${skipLeaks}</skip>: the plugin-level skip the extension reads
+             stays unset, so it never notices by itself, and the expression must be resolved to
+             see that it does skip. -->
         <groupId>com.macstab.glassbox</groupId>
         <artifactId>glassbox-maven-plugin</artifactId>
         <version>@project.version@</version>
@@ -64,7 +68,7 @@
           <execution>
             <id>verify</id>
             <goals><goal>verify</goal></goals>
-            <configuration><skip>true</skip></configuration>
+            <configuration><skip>${skipLeaks}</skip></configuration>
           </execution>
         </executions>
       </plugin>

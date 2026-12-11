@@ -149,12 +149,16 @@ final class OutputDirectorySwitch implements ExecutionListener {
    * a switched goal; a lifecycle build ({@code mvn test}, {@code mvn verify}, ...) always reaches
    * it first. Running the goal alone, in its own process, skips transform: without this check the
    * tests would run against the unopened classes and fail with a misleading {@code
-   * IllegalAccessError} instead of a clear GlassBox message.
+   * IllegalAccessError} instead of a clear GlassBox message. If {@code glassbox:transform} itself
+   * ran but skipped (its own {@code skip}, possibly only on that execution or behind an
+   * expression), {@link GlassBoxExtension#TRANSFORM_SKIPPED} is set and this check stays silent:
+   * the tests then simply run unopened, exactly as without GlassBox.
    */
   private static void requireTransformed(ExecutionEvent event, MojoExecution execution) {
     MavenProject project = event.getProject();
     if (!NEEDS_OPENED_CLASSES.contains(goalKey(execution))
         || !Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.ACTIVE))
+        || Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.TRANSFORM_SKIPPED))
         || isTestExecutionSkipped(event.getSession(), project, execution)) {
       return;
     }

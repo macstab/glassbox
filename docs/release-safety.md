@@ -59,10 +59,12 @@ the risk with a warning on every build. Details: [design/maven-classpath.md](des
 outright without the opened classes (`testCompile`, `test`, `integration-test`); a lifecycle build always reaches
 it first. Running one of them alone, in its own process, skips transform and would otherwise fail with a
 misleading `IllegalAccessError`; `OutputDirectorySwitch` now fails that goal with a clear message instead, unless
-the goal itself is skipped (`maven.test.skip`, `skipTests`, ...) or the project never activated GlassBox. JaCoCo's
-report and check goals are not guarded the same way: they commonly run on their own, long after the tests, to
-regenerate a report from already-recorded execution data; without the opened classes they only report a coverage
-mismatch for the affected classes, not a crash.
+the goal itself is skipped (`maven.test.skip`, `skipTests`, ...), the project never activated GlassBox, or
+`glassbox:transform` itself ran but skipped (its own `skip`, possibly only on that execution or behind an
+expression): the tests then simply run unopened, exactly as without GlassBox. JaCoCo's report and check goals are
+not guarded the same way: they commonly run on their own, long after the tests, to regenerate a report from
+already-recorded execution data; without the opened classes they only report a coverage mismatch for the affected
+classes, not a crash.
 
 ## Verification
 
@@ -77,10 +79,13 @@ also required to actually run, not only to pass:
   `verifyGlassBoxNoLeak` was excluded (`-x`), disabled (`enabled = false`) or made a no-op (`onlyIf`), unless
   `failOnLeak = false`, which then warns instead (`GB0602`).
 - Maven: `GlassBoxExtension.afterProjectsRead` fails the build for a project that uses GlassBox and is not
-  skipped if no `verify` execution of the plugin is bound to a real phase, or every bound one is set to phase
-  `none` or skipped on that execution alone (a plugin-level `skip` is already caught by the loop above); again
-  unless `glassbox.failOnLeak = false`, which warns instead. A project with `glassbox.skip = true` logs a warning
-  that its leak check is off too.
+  skipped if the requested goals reach a default-lifecycle phase at or after `package`, where an archive could
+  first be produced, and no `verify` execution of the plugin is bound to a real phase, or every bound one is set
+  to phase `none` or skipped on that execution alone (a plugin-level `skip` is already caught by the loop above);
+  `<phase>` and `<skip>` are resolved as a single `${...}` expression against the command line, then the
+  project's own properties, so `<skip>${skipLeaks}</skip>` counts too. A goal that never reaches `package`
+  (`mvn clean`, `validate`, ...) is never affected. Again unless `glassbox.failOnLeak = false`, which warns
+  instead. A project with `glassbox.skip = true` logs a warning that its leak check is off too.
 
 Once running, both call `LeakVerifier`. Originals are the compiler output plus the `original/` library classes;
 opened classes are those in the opened trees whose bytes differ from the original. For every `.class` entry of
@@ -131,11 +136,14 @@ and javadoc jars: `GoldenReleaseTest` (Gradle TestKit; `gradle-basic`, `gradle-m
 files with and without the javac plugin per `--release`. Module isolation: `CheckoutTest` in
 `gradle-multimodule` and the Maven invoker test `reactor` (`test-compile`, then `verify`) assert that the
 upstream member is still `private`. Invoker tests `basic` and `leak` cover main-jar identity and `GB0601`,
-`no-extension` the missing extension, `transform-not-run` a switched goal run alone; `missing-verify`,
-`skip-verify-execution` and `verify-phase-none` that a `verify` goal which would not run fails the build, and that
-`failOnLeak = false` still accepts it; `skip-in-pom` the warning for a globally skipped project; `LeakVerifierTest`
-the rules above. On Gradle, `GlassBoxPluginFunctionalTest` covers the same ground: `glassboxClasses` excluded or
-disabled, an archive task alone still runs the check, excluding, disabling or an `onlyIf` on `verifyGlassBoxNoLeak`
+`no-extension` the missing extension, `transform-not-run` a switched goal run alone, `skip-transform-execution`
+that a transform execution skipped on its own leaves `OutputDirectorySwitch` silent, not the "did not run"
+message; `missing-verify`, `skip-verify-execution` and `verify-phase-none` that a `verify` goal which would not
+run fails the build, that `failOnLeak = false` still accepts it, that a goal before `package` is never affected,
+and that a `${...}`-expressed `skip` or `phase` is resolved rather than taken literally; `skip-in-pom` the warning
+for a globally skipped project; `LeakVerifierTest` the rules above. On Gradle, `GlassBoxPluginFunctionalTest`
+covers the same ground: `glassboxClasses` excluded or disabled, an archive task alone still runs the check,
+excluding, disabling or an `onlyIf` on `verifyGlassBoxNoLeak`
 fails the build unless `failOnLeak = false`, and a task grouped `publishing` without the `publish` name prefix
 still runs the check first.
 
