@@ -112,7 +112,8 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
 - **missing**: *GlassBox: the opened classes of `<project>` are missing. Build them once with Gradle
   (`./gradlew glassboxClasses`) or run the tests through Gradle.* (Maven: `mvn process-classes`).
 - **stale**: a file or directory below the project's main source or resource roots changed after the copy was
-  written (an edit, a new, renamed or deleted file; generated roots below `build/` or `target/` do not count):
+  written (an edit, a new, renamed or deleted file; generated roots below `build/` or `target/`, or below a custom
+  build directory a location marker named (see below), do not count):
   *GlassBox: the opened classes of `<project>` are older than your code (`src/main/java/...` changed since the last
   build). Rebuild them with Gradle (`./gradlew glassboxClasses --rerun`) or run the tests through Gradle.* (Maven:
   `mvn process-classes`). `--rerun` because Gradle skips `glassboxClasses` when the compiled classes did not change,
@@ -127,10 +128,11 @@ those of the last build, so a `@GlassBoxFor` added since then needs a build too,
 `IllegalAccessError`. Only the `test` suite's copies are used. Main classes on the module path are not replaced.
 
 A custom Gradle build directory (`layout.buildDirectory`), Maven `project.build.directory` or `glassbox.openedClasses`
-is found too: `glassboxClasses` and `transform` (the Maven goal) write a marker next to `policy.json`
-(`<build directory>/glassbox/opened-classes.location`), the opened classes below the project directory where that
-is possible, else absolute; a build from before this marker existed, or one that has not run yet, falls back to the
-default paths above. The library copies are then read from that same work directory
+is found too, as long as it is a direct subdirectory of the project (one outside the project, for example an
+absolute path elsewhere on disk, is not found): `glassboxClasses` and `transform` (the Maven goal) write a marker
+next to `policy.json` (`<build directory>/glassbox/opened-classes.location`), the opened classes below the project
+directory where that is possible, else absolute; a build from before this marker existed, or one that has not run
+yet, falls back to the default paths above. The library copies are then read from that same work directory
 (`<build directory>/glassbox/libraries/...`) instead of the fixed `build/glassbox/libraries/test.replaced` or
 `target/glassbox/libraries/entries`, with the fixed paths as a fallback.
 
