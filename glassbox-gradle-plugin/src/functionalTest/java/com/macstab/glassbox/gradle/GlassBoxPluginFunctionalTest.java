@@ -16,6 +16,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 import org.gradle.testkit.runner.BuildResult;
+import org.gradle.testkit.runner.BuildTask;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -97,6 +98,55 @@ class GlassBoxPluginFunctionalTest {
     assertThat(result.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     assertThat(Files.readString(dir.resolve("build/glassbox/opened-classes.location")))
         .isNotEqualTo(before);
+  }
+
+  @Test
+  void glassboxFingerprintRunsBeforeCompileJavaAndGlassboxClasses() {
+    FixtureProject project = FixtureProject.in(dir).write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+
+    List<String> order = result.getTasks().stream().map(BuildTask::getPath).toList();
+    assertThat(order.indexOf(":glassboxFingerprint")).isLessThan(order.indexOf(":compileJava"));
+    assertThat(order.indexOf(":compileJava")).isLessThan(order.indexOf(":glassboxClasses"));
+  }
+
+  @Test
+  void aSourceSavedAfterTheSnapshotButBeforeCompileMakesTheOpenedClassesStale() throws IOException {
+    // The bug this guards: a save landing between the fingerprint and compilation must never look
+    // fresh, because the marker would then record code newer than the actual opened classes.
+    // editAfterSnapshot stands in for an edit landing in that exact window: ordered after
+    // glassboxFingerprint (so the marker still records the code from before it) but before
+    // compileJava (so the opened classes reflect the edit, and the two sides fall out of step).
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register("editAfterSnapshot") {
+                    mustRunAfter(tasks.named("glassboxFingerprint"))
+                    doLast {
+                        file("src/main/java/com/acme/shop/PriceCalculator.java")
+                            .appendText("\\n// edited after the snapshot\\n")
+                    }
+                }
+                tasks.named("compileJava") {
+                    dependsOn("editAfterSnapshot")
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+
+    List<String> order = result.getTasks().stream().map(BuildTask::getPath).toList();
+    assertThat(order.indexOf(":glassboxFingerprint"))
+        .isLessThan(order.indexOf(":editAfterSnapshot"));
+    assertThat(order.indexOf(":editAfterSnapshot")).isLessThan(order.indexOf(":compileJava"));
+    Path annotation = Path.of(System.getProperty("glassbox.annotationJar"));
+    List<Path> classpath = List.of(dir.resolve("build/classes/java/main"), annotation);
+    OpenedCopies.Result copies = OpenedCopies.testClasspath(dir, classpath);
+    assertThat(copies.warning())
+        .contains("are older than")
+        .contains("PriceCalculator.java changed since the last build");
   }
 
   @Test

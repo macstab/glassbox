@@ -126,8 +126,17 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
   Gradle reruns it, and refreshes the fingerprint, on any real edit, even one that leaves the compiled bytecode
   unchanged, for example a comment. Touching a file without changing it (same content, a newer modification time)
   is not stale: the hash is unchanged, whether the newer time comes from an editor's save or from a build cache hit
-  that restores another build's timestamps along with its content. The one remaining limit: a file saved *during*
-  the build, after its fingerprint was taken but before the IDE re-reads it, is not detected until the next build.
+  that restores another build's timestamps along with its content.
+
+  The fingerprint is taken *before* compilation reads the sources, not after: `glassboxFingerprint` (Gradle) and
+  `glassbox:fingerprint` (Maven, bound to `process-sources`, the latest default phase before `compile`) snapshot
+  the main sources first, and `compileJava` / `compile` run only after that. A save landing between the snapshot
+  and compilation still shows up as stale, because the marker keeps recording the code from before the save, never
+  the save itself: the only consequence is one extra, safe stale warning the next build clears, never a build that
+  looks fresh on code it never actually compiled. A build that binds only `glassbox:transform` (no `fingerprint`
+  goal, for example a concurrent reactor module without the project artifact's file yet) falls back to the old
+  limit: the fingerprint is then taken at `transform` time, after compilation, so a save in that narrower window is
+  not detected until the next build.
 
 With a build delegated to Gradle or Maven (IntelliJ), the IDE's build before the run already rewrites the copy. In
 VS Code and Eclipse the IDE compiles itself, so run the Gradle or Maven command after changing main code. The run's

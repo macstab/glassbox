@@ -17,7 +17,8 @@ import org.gradle.api.tasks.TaskProvider;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 /**
- * Registers {@code glassboxPolicy} and {@code glassboxClasses}: writes the policy and copies and
+ * Registers {@code glassboxPolicy}, {@code glassboxFingerprint} and {@code glassboxClasses}: writes
+ * the policy, snapshots the main sources before {@code compileJava} reads them, then copies and
  * opens every {@code @GlassBox} element of the main code.
  */
 final class MainTransformation {
@@ -70,6 +71,33 @@ final class MainTransformation {
                 });
     Provider<RegularFile> policyFile = policy.flatMap(GlassBoxPolicyTask::getPolicyFile);
 
+    TaskProvider<GlassBoxFingerprintTask> fingerprint =
+        project
+            .getTasks()
+            .register(
+                GlassBoxGradlePlugin.FINGERPRINT_TASK,
+                GlassBoxFingerprintTask.class,
+                task -> {
+                  task.setDescription("Snapshots the main sources before compileJava reads them.");
+                  task.getSourceRoots().from(project.provider(() -> sourceDirectories(main)));
+                  task.getPolicyFile().set(policyFile);
+                  task.getSnapshotFile()
+                      .set(buildDir.map(dir -> dir.file("fingerprint/main.snapshot")));
+                  task.getProjectDirectory().set(project.getLayout().getProjectDirectory());
+                });
+    // Ordering only, never a dependency on its own: a plain compileJava (nothing in this build
+    // needs glassboxClasses) must not pay for a snapshot it never uses. glassboxClasses pulls
+    // glassboxFingerprint into the graph below (its snapshot file is an input), and only then does
+    // this ordering apply, making sure compileJava never reads sources glassboxFingerprint has not
+    // snapshotted yet. Kotlin's or Groovy's own compile task for the main source set is not ordered
+    // here; neither is wired elsewhere in this plugin either (see SuiteWiring, which only
+    // special-cases JavaCompile), and this project's own test matrix has no such fixture to verify
+    // it against.
+    project
+        .getTasks()
+        .named(main.getCompileJavaTaskName())
+        .configure(task -> task.mustRunAfter(fingerprint));
+
     TaskProvider<GlassBoxClassesTask> classes =
         project
             .getTasks()
@@ -94,7 +122,8 @@ final class MainTransformation {
                       .set(
                           buildDir.map(
                               dir -> location(projectDir, dir.dir("classes/main").getAsFile())));
-                  task.getProjectDirectory().set(project.getLayout().getProjectDirectory());
+                  task.getFingerprintFile()
+                      .set(fingerprint.flatMap(GlassBoxFingerprintTask::getSnapshotFile));
                 });
     Provider<Directory> opened = classes.flatMap(GlassBoxClassesTask::getOutputDirectory);
     Provider<RegularFile> mainAccess = classes.flatMap(GlassBoxClassesTask::getAccessFile);

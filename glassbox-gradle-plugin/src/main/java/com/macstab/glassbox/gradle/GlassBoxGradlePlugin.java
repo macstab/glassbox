@@ -21,6 +21,8 @@ import org.gradle.jvm.tasks.Jar;
  *
  * <ul>
  *   <li>{@code glassboxPolicy}: writes the policy for the transformation and the javac plugin,
+ *   <li>{@code glassboxFingerprint}: snapshots the main sources before {@code compileJava} reads
+ *       them,
  *   <li>{@code glassboxClasses}: copies the main classes to {@code build/glassbox/classes/main} and
  *       opens every {@code @GlassBox} element there,
  *   <li>{@code glassboxScan<Suite>} and {@code glassboxLibraries<Suite>}: collect the
@@ -40,11 +42,11 @@ import org.gradle.jvm.tasks.Jar;
  * publications and every other consumer of the main source set are never touched.
  *
  * <p>The wiring is split by concern: {@link ExtensionDefaults} sets the extension's conventions,
- * {@link MainTransformation} registers {@code glassboxPolicy} and {@code glassboxClasses}, {@link
- * LibrariesWiring} registers {@code glassboxScan<Suite>} and {@code glassboxLibraries<Suite>},
- * {@link SuiteWiring} rewires the compile and test tasks of the configured suites, {@link
- * CoverageWiring} translates their JaCoCo data, and {@link VerificationWiring} registers {@code
- * verifyGlassBoxNoLeak}. This class only composes them.
+ * {@link MainTransformation} registers {@code glassboxPolicy}, {@code glassboxFingerprint} and
+ * {@code glassboxClasses}, {@link LibrariesWiring} registers {@code glassboxScan<Suite>} and {@code
+ * glassboxLibraries<Suite>}, {@link SuiteWiring} rewires the compile and test tasks of the
+ * configured suites, {@link CoverageWiring} translates their JaCoCo data, and {@link
+ * VerificationWiring} registers {@code verifyGlassBoxNoLeak}. This class only composes them.
  */
 public final class GlassBoxGradlePlugin implements Plugin<Project> {
 
@@ -56,6 +58,9 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
 
   /** Name of the policy task. */
   public static final String POLICY_TASK = "glassboxPolicy";
+
+  /** Name of the task that snapshots the main sources before compilation reads them. */
+  public static final String FINGERPRINT_TASK = "glassboxFingerprint";
 
   /** Prefix of the tasks that collect the {@code @GlassBoxFor} declarations of a suite. */
   public static final String SCAN_TASK = "glassboxScan";

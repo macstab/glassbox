@@ -135,6 +135,35 @@ class OpenedCopiesTest {
   }
 
   @Test
+  void aSaveBetweenTheSnapshotAndTheMarkerIsStaleEvenThoughTheOpenedClassesCameAfterIt()
+      throws Exception {
+    // The build takes the fingerprint before compilation reads the sources (the Gradle
+    // glassboxFingerprint task, the Maven fingerprint goal), so a save that lands between that
+    // snapshot and the marker being written still shows up as stale: the marker keeps recording
+    // the code from before the save, never the save itself, so "recorded == current" can never
+    // happen by accident. Worst case is one extra, safe stale warning; never a false fresh.
+    Path project = gradleProject();
+    Fingerprint snapshot = SourceFingerprint.of(project, mainSources(project), POLICY);
+    Files.writeString(project.resolve("src/main/java/a/Calc.java"), "class Calc { int x; }");
+    Path opened = project.resolve("build/glassbox/classes/main");
+    Files.createDirectories(opened.resolve("a"));
+    Files.writeString(opened.resolve("a/Calc.class"), "class");
+    Path workDir = project.resolve("build/glassbox");
+    Files.createDirectories(workDir);
+    Files.write(workDir.resolve("policy.json"), POLICY);
+    Files.writeString(
+        workDir.resolve("opened-classes.location"),
+        SourceFingerprint.write("build/glassbox/classes/main", snapshot));
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath());
+
+    assertThat(result.classpath()).isEqualTo(classpath());
+    assertThat(result.warning())
+        .startsWith("GlassBox: the opened classes of " + project + " are older than")
+        .contains("src/main/java/a/Calc.java changed since the last build");
+  }
+
+  @Test
   void aTouchThatOnlyChangesTheTimeIsFresh() throws Exception {
     // A build cache hit, or a plain checkout, restores a file with another build's modification
     // time: content, not timestamps, decides staleness.
