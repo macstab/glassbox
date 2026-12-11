@@ -148,6 +148,22 @@ class PolicyFilesTest {
         .containsExactly(abs(dir, "/app/src/test/java"));
   }
 
+  @Test
+  void theWalkStopsAtTheFirstAncestorWithABuildFile(@TempDir Path dir) throws Exception {
+    Path project = dir.resolve("app");
+    Files.createDirectories(project);
+    Files.writeString(project.resolve("build.gradle"), "");
+
+    // A custom work directory above the project's own build file: must never be found, the walk
+    // must not reach it.
+    Path outside = dir.resolve("custom/glassbox/policy.json");
+    Files.createDirectories(outside.getParent());
+    Files.writeString(outside, "{\"testSourceRoots\": [\"/outside/src/test/java\"]}");
+
+    Path source = project.resolve("src/test/java/a/ATest.java");
+    assertThat(PolicyFiles.near(source)).isEqualTo(Policy.defaults());
+  }
+
   /**
    * An absolute path as the policy resolves it on this system: against the policy's directory, so
    * on Windows on the drive of {@code dir} ({@code C:/p/...}), whatever the working directory.
