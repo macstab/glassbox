@@ -744,6 +744,35 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void archivesSharingTheSameDependencyChainDoNotWarnWithoutTheConfigurationCache() {
+    // Two archives depending on build, a diamond back to verifyGlassBoxNoLeak through check: both
+    // mustRunAfter's provider and getArtifacts's Callable walk this shared chain, without the
+    // configuration cache, at task-graph build and execution time respectively, exactly where
+    // getTaskDependencies() runs on a realized Task. --warning-mode=fail turns any Gradle
+    // deprecation that call might trigger into a build failure instead of a log line to miss.
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Zip>("bundleA") {
+                    archiveBaseName = "bundleA"
+                    dependsOn(tasks.build)
+                }
+                tasks.register<Zip>("bundleB") {
+                    archiveBaseName = "bundleB"
+                    dependsOn(tasks.build)
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check", "--warning-mode=fail").build();
+
+    assertThat(result.task(":check").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":bundleA")).isNull();
+    assertThat(result.task(":bundleB")).isNull();
+  }
+
+  @Test
   void aProjectDependencyDoesNotBuildTheOtherProjectsPublicationArtifactsOrVerification() {
     FixtureProject project =
         FixtureProject.in(dir)

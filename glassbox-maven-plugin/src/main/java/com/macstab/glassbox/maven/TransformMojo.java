@@ -271,7 +271,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
               "GlassBox: "
                   + String.join(", ", lateRoots)
                   + " was added as a compile source root after glassbox:fingerprint ran;"
-                  + " fingerprinting it at transform time, after compilation, instead.");
+                  + " fingerprinting every root at transform time, after compilation, instead.");
     }
     // policy.json itself, the way OpenedCopies reads it to decide staleness later: recomputing
     // policy() here instead could disagree with the file on disk, since test source roots other

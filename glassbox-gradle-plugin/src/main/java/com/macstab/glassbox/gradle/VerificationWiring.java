@@ -7,9 +7,9 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.Callable;
 
 import org.gradle.api.Action;
@@ -263,9 +263,14 @@ final class VerificationWiring {
     // same collection that throws a ConcurrentModificationException.
     List<AbstractArchiveTask> all =
         new ArrayList<>(project.getTasks().withType(AbstractArchiveTask.class));
+    // Shared across every archive below, not just within one archive's own walk: archives
+    // commonly share a long stretch of the same dependency chain (build, check, classes, ...), so
+    // caching each task's answer once, instead of re-walking it fresh per archive, keeps this
+    // cheap however many archives the project has.
+    Map<Task, Boolean> reachesVerify = new HashMap<>();
     List<AbstractArchiveTask> archives = new ArrayList<>();
     for (AbstractArchiveTask archive : all) {
-      if (!dependsOnTransitively(archive, verify, new HashSet<>())) {
+      if (!dependsOnTransitively(archive, verify, reachesVerify)) {
         archives.add(archive);
       }
     }
@@ -280,20 +285,31 @@ final class VerificationWiring {
    * having run first, so they are not a cycle risk the way {@code dependsOn} is.
    *
    * @param task the task whose dependencies are walked
-   * @param target the task being searched for
-   * @param visited tasks already walked, to stay cycle-safe and bounded
+   * @param target the task being searched for, the same one for every task in {@code reachesVerify}
+   * @param reachesVerify each task's already-computed answer, reused across archives that share
+   *     part of the same dependency graph (correct for a diamond: {@code task} is committed here
+   *     only once every one of its own dependencies has been fully walked); a task provisionally
+   *     holds {@code false} while its own dependencies are still being walked, which also keeps a
+   *     genuine cycle (defensive only, Gradle itself refuses one in a real task graph) from
+   *     recursing forever
    * @return whether {@code target} is {@code task} or reachable from it
    */
-  private static boolean dependsOnTransitively(Task task, Task target, Set<Task> visited) {
-    if (!visited.add(task)) {
-      return false;
+  private static boolean dependsOnTransitively(
+      Task task, Task target, Map<Task, Boolean> reachesVerify) {
+    Boolean cached = reachesVerify.get(task);
+    if (cached != null) {
+      return cached;
     }
+    reachesVerify.put(task, false);
+    boolean reaches = false;
     for (Task dependency : task.getTaskDependencies().getDependencies(task)) {
-      if (dependency.equals(target) || dependsOnTransitively(dependency, target, visited)) {
-        return true;
+      if (dependency.equals(target) || dependsOnTransitively(dependency, target, reachesVerify)) {
+        reaches = true;
+        break;
       }
     }
-    return false;
+    reachesVerify.put(task, reaches);
+    return reaches;
   }
 
   private static boolean isPublishing(Task task) {

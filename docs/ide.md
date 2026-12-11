@@ -139,10 +139,18 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
   the goal still gets it; only a build that reaches `glassbox:transform` without going through the lifecycle at all
   (for example `mvn glassbox:transform` alone) or that binds and disables `fingerprint` itself falls back to the
   old limit: the fingerprint is then taken at `transform` time, after compilation, so a save in that narrower
-  window is not detected until the next build. The same fallback applies, for that one root only, to a main source
+  window is not detected until the next build. The same fallback applies, over every current root, to a main source
   root a plugin adds *after* `glassbox:fingerprint` already ran (for example `build-helper-maven-plugin` bound to
   `compile`, or to `process-sources` but declared after GlassBox): `glassbox:transform` notices the root is
-  missing from the snapshot, fingerprints it itself at the after-compile limit, and logs which root was late.
+  missing from the snapshot, fingerprints every root itself at the after-compile limit, and logs which root was late.
+
+  A tool that rewrites main sources in place *after* the snapshot (for example a formatter bound to
+  `process-sources` but declared after GlassBox) is indistinguishable from an edit made the same way: the IDE's
+  fingerprint, taken over the rewritten bytes, disagrees with the marker's, taken before the rewrite, so the next
+  check reports stale once, the safe direction, never fresh on code the build never actually compiled. It stays
+  stale on every following check only if the tool keeps writing different bytes on every build, for example a
+  timestamp it embeds; a formatter that converges to the same bytes once the sources are already formatted goes
+  back to fresh on the build after that.
 
 With a build delegated to Gradle or Maven (IntelliJ), the IDE's build before the run already rewrites the copy. In
 VS Code and Eclipse the IDE compiles itself, so run the Gradle or Maven command after changing main code. The run's
