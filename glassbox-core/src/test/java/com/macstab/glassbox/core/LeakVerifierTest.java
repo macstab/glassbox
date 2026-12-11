@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -268,6 +269,67 @@ class LeakVerifierTest {
     out.write((value >> 8) & 0xFF);
     out.write((value >> 16) & 0xFF);
     out.write((value >> 24) & 0xFF);
+  }
+
+  @Test
+  void aLaunchScriptPrefixedNestedArchiveIsStillRead() throws IOException {
+    byte[] innerZip =
+        Files.readAllBytes(jar("inner.jar", Map.of("com/acme/Calc.class", openedCalc)));
+    byte[] prefixed = new byte[300 + innerZip.length];
+    byte[] script = "#!/bin/sh\nexec java -jar \"$0\" \"$@\"\n".getBytes(StandardCharsets.UTF_8);
+    for (int i = 0; i < 300; i++) {
+      prefixed[i] = script[i % script.length];
+    }
+    System.arraycopy(innerZip, 0, prefixed, 300, innerZip.length);
+    Path outer = jar("outer.jar", Map.of("BOOT-INF/lib/inner.jar", prefixed));
+
+    List<Diagnostic> leaks = verify(List.of(outer), null);
+
+    assertThat(leaks)
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0601, "outer.jar!/BOOT-INF/lib/inner.jar!/com/acme/Calc.class"));
+  }
+
+  @Test
+  void aNestedArchiveNamedJarButNotAZipAtAllIsReportedAsNotChecked() throws IOException {
+    Path outer =
+        jar(
+            "outer.jar",
+            Map.of(
+                "BOOT-INF/lib/garbage.jar", "not a zip at all".getBytes(StandardCharsets.UTF_8)));
+
+    List<Diagnostic> leaks = verify(List.of(outer), null);
+
+    assertThat(leaks)
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0603, "outer.jar!/BOOT-INF/lib/garbage.jar"));
+  }
+
+  @Test
+  void aNestedArchiveDeeperThanTheLimitIsReportedAsNotCheckedAndNotDescendedInto()
+      throws IOException {
+    // MAX_NESTING_DEPTH is 8; level9.jar is the first one the depth check rejects, so its
+    // opened class must never surface as a leak.
+    byte[] level = Files.readAllBytes(jar("level9.jar", Map.of("com/acme/Calc.class", openedCalc)));
+    for (int i = 8; i >= 1; i--) {
+      level =
+          Files.readAllBytes(jar("level" + i + ".jar", Map.of("level" + (i + 1) + ".jar", level)));
+    }
+    Path outer = jar("outer.jar", Map.of("level1.jar", level));
+
+    List<Diagnostic> leaks = verify(List.of(outer), null);
+
+    assertThat(leaks)
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0603,
+                "outer.jar!/level1.jar!/level2.jar!/level3.jar!/level4.jar!/level5.jar!/level6.jar"
+                    + "!/level7.jar!/level8.jar!/level9.jar"));
   }
 
   @Test
