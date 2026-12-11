@@ -22,7 +22,7 @@ public final class PolicyFiles {
 
   /** Where the Gradle and the Maven plugin write the policy, relative to the project directory. */
   public static final List<String> LOCATIONS =
-      List.of("build/glassbox/policy.json", "target/glassbox/policy.json");
+      GlassBoxWorkDir.DEFAULTS.stream().map(dir -> dir + "/policy.json").toList();
 
   /** How long a directory's lookup result is reused: compilers ask on every access check. */
   private static final long LOOKUP_MILLIS = 2_000;
@@ -54,7 +54,7 @@ public final class PolicyFiles {
   }
 
   /**
-   * The policy of the project a file belongs to: the nearest {@link #LOCATIONS} entry in the file's
+   * The policy of the project a file belongs to: the nearest {@link GlassBoxWorkDir} in the file's
    * directory or above.
    *
    * @param file a source file or directory
@@ -81,8 +81,8 @@ public final class PolicyFiles {
 
   private static @Nullable Path locate(Path start) {
     for (Path dir = start; dir != null; dir = dir.getParent()) {
-      for (String candidate : LOCATIONS) {
-        Path policy = dir.resolve(candidate);
+      for (Path work : GlassBoxWorkDir.candidates(dir)) {
+        Path policy = work.resolve("policy.json");
         if (Files.isRegularFile(policy)) {
           return policy;
         }

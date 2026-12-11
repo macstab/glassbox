@@ -29,9 +29,11 @@ failure. The woven classes are internal, so integration tests pin each supported
 Eclipse and in jdt.ls 1.63.0, javac on JDK 17, 21, 25 and 27, nb-javac `jdk-27+26` and NetBeans 32.
 
 Test code is decided as in the build: a file below a test source root in `build/glassbox/policy.json` or
-`target/glassbox/policy.json` (written on every build). Before the first build the agents use
-`src/<set>/(java|kotlin|groovy|scala)/` with `<set>` other than `main`; IntelliJ and the fix engine use the IDE's
-own test roots (`test="true"` in `.classpath`). Main code keeps every access error.
+`target/glassbox/policy.json` (written on every build); a custom Gradle build directory or Maven
+`project.build.directory` is found too, below any other direct subdirectory of the project, the newest if more than
+one exists. Before the first build the agents use `src/<set>/(java|kotlin|groovy|scala)/` with `<set>` other than
+`main`; IntelliJ and the fix engine use the IDE's own test roots (`test="true"` in `.classpath`). Main code keeps
+every access error.
 
 ## Features
 
@@ -128,7 +130,9 @@ A custom Gradle build directory (`layout.buildDirectory`), Maven `project.build.
 is found too: `glassboxClasses` and `transform` (the Maven goal) write a marker next to `policy.json`
 (`<build directory>/glassbox/opened-classes.location`), the opened classes below the project directory where that
 is possible, else absolute; a build from before this marker existed, or one that has not run yet, falls back to the
-default paths above.
+default paths above. The library copies are then read from that same work directory
+(`<build directory>/glassbox/libraries/...`) instead of the fixed `build/glassbox/libraries/test.replaced` or
+`target/glassbox/libraries/entries`, with the fixed paths as a fallback.
 
 Eclipse's JUnit launches take their classpath from a classpath provider set per launch configuration, which m2e and
 Buildship already set; GlassBox would have to rewrite the user's launch configurations to change it. Instead, a run

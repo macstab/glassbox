@@ -87,8 +87,8 @@ public final class OpenedCopies {
       return new Result(classpath, null);
     }
     boolean maven = isMaven(projectDir);
-    Path opened = opened(projectDir);
-    long built = opened == null ? -1 : oldestFile(opened);
+    Opened opened = opened(projectDir);
+    long built = opened == null ? -1 : oldestFile(opened.classes());
     if (opened == null || built < 0) {
       return new Result(
           classpath,
@@ -114,11 +114,11 @@ public final class OpenedCopies {
               + " or run the tests through "
               + (maven ? "Maven." : "Gradle."));
     }
-    Map<Path, Path> copies = libraries(projectDir, maven, classpath);
+    Map<Path, Path> copies = libraries(projectDir, opened.workDir(), maven, classpath);
     List<Path> result = new ArrayList<>();
-    result.add(opened);
+    result.add(opened.classes());
     for (Path entry : classpath) {
-      if (!entry.equals(opened)) {
+      if (!entry.equals(opened.classes())) {
         result.add(copies.getOrDefault(entry, entry));
       }
     }
@@ -167,34 +167,44 @@ public final class OpenedCopies {
   }
 
   /**
+   * The opened classes directory of a build, and the work directory (where {@code policy.json}, the
+   * marker and the library copies live) it belongs to.
+   */
+  private record Opened(Path classes, Path workDir) {}
+
+  /**
    * The opened directory of either build; the newer one if both exist. Prefers the directory a
    * {@link #LOCATION_FILE} marker names, so a custom build directory or Maven {@code
    * glassbox.openedClasses} is found too; falls back to the fixed default paths for a build from
    * before the marker existed.
    */
-  private static @Nullable Path opened(Path projectDir) {
-    Path located = locate(projectDir);
+  private static @Nullable Opened opened(Path projectDir) {
+    Opened located = locate(projectDir);
     if (located != null) {
       return located;
     }
     Path gradle = projectDir.resolve(GRADLE_CLASSES);
     Path maven = projectDir.resolve(MAVEN_CLASSES);
     if (!Files.isDirectory(maven)) {
-      return Files.isDirectory(gradle) ? gradle : null;
+      return Files.isDirectory(gradle)
+          ? new Opened(gradle, projectDir.resolve(GlassBoxWorkDir.GRADLE_DEFAULT))
+          : null;
     }
     if (!Files.isDirectory(gradle)) {
-      return maven;
+      return new Opened(maven, projectDir.resolve(GlassBoxWorkDir.MAVEN_DEFAULT));
     }
-    return oldestFile(maven) > oldestFile(gradle) ? maven : gradle;
+    return oldestFile(maven) > oldestFile(gradle)
+        ? new Opened(maven, projectDir.resolve(GlassBoxWorkDir.MAVEN_DEFAULT))
+        : new Opened(gradle, projectDir.resolve(GlassBoxWorkDir.GRADLE_DEFAULT));
   }
 
   /**
    * The opened classes directory a {@link #LOCATION_FILE} marker names, below a direct subdirectory
-   * of the project (the build directory, whatever its name); the newer one if more than one build
-   * wrote a marker.
+   * of the project (the build directory, whatever its name), and that subdirectory's own {@code
+   * glassbox} work directory; the newer one if more than one build wrote a marker.
    */
-  private static @Nullable Path locate(Path projectDir) {
-    Path newest = null;
+  private static @Nullable Opened locate(Path projectDir) {
+    Opened newest = null;
     try (Stream<Path> children = Files.list(projectDir)) {
       for (Path child : children.toList()) {
         Path marker = child.resolve(LOCATION_FILE);
@@ -204,8 +214,8 @@ public final class OpenedCopies {
         Path location = location(projectDir, marker);
         if (location != null
             && Files.isDirectory(location)
-            && (newest == null || oldestFile(location) > oldestFile(newest))) {
-          newest = location;
+            && (newest == null || oldestFile(location) > oldestFile(newest.classes()))) {
+          newest = new Opened(location, marker.getParent());
         }
       }
     } catch (IOException e) {
@@ -280,13 +290,21 @@ public final class OpenedCopies {
    * keeps only the copies, under the original's file name. An entry is replaced if it is a listed
    * original, or if a copy has its file name and no other entry does (the IDE may resolve the same
    * library at another path).
+   *
+   * <p>Read from {@code workDir}, the work directory the opened classes came from, so a custom
+   * build directory is found too; falls back to the fixed {@link #GRADLE_LIBRARIES} / {@link
+   * #MAVEN_LIBRARIES} paths if that work directory has none.
    */
-  private static Map<Path, Path> libraries(Path projectDir, boolean maven, List<Path> classpath) {
+  private static Map<Path, Path> libraries(
+      Path projectDir, Path workDir, boolean maven, List<Path> classpath) {
     Map<Path, Path> byPath = new HashMap<>();
     Map<Path, Path> byName = new HashMap<>();
     try {
       if (maven) {
-        Path entries = projectDir.resolve(MAVEN_LIBRARIES);
+        Path entries = workDir.resolve("libraries/entries");
+        if (!Files.isDirectory(entries)) {
+          entries = projectDir.resolve(MAVEN_LIBRARIES);
+        }
         if (Files.isDirectory(entries)) {
           try (Stream<Path> positions = Files.list(entries)) {
             for (Path position : positions.toList()) {
@@ -297,7 +315,10 @@ public final class OpenedCopies {
           }
         }
       } else {
-        Path list = projectDir.resolve(GRADLE_LIBRARIES);
+        Path list = workDir.resolve("libraries/test.replaced");
+        if (!Files.isRegularFile(list)) {
+          list = projectDir.resolve(GRADLE_LIBRARIES);
+        }
         if (Files.isRegularFile(list)) {
           for (String line : Files.readAllLines(list, StandardCharsets.UTF_8)) {
             int tab = line.indexOf('\t');
