@@ -88,6 +88,8 @@ testing {
             dependencies {
                 implementation(gradleTestKit())
                 implementation(libs.assertj)
+                // OpenedCopies, to check an opened copy the way an IDE would, straight after a build.
+                implementation(project(":glassbox-rules"))
             }
             targets.all {
                 testTask.configure {

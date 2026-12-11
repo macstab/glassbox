@@ -9,8 +9,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -27,7 +29,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class SourceFingerprint {
 
-  private static final String FORMAT = "format=2";
+  private static final String FORMAT = "format=3";
   private static final List<String> GENERATED = List.of("build", "target");
 
   private SourceFingerprint() {}
@@ -37,9 +39,21 @@ public final class SourceFingerprint {
    *
    * @param path the file, relative to the project directory
    * @param size the file's size in bytes
-   * @param modified the file's last-modified time, in epoch milliseconds
+   * @param hash the SHA-256 of the file's content, hex-encoded
    */
-  public record Entry(String path, long size, long modified) {}
+  public record Entry(String path, long size, String hash) {}
+
+  /**
+   * A file's hash, from the last time {@link #of} computed it, with the size and modification time
+   * it saw then: a cheap, usually reliable sign that a file an IDE process already hashed is
+   * unchanged, so {@link #hash} can skip reading it again.
+   *
+   * @param size the file's size when {@code hash} was computed
+   * @param modified the file's last-modified time when {@code hash} was computed, in epoch
+   *     milliseconds
+   * @param hash the SHA-256 of the file's content, hex-encoded
+   */
+  record CachedHash(long size, long modified, String hash) {}
 
   /**
    * The fingerprint of a build: its main source roots, every file below them, and the GlassBox
@@ -72,6 +86,22 @@ public final class SourceFingerprint {
    * @return the fingerprint
    */
   public static Fingerprint of(Path projectDir, List<Path> sourceRoots, byte[] policy) {
+    return of(projectDir, sourceRoots, policy, new HashMap<>());
+  }
+
+  /**
+   * The fingerprint of a build, computed now, reusing a hash {@code hashCache} already has for a
+   * file whose size and modification time have not changed since. {@link OpenedCopies} is the one
+   * caller that keeps its cache across calls, so a long-lived IDE process rehashes only the files
+   * that actually changed between test launches; {@link #of(Path, List, byte[])} passes a fresh,
+   * one-shot cache and always hashes every file.
+   *
+   * @param hashCache a file's absolute path to the size, modification time and hash last computed
+   *     for it; read and updated in place
+   * @return the fingerprint
+   */
+  static Fingerprint of(
+      Path projectDir, List<Path> sourceRoots, byte[] policy, Map<Path, CachedHash> hashCache) {
     List<Path> real = new ArrayList<>();
     for (Path root : sourceRoots) {
       if (Files.isDirectory(root) && !generated(projectDir, root)) {
@@ -83,11 +113,10 @@ public final class SourceFingerprint {
     for (Path root : real) {
       try (Stream<Path> files = Files.walk(root)) {
         for (Path file : files.filter(Files::isRegularFile).toList()) {
+          long size = Files.size(file);
+          long modified = Files.getLastModifiedTime(file).toMillis();
           entries.add(
-              new Entry(
-                  relative(projectDir, file),
-                  Files.size(file),
-                  Files.getLastModifiedTime(file).toMillis()));
+              new Entry(relative(projectDir, file), size, hash(file, size, modified, hashCache)));
         }
       } catch (IOException e) {
         throw new UncheckedIOException(e);
@@ -95,6 +124,26 @@ public final class SourceFingerprint {
     }
     entries.sort(Comparator.comparing(Entry::path));
     return new Fingerprint(roots, List.copyOf(entries), digest(policy));
+  }
+
+  /** {@code file}'s content hash, from {@code cache} if its size and modification time match. */
+  private static String hash(Path file, long size, long modified, Map<Path, CachedHash> cache) {
+    Path key = file.toAbsolutePath();
+    CachedHash cached = cache.get(key);
+    if (cached != null && cached.size() == size && cached.modified() == modified) {
+      return cached.hash();
+    }
+    String fresh = digest(readBytes(file));
+    cache.put(key, new CachedHash(size, modified, fresh));
+    return fresh;
+  }
+
+  private static byte[] readBytes(Path file) {
+    try {
+      return Files.readAllBytes(file);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   /**
@@ -116,7 +165,7 @@ public final class SourceFingerprint {
           .append('\t')
           .append(entry.size())
           .append('\t')
-          .append(entry.modified())
+          .append(entry.hash())
           .append('\n');
     }
     return text.toString();
@@ -146,9 +195,7 @@ public final class SourceFingerprint {
       } else if (line.startsWith("file=")) {
         String[] fields = line.substring("file=".length()).split("\t");
         if (fields.length == 3) {
-          entries.add(
-              new Entry(
-                  normalize(fields[0]), Long.parseLong(fields[1]), Long.parseLong(fields[2])));
+          entries.add(new Entry(normalize(fields[0]), Long.parseLong(fields[1]), fields[2]));
         }
       }
     }
@@ -185,7 +232,7 @@ public final class SourceFingerprint {
       Entry is = after.get(j);
       int order = was.path().compareTo(is.path());
       if (order == 0) {
-        if (was.size() != is.size() || was.modified() != is.modified()) {
+        if (was.size() != is.size() || !was.hash().equals(is.hash())) {
           return Optional.of(is.path() + " changed since the last build");
         }
         i++;
