@@ -623,6 +623,25 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void turningFailOnLeakBackOnReRunsTheSelfCheckOfAnUnchangedLeakingJar() throws IOException {
+    FixtureProject project = leakyJarFixture().build("glassbox { failOnLeak = false }").write();
+
+    BuildResult lenient = project.runner(CURRENT_GRADLE, "assemble").build();
+    assertThat(lenient.task(":leakyJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+
+    Path buildFile = dir.resolve("build.gradle.kts");
+    Files.writeString(
+        buildFile, Files.readString(buildFile).replace("failOnLeak = false", "failOnLeak = true"));
+
+    BuildResult strict = project.runner(CURRENT_GRADLE, "assemble").buildAndFail();
+
+    // leakyJar's own content did not change, only failOnLeak did; its self-check must run again
+    // with the new verdict rather than reuse the lenient build's UP_TO_DATE outcome above.
+    assertThat(strict.task(":leakyJar").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(strict.getOutput()).contains("[GB0601]").contains("GlassBox-opened version");
+  }
+
+  @Test
   void assembleAloneChecksTheJarWithoutRunningTheAggregateVerification() {
     FixtureProject project = FixtureProject.in(dir).write();
 
