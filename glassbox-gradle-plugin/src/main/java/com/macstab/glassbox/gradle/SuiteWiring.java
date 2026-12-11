@@ -13,6 +13,7 @@ import java.util.concurrent.Callable;
 
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
+import org.gradle.api.Task;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
@@ -28,7 +29,9 @@ import com.macstab.glassbox.rules.Policy;
 /**
  * Rewires the compile and test tasks of the configured suites: they see the opened classes instead
  * of the main class directories and the main jar, and the opened library copies instead of the
- * original entries, and the GlassBox javac plugin checks their declarations.
+ * original entries, and the GlassBox javac plugin checks their declarations. If {@code
+ * glassboxClasses} is excluded or disabled, those tasks fail with a clear message instead of
+ * silently using missing or stale opened classes.
  *
  * <p>{@code extension.getSuites()} and {@code extension.getJavacPlugin()} are read lazily, inside
  * providers evaluated at execution: a compile task may be realized (and the configuration below
@@ -46,7 +49,8 @@ final class SuiteWiring {
       Provider<RegularFile> policyFile,
       Provider<Directory> opened,
       Provider<RegularFile> mainAccess,
-      FileCollection mainOutputs) {
+      FileCollection mainOutputs,
+      Provider<Boolean> transformed) {
     FileCollection javacPluginPath = project.files(javacPluginClasspath());
     // An IDE import reads the classpaths of these tasks into its project model. With the opened
     // copies there, the IDE resolves the tests against the compiled copy (where the members are
@@ -94,6 +98,7 @@ final class SuiteWiring {
             if (!ideImport) {
               task.setClasspath(
                   rewire(project, set::getCompileClasspath, opened, mainOutputs, name, isSuite));
+              requireTransformed(task, isSuite, transformed);
             }
             // A single, fixed file collection, filtered by isSuite at resolution time: picking
             // between two whole, pre-built providers did not survive the configuration cache on
@@ -133,8 +138,33 @@ final class SuiteWiring {
           if (!ideImport) {
             task.setClasspath(
                 rewire(project, suite::getRuntimeClasspath, opened, mainOutputs, name, isSuite));
+            requireTransformed(task, isSuite, transformed);
           }
         });
+  }
+
+  /**
+   * {@code glassboxClasses} is excluded from the task graph ({@code -x glassboxClasses}) or
+   * disabled: the suite's classpath above still points at its output directory, but that directory
+   * is missing or stale. Checked in {@code doFirst}, not {@code taskGraph.whenReady} here, because
+   * a task must not read {@code Task.getProject()} at execution time under the configuration cache;
+   * {@code transformed} already carries the one value read from the task graph (see {@link
+   * MainTransformation#register}), so this closure only reads providers and the task's own name.
+   */
+  private static void requireTransformed(
+      Task task, Provider<Boolean> isSuite, Provider<Boolean> transformed) {
+    task.doFirst(started -> {
+      if (isSuite.get() && !transformed.get()) {
+        throw new GradleException(
+            "GlassBox needs the opened classes for "
+                + task.getName()
+                + ", but "
+                + GlassBoxGradlePlugin.CLASSES_TASK
+                + " did not run in this build: it is disabled, or excluded with '-x "
+                + GlassBoxGradlePlugin.CLASSES_TASK
+                + "'.");
+      }
+    });
   }
 
   /**
