@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 
@@ -45,7 +46,11 @@ import com.macstab.glassbox.rules.RuleId;
  * changing them alone never forces every archive to be rebuilt just to be re-checked. The
  * self-check only ever compares against this project's own classes, not the per-suite
  * {@code @GlassBoxFor} library directories {@link GlassBoxVerifyNoLeakTask} also checks (see {@link
- * #register} for why); the aggregate task still covers those, at check/publish time.
+ * #register} for why); the aggregate task still covers those, at check/publish time. The aggregate
+ * task never depends on an archive task to build it: it only runs after whichever archive tasks are
+ * already in the graph ({@code mustRunAfter}) and then checks the output file of every currently
+ * registered {@link AbstractArchiveTask} that exists on disk, built in this build or an earlier
+ * one; a {@code Zip} the build script makes depend on {@code build} is therefore never a cycle.
  */
 final class VerificationWiring {
 
@@ -67,9 +72,9 @@ final class VerificationWiring {
     // glassboxLibraries<Suite> task depend, transitively, on that very jar; ordering the jar's
     // self-check after that library task, so it could safely read the library task's output,
     // would then be a cycle (jar -> after -> glassboxLibraries<Suite> -> depends on -> jar). The
-    // aggregate verifyGlassBoxNoLeak, a separate graph node that does not order itself before the
-    // archives it depends on, is unaffected and still checks every archive against every
-    // library's opened classes too, at check/publish time.
+    // aggregate verifyGlassBoxNoLeak, a separate graph node that runs after every archive task in
+    // the graph instead of ordering itself before one, is unaffected and still checks every
+    // archive against every library's opened classes too, at check/publish time.
     ConfigurableFileCollection selfCheckOriginals =
         project.files(main.getOutput().getClassesDirs());
     ConfigurableFileCollection selfCheckOpened = project.files(opened);
@@ -97,7 +102,17 @@ final class VerificationWiring {
                                   .flatMap(GlassBoxLibrariesTask::getOutputDirectory));
                     }
                   }
-                  task.getArtifacts().from(project.getTasks().withType(AbstractArchiveTask.class));
+                  // A plain File per archive, never the task's own archiveFile Provider: that
+                  // would make verifyGlassBoxNoLeak depend on every archive task, forcing it to
+                  // build (and, for one that depends on build in turn, cycle through check). Only
+                  // ordered after whichever archive tasks are already in the graph, below.
+                  task.getArtifacts()
+                      .from(project.files((Callable<List<File>>) () -> archiveFiles(project)));
+                  // Ordering only, never a dependency, and only for archive tasks that end up in
+                  // the graph for some other reason: if a published Zip or an archive check also
+                  // depends on is already being built, its self-check must have written the
+                  // final bytes before this reads them from disk above.
+                  task.mustRunAfter(project.getTasks().withType(AbstractArchiveTask.class));
                   task.getMainRuntimeClasspath()
                       .from(project.files((Callable<FileCollection>) main::getRuntimeClasspath));
                   task.getMainArtifact().set(mainJar);
@@ -166,6 +181,32 @@ final class VerificationWiring {
         .configureEach(
             task -> task.dependsOn(project.provider(() -> publishingDependency(task, verify))));
     requireVerifyForPublishing(project, extension, verify);
+  }
+
+  /**
+   * The output file of every {@link AbstractArchiveTask} currently registered in the project,
+   * whether or not it exists yet: {@link GlassBoxVerifyNoLeakTask#verify()} filters those down to
+   * the ones that exist on disk when it runs, built in this build or left over, still useful to
+   * check, from an earlier one. This only resolves the configured location (destination directory,
+   * base name, version, classifier); it never touches the filesystem, unlike {@code isFile()},
+   * which the configuration cache would then treat as a configuration-time read of that file and
+   * rebuild its cache entry the moment this same build writes it. Realizing every one of them here,
+   * the same as the old, buggy {@code dependsOn} version of this method did, is deliberate: an
+   * archive task registered but not otherwise needed in this build is still "currently configured"
+   * and must not be mistaken for stale output of a task the build script no longer registers at
+   * all. Only called from inside a {@link Callable}, resolved when the task graph is built or
+   * {@code verifyGlassBoxNoLeak} runs, which is late enough to see every archive task, even one
+   * registered in a later {@code afterEvaluate}.
+   *
+   * @param project the project
+   * @return the archive files, whether or not they exist
+   */
+  private static List<File> archiveFiles(Project project) {
+    List<File> files = new ArrayList<>();
+    for (AbstractArchiveTask archive : project.getTasks().withType(AbstractArchiveTask.class)) {
+      files.add(archive.getArchiveFile().get().getAsFile());
+    }
+    return files;
   }
 
   private static boolean isPublishing(Task task) {

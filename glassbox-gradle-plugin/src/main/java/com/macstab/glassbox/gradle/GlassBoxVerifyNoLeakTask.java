@@ -89,7 +89,9 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
   public abstract ConfigurableFileCollection getMainRuntimeClasspath();
 
   /**
-   * All archives the project produces.
+   * The output file of every archive task of the project, whether or not it exists yet; {@link
+   * #verify()} checks only the ones that exist on disk when it runs, built in this build or an
+   * earlier one. This task never builds one itself, so it has no dependency on any of them.
    *
    * @return the archives
    */
@@ -151,7 +153,11 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
         originals.add(libraries.resolve("original"));
         opened.add(libraries.resolve("opened"));
       }
-      List<Path> artifacts = paths(getArtifacts());
+      // Not every registered archive task has actually run, in this build or an earlier one;
+      // filtering here, when this task executes, rather than in the file collection itself, keeps
+      // the check off the archives' existence (a filesystem read, unlike resolving their
+      // configured location) out of the configuration cache.
+      List<Path> artifacts = paths(getArtifacts()).stream().filter(Files::isRegularFile).toList();
       Path main =
           getMainArtifact().isPresent() ? getMainArtifact().get().getAsFile().toPath() : null;
       List<Diagnostic> leaks =
