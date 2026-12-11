@@ -135,13 +135,14 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
   neither needs a rule of its own). A save landing between the snapshot and compilation still shows up as stale,
   because the marker keeps recording the code from before the save, never the save itself: the only consequence is
   one extra, safe stale warning the next build clears, never a build that looks fresh on code it never actually
-  compiled. A build that binds only `glassbox:transform` (no `fingerprint` goal — for example a POM that never adds
-  that goal to an execution) falls back to the old limit: the fingerprint is then taken at `transform` time, after
-  compilation, so a save in that narrower window is not detected until the next build. The same fallback applies,
-  for that one root only, to a main source root a plugin adds *after* `glassbox:fingerprint` already ran (for
-  example `build-helper-maven-plugin` bound to `compile`, or to `process-sources` but declared after GlassBox):
-  `glassbox:transform` notices the root is missing from the snapshot, fingerprints it itself at the after-compile
-  limit, and logs which root was late.
+  compiled. The build extension adds `glassbox:fingerprint` at `process-sources` itself, so a POM that never lists
+  the goal still gets it; only a build that reaches `glassbox:transform` without going through the lifecycle at all
+  (for example `mvn glassbox:transform` alone) or that binds and disables `fingerprint` itself falls back to the
+  old limit: the fingerprint is then taken at `transform` time, after compilation, so a save in that narrower
+  window is not detected until the next build. The same fallback applies, for that one root only, to a main source
+  root a plugin adds *after* `glassbox:fingerprint` already ran (for example `build-helper-maven-plugin` bound to
+  `compile`, or to `process-sources` but declared after GlassBox): `glassbox:transform` notices the root is
+  missing from the snapshot, fingerprints it itself at the after-compile limit, and logs which root was late.
 
 With a build delegated to Gradle or Maven (IntelliJ), the IDE's build before the run already rewrites the copy. In
 VS Code and Eclipse the IDE compiles itself, so run the Gradle or Maven command after changing main code. The run's

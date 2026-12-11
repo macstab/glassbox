@@ -7,4 +7,6 @@ assert log.contains('skipped for skip-in-pom')
 assert log.contains('its leak check does not run either')
 assert log.contains('BUILD SUCCESS')
 assert !new File(basedir, 'target/glassbox/policy.json').exists()
+// skip leaves the plugin's own executions alone too: no fingerprint goal added behind its back.
+assert !log.contains(':fingerprint (')
 true
