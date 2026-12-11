@@ -112,6 +112,24 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void aFakeCompileKotlinTaskMustRunAfterGlassboxFingerprint() {
+    // The snapshot covers every language, but compileJava is the only compile task ordered after
+    // it. A real compileKotlin task runs before compileJava (compileJava depends on it), so
+    // without its own rule it could read sources glassboxFingerprint has not snapshotted yet. A
+    // fake task of that name keeps this hermetic: it does not need the Kotlin plugin to resolve.
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build("tasks.register(\"compileKotlin\") {\n    doLast {}\n}\n")
+            .write();
+
+    BuildResult result =
+        project.runner(CURRENT_GRADLE, "compileKotlin", "glassboxFingerprint").build();
+
+    List<String> order = result.getTasks().stream().map(BuildTask::getPath).toList();
+    assertThat(order.indexOf(":glassboxFingerprint")).isLessThan(order.indexOf(":compileKotlin"));
+  }
+
+  @Test
   void aSourceSavedAfterTheSnapshotButBeforeCompileMakesTheOpenedClassesStale() throws IOException {
     // The bug this guards: a save landing between the fingerprint and compilation must never look
     // fresh, because the marker would then record code newer than the actual opened classes.

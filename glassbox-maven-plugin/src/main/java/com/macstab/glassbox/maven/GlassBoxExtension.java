@@ -55,6 +55,13 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   static final String OPENED_CLASSES = "glassbox.openedClasses";
 
   /**
+   * Project context key: the fingerprint {@link FingerprintMojo} computed in this build, read by
+   * {@link TransformMojo} instead of recomputing one of its own; absent if {@code fingerprint} did
+   * not run in this build (goal not bound, an inactive profile, or a skipped execution).
+   */
+  static final String FINGERPRINT = "glassbox.fingerprint";
+
+  /**
    * Project context key: the dependency files replaced by opened copies, original to copy, both
    * absolute; set by {@link TransformMojo}.
    */
