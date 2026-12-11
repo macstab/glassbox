@@ -159,7 +159,8 @@ class SourceFingerprintTest {
     Files.writeString(source, "class Xalc {}");
     Files.setLastModifiedTime(source, same);
     Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY, cache);
-    Fingerprint fresh = SourceFingerprint.of(project, mainSources(project), POLICY, new HashMap<>());
+    Fingerprint fresh =
+        SourceFingerprint.of(project, mainSources(project), POLICY, new HashMap<>());
 
     assertThat(now).isEqualTo(fresh);
   }

@@ -40,13 +40,27 @@ public final class SourceFingerprint {
    */
   private static final List<String> DEFAULT_EXCLUDES =
       List.of(
-          "*~", "#*#", ".#*", "%*%", "._*",
-          "CVS", ".cvsignore",
-          "SCCS", "vssver.scc",
+          "*~",
+          "#*#",
+          ".#*",
+          "%*%",
+          "._*",
+          "CVS",
+          ".cvsignore",
+          "SCCS",
+          "vssver.scc",
           ".svn",
-          ".git", ".gitattributes", ".gitignore", ".gitmodules",
-          ".hg", ".hgignore", ".hgsub", ".hgsubstate", ".hgtags",
-          ".bzr", ".bzrignore",
+          ".git",
+          ".gitattributes",
+          ".gitignore",
+          ".gitmodules",
+          ".hg",
+          ".hgignore",
+          ".hgsub",
+          ".hgsubstate",
+          ".hgtags",
+          ".bzr",
+          ".bzrignore",
           ".DS_Store");
 
   private SourceFingerprint() {}
@@ -120,8 +134,8 @@ public final class SourceFingerprint {
   /**
    * The bytes a policy file's digest is computed from: its content if it exists, an empty array
    * otherwise. The one rule a writer that may run before the policy is written (Maven's {@code
-   * transform} without {@code policy} bound) and a reader that finds it missing both apply, so
-   * they can never disagree about what a missing file digests to.
+   * transform} without {@code policy} bound) and a reader that finds it missing both apply, so they
+   * can never disagree about what a missing file digests to.
    *
    * @param policyFile the policy file, may not exist
    * @return the bytes to digest
@@ -180,10 +194,10 @@ public final class SourceFingerprint {
   }
 
   /**
-   * One file's entry, or empty if it vanished between being listed by the walk and being
-   * processed here: an IDE's safe-write temp file ({@code *___jb_tmp___}), or a plain deletion
-   * mid-walk. The next fingerprint sees whatever the file settles on, so skipping it here (rather
-   * than failing the whole walk) costs nothing but a one-build delay in noticing its final state.
+   * One file's entry, or empty if it vanished between being listed by the walk and being processed
+   * here: an IDE's safe-write temp file ({@code *___jb_tmp___}), or a plain deletion mid-walk. The
+   * next fingerprint sees whatever the file settles on, so skipping it here (rather than failing
+   * the whole walk) costs nothing but a one-build delay in noticing its final state.
    */
   static Optional<Entry> fileEntry(Path projectDir, Path file, Map<Path, CachedHash> hashCache) {
     try {
@@ -223,8 +237,8 @@ public final class SourceFingerprint {
   }
 
   /**
-   * {@code file}'s content hash, from {@code cache} if its size and modification time match and
-   * the cached hash is outside the {@link #HASH_CACHE_SAFETY_WINDOW_MILLIS} racy window.
+   * {@code file}'s content hash, from {@code cache} if its size and modification time match and the
+   * cached hash is outside the {@link #HASH_CACHE_SAFETY_WINDOW_MILLIS} racy window.
    */
   private static String hash(Path file, long size, long modified, Map<Path, CachedHash> cache)
       throws IOException {
@@ -267,9 +281,9 @@ public final class SourceFingerprint {
   }
 
   /**
-   * Percent-encodes {@code %}, tab, CR and LF, so a path containing one of them (rare, but valid
-   * on most file systems) cannot be mistaken for the {@code file=} line's own field separator or
-   * line break; {@link #unescape} reverses it.
+   * Percent-encodes {@code %}, tab, CR and LF, so a path containing one of them (rare, but valid on
+   * most file systems) cannot be mistaken for the {@code file=} line's own field separator or line
+   * break; {@link #unescape} reverses it.
    */
   private static String escape(String path) {
     if (path.indexOf('%') < 0
