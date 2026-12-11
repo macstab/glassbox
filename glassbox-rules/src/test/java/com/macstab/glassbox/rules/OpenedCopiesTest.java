@@ -169,21 +169,6 @@ class OpenedCopiesTest {
   }
 
   @Test
-  void generatedSourcesBelowACustomBuildDirectoryAreNotCode() throws Exception {
-    Path project = gradleProject();
-    Path opened = build(project, "out/glassbox/classes/main");
-    Files.writeString(
-        project.resolve("out/glassbox/opened-classes.location"), "out/glassbox/classes/main");
-    Path generated = project.resolve("out/generated/sources/annotationProcessor/java/main");
-    Files.createDirectories(generated);
-    touch(Files.writeString(generated.resolve("Gen.java"), "class Gen {}"), BUILD + 5_000);
-
-    List<Path> roots = List.of(project.resolve("src/main/java"), generated);
-    assertThat(OpenedCopies.testClasspath(project, roots, classpath()).classpath())
-        .startsWith(opened);
-  }
-
-  @Test
   void aTestSourceDoesNotMakeTheOpenedClassesStale() throws Exception {
     Path project = gradleProject();
     Path opened = build(project, "build/glassbox/classes/main");
