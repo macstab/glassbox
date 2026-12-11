@@ -5,11 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
@@ -269,6 +274,95 @@ class CoverageTranslatorTest {
               .map(block -> ((ExecutionData.ClassData) block).id())
               .toList();
       assertThat(ids).as("attempt %d", attempt).containsExactlyInAnyOrder(originalA, originalB);
+    }
+  }
+
+  /**
+   * A second plugin realm (its own copy of {@link CoverageTranslator}, hence its own {@code LOCKS}
+   * map) locking the same file through a different {@link FileChannel} must be waited for, not
+   * raced into an {@link java.nio.channels.OverlappingFileLockException}: file locks are held per
+   * JVM, so two channels of this JVM on the same file always overlap.
+   */
+  @Test
+  void waitsForALockHeldByAnotherChannelInTheSameJvm() throws Exception {
+    Path exec = dir.resolve("samejvm.exec");
+    long openedId = 0x1111L;
+    long originalId = 0x2222L;
+    Files.write(
+        exec,
+        ExecutionData.toBytes(
+            List.of(
+                new ExecutionData.Header(ExecutionData.VERSION),
+                new ExecutionData.Session("s", 1, 2),
+                new ExecutionData.ClassData(openedId, "com/acme/A", new boolean[] {true}))));
+
+    try (FileChannel other =
+        FileChannel.open(exec, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+      FileLock otherLock = other.lock();
+      Thread releaser =
+          new Thread(() -> {
+            try {
+              Thread.sleep(300);
+              otherLock.release();
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            } catch (IOException e) {
+              throw new UncheckedIOException(e);
+            }
+          });
+      releaser.start();
+
+      long start = System.nanoTime();
+      int translated = CoverageTranslator.translate(exec, Map.of(openedId, originalId));
+      long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+
+      releaser.join();
+      assertThat(translated).isEqualTo(1);
+      assertThat(elapsedMillis).isGreaterThanOrEqualTo(200);
+    }
+  }
+
+  /**
+   * Another process sharing the same destfile (two Maven modules under {@code -T}, for example)
+   * holds the file lock the whole time, in a real OS-level lock {@link
+   * java.nio.channels.OverlappingFileLockException} does not even apply to.
+   */
+  @Test
+  void waitsForALockHeldByAnotherProcess() throws Exception {
+    Path exec = dir.resolve("otherprocess.exec");
+    long openedId = 0x1111L;
+    long originalId = 0x2222L;
+    Files.write(
+        exec,
+        ExecutionData.toBytes(
+            List.of(
+                new ExecutionData.Header(ExecutionData.VERSION),
+                new ExecutionData.Session("s", 1, 2),
+                new ExecutionData.ClassData(openedId, "com/acme/A", new boolean[] {true}))));
+    String javaExecutable = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    Process process =
+        new ProcessBuilder(
+                javaExecutable,
+                "-cp",
+                System.getProperty("java.class.path"),
+                LockHolderProcess.class.getName(),
+                exec.toString(),
+                "400")
+            .redirectErrorStream(true)
+            .start();
+    try {
+      BufferedReader output = new BufferedReader(new InputStreamReader(process.getInputStream()));
+      assertThat(output.readLine()).isEqualTo("locked");
+
+      long start = System.nanoTime();
+      int translated = CoverageTranslator.translate(exec, Map.of(openedId, originalId));
+      long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+
+      assertThat(translated).isEqualTo(1);
+      assertThat(elapsedMillis).isGreaterThanOrEqualTo(300);
+    } finally {
+      assertThat(process.waitFor(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(process.exitValue()).isZero();
     }
   }
 
