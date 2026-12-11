@@ -2,12 +2,12 @@
 package com.macstab.glassbox.jdtls;
 
 import java.nio.file.Path;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IWorkspaceRoot;
@@ -42,16 +42,42 @@ final class TestClasspath {
     if (!project.exists() || location == null) {
       return Map.of("classPaths", classPaths);
     }
-    Set<Path> testOutputs = new HashSet<>();
-    for (IClasspathEntry entry : project.getRawClasspath()) {
+    Set<Path> testOutputs =
+        testOutputs(
+            project.getRawClasspath(), project.getOutputLocation(), path -> locate(root, path));
+    return patch(Path.of(location.toOSString()), testOutputs, classPaths);
+  }
+
+  /**
+   * The output folders of the test source folders: the folder's own output, else the project's.
+   *
+   * @param entries the project's raw classpath
+   * @param defaultOutput the project's output folder
+   * @param locate the location on disk of a workspace path, {@code null} if it has none
+   */
+  static Set<Path> testOutputs(
+      IClasspathEntry[] entries, IPath defaultOutput, Function<IPath, @Nullable Path> locate) {
+    Set<Path> outputs = new HashSet<>();
+    for (IClasspathEntry entry : entries) {
       if (entry.getEntryKind() != IClasspathEntry.CPE_SOURCE || !entry.isTest()) {
         continue;
       }
       IPath output = entry.getOutputLocation();
-      add(testOutputs, root, output == null ? project.getOutputLocation() : output);
+      @Nullable Path path = locate.apply(output == null ? defaultOutput : output);
+      if (path != null) {
+        outputs.add(path);
+      }
     }
+    return outputs;
+  }
+
+  /**
+   * The answer for a launch of the project at {@code location}: the classpath patched if it holds a
+   * test output folder, else as computed.
+   */
+  static Map<String, Object> patch(Path location, Set<Path> testOutputs, List<String> classPaths) {
     List<Path> classpath = classPaths.stream().map(Path::of).toList();
-    Path projectDir = OpenedCopies.projectDir(Path.of(location.toOSString()));
+    Path projectDir = OpenedCopies.projectDir(location);
     if (projectDir == null || classpath.stream().noneMatch(testOutputs::contains)) {
       return Map.of("classPaths", classPaths);
     }
@@ -64,14 +90,12 @@ final class TestClasspath {
     return response;
   }
 
-  /** Adds the location on disk of a workspace path: a project or a folder in one. */
-  private static void add(Collection<Path> paths, IWorkspaceRoot root, IPath path) {
+  /** The location on disk of a workspace path: a project or a folder in one. */
+  private static @Nullable Path locate(IWorkspaceRoot root, IPath path) {
     @Nullable IPath location =
         path.segmentCount() == 1
             ? root.getProject(path.segment(0)).getLocation()
             : root.getFolder(path).getLocation();
-    if (location != null) {
-      paths.add(Path.of(location.toOSString()));
-    }
+    return location == null ? null : Path.of(location.toOSString());
   }
 }

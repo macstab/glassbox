@@ -2,12 +2,14 @@
 package com.macstab.glassbox.netbeans.hints;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.File;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 
@@ -249,6 +251,32 @@ class StandaloneProjectTest {
     assertThat(project.standalone.subclassesOf(project.standalone.find("com.acme.Calc")))
         .extracting(ITypeBinding::getQualifiedName)
         .containsExactlyInAnyOrder("com.acme.FastCalc", "com.acme.other.FasterCalc");
+  }
+
+  @Test
+  void aProjectWithoutASourcePathHasNoSubclasses() throws Exception {
+    Project project = project();
+    ITypeBinding calc = project.standalone.find("com.acme.Calc");
+
+    assertThat(new StandaloneProject(null, null).subclassesOf(calc)).isEmpty();
+  }
+
+  @Test
+  void aSourceFileThatCannotBeReadIsLeftOutOfTheSubclasses() throws Exception {
+    Project project = project();
+    write("main/com/acme/FastCalc.java", "package com.acme; public class FastCalc extends Calc {}");
+    write("main/com/acme/Hidden.java", "package com.acme; public class Hidden extends Calc {}");
+    Path hidden = src.resolve("main/com/acme/Hidden.java");
+    Files.setPosixFilePermissions(hidden, PosixFilePermissions.fromString("---------"));
+    try {
+      assumeFalse(Files.isReadable(hidden), "running as a user that reads everything");
+
+      assertThat(project.standalone.subclassesOf(project.standalone.find("com.acme.Calc")))
+          .extracting(ITypeBinding::getQualifiedName)
+          .containsExactly("com.acme.FastCalc");
+    } finally {
+      Files.setPosixFilePermissions(hidden, PosixFilePermissions.fromString("rw-------"));
+    }
   }
 
   @Test

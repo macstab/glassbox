@@ -10,6 +10,8 @@ import java.util.Map;
 
 import org.eclipse.jdt.core.search.SearchMatch;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** The parts of the command handler that need no language server. */
 class GlassBoxCommandHandlerTest {
@@ -34,6 +36,30 @@ class GlassBoxCommandHandlerTest {
     GlassBoxCommandHandler handler = new GlassBoxCommandHandler();
     assertThat(handler.executeCommand("other", List.of(), null)).isEqualTo(List.of());
     assertThat(handler.executeCommand(GlassBoxCommandHandler.FIXES, List.of("x"), null))
+        .isEqualTo(List.of());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        GlassBoxCommandHandler.OPENED,
+        GlassBoxCommandHandler.USES,
+        GlassBoxCommandHandler.COMPLETIONS,
+        GlassBoxCommandHandler.TEST_CLASSPATH,
+        GlassBoxCommandHandler.DECLARATIONS,
+      })
+  void aCommandWithoutItsArgumentsGivesNothingWithoutTouchingTheWorkspace(String command)
+      throws Exception {
+    GlassBoxCommandHandler handler = new GlassBoxCommandHandler();
+
+    assertThat(handler.executeCommand(command, List.of(), null)).isEqualTo(List.of());
+  }
+
+  @Test
+  void aTestClasspathNeedsTheProjectAndTheLaunchClassPath() throws Exception {
+    assertThat(
+            new GlassBoxCommandHandler()
+                .executeCommand(GlassBoxCommandHandler.TEST_CLASSPATH, List.of("demo"), null))
         .isEqualTo(List.of());
   }
 

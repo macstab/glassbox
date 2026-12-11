@@ -236,6 +236,35 @@ public class DeclarationHintTest extends NbTestCase {
         line(edit, "Client client"));
   }
 
+  public void testNothingIsAddedAtAPlaceThatIsNoAnnotation() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        class Calc { @GlassBox int a; }
+        """;
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", calc, false)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .run(DeclarationHint.class);
+    FileObject file = sourceFile("src/main/java/com/acme/Calc.java");
+    int offset = calc.indexOf("int a") + 1;
+    Policy strict = Policy.builder().requiredAttributes(List.of("value", "until")).build();
+    AddMissingAttributes.Edit[] result = {new AddMissingAttributes.Edit("unset", 0)};
+
+    JavaSource.forFileObject(file)
+        .runUserActionTask(
+            controller -> {
+              controller.toPhase(JavaSource.Phase.RESOLVED);
+              TreePath path = controller.getTreeUtilities().pathFor(offset);
+              assertFalse(path.getLeaf() instanceof AnnotationTree);
+              result[0] = AddMissingAttributes.compute(controller, path, strict);
+            },
+            true);
+
+    assertNull(result[0]);
+  }
+
   /** The stripped line of the fixed text that contains {@code marker}. */
   private static String line(AddMissingAttributes.Edit edit, String marker) {
     assertNotNull("no fix", edit);

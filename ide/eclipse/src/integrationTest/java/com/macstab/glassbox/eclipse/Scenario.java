@@ -25,6 +25,7 @@ import org.eclipse.core.resources.IncrementalProjectBuilder;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.equinox.app.IApplication;
 import org.eclipse.equinox.app.IApplicationContext;
 import org.eclipse.jdt.core.IClasspathAttribute;
@@ -45,6 +46,7 @@ import org.osgi.framework.Bundle;
 import org.osgi.framework.FrameworkUtil;
 
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
+import com.macstab.glassbox.rules.Policy;
 
 /**
  * The plugin in a running Eclipse: a workspace with a Java project of main and test sources and a
@@ -388,7 +390,97 @@ public final class Scenario implements IApplication {
         "the resolution rewrites the reflection:\n" + read(again));
     check(!found[0].exists(), "the resolved marker is gone");
     check(ReflectionMarkers.find(MONITOR) == 0, "no reflective access left");
+
+    // A search that is cancelled stops with the platform's cancellation, not with a half result.
+    NullProgressMonitor cancelled = new NullProgressMonitor();
+    cancelled.setCanceled(true);
+    try {
+      ReflectionMarkers.find(cancelled);
+      throw new AssertionError("a cancelled search stops");
+    } catch (OperationCanceledException expected) {
+      // As intended.
+    }
+
+    // A marker covers a place only in a unit that is there; a marker on a file that is no Java
+    // unit has no rewrite to offer.
+    ICompilationUnit ghost =
+        JavaCore.createCompilationUnitFrom(project.getFile("src/test/java/com/acme/Ghost.java"));
+    check(!ReflectionMarkers.covers(ghost, 0), "a unit that does not exist is covered by nothing");
+    IFile notes = write(project, "notes.txt", "reflection");
+    IMarker onNotes = notes.createMarker(ReflectionMarkers.TYPE);
+    ReflectionResolutions generator = new ReflectionResolutions();
+    check(generator.hasResolutions(onNotes), "every marker of the search is offered resolutions");
+    check(
+        generator.getResolutions(onNotes).length == 0,
+        "a marker on a file that is no Java unit has no resolution");
+
+    // What the advice on JUnit runs asks of a project: GlassBox's annotations on its classpath.
+    check(GlassBoxProjects.usesGlassBox(java), "the demo project uses GlassBox");
+    IJavaProject bareJava = javaProject(workspace, "bare");
+    bareJava.setRawClasspath(
+        new IClasspathEntry[] {
+          JavaCore.newLibraryEntry(
+              IPath.fromOSString(System.getProperty("java.home") + "/lib/jrt-fs.jar"), null, null)
+        },
+        bareJava.getProject().getFullPath().append("bin"),
+        MONITOR);
+    check(!GlassBoxProjects.usesGlassBox(bareJava), "a project without the annotations does not");
+    check(!GlassBoxProjects.usesGlassBox(null), "a launch without a project does not");
+    check(
+        !GlassBoxProjects.usesGlassBox(JavaCore.create(workspace.getRoot().getProject("ghost"))),
+        "a project that does not exist does not");
+
+    // The project's policy is the one the build wrote near the project directory; before the
+    // first build it is the default.
+    check(
+        new JavaModelProject(bareJava).policy().equals(Policy.defaults()),
+        "a project without a build has the default policy");
+    IJavaProject policed = javaProject(workspace, "policed");
+    Path policedDir = Path.of(policed.getProject().getLocation().toOSString());
+    String testRoot = policedDir.resolve("src/test/java").toString().replace('\\', '/');
+    Path policyFile = policedDir.resolve("build/glassbox/policy.json");
+    Files.createDirectories(policyFile.getParent());
+    Files.writeString(policyFile, "{\"testSourceRoots\": [\"" + testRoot + "\"]}");
+    check(
+        new JavaModelProject(policed).policy().testSourceRoots().equals(List.of(testRoot)),
+        "the policy of the build is read: " + new JavaModelProject(policed).policy());
+
+    // The subclasses of a type in the project's own sources, main and test: the ones that would
+    // take over a method once it is opened.
+    write(
+        project, "src/main/java/com/acme/Base.java", "package com.acme;\n\npublic class Base {}\n");
+    write(
+        project,
+        "src/main/java/com/acme/Derived.java",
+        "package com.acme;\n\nclass Derived extends Base {}\n");
+    write(
+        project,
+        "src/test/java/com/acme/TestDerived.java",
+        "package com.acme;\n\nclass TestDerived extends Base {}\n");
+    JavaModelProject model = new JavaModelProject(java);
+    List<String> subclasses =
+        model.subclassesOf(model.find("com.acme.Base")).stream()
+            .map(type -> type.getQualifiedName())
+            .sorted()
+            .toList();
+    check(
+        subclasses.equals(List.of("com.acme.Derived", "com.acme.TestDerived")),
+        "the subclasses are found in main and test sources: " + subclasses);
+    check(
+        model.subclassesOf(model.find("com.acme.Derived")).isEmpty(),
+        "a type nothing extends has no subclasses");
     workspace.save(true, MONITOR);
+  }
+
+  /** A Java project of the workspace, with the Java nature and no classpath of its own yet. */
+  private static IJavaProject javaProject(IWorkspace workspace, String name) throws Exception {
+    IProject project = workspace.getRoot().getProject(name);
+    project.create(MONITOR);
+    project.open(MONITOR);
+    IProjectDescription description = project.getDescription();
+    description.setNatureIds(new String[] {JavaCore.NATURE_ID});
+    project.setDescription(description, MONITOR);
+    return JavaCore.create(project);
   }
 
   /** The references to the element at a marker, as Find References lists them. */

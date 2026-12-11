@@ -2,18 +2,29 @@
 package com.macstab.glassbox.netbeans.hints;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import java.beans.PropertyChangeListener;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+
+import javax.swing.Icon;
+import javax.swing.event.ChangeListener;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.netbeans.api.project.Project;
+import org.netbeans.api.project.SourceGroup;
+import org.netbeans.api.project.Sources;
 import org.netbeans.modules.java.hints.test.api.HintTest;
 import org.netbeans.spi.java.classpath.support.ClassPathSupport;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
+import org.openide.util.Lookup;
+import org.openide.util.lookup.Lookups;
 
 /** GlassBox: Find Reflection Usages lists the reflection of the test roots the rewrite replaces. */
 class ReflectionUsageSearchTest {
@@ -62,6 +73,121 @@ class ReflectionUsageSearchTest {
         .containsExactly(
             "CalcTest.java:5: Reflective access to 'Calc.state'; GlassBox turns it into plain Java"
                 + " that the compiler checks");
+  }
+
+  @Test
+  void aFileThatIsNoJavaSourceOrCannotBeReadIsLeftOut() throws Exception {
+    HintTest.create();
+    write(
+        "src/test/java/org/springframework/test/util/ReflectionTestUtils.java",
+        """
+        package org.springframework.test.util;
+        public abstract class ReflectionTestUtils {
+          public static void setField(Object target, String name, Object value) {}
+        }
+        """);
+    write(
+        "src/main/java/com/acme/Calc.java",
+        "package com.acme;\npublic class Calc { private int state; }\n");
+    write("src/test/java/com/acme/NotesTest.txt", REFLECTION.formatted("NotesTest"));
+    write("src/test/java/com/acme/HiddenTest.java", REFLECTION.formatted("HiddenTest"));
+    write("src/test/java/com/acme/CalcTest.java", REFLECTION.formatted("CalcTest"));
+    Path hidden = dir.resolve("src/test/java/com/acme/HiddenTest.java");
+    Files.setPosixFilePermissions(hidden, PosixFilePermissions.fromString("---------"));
+    try {
+      assumeFalse(Files.isReadable(hidden), "running as a user that reads everything");
+      FileObject mainRoot = toFileObject(dir.resolve("src/main/java"));
+      FileObject testRoot = toFileObject(dir.resolve("src/test/java"));
+
+      List<ReflectionUsageSearch.Found> found =
+          ReflectionUsageSearch.in(
+              List.of(testRoot),
+              file ->
+                  new StandaloneProject(
+                      ClassPathSupport.createClassPath(mainRoot, testRoot), null));
+
+      assertThat(found).extracting(f -> f.file().getNameExt()).containsExactly("CalcTest.java");
+    } finally {
+      Files.setPosixFilePermissions(hidden, PosixFilePermissions.fromString("rw-------"));
+    }
+  }
+
+  @Test
+  void theSourceRootsOfAProjectAreItsJavaSourceGroups() throws Exception {
+    HintTest.create();
+    write("src/main/java/com/acme/Calc.java", "package com.acme;\nclass Calc {}\n");
+    write("src/test/java/com/acme/CalcTest.java", "package com.acme;\nclass CalcTest {}\n");
+    FileObject mainRoot = toFileObject(dir.resolve("src/main/java"));
+    FileObject testRoot = toFileObject(dir.resolve("src/test/java"));
+    Sources sources =
+        new Sources() {
+          @Override
+          public SourceGroup[] getSourceGroups(String type) {
+            return "java".equals(type)
+                ? new SourceGroup[] {group(mainRoot), group(testRoot)}
+                : new SourceGroup[0];
+          }
+
+          @Override
+          public void addChangeListener(ChangeListener listener) {}
+
+          @Override
+          public void removeChangeListener(ChangeListener listener) {}
+        };
+
+    assertThat(ReflectionUsageSearch.sourceRoots(project(Lookups.fixed(sources))))
+        .containsExactly(mainRoot, testRoot);
+    assertThat(ReflectionUsageSearch.sourceRoots(project(Lookup.EMPTY))).isEmpty();
+  }
+
+  private Project project(Lookup lookup) throws Exception {
+    FileObject directory = toFileObject(dir.resolve("src"));
+    return new Project() {
+      @Override
+      public FileObject getProjectDirectory() {
+        return directory;
+      }
+
+      @Override
+      public Lookup getLookup() {
+        return lookup;
+      }
+    };
+  }
+
+  private static SourceGroup group(FileObject root) {
+    return new SourceGroup() {
+      @Override
+      public FileObject getRootFolder() {
+        return root;
+      }
+
+      @Override
+      public String getName() {
+        return root.getPath();
+      }
+
+      @Override
+      public String getDisplayName() {
+        return root.getPath();
+      }
+
+      @Override
+      public Icon getIcon(boolean opened) {
+        return null;
+      }
+
+      @Override
+      public boolean contains(FileObject file) {
+        return FileUtil.isParentOf(root, file);
+      }
+
+      @Override
+      public void addPropertyChangeListener(PropertyChangeListener listener) {}
+
+      @Override
+      public void removePropertyChangeListener(PropertyChangeListener listener) {}
+    };
   }
 
   private void write(String relative, String content) throws Exception {
