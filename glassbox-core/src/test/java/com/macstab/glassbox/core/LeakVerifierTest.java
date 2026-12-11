@@ -208,6 +208,69 @@ class LeakVerifierTest {
   }
 
   @Test
+  void anUnreadableNestedArchiveIsReportedAsNotCheckedAndVerificationContinues()
+      throws IOException {
+    Path inner = jar("inner.jar", Map.of("com/acme/Calc.class", openedCalc));
+    Path outer =
+        jar(
+            "outer.jar",
+            Map.of(
+                "BOOT-INF/lib/garbage.jar", zipEntryWithStoredDataDescriptor(),
+                "BOOT-INF/lib/inner.jar", Files.readAllBytes(inner)));
+
+    List<Diagnostic> leaks = verify(List.of(outer), null);
+
+    assertThat(leaks)
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactlyInAnyOrder(
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0603, "outer.jar!/BOOT-INF/lib/garbage.jar"),
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0601, "outer.jar!/BOOT-INF/lib/inner.jar!/com/acme/Calc.class"));
+  }
+
+  /**
+   * Raw zip bytes {@link ZipOutputStream} never writes: a {@code STORED} entry whose general
+   * purpose flag claims a trailing data descriptor, which {@link java.util.zip.ZipInputStream}
+   * refuses with a {@link java.util.zip.ZipException} ("only DEFLATED entries can have EXT
+   * descriptor"), the way a hand-rolled or corrupted packer sometimes writes a jar.
+   */
+  private static byte[] zipEntryWithStoredDataDescriptor() {
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    writeLE32(out, 0x04034b50); // local file header signature
+    writeLE16(out, 20); // version needed to extract
+    writeLE16(out, 0x08); // general purpose flag: bit 3, a trailing data descriptor
+    writeLE16(out, 0); // method: STORED
+    writeLE16(out, 0); // last mod time
+    writeLE16(out, 0); // last mod date
+    writeLE32(out, 0); // crc-32
+    writeLE32(out, 0); // compressed size
+    writeLE32(out, 0); // uncompressed size
+    byte[] name = "t.bin".getBytes();
+    writeLE16(out, name.length);
+    writeLE16(out, 0); // extra field length
+    out.writeBytes(name);
+    out.writeBytes(new byte[] {1, 2, 3, 4});
+    writeLE32(out, 0x08074b50); // data descriptor signature
+    writeLE32(out, 0); // crc-32
+    writeLE32(out, 4); // compressed size
+    writeLE32(out, 4); // uncompressed size
+    return out.toByteArray();
+  }
+
+  private static void writeLE16(java.io.ByteArrayOutputStream out, int value) {
+    out.write(value & 0xFF);
+    out.write((value >> 8) & 0xFF);
+  }
+
+  private static void writeLE32(java.io.ByteArrayOutputStream out, int value) {
+    out.write(value & 0xFF);
+    out.write((value >> 8) & 0xFF);
+    out.write((value >> 16) & 0xFF);
+    out.write((value >> 24) & 0xFF);
+  }
+
+  @Test
   void nestedArchivesWithoutLeaksStayClean() throws IOException {
     Path inner = jar("inner.jar", Map.of("com/acme/Plain.class", plain));
     Path outer = jar("outer.jar", Map.of("BOOT-INF/lib/inner.jar", Files.readAllBytes(inner)));

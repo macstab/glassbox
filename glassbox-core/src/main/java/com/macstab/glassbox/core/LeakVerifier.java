@@ -51,8 +51,9 @@ import com.macstab.glassbox.rules.RuleId;
  * META-INF/versions/<N>/} prefixes, are stripped before comparison, so Spring Boot jars and wars
  * and multi-release jars are covered.
  *
- * <p>Only zip-based archives are read. A file that exists but is not a zip-based archive is
- * reported as not checked ({@link RuleId#GB0603}); a missing artifact is skipped.
+ * <p>Only zip-based archives are read. A file that exists but is not a zip-based archive, or a
+ * nested archive that cannot be read as one, is reported as not checked ({@link RuleId#GB0603}); a
+ * missing artifact is skipped.
  */
 public final class LeakVerifier {
 
@@ -179,7 +180,7 @@ public final class LeakVerifier {
           try (InputStream in = zip.getInputStream(entry)) {
             bytes = in.readAllBytes();
           }
-          verifyNestedArchive(bytes, location + "!/", catalog, diagnostics, 1);
+          verifyNestedArchive(bytes, location, catalog, diagnostics, 1);
         } else if (entryName.endsWith(".class")) {
           byte[] bytes;
           try (InputStream in = zip.getInputStream(entry)) {
@@ -193,8 +194,14 @@ public final class LeakVerifier {
     }
   }
 
+  /**
+   * Reads one nested archive; an entry that is not valid zip data (a {@link ZipException}, for
+   * example a {@code STORED} entry with a data descriptor an old packer wrote, or a file merely
+   * named {@code .jar}) is reported as not checked ({@link RuleId#GB0603}) at its own location, so
+   * one bad entry does not abort the check of the rest of the artifact.
+   */
   private static void verifyNestedArchive(
-      byte[] bytes, String locationPrefix, Catalog catalog, Diagnostics diagnostics, int depth) {
+      byte[] bytes, String location, Catalog catalog, Diagnostics diagnostics, int depth) {
     if (depth > MAX_NESTING_DEPTH) {
       return;
     }
@@ -205,16 +212,23 @@ public final class LeakVerifier {
           continue;
         }
         String entryName = entry.getName();
-        String location = locationPrefix + entryName;
+        String entryLocation = location + "!/" + entryName;
         byte[] entryBytes = zip.readAllBytes();
         if (isNestedArchiveName(entryName)) {
-          verifyNestedArchive(entryBytes, location + "!/", catalog, diagnostics, depth + 1);
+          verifyNestedArchive(entryBytes, entryLocation, catalog, diagnostics, depth + 1);
         } else if (entryName.endsWith(".class")) {
-          checkClassEntry(location, classPath(entryName), entryBytes, false, catalog, diagnostics);
+          checkClassEntry(
+              entryLocation, classPath(entryName), entryBytes, false, catalog, diagnostics);
         }
       }
     } catch (IOException e) {
-      throw new UncheckedIOException("Cannot read the nested archive at " + locationPrefix, e);
+      diagnostics.report(
+          RuleId.GB0603,
+          location,
+          "the nested archive cannot be read ("
+              + e.getMessage()
+              + "); it was not checked for"
+              + " opened classes");
     }
   }
 
