@@ -112,8 +112,7 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
 - **missing**: *GlassBox: the opened classes of `<project>` are missing. Build them once with Gradle
   (`./gradlew glassboxClasses`) or run the tests through Gradle.* (Maven: `mvn process-classes`).
 - **stale**: a file or directory below the project's main source or resource roots changed after the copy was
-  written (an edit, a new, renamed or deleted file; generated roots below `build/` or `target/`, or below a custom
-  build directory a location marker named (see below), do not count):
+  written (an edit, a new, renamed or deleted file; generated roots below `build/` or `target/` do not count):
   *GlassBox: the opened classes of `<project>` are older than your code (`src/main/java/...` changed since the last
   build). Rebuild them with Gradle (`./gradlew glassboxClasses --rerun`) or run the tests through Gradle.* (Maven:
   `mvn process-classes`). `--rerun` because Gradle skips `glassboxClasses` when the compiled classes did not change,
