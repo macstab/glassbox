@@ -643,14 +643,28 @@ class GlassBoxPluginFunctionalTest {
 
   @Test
   void assembleAloneChecksTheJarWithoutRunningTheAggregateVerification() {
-    FixtureProject project = FixtureProject.in(dir).write();
+    // jar itself packs the opened classes, so a leak only the archive's own self-check (not just
+    // its success) can prove ran: without it, this leaking jar would build and assemble
+    // silently, the same as a clean one.
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.jar {
+                    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+                    from(tasks.named("glassboxClasses"))
+                }
+                """)
+            .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").build();
+    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").buildAndFail();
 
-    // The archive's own self-check ran as part of writing the jar; the aggregate
-    // verifyGlassBoxNoLeak, part of check and publishing only, was never part of this build.
-    assertThat(result.task(":jar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    // The archive's own self-check ran as part of writing the jar and caught the leak on its
+    // own; the aggregate verifyGlassBoxNoLeak, part of check and publishing only, was never part
+    // of this build.
+    assertThat(result.task(":jar").getOutcome()).isEqualTo(TaskOutcome.FAILED);
     assertThat(result.task(":verifyGlassBoxNoLeak")).isNull();
+    assertThat(result.getOutput()).contains("[GB0601]").contains("GlassBox-opened version");
   }
 
   @Test
