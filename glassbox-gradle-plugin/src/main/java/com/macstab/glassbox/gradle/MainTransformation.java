@@ -89,14 +89,21 @@ final class MainTransformation {
     // needs glassboxClasses) must not pay for a snapshot it never uses. glassboxClasses pulls
     // glassboxFingerprint into the graph below (its snapshot file is an input), and only then does
     // this ordering apply, making sure compileJava never reads sources glassboxFingerprint has not
-    // snapshotted yet. Kotlin's or Groovy's own compile task for the main source set is not ordered
-    // here; neither is wired elsewhere in this plugin either (see SuiteWiring, which only
-    // special-cases JavaCompile), and this project's own test matrix has no such fixture to verify
-    // it against.
+    // snapshotted yet.
     project
         .getTasks()
         .named(main.getCompileJavaTaskName())
         .configure(task -> task.mustRunAfter(fingerprint));
+    // The snapshot covers every language (getAllSource), but only compileJava is ordered above.
+    // Groovy's and Scala's own compile task already depends on compileJava (so it runs after,
+    // transitively after the snapshot too), but Kotlin's compileKotlin is the other way round:
+    // compileJava depends on it, so it can run, and read the Kotlin sources, before the snapshot
+    // exists. Matched by name, lazily, since the Kotlin plugin may not be applied, or may be
+    // applied after this plugin.
+    project
+        .getTasks()
+        .matching(task -> task.getName().equals(main.getCompileTaskName("kotlin")))
+        .configureEach(task -> task.mustRunAfter(fingerprint));
 
     TaskProvider<GlassBoxClassesTask> classes =
         project
