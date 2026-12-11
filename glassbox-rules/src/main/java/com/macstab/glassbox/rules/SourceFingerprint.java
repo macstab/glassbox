@@ -32,6 +32,22 @@ public final class SourceFingerprint {
   private static final String FORMAT = "format=3";
   private static final List<String> GENERATED = List.of("build", "target");
 
+  /**
+   * Gradle's own default excludes (see {@code DirectoryScanner}'s defaults, shared with Ant), by
+   * simple file name, one path segment at a time: {@code glassboxClasses} never sees these as
+   * inputs, so fingerprinting them would flag a build stale that a rebuild can never clear.
+   */
+  private static final List<String> DEFAULT_EXCLUDES =
+      List.of(
+          "*~", "#*#", ".#*", "%*%", "._*",
+          "CVS", ".cvsignore",
+          "SCCS", "vssver.scc",
+          ".svn",
+          ".git", ".gitattributes", ".gitignore", ".gitmodules",
+          ".hg", ".hgignore", ".hgsub", ".hgsubstate", ".hgtags",
+          ".bzr", ".bzrignore",
+          ".DS_Store");
+
   private SourceFingerprint() {}
 
   /**
@@ -133,7 +149,8 @@ public final class SourceFingerprint {
     List<Entry> entries = new ArrayList<>();
     for (Path root : existing) {
       try (Stream<Path> files = Files.walk(root)) {
-        for (Path file : files.filter(Files::isRegularFile).toList()) {
+        for (Path file :
+            files.filter(Files::isRegularFile).filter(file -> !excluded(root, file)).toList()) {
           long size = Files.size(file);
           long modified = Files.getLastModifiedTime(file).toMillis();
           entries.add(
@@ -145,6 +162,30 @@ public final class SourceFingerprint {
     }
     entries.sort(Comparator.comparing(Entry::path));
     return new Fingerprint(roots, List.copyOf(entries), digest(policy));
+  }
+
+  /** Whether any path segment between {@code root} and {@code file} matches a default exclude. */
+  private static boolean excluded(Path root, Path file) {
+    for (Path segment : root.relativize(file)) {
+      String name = segment.toString();
+      if (DEFAULT_EXCLUDES.stream().anyMatch(pattern -> matchesExclude(pattern, name))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** A default exclude pattern against one path segment: at most one {@code *}, anywhere in it. */
+  private static boolean matchesExclude(String pattern, String name) {
+    int star = pattern.indexOf('*');
+    if (star < 0) {
+      return name.equals(pattern);
+    }
+    String prefix = pattern.substring(0, star);
+    String suffix = pattern.substring(star + 1);
+    return name.length() >= prefix.length() + suffix.length()
+        && name.startsWith(prefix)
+        && name.endsWith(suffix);
   }
 
   /**

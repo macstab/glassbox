@@ -184,6 +184,22 @@ class SourceFingerprintTest {
   }
 
   @Test
+  void aDsStoreFileIsIgnoredLikeGlassboxClassesIgnoresIt() throws Exception {
+    // .DS_Store is one of Gradle's own default excludes, so it is never a glassboxClasses input;
+    // fingerprinting it anyway would flag a build as stale that a rebuild can never clear, since
+    // the task that would rewrite the marker never reruns for it either.
+    Path project = project();
+    Files.writeString(project.resolve("src/main/java/a/.DS_Store"), "junk");
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    Files.writeString(project.resolve("src/main/java/a/.DS_Store"), "more junk");
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(built.entries()).extracting(Entry::path).doesNotContain("src/main/java/a/.DS_Store");
+    assertThat(SourceFingerprint.staleReason(built, now)).isEmpty();
+  }
+
+  @Test
   void aGeneratedRootUnderTheBuildDirectoryIsIgnored() throws Exception {
     Path project = project();
     Path generated = project.resolve("build/generated/sources/annotationProcessor/java/main");
