@@ -967,6 +967,69 @@ class GlassBoxPluginFunctionalTest {
     assertThat(result.getOutput()).contains("[GB0601]").contains("GlassBox-opened version");
   }
 
+  private static final String PUBLISHING_TASK =
+      """
+      tasks.register("artifactoryPublish") {
+          group = "publishing"
+      }
+      """;
+
+  @Test
+  void publishingWithTheVerificationExcludedFailsTheBuild() {
+    FixtureProject project = FixtureProject.in(dir).build(PUBLISHING_TASK).write();
+
+    BuildResult result =
+        project
+            .runner(CURRENT_GRADLE, "artifactoryPublish", "-x", "verifyGlassBoxNoLeak", "--dry-run")
+            .buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains(
+            "verifyGlassBoxNoLeak was excluded or disabled, but this build publishes an archive")
+        .contains("GB0602");
+  }
+
+  @Test
+  void publishingWithTheVerificationDisabledFailsTheBuild() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(PUBLISHING_TASK + "tasks.named(\"verifyGlassBoxNoLeak\") { enabled = false }\n")
+            .write();
+
+    BuildResult result =
+        project.runner(CURRENT_GRADLE, "artifactoryPublish", "--dry-run").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains(
+            "verifyGlassBoxNoLeak was excluded or disabled, but this build publishes an archive");
+  }
+
+  @Test
+  void publishingWithTheVerificationExcludedOnlyWarnsWhenLeakFailuresAreTurnedOff() {
+    FixtureProject project =
+        FixtureProject.in(dir).build(PUBLISHING_TASK + "glassbox { failOnLeak = false }\n").write();
+
+    BuildResult result =
+        project
+            .runner(CURRENT_GRADLE, "artifactoryPublish", "-x", "verifyGlassBoxNoLeak", "--dry-run")
+            .build();
+
+    assertThat(result.getOutput())
+        .contains("[GB0602] leak verification is disabled (glassbox.failOnLeak = false)")
+        .doesNotContain("was excluded or disabled");
+  }
+
+  @Test
+  void aBuildThatPublishesNothingMayExcludeTheVerification() {
+    FixtureProject project = FixtureProject.in(dir).build(PUBLISHING_TASK).write();
+
+    BuildResult result =
+        project.runner(CURRENT_GRADLE, "build", "-x", "verifyGlassBoxNoLeak").build();
+
+    assertThat(result.task(":verifyGlassBoxNoLeak")).isNull();
+    assertThat(result.getOutput()).doesNotContain("was excluded or disabled");
+  }
+
   private FixtureProject leakyJarFixture() {
     return FixtureProject.in(dir)
         .build(

@@ -2,15 +2,20 @@
 package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -293,6 +298,131 @@ class SourceFingerprintTest {
     Marker marker = SourceFingerprint.read(text);
 
     assertThat(marker.fingerprint()).isEqualTo(fingerprint);
+  }
+
+  @Test
+  void pathsWithAPercentSignOrALineBreakRoundTripThroughTheMarker() {
+    Fingerprint fingerprint =
+        new Fingerprint(
+            List.of("src"),
+            List.of(
+                new Entry("src/100%/a\rb.java", 1, "h1"), new Entry("src/c\nd%09.java", 2, "h2")),
+            "policy");
+
+    Marker marker = SourceFingerprint.read(SourceFingerprint.write("loc", fingerprint));
+
+    assertThat(marker.fingerprint()).isEqualTo(fingerprint);
+  }
+
+  @Test
+  void aPercentSignThatIsNoEscapeStaysLiteral() {
+    String text =
+        "loc\nformat=4\npolicy=p\n" + "file=src/a%zzb.java\t1\th1\n" + "file=src/tail%4\t2\th2\n";
+
+    assertThat(SourceFingerprint.read(text).fingerprint().entries())
+        .containsExactly(new Entry("src/a%zzb.java", 1, "h1"), new Entry("src/tail%4", 2, "h2"));
+  }
+
+  @Test
+  void aFileRemovedFromTheMiddleIsNamedAsTheReason() {
+    Entry a = new Entry("src/A.java", 1, "a");
+    Entry b = new Entry("src/B.java", 1, "b");
+    Entry c = new Entry("src/C.java", 1, "c");
+
+    assertThat(
+            SourceFingerprint.staleReason(
+                new Fingerprint(List.of("src"), List.of(a, b, c), "p"),
+                new Fingerprint(List.of("src"), List.of(a, c), "p")))
+        .contains("src/B.java was removed since the last build");
+  }
+
+  @Test
+  void aRootOutsideTheProjectIsRecordedByItsAbsolutePath() throws Exception {
+    Path project = project();
+    Path relativeRoot = Path.of("not-below-the-project");
+
+    Fingerprint fingerprint = SourceFingerprint.of(project, List.of(relativeRoot), POLICY);
+
+    assertThat(fingerprint.roots()).containsExactly(relativeRoot.toAbsolutePath().toString());
+    assertThat(fingerprint.entries()).isEmpty();
+  }
+
+  @Test
+  void aHashIsReusedForAnUnchangedFileOutsideTheRacyWindowAndRecomputedInsideIt() throws Exception {
+    Path project = project();
+    Path file = project.resolve("src/main/java/a/Calc.java");
+    Files.setLastModifiedTime(file, FileTime.fromMillis(1_000_000L));
+    Map<Path, SourceFingerprint.CachedHash> cache = new HashMap<>();
+    long size = Files.size(file);
+    String path = "src/main/java/a/Calc.java";
+
+    // The hashed-at time is far after the modification time: the cached hash is trusted.
+    cache.put(
+        file.toAbsolutePath(),
+        new SourceFingerprint.CachedHash(size, 1_000_000L, 1_000_000L + 60_000, "from-cache"));
+    assertThat(SourceFingerprint.of(project, mainSources(project), POLICY, cache).entries())
+        .containsExactly(new Entry(path, size, "from-cache"));
+
+    // Hashed within two seconds of the modification time: a later save could have gone unnoticed.
+    cache.put(
+        file.toAbsolutePath(),
+        new SourceFingerprint.CachedHash(size, 1_000_000L, 1_000_000L + 500, "racy"));
+    assertThat(SourceFingerprint.of(project, mainSources(project), POLICY, cache).entries())
+        .singleElement()
+        .extracting(Entry::hash)
+        .isNotEqualTo("racy");
+  }
+
+  @Test
+  void aPolicyFileThatCannotBeReadFailsInsteadOfDigestingNothing() throws Exception {
+    Path policy = Files.write(dir.resolve("policy.json"), POLICY);
+
+    withoutPermissions(
+        policy,
+        () ->
+            assertThatThrownBy(() -> SourceFingerprint.policyBytes(policy))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasCauseInstanceOf(java.nio.file.AccessDeniedException.class));
+  }
+
+  @Test
+  void aSourceRootThatCannotBeListedFailsTheFingerprint() throws Exception {
+    Path project = project();
+    Path root = project.resolve("src/main/java");
+
+    withoutPermissions(
+        root,
+        () ->
+            assertThatThrownBy(() -> SourceFingerprint.of(project, List.of(root), POLICY))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasCauseInstanceOf(java.nio.file.AccessDeniedException.class));
+  }
+
+  @Test
+  void aSourceFileThatCannotBeReadFailsInsteadOfBeingSkippedLikeAVanishedOne() throws Exception {
+    Path project = project();
+    Path file = project.resolve("src/main/java/a/Calc.java");
+
+    withoutPermissions(
+        file,
+        () ->
+            assertThatThrownBy(() -> SourceFingerprint.fileEntry(project, file, new HashMap<>()))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasCauseInstanceOf(java.nio.file.AccessDeniedException.class));
+  }
+
+  /**
+   * Runs the check with every permission of the path removed, skipping where that does not bind.
+   */
+  private static void withoutPermissions(Path path, Runnable check) throws Exception {
+    Set<PosixFilePermission> before = Files.getPosixFilePermissions(path);
+    Files.setPosixFilePermissions(path, Set.of());
+    try {
+      assumeTrue(!Files.isReadable(path), "permissions do not bind this user (root?)");
+      check.run();
+    } finally {
+      Files.setPosixFilePermissions(path, before);
+    }
   }
 
   private Path project() throws Exception {

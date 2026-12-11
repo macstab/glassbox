@@ -180,6 +180,26 @@ class ExecutionDataTest {
         .hasMessage("the data ends in the middle of block 3; was it still being written?");
   }
 
+  @Test
+  void rejectsAProbeCountThatDoesNotFitIntoThirtyTwoBits() throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    java.io.DataOutputStream data = new java.io.DataOutputStream(out);
+    data.writeByte(0x01); // header
+    data.writeChar(0xC0C0);
+    data.writeChar(0x1007);
+    data.writeByte(0x11); // class: id, name, then a variable-length probe count that never ends
+    data.writeLong(OPENED);
+    data.writeUTF("com/acme/Calc");
+    for (int i = 0; i < 5; i++) {
+      data.writeByte(0x80);
+    }
+    data.flush();
+
+    assertThatThrownBy(() -> ExecutionData.read(new ByteArrayInputStream(out.toByteArray())))
+        .isInstanceOf(IOException.class)
+        .hasMessage("probe count does not fit into 32 bits");
+  }
+
   private record Dump(String session, List<org.jacoco.core.data.ExecutionData> classes) {}
 
   private static Dump dump(String session, org.jacoco.core.data.ExecutionData... classes) {
