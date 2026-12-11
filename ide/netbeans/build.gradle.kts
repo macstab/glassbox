@@ -47,6 +47,7 @@ dependencies {
     annotationProcessor(netbeans("org-netbeans-spi-java-hints"))
     annotationProcessor(netbeans("org-openide-modules"))
     annotationProcessor(netbeans("org-netbeans-modules-editor-mimelookup"))
+    annotationProcessor(netbeans("org-openide-awt"))
     compileOnly(netbeans("org-netbeans-spi-java-hints"))
     compileOnly(netbeans("org-netbeans-libs-javacapi"))
     compileOnly(netbeans("org-netbeans-modules-java-source-base"))
@@ -59,6 +60,8 @@ dependencies {
     compileOnly(netbeans("org-openide-util-lookup"))
     compileOnly(netbeans("org-openide-modules"))
     compileOnly(netbeans("org-openide-awt"))
+    compileOnly(netbeans("org-openide-io"))
+    compileOnly(netbeans("org-netbeans-modules-projectuiapi-base"))
     compileOnly(netbeans("org-openide-text"))
     compileOnly(netbeans("org-netbeans-spi-editor-hints"))
     compileOnly(netbeans("org-netbeans-modules-editor-completion"))
@@ -120,6 +123,8 @@ val moduleDependencies = listOf(
     "org.openide.util.lookup > 8.68",
     "org.openide.modules > 7.82",
     "org.openide.awt > 7.102",
+    "org.openide.io > 1.83",
+    "org.netbeans.modules.projectuiapi.base/1 > 1.120.0.9",
     "org.openide.text > 6.80",
     "org.netbeans.spi.editor.hints/0 > 1.76",
     "org.netbeans.modules.java.source > 0.199",

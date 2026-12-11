@@ -43,6 +43,7 @@ own test roots (`test="true"` in `.classpath`). Main code keeps every access err
 | Fix: `@GlassBox` only for this test class | yes | yes | yes | yes |
 | Fix: `@GlassBoxFor` for a library member | yes | yes | yes | yes |
 | Reflection to plain Java | intention, inspection | quick assist | *Refactor...* | hint |
+| Find reflection usages in test code | *Tools* menu | *Search* menu | Command Palette | *Source* menu |
 | Completion of opened members | yes | yes | yes | yes |
 | Completion of members not opened yet, opened when chosen | yes | no | yes | yes |
 | Opened members marked | gutter icon, click lists tests | code mining `N uses in tests`, info marker | CodeLens `N uses in tests` | glyph, `N uses in tests` as tooltip |
@@ -63,6 +64,17 @@ in the same edit, drops needless casts, unwraps `try`/`catch` of reflective exce
 int state = (int) ReflectionTestUtils.getField(calc, "state");  // before
 int state = calc.state;                                          // after; Calc gets @GlassBox private int state;
 ```
+
+*GlassBox: Find Reflection Usages* lists every place in test code the rewrite handles, each with the rewrite:
+
+- IntelliJ IDEA (*Tools*, *Find Action*): runs the inspection over the project; the results view rewrites one place
+  or, with *Fix all*, every place.
+- Eclipse (*Search*, *Quick Access*): problem markers in the workspace's test code, shown in the *Problems* view;
+  *Quick Fix* (Ctrl+1) rewrites. Markers stay until the next search or their quick fix.
+- VS Code (*GlassBox: Find reflection usages* in the Command Palette): diagnostics in the *Problems* view with the
+  rewrite as quick fix; a changed file is checked again.
+- NetBeans (*Source*): the places in the open projects in the *Output* window; a click opens one, where the hint
+  offers the rewrite.
 
 ## IntelliJ IDEA
 

@@ -29,23 +29,27 @@ final class Proposals {
   static IJavaCompletionProposal[] of(List<GlassBoxFixes.Fix> fixes) {
     List<IJavaCompletionProposal> proposals = new ArrayList<>();
     for (GlassBoxFixes.Fix fix : fixes) {
-      CompositeChange change = new CompositeChange(fix.label());
-      boolean complete = true;
-      for (GlassBoxFixes.Change part : fix.changes()) {
-        if (!(part.unit().getJavaElement() instanceof ICompilationUnit unit)
-            || !(unit.getResource() instanceof IFile file)) {
-          complete = false;
-          break;
-        }
-        TextFileChange text = new TextFileChange(unit.getElementName(), file);
-        text.setEdit(part.edit());
-        change.add(text);
-      }
-      if (complete) {
+      CompositeChange change = change(fix);
+      if (change != null) {
         proposals.add(new ChangeCorrectionProposal(fix.label(), change, RELEVANCE, image()));
       }
     }
     return proposals.toArray(IJavaCompletionProposal[]::new);
+  }
+
+  /** The change of every unit a fix names, or {@code null} if one of them is not a file. */
+  static @Nullable CompositeChange change(GlassBoxFixes.Fix fix) {
+    CompositeChange change = new CompositeChange(fix.label());
+    for (GlassBoxFixes.Change part : fix.changes()) {
+      if (!(part.unit().getJavaElement() instanceof ICompilationUnit unit)
+          || !(unit.getResource() instanceof IFile file)) {
+        return null;
+      }
+      TextFileChange text = new TextFileChange(unit.getElementName(), file);
+      text.setEdit(part.edit());
+      change.add(text);
+    }
+    return change;
   }
 
   /** The annotation icon; none without a workbench, as in a headless build. */

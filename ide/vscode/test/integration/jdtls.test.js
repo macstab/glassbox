@@ -93,6 +93,16 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     apply(server, project, texts, fix);
     assert.match(texts[clientTest], /@GlassBoxFor\(methods = "reset", reason = "used directly by ClientTest"\) Client client/);
 
+    // GlassBox: Find reflection usages, over the workspace: the lookup in ReflectionTest, nothing else.
+    const found = await server.request('workspace/executeCommand', {
+      command: fixes.REFLECTION_USAGES,
+      arguments: [],
+    });
+    assert.deepStrictEqual(
+      found.map((u) => [u.uri, u.range.start.line, u.range.start.character, u.message]),
+      [[reflectionTest, 6, 18,
+        "Reflective access to 'Calc.state'; GlassBox turns it into plain Java that the compiler checks"]]);
+
     // Rewrite of reflection.
     const text = texts[reflectionTest];
     const offset = text.indexOf('getInt');
@@ -102,6 +112,11 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     apply(server, project, texts, answer[0]);
     assert.match(texts[reflectionTest], /return calc\.state;/);
     assert.doesNotMatch(texts[reflectionTest], /getDeclaredField/);
+    // Refreshed for the one document after the fix: nothing left there.
+    assert.deepStrictEqual(await server.request('workspace/executeCommand', {
+      command: fixes.REFLECTION_USAGES,
+      arguments: [reflectionTest],
+    }), []);
 
     // Completion offers the opened field in test code, as for any visible member.
     const completionFile = uri('src/test/java/com/acme/other/CompletionTest.java');

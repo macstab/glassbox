@@ -1,8 +1,8 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.eclipse;
 
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.jdt.core.ICompilationUnit;
-import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.ui.text.java.IInvocationContext;
 import org.eclipse.jdt.ui.text.java.IJavaCompletionProposal;
 import org.eclipse.jdt.ui.text.java.IProblemLocation;
@@ -30,13 +30,17 @@ public final class GlassBoxQuickAssistProcessor implements IQuickAssistProcessor
       return new IJavaCompletionProposal[0];
     }
     try {
+      // On a marker of GlassBox: Find Reflection Usages its resolution is the same rewrite.
+      if (ReflectionMarkers.covers(unit, context.getSelectionOffset())) {
+        return new IJavaCompletionProposal[0];
+      }
       return Proposals.of(
           GlassBoxFixes.forReflection(
               context.getASTRoot(),
               unit.getSource(),
               context.getSelectionOffset(),
               new JavaModelProject(unit.getJavaProject())));
-    } catch (JavaModelException e) {
+    } catch (CoreException e) {
       return new IJavaCompletionProposal[0];
     }
   }

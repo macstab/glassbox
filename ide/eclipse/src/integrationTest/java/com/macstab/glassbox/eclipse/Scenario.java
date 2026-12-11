@@ -338,6 +338,62 @@ public final class Scenario implements IApplication {
         provider.get().createExecutableExtension("class")
             instanceof org.eclipse.jface.text.codemining.ICodeMiningProvider,
         "the code mining provider is created by the platform");
+
+    // GlassBox: Find Reflection Usages: a marker on each reflective access in test code, whose
+    // resolution is the rewrite; the quick assist leaves the place to it.
+    IFile again =
+        write(
+            project,
+            "src/test/java/com/acme/AgainTest.java",
+            """
+            package com.acme;
+
+            import java.lang.reflect.Field;
+
+            class AgainTest {
+              int read(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+            }
+            """);
+    check(ReflectionMarkers.find(MONITOR) == 1, "one reflective access in the test code");
+    IMarker[] found = again.findMarkers(ReflectionMarkers.TYPE, false, IResource.DEPTH_ZERO);
+    String againSource = read(again);
+    check(
+        found.length == 1
+            && found[0].getAttribute(IMarker.CHAR_START, -1)
+                == againSource.indexOf("Calc.class.getDeclaredField")
+            && found[0].getAttribute(IMarker.LINE_NUMBER, -1) == 7
+            && found[0]
+                .getAttribute(IMarker.MESSAGE, "")
+                .equals(
+                    "Reflective access to 'Calc.state'; GlassBox turns it into plain Java that the"
+                        + " compiler checks"),
+        "the marker sits on the lookup: " + Arrays.toString(found));
+    ICompilationUnit againUnit = JavaCore.createCompilationUnitFrom(again);
+    check(
+        new GlassBoxQuickAssistProcessor()
+                .getAssists(
+                    context(againUnit, againSource.indexOf("getDeclaredField"), 0),
+                    new IProblemLocation[0])
+                .length
+            == 0,
+        "no second, identical proposal next to the marker's resolution");
+    var resolutions = new ReflectionResolutions().getResolutions(found[0]);
+    check(
+        resolutions.length == 1
+            && resolutions[0]
+                .getLabel()
+                .equals("Replace reflection with direct access to 'Calc.state' (GlassBox)"),
+        "the marker's resolution is the rewrite: " + Arrays.toString(resolutions));
+    resolutions[0].run(found[0]);
+    check(
+        read(again).contains("return calc.state;") && !read(again).contains("getDeclaredField"),
+        "the resolution rewrites the reflection:\n" + read(again));
+    check(!found[0].exists(), "the resolved marker is gone");
+    check(ReflectionMarkers.find(MONITOR) == 0, "no reflective access left");
     workspace.save(true, MONITOR);
   }
 

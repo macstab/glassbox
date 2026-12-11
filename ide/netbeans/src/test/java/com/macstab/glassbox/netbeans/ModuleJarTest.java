@@ -74,6 +74,24 @@ class ModuleJarTest {
   }
 
   @Test
+  void findReflectionUsagesIsAnActionOfTheSourceMenu() throws Exception {
+    try (JarFile jar = moduleJar()) {
+      String layer = text(jar, "META-INF/generated-layer.xml");
+
+      assertThat(layer)
+          .contains("com-macstab-glassbox-netbeans-hints-FindReflectionUsages.instance")
+          .contains("GlassBox: Find Reflection Usages")
+          .containsPattern(
+              "<folder name=\"Menu\">\\s*<folder name=\"Source\">\\s*"
+                  + "<file name=\"com-macstab-glassbox-netbeans-hints-FindReflectionUsages.shadow\">");
+      assertThat(
+              jar.getManifest().getMainAttributes().getValue("OpenIDE-Module-Module-Dependencies"))
+          .contains("org.openide.io")
+          .contains("org.netbeans.modules.projectuiapi.base/1");
+    }
+  }
+
+  @Test
   void theGlyphOfOpenedMembersIsRegistered() throws Exception {
     try (JarFile jar = moduleJar()) {
       Attributes attributes = jar.getManifest().getMainAttributes();
