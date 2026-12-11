@@ -2,14 +2,11 @@
 package com.macstab.glassbox.intellij;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.jetbrains.jps.model.java.JavaModuleSourceRootTypes;
 
 import com.intellij.execution.RunConfigurationExtension;
 import com.intellij.execution.configurations.JavaParameters;
@@ -22,7 +19,6 @@ import com.intellij.openapi.application.Application;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.externalSystem.util.ExternalSystemApiUtil;
 import com.intellij.openapi.module.Module;
-import com.intellij.openapi.module.ModuleManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.util.Computable;
@@ -72,10 +68,7 @@ public final class OpenedClassesRunExtension extends RunConfigurationExtension {
     if (projectDir == null) {
       return;
     }
-    List<Path> mainSources =
-        application.runReadAction(
-            (Computable<List<Path>>) () -> mainSources(module.getProject(), projectDir));
-    OpenedCopies.Result result = OpenedCopies.testClasspath(projectDir, mainSources, classpath);
+    OpenedCopies.Result result = OpenedCopies.testClasspath(projectDir, classpath);
     if (result.warning() != null) {
       warn(module.getProject(), result.warning());
     }
@@ -115,24 +108,4 @@ public final class OpenedClassesRunExtension extends RunConfigurationExtension {
     return null;
   }
 
-  /**
-   * The main source and resource roots of a project: of every module in it, since Gradle imports a
-   * module per source set.
-   */
-  private static List<Path> mainSources(Project project, Path dir) {
-    List<Path> roots = new ArrayList<>();
-    for (Module module : ModuleManager.getInstance(project).getModules()) {
-      if (Objects.equals(projectDir(module), dir)) {
-        for (VirtualFile root :
-            ModuleRootManager.getInstance(module)
-                .getSourceRoots(JavaModuleSourceRootTypes.PRODUCTION)) {
-          Path path = root.getFileSystem().getNioPath(root);
-          if (path != null) {
-            roots.add(path);
-          }
-        }
-      }
-    }
-    return roots;
-  }
 }

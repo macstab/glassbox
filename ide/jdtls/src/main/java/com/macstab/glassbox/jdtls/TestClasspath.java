@@ -2,7 +2,6 @@
 package com.macstab.glassbox.jdtls;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -43,25 +42,20 @@ final class TestClasspath {
     if (!project.exists() || location == null) {
       return Map.of("classPaths", classPaths);
     }
-    List<Path> mainSources = new ArrayList<>();
     Set<Path> testOutputs = new HashSet<>();
     for (IClasspathEntry entry : project.getRawClasspath()) {
-      if (entry.getEntryKind() != IClasspathEntry.CPE_SOURCE) {
+      if (entry.getEntryKind() != IClasspathEntry.CPE_SOURCE || !entry.isTest()) {
         continue;
       }
-      if (entry.isTest()) {
-        IPath output = entry.getOutputLocation();
-        add(testOutputs, root, output == null ? project.getOutputLocation() : output);
-      } else {
-        add(mainSources, root, entry.getPath());
-      }
+      IPath output = entry.getOutputLocation();
+      add(testOutputs, root, output == null ? project.getOutputLocation() : output);
     }
     List<Path> classpath = classPaths.stream().map(Path::of).toList();
     Path projectDir = OpenedCopies.projectDir(Path.of(location.toOSString()));
     if (projectDir == null || classpath.stream().noneMatch(testOutputs::contains)) {
       return Map.of("classPaths", classPaths);
     }
-    OpenedCopies.Result result = OpenedCopies.testClasspath(projectDir, mainSources, classpath);
+    OpenedCopies.Result result = OpenedCopies.testClasspath(projectDir, classpath);
     Map<String, Object> response = new LinkedHashMap<>();
     response.put("classPaths", result.classpath().stream().map(Path::toString).toList());
     if (result.warning() != null) {

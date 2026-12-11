@@ -1,0 +1,230 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.rules;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Whether the opened classes of a build still match the code: exactly, not by file timestamps.
+ * {@link #of} is the one place that computes a fingerprint of a build's main source roots and its
+ * GlassBox configuration, and {@link #write}/{@link #read} the one format that stores it next to
+ * {@link OpenedCopies#LOCATION_FILE}; the build plugins call {@link #of} and {@link #write} when
+ * they open the classes, {@link OpenedCopies} calls {@link #read} and {@link #staleReason} to
+ * decide whether an IDE may use them. Writer and reader can never disagree because they share this
+ * code.
+ */
+public final class SourceFingerprint {
+
+  private static final String FORMAT = "format=2";
+  private static final List<String> GENERATED = List.of("build", "target");
+
+  private SourceFingerprint() {}
+
+  /**
+   * One file below a recorded source root.
+   *
+   * @param path the file, relative to the project directory
+   * @param size the file's size in bytes
+   * @param modified the file's last-modified time, in epoch milliseconds
+   */
+  public record Entry(String path, long size, long modified) {}
+
+  /**
+   * The fingerprint of a build: its main source roots, every file below them, and the GlassBox
+   * configuration that decided what to open.
+   *
+   * @param roots the source roots that were fingerprinted, relative to the project directory,
+   *     sorted
+   * @param entries every file below {@code roots}, relative to the project directory, sorted by
+   *     path
+   * @param policyDigest the SHA-256 of the policy file content, hex-encoded
+   */
+  public record Fingerprint(List<String> roots, List<Entry> entries, String policyDigest) {}
+
+  /**
+   * The location and fingerprint a marker holds.
+   *
+   * @param location {@link OpenedCopies#LOCATION_FILE}'s own content
+   * @param fingerprint the fingerprint, {@code null} for a marker written before this format
+   *     existed (location only)
+   */
+  public record Marker(String location, @Nullable Fingerprint fingerprint) {}
+
+  /**
+   * The fingerprint of a build, computed now.
+   *
+   * @param projectDir the project directory, fingerprint paths are relative to it
+   * @param sourceRoots the main source roots the build compiled; a root below the project's build
+   *     directory (generated sources) is skipped
+   * @param policy the policy file content that decided what to open
+   * @return the fingerprint
+   */
+  public static Fingerprint of(Path projectDir, List<Path> sourceRoots, byte[] policy) {
+    List<Path> real = new ArrayList<>();
+    for (Path root : sourceRoots) {
+      if (Files.isDirectory(root) && !generated(projectDir, root)) {
+        real.add(root);
+      }
+    }
+    List<String> roots = real.stream().map(root -> relative(projectDir, root)).sorted().toList();
+    List<Entry> entries = new ArrayList<>();
+    for (Path root : real) {
+      try (Stream<Path> files = Files.walk(root)) {
+        for (Path file : files.filter(Files::isRegularFile).toList()) {
+          entries.add(
+              new Entry(
+                  relative(projectDir, file),
+                  Files.size(file),
+                  Files.getLastModifiedTime(file).toMillis()));
+        }
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+    entries.sort(Comparator.comparing(Entry::path));
+    return new Fingerprint(roots, List.copyOf(entries), digest(policy));
+  }
+
+  /**
+   * The marker text: the opened classes' location, then the fingerprint.
+   *
+   * @param location {@link OpenedCopies#LOCATION_FILE}'s own content
+   * @param fingerprint the fingerprint of the build that wrote the marker
+   * @return the text to write
+   */
+  public static String write(String location, Fingerprint fingerprint) {
+    StringBuilder text = new StringBuilder(location).append('\n').append(FORMAT).append('\n');
+    for (String root : fingerprint.roots()) {
+      text.append("root=").append(root).append('\n');
+    }
+    text.append("policy=").append(fingerprint.policyDigest()).append('\n');
+    for (Entry entry : fingerprint.entries()) {
+      text.append("file=")
+          .append(entry.path())
+          .append('\t')
+          .append(entry.size())
+          .append('\t')
+          .append(entry.modified())
+          .append('\n');
+    }
+    return text.toString();
+  }
+
+  /**
+   * Parses a marker's text.
+   *
+   * @param text the marker's content, not blank
+   * @return the location and, if the marker has one, its fingerprint
+   */
+  public static Marker read(String text) {
+    List<String> lines = text.lines().toList();
+    String location = lines.get(0).strip();
+    if (lines.size() < 2 || !lines.get(1).equals(FORMAT)) {
+      return new Marker(location, null);
+    }
+    List<String> roots = new ArrayList<>();
+    List<Entry> entries = new ArrayList<>();
+    String policyDigest = "";
+    for (int i = 2; i < lines.size(); i++) {
+      String line = lines.get(i);
+      if (line.startsWith("root=")) {
+        roots.add(normalize(line.substring("root=".length())));
+      } else if (line.startsWith("policy=")) {
+        policyDigest = line.substring("policy=".length()).strip();
+      } else if (line.startsWith("file=")) {
+        String[] fields = line.substring("file=".length()).split("\t");
+        if (fields.length == 3) {
+          entries.add(
+              new Entry(
+                  normalize(fields[0]), Long.parseLong(fields[1]), Long.parseLong(fields[2])));
+        }
+      }
+    }
+    roots.sort(Comparator.naturalOrder());
+    entries.sort(Comparator.comparing(Entry::path));
+    return new Marker(
+        location, new Fingerprint(List.copyOf(roots), List.copyOf(entries), policyDigest));
+  }
+
+  /**
+   * Why {@code recorded} no longer matches {@code current}, naming the one file responsible where
+   * that is possible.
+   *
+   * @param recorded the fingerprint the opened classes were built with
+   * @param current the fingerprint of the code now
+   * @return the reason, empty if they match
+   */
+  public static Optional<String> staleReason(Fingerprint recorded, Fingerprint current) {
+    if (!recorded.policyDigest().equals(current.policyDigest())) {
+      return Optional.of("the GlassBox configuration changed since the last build");
+    }
+    List<Entry> before = recorded.entries();
+    List<Entry> after = current.entries();
+    int i = 0;
+    int j = 0;
+    while (i < before.size() || j < after.size()) {
+      if (i >= before.size()) {
+        return Optional.of(after.get(j).path() + " was added since the last build");
+      }
+      if (j >= after.size()) {
+        return Optional.of(before.get(i).path() + " was removed since the last build");
+      }
+      Entry was = before.get(i);
+      Entry is = after.get(j);
+      int order = was.path().compareTo(is.path());
+      if (order == 0) {
+        if (was.size() != is.size() || was.modified() != is.modified()) {
+          return Optional.of(is.path() + " changed since the last build");
+        }
+        i++;
+        j++;
+      } else if (order < 0) {
+        return Optional.of(was.path() + " was removed since the last build");
+      } else {
+        return Optional.of(is.path() + " was added since the last build");
+      }
+    }
+    return Optional.empty();
+  }
+
+  private static boolean generated(Path projectDir, Path root) {
+    for (String dir : GENERATED) {
+      if (root.toAbsolutePath().startsWith(projectDir.toAbsolutePath().resolve(dir))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static String relative(Path projectDir, Path path) {
+    try {
+      return normalize(projectDir.relativize(path).toString());
+    } catch (IllegalArgumentException e) {
+      return normalize(path.toAbsolutePath().toString());
+    }
+  }
+
+  private static String normalize(String path) {
+    return path.replace('\\', '/');
+  }
+
+  private static String digest(byte[] content) {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("every JDK has SHA-256", e);
+    }
+  }
+}

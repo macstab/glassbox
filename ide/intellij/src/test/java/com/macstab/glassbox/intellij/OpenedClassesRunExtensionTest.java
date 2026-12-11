@@ -2,6 +2,7 @@
 package com.macstab.glassbox.intellij;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -18,6 +19,7 @@ import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
+import com.macstab.glassbox.rules.SourceFingerprint;
 
 /**
  * JUnit and TestNG runs of IntelliJ IDEA's own test runner get the opened classes of the last
@@ -27,6 +29,7 @@ import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
 public class OpenedClassesRunExtensionTest extends LightJavaCodeInsightFixtureTestCase {
 
   private static final long BUILD = System.currentTimeMillis() - 60_000;
+  private static final byte[] POLICY = "{\"format\":1}".getBytes(StandardCharsets.UTF_8);
 
   private Path project;
   private VirtualFile contentRoot;
@@ -119,10 +122,18 @@ public class OpenedClassesRunExtensionTest extends LightJavaCodeInsightFixtureTe
         parameters.getClassPath().getPathList());
   }
 
+  /** The opened classes of a build, with a marker fingerprinting the main sources now. */
   private Path build() throws IOException {
     Path opened = project.resolve("build/glassbox/classes/main");
     Files.createDirectories(opened.resolve("a"));
     touch(Files.writeString(opened.resolve("a/Calc.class"), "class"), BUILD);
+    Path workDir = project.resolve("build/glassbox");
+    Files.write(workDir.resolve("policy.json"), POLICY);
+    SourceFingerprint.Fingerprint fingerprint =
+        SourceFingerprint.of(project, List.of(project.resolve("src/main/java")), POLICY);
+    Files.writeString(
+        workDir.resolve("opened-classes.location"),
+        SourceFingerprint.write("build/glassbox/classes/main", fingerprint));
     return opened;
   }
 
