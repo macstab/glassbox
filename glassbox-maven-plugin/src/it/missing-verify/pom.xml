@@ -33,6 +33,8 @@
     </dependency>
   </dependencies>
   <build>
+    <!-- Run 6 of invoker.properties builds with no goals at all, relying on this. -->
+    <defaultGoal>install</defaultGoal>
     <plugins>
       <plugin>
         <artifactId>maven-compiler-plugin</artifactId>

@@ -133,8 +133,21 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
 
   /** @return whether the requested goals reach a default-lifecycle phase at or after package */
   private static boolean requestsPackageOrLater(MavenSession session) {
-    for (String goal : session.getGoals()) {
-      if (PACKAGE_OR_LATER_PHASES.contains(goal)) {
+    List<String> goals = session.getGoals();
+    if (goals.isEmpty()) {
+      // Maven applies the top-level project's defaultGoal itself once this hook returns; nothing
+      // in session.getGoals() reflects that yet, so a plain `mvn` would otherwise go unchecked.
+      String defaultGoal = session.getTopLevelProject().getDefaultGoal();
+      goals = defaultGoal == null ? List.of() : List.of(defaultGoal.trim().split("\\s+"));
+    }
+    for (String goal : goals) {
+      String phase = goal;
+      if (phase.startsWith("before:") || phase.startsWith("after:")) {
+        // Maven 4's phase selectors (`mvn before:package`, `mvn after:deploy`); the phase they
+        // name, not the selector, is what matters for whether an archive could be produced.
+        phase = phase.substring(phase.indexOf(':') + 1);
+      }
+      if (PACKAGE_OR_LATER_PHASES.contains(phase)) {
         return true;
       }
     }
