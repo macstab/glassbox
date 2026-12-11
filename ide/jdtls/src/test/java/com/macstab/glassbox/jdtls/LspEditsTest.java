@@ -48,6 +48,20 @@ class LspEditsTest {
   }
 
   @Test
+  void aValueOutsideTheChangedTextGetsNoTabStop() {
+    String source = "class A { int x; }";
+    InsertEdit edit = new InsertEdit(source.indexOf("int x"), "@GlassBox ");
+    String after = "class A { @GlassBox int x; }";
+
+    // The first offset lies before the edit, the second after the end of the changed text: the
+    // snippet is the new text with no tab stop, rather than a cut at a wrong place.
+    Map<String, Object> lsp = LspEdits.withPlaceholders(source, edit, List.of(0, after.length()));
+
+    assertThat(lsp.get("newText")).isEqualTo("@GlassBox ");
+    assertThat(lsp.get("snippet")).isEqualTo("@GlassBox ");
+  }
+
+  @Test
   void theEditIsNotConsumed() {
     InsertEdit edit = new InsertEdit(0, "x");
     LspEdits.of("a", edit);

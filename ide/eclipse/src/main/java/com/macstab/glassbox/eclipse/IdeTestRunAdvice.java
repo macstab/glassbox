@@ -1,14 +1,9 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.eclipse;
 
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.function.Predicate;
 
-import org.eclipse.core.runtime.IPath;
-import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.IJavaProject;
-import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.junit.TestRunListener;
 import org.eclipse.jdt.junit.model.ITestCaseElement;
 import org.eclipse.jdt.junit.model.ITestElement;
@@ -16,8 +11,6 @@ import org.eclipse.jdt.junit.model.ITestRunSession;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.widgets.Display;
 import org.jspecify.annotations.Nullable;
-
-import com.macstab.glassbox.rules.OpenedCopies;
 
 /**
  * Eclipse's JUnit launches ("Run As > JUnit Test") run on Eclipse's own compiler output, where
@@ -35,45 +28,48 @@ public final class IdeTestRunAdvice extends TestRunListener {
           + " IllegalAccessError. Run the tests through Gradle or Maven: Run As > Gradle Test"
           + " (Buildship) or Run As > Maven test (m2e).";
 
+  private final Predicate<@Nullable IJavaProject> usesGlassBox;
+
   private @Nullable ITestRunSession explained;
 
   /** Created by the JUnit plugin. */
-  public IdeTestRunAdvice() {}
+  public IdeTestRunAdvice() {
+    this(GlassBoxProjects::usesGlassBox);
+  }
+
+  IdeTestRunAdvice(Predicate<@Nullable IJavaProject> usesGlassBox) {
+    this.usesGlassBox = usesGlassBox;
+  }
 
   @Override
   public void testCaseFinished(ITestCaseElement testCase) {
-    ITestRunSession session = testCase.getTestRunSession();
-    ITestElement.FailureTrace failure = testCase.getFailureTrace();
-    if (session == explained
-        || failure == null
-        || !isAccessFailure(failure.getTrace())
-        || !usesGlassBox(session.getLaunchedProject())) {
+    if (!needsExplanation(testCase)) {
       return;
     }
-    explained = session;
     Display.getDefault()
         .asyncExec(() ->
             MessageDialog.openWarning(Display.getDefault().getActiveShell(), "GlassBox", MESSAGE));
   }
 
+  /**
+   * Whether a finished test case calls for the explanation: it failed on an access the run does not
+   * see opened, in a GlassBox project, and this run was not explained yet. Remembers the run.
+   */
+  boolean needsExplanation(ITestCaseElement testCase) {
+    ITestRunSession session = testCase.getTestRunSession();
+    ITestElement.FailureTrace failure = testCase.getFailureTrace();
+    if (session == explained
+        || failure == null
+        || !isAccessFailure(failure.getTrace())
+        || !usesGlassBox.test(session.getLaunchedProject())) {
+      return false;
+    }
+    explained = session;
+    return true;
+  }
+
   /** Whether a failure trace is an access the JVM refused: a member the run does not see opened. */
   static boolean isAccessFailure(@Nullable String trace) {
     return trace != null && trace.contains("java.lang.IllegalAccessError");
-  }
-
-  private static boolean usesGlassBox(@Nullable IJavaProject project) {
-    if (project == null) {
-      return false;
-    }
-    try {
-      List<Path> classpath = new ArrayList<>();
-      for (IClasspathEntry entry : project.getResolvedClasspath(true)) {
-        IPath path = entry.getPath();
-        classpath.add(Path.of(path.toOSString()));
-      }
-      return OpenedCopies.usesGlassBox(classpath);
-    } catch (JavaModelException e) {
-      return false;
-    }
   }
 }
