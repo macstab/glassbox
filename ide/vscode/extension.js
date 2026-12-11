@@ -411,8 +411,12 @@ function toAction(fix, kind, diagnostics) {
     }
   }
   action.edit = edit;
-  if (kind === 'access' || kind === 'attributes') {
-    action.diagnostics = [...diagnostics];
+  if (kind === 'access') {
+    action.diagnostics = diagnostics.filter(
+      (d) => fixes.NOT_VISIBLE.has(String(typeof d.code === 'object' ? d.code.value : d.code)));
+    action.isPreferred = true;
+  } else if (kind === 'attributes') {
+    action.diagnostics = diagnostics.filter((d) => fixes.MISSING_ATTRIBUTES.test(d.message || ''));
     action.isPreferred = true;
   } else if (listed.length > 0) {
     action.diagnostics = listed;

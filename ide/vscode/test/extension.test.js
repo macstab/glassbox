@@ -594,6 +594,64 @@ test(
 );
 
 test(
+  'the access fix claims only the access diagnostics it fixes, not an unrelated one next to it',
+  withHome(async () => {
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, uri, start, length, kind) =>
+        cmd === 'glassbox.fixes' && kind === 'access'
+          ? [{ title: '@GlassBox the accessed member', changes: [] }]
+          : undefined,
+    });
+    await load(api).activate(context());
+    const text = 'class ATest {\n  void t(Calc c) {\n    int x = c.state;\n  }\n}\n';
+    const document = {
+      ...fakeDocument('file:///ATest.java', text),
+      offsetAt: (p) => text.split('\n').slice(0, p.line).join('\n').length + 1 + p.character,
+    };
+    const access = { code: '33554503', range: range(2, 14, 2, 19) };
+    const unrelated = { code: '99999999', message: 'cannot find symbol', range: range(2, 14, 2, 19) };
+
+    const actions = await handlers.codeActions.provideCodeActions(
+      document, range(2, 14, 2, 14), { diagnostics: [access, unrelated] });
+
+    assert.strictEqual(actions.length, 1);
+    assert.deepStrictEqual(actions[0].diagnostics, [access]);
+  }),
+);
+
+test(
+  'the attributes fix claims only the missing-attributes diagnostic, not an unrelated one next to it',
+  withHome(async () => {
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, uri, start, length, kind) =>
+        cmd === 'glassbox.fixes' && kind === 'attributes'
+          ? [{ title: 'Add missing GlassBox attributes', changes: [] }]
+          : undefined,
+    });
+    await load(api).activate(context());
+    const text = 'class A { @GlassBox int x; }';
+    const document = {
+      uri: { toString: () => 'file:///A.java' },
+      getText: () => text,
+      offsetAt: (position) => position.character,
+    };
+    const attributes = {
+      range: range(0, 10, 0, 19),
+      message: '[GB0110] accept = [OVERRIDE] requires a reason in @GlassBox("...")',
+    };
+    const unrelated = { range: range(0, 10, 0, 19), message: 'cannot find symbol' };
+
+    const actions = await handlers.codeActions.provideCodeActions(
+      document, range(0, 12, 0, 12), { diagnostics: [attributes, unrelated] });
+
+    assert.strictEqual(actions.length, 1);
+    assert.deepStrictEqual(actions[0].diagnostics, [attributes]);
+  }),
+);
+
+test(
   'a reflection usage next to an access error does not become preferred or claim the access error',
   withHome(async () => {
     const { api, handlers } = fakeVscode({

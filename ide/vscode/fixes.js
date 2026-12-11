@@ -175,4 +175,4 @@ function lensTitle(message, uses) {
   return `${message} · ${uses === 1 ? '1 use' : `${uses} uses`} in tests`;
 }
 
-module.exports = { NOT_VISIBLE, COMMAND, DECLARATIONS, OPENED, USES, COMPLETIONS, REFLECTION_USAGES, REFLECTION_USAGE, dotBefore, completion, lensTitle, requests, commandArguments, apply, offsetAt };
+module.exports = { NOT_VISIBLE, MISSING_ATTRIBUTES, COMMAND, DECLARATIONS, OPENED, USES, COMPLETIONS, REFLECTION_USAGES, REFLECTION_USAGE, dotBefore, completion, lensTitle, requests, commandArguments, apply, offsetAt };
