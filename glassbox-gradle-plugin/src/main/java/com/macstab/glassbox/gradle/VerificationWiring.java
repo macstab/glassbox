@@ -23,7 +23,6 @@ import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.bundling.AbstractArchiveTask;
-import org.gradle.jvm.tasks.Jar;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 import com.macstab.glassbox.core.LeakVerifier;
@@ -97,7 +96,7 @@ final class VerificationWiring {
                                   .flatMap(GlassBoxLibrariesTask::getOutputDirectory));
                     }
                   }
-                  task.getArtifacts().from(project.getTasks().withType(Jar.class));
+                  task.getArtifacts().from(project.getTasks().withType(AbstractArchiveTask.class));
                   task.getMainRuntimeClasspath()
                       .from(project.files((Callable<FileCollection>) main::getRuntimeClasspath));
                   task.getMainArtifact().set(mainJar);
