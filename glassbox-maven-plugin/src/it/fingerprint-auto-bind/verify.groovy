@@ -13,7 +13,7 @@ assert compileIndex < transformIndex
 def log = new File(basedir, 'build.log').text
 // fingerprint ran (and so handed its snapshot to transform in memory): the late-root fallback,
 // the only other place that log line comes from, never fires.
-assert !log.contains('fingerprinting it at transform time')
+assert !log.contains('fingerprinting every root at transform time')
 
 def marker = new File(basedir, 'target/glassbox/opened-classes.location').text
 assert marker.contains('format=4')

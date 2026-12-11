@@ -139,10 +139,10 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
   the goal still gets it; only a build that reaches `glassbox:transform` without going through the lifecycle at all
   (for example `mvn glassbox:transform` alone) or that binds and disables `fingerprint` itself falls back to the
   old limit: the fingerprint is then taken at `transform` time, after compilation, so a save in that narrower
-  window is not detected until the next build. The same fallback applies, for that one root only, to a main source
+  window is not detected until the next build. The same fallback applies, over every current root, to a main source
   root a plugin adds *after* `glassbox:fingerprint` already ran (for example `build-helper-maven-plugin` bound to
   `compile`, or to `process-sources` but declared after GlassBox): `glassbox:transform` notices the root is
-  missing from the snapshot, fingerprints it itself at the after-compile limit, and logs which root was late.
+  missing from the snapshot, fingerprints every root itself at the after-compile limit, and logs which root was late.
 
 With a build delegated to Gradle or Maven (IntelliJ), the IDE's build before the run already rewrites the copy. In
 VS Code and Eclipse the IDE compiles itself, so run the Gradle or Maven command after changing main code. The run's

@@ -20,7 +20,7 @@ import org.apache.maven.plugins.annotations.Mojo;
  * build-helper-maven-plugin}'s default binding) has already run by the time this goal executes. A
  * root added later — bound after this goal within {@code process-sources} itself, or to {@code
  * compile} or a later phase — is missing from the snapshot; {@link TransformMojo} notices and
- * fingerprints that root itself, at the old, after-compile limit.
+ * fingerprints every root itself, at the old, after-compile limit.
  */
 @Mojo(name = "fingerprint", defaultPhase = LifecyclePhase.PROCESS_SOURCES, threadSafe = true)
 public class FingerprintMojo extends AbstractGlassBoxMojo {
