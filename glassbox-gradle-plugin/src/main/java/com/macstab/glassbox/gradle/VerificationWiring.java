@@ -7,7 +7,9 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 
 import org.gradle.api.Action;
@@ -46,11 +48,26 @@ import com.macstab.glassbox.rules.RuleId;
  * changing them alone never forces every archive to be rebuilt just to be re-checked. The
  * self-check only ever compares against this project's own classes, not the per-suite
  * {@code @GlassBoxFor} library directories {@link GlassBoxVerifyNoLeakTask} also checks (see {@link
- * #register} for why); the aggregate task still covers those, at check/publish time. The aggregate
- * task never depends on an archive task to build it: it only runs after whichever archive tasks are
- * already in the graph ({@code mustRunAfter}) and then checks the output file of every currently
- * registered {@link AbstractArchiveTask} that exists on disk, built in this build or an earlier
- * one; a {@code Zip} the build script makes depend on {@code build} is therefore never a cycle.
+ * #register} for why); the aggregate task still covers those, at check/publish time, for every
+ * archive except the ones described next. The aggregate task never depends on an archive task to
+ * build it: it only runs after whichever archive tasks are already in the graph ({@code
+ * mustRunAfter}) and then checks the output file of every one of them that exists on disk, built in
+ * this build or an earlier one; a {@code Zip} the build script makes depend on {@code build} is
+ * therefore never a cycle through that ordering alone. An archive whose own {@code dependsOn}
+ * closure already reaches {@code verifyGlassBoxNoLeak} itself (exactly such a {@code Zip}: it
+ * depends on {@code build}, which depends on {@code check}, which depends on {@code
+ * verifyGlassBoxNoLeak}) would still be a genuine cycle if ordered after it too, so it is excluded
+ * from both the ordering and the aggregate task's inputs instead ({@code
+ * archivesNotDependingOnVerify}); it is checked only by its own {@link ArchiveSelfCheck}, never by
+ * the aggregate task, in that build or any later one, for as long as the build script keeps that
+ * dependency. Its self-check still proves no opened class of this project reached it; only the
+ * aggregate task's wider checks (a {@code @GlassBoxFor} library's opened classes, GB0212 on the
+ * main runtime classpath) are not available for it. This exclusion is never an input of {@code
+ * verifyGlassBoxNoLeak} in the formal, {@code @InputFiles} sense: Gradle's validation of a task's
+ * implicit dependencies accepts only {@code dependsOn} and {@code mustRunAfter} for a task ordered
+ * after one of its own inputs' producers, and {@code mustRunAfter} is exactly what would make this
+ * a cycle; there is no third option that declares the file as an input without also requiring one
+ * of those two orderings.
  */
 final class VerificationWiring {
 
@@ -105,14 +122,25 @@ final class VerificationWiring {
                   // A plain File per archive, never the task's own archiveFile Provider: that
                   // would make verifyGlassBoxNoLeak depend on every archive task, forcing it to
                   // build (and, for one that depends on build in turn, cycle through check). Only
-                  // ordered after whichever archive tasks are already in the graph, below.
+                  // ordered after whichever archive tasks are already in the graph, below; an
+                  // archive that depends on verifyGlassBoxNoLeak itself (see
+                  // archivesNotDependingOnVerify) is excluded here too, for the same reason it is
+                  // excluded from that ordering.
                   task.getArtifacts()
-                      .from(project.files((Callable<List<File>>) () -> archiveFiles(project)));
+                      .from(
+                          project.files((Callable<List<File>>) () -> archiveFiles(project, task)));
                   // Ordering only, never a dependency, and only for archive tasks that end up in
                   // the graph for some other reason: if a published Zip or an archive check also
                   // depends on is already being built, its self-check must have written the
-                  // final bytes before this reads them from disk above.
-                  task.mustRunAfter(project.getTasks().withType(AbstractArchiveTask.class));
+                  // final bytes before this reads them from disk above. An archive whose own
+                  // dependsOn closure already reaches verifyGlassBoxNoLeak (for example a Zip the
+                  // build script makes depend on build, which depends on check, which depends on
+                  // verifyGlassBoxNoLeak) is left out: ordering verifyGlassBoxNoLeak after it too
+                  // would be a genuine cycle, not just an unnecessary one. Such an archive is
+                  // never checked by the aggregate task, only by its own self-check below; see the
+                  // class javadoc.
+                  task.mustRunAfter(
+                      project.provider(() -> archivesNotDependingOnVerify(project, task)));
                   task.getMainRuntimeClasspath()
                       .from(project.files((Callable<FileCollection>) main::getRuntimeClasspath));
                   task.getMainArtifact().set(mainJar);
@@ -196,17 +224,76 @@ final class VerificationWiring {
    * and must not be mistaken for stale output of a task the build script no longer registers at
    * all. Only called from inside a {@link Callable}, resolved when the task graph is built or
    * {@code verifyGlassBoxNoLeak} runs, which is late enough to see every archive task, even one
-   * registered in a later {@code afterEvaluate}.
+   * registered in a later {@code afterEvaluate}. Excludes the archives {@link
+   * #archivesNotDependingOnVerify} excludes; see there for why.
    *
    * @param project the project
+   * @param verify the aggregate verification task
    * @return the archive files, whether or not they exist
    */
-  private static List<File> archiveFiles(Project project) {
+  private static List<File> archiveFiles(Project project, Task verify) {
     List<File> files = new ArrayList<>();
-    for (AbstractArchiveTask archive : project.getTasks().withType(AbstractArchiveTask.class)) {
+    for (AbstractArchiveTask archive : archivesNotDependingOnVerify(project, verify)) {
       files.add(archive.getArchiveFile().get().getAsFile());
     }
     return files;
+  }
+
+  /**
+   * Every {@link AbstractArchiveTask} currently registered in the project whose own {@code
+   * dependsOn} closure does not already reach {@code verify}: an archive the build script makes
+   * depend, transitively, on {@code build} (which depends on {@code check}, which depends on {@code
+   * verifyGlassBoxNoLeak}) must never be ordered after {@code verifyGlassBoxNoLeak} ({@code
+   * mustRunAfter}) or taken as one of its inputs, either of which would close a genuine cycle back
+   * to the archive itself, rather than the harmless one {@code mustRunAfter} (as opposed to {@code
+   * dependsOn}) already avoids for every other archive. Such an archive keeps its own {@link
+   * ArchiveSelfCheck} (wired unconditionally below, regardless of this exclusion), which is the
+   * only check it ever gets; see the class javadoc for the resulting limit.
+   *
+   * @param project the project
+   * @param verify the aggregate verification task
+   * @return the archive tasks safe to order {@code verify} after
+   */
+  private static List<AbstractArchiveTask> archivesNotDependingOnVerify(
+      Project project, Task verify) {
+    // Copied out of the live withType(...) view before walking any dependsOn closure below: that
+    // walk realizes other tasks as a side effect (an archive's own dependsOn closure reaches
+    // ordinary, not-yet-realized tasks such as build or jar), and realizing a task while still
+    // iterating the live, lazy view that found it is exactly the kind of structural change to the
+    // same collection that throws a ConcurrentModificationException.
+    List<AbstractArchiveTask> all =
+        new ArrayList<>(project.getTasks().withType(AbstractArchiveTask.class));
+    List<AbstractArchiveTask> archives = new ArrayList<>();
+    for (AbstractArchiveTask archive : all) {
+      if (!dependsOnTransitively(archive, verify, new HashSet<>())) {
+        archives.add(archive);
+      }
+    }
+    return archives;
+  }
+
+  /**
+   * Whether {@code task}'s own {@code dependsOn} closure reaches {@code target}, walking {@link
+   * org.gradle.api.tasks.TaskDependency#getDependencies(Task)} transitively. Deliberately ignores
+   * {@code mustRunAfter} and {@code shouldRunAfter}, which {@link Task#getTaskDependencies()} never
+   * includes: those are ordering only, never a reason a task could not run without another one
+   * having run first, so they are not a cycle risk the way {@code dependsOn} is.
+   *
+   * @param task the task whose dependencies are walked
+   * @param target the task being searched for
+   * @param visited tasks already walked, to stay cycle-safe and bounded
+   * @return whether {@code target} is {@code task} or reachable from it
+   */
+  private static boolean dependsOnTransitively(Task task, Task target, Set<Task> visited) {
+    if (!visited.add(task)) {
+      return false;
+    }
+    for (Task dependency : task.getTaskDependencies().getDependencies(task)) {
+      if (dependency.equals(target) || dependsOnTransitively(dependency, target, visited)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean isPublishing(Task task) {
