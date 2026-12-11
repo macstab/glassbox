@@ -623,15 +623,76 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void turningFailOnLeakBackOnReRunsTheSelfCheckOfAnUnchangedLeakingJar() throws IOException {
+    FixtureProject project = leakyJarFixture().build("glassbox { failOnLeak = false }").write();
+
+    BuildResult lenient = project.runner(CURRENT_GRADLE, "assemble").build();
+    assertThat(lenient.task(":leakyJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+
+    Path buildFile = dir.resolve("build.gradle.kts");
+    Files.writeString(
+        buildFile, Files.readString(buildFile).replace("failOnLeak = false", "failOnLeak = true"));
+
+    BuildResult strict = project.runner(CURRENT_GRADLE, "assemble").buildAndFail();
+
+    // leakyJar's own content did not change, only failOnLeak did; its self-check must run again
+    // with the new verdict rather than reuse the lenient build's UP_TO_DATE outcome above.
+    assertThat(strict.task(":leakyJar").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(strict.getOutput()).contains("[GB0601]").contains("GlassBox-opened version");
+  }
+
+  @Test
   void assembleAloneChecksTheJarWithoutRunningTheAggregateVerification() {
-    FixtureProject project = FixtureProject.in(dir).write();
+    // jar itself packs the opened classes, so a leak only the archive's own self-check (not just
+    // its success) can prove ran: without it, this leaking jar would build and assemble
+    // silently, the same as a clean one.
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.jar {
+                    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+                    from(tasks.named("glassboxClasses"))
+                }
+                """)
+            .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").build();
+    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").buildAndFail();
 
-    // The archive's own self-check ran as part of writing the jar; the aggregate
-    // verifyGlassBoxNoLeak, part of check and publishing only, was never part of this build.
-    assertThat(result.task(":jar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    // The archive's own self-check ran as part of writing the jar and caught the leak on its
+    // own; the aggregate verifyGlassBoxNoLeak, part of check and publishing only, was never part
+    // of this build.
+    assertThat(result.task(":jar").getOutcome()).isEqualTo(TaskOutcome.FAILED);
     assertThat(result.task(":verifyGlassBoxNoLeak")).isNull();
+    assertThat(result.getOutput()).contains("[GB0601]").contains("GlassBox-opened version");
+  }
+
+  @Test
+  void sourcesJarAloneSucceedsOnAFreshProject() {
+    FixtureProject project = FixtureProject.in(dir).build("java { withSourcesJar() }").write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "sourcesJar").build();
+
+    // sourcesJar packs the source directories, not the main classes: nothing else schedules
+    // glassboxPolicy, so the archive's own self-check must still find the policy it needs.
+    assertThat(result.task(":sourcesJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void aCustomZipFromSourcesAloneSucceedsOnAFreshProject() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Zip>("sourcesZip") {
+                    from("src/main")
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "sourcesZip").build();
+
+    assertThat(result.task(":sourcesZip").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
   }
 
   @Test

@@ -123,23 +123,23 @@ public final class LeakVerifier {
       if (!Files.isRegularFile(artifact)) {
         continue;
       }
-      if (!isArchive(artifact)) {
-        if (isOtherContainer(artifact)) {
-          diagnostics.report(
-              RuleId.GB0603,
-              artifact.getFileName().toString(),
-              "the file is an archive or compressed file GlassBox cannot read (only jar, war, ear"
-                  + " and zip are); it was not checked for opened classes");
-        }
-        continue;
-      }
       boolean main =
           mainArtifact != null
               && artifact
                   .toAbsolutePath()
                   .normalize()
                   .equals(mainArtifact.toAbsolutePath().normalize());
-      verifyArtifact(artifact, main, catalog, diagnostics);
+      if (isArchive(artifact)) {
+        verifyArtifact(artifact, main, catalog, diagnostics);
+      } else if (isExecutableArchiveCandidate(artifact)) {
+        verifyExecutableArchiveCandidate(artifact, main, catalog, diagnostics);
+      } else if (isOtherContainer(artifact)) {
+        diagnostics.report(
+            RuleId.GB0603,
+            artifact.getFileName().toString(),
+            "the file is an archive or compressed file GlassBox cannot read (only jar, war, ear"
+                + " and zip are); it was not checked for opened classes");
+      }
     }
     return diagnostics.all().stream().sorted(Diagnostic.ORDER).toList();
   }
@@ -164,32 +164,77 @@ public final class LeakVerifier {
 
   private static void verifyArtifact(
       Path artifact, boolean main, Catalog catalog, Diagnostics diagnostics) {
-    String artifactName = artifact.getFileName().toString();
     try (ZipFile zip = new ZipFile(artifact.toFile())) {
-      Enumeration<? extends ZipEntry> entries = zip.entries();
-      while (entries.hasMoreElements()) {
-        ZipEntry entry = entries.nextElement();
-        if (entry.isDirectory()) {
-          continue;
-        }
-        String entryName = entry.getName();
-        String location = artifactName + "!/" + entryName;
-        if (isNestedArchiveName(entryName)) {
-          byte[] bytes;
-          try (InputStream in = zip.getInputStream(entry)) {
-            bytes = in.readAllBytes();
-          }
-          verifyNestedArchive(bytes, location, catalog, diagnostics, 1);
-        } else if (entryName.endsWith(".class")) {
-          byte[] bytes;
-          try (InputStream in = zip.getInputStream(entry)) {
-            bytes = in.readAllBytes();
-          }
-          checkClassEntry(location, classPath(entryName), bytes, main, catalog, diagnostics);
-        }
-      }
+      scanEntries(zip, artifact.getFileName().toString(), main, catalog, diagnostics);
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read the artifact " + artifact, e);
+    }
+  }
+
+  /**
+   * Tells whether a file that does not start with a zip signature might still be one: a fully
+   * executable jar, war or ear with a launch script prepended before the zip data (Spring Boot's
+   * {@code launchScript()}, or any other shell wrapper). {@link ZipFile} reads such a file
+   * correctly regardless of what precedes the zip data, since it locates the central directory from
+   * the end of the file; only the signature check {@link #isArchive} does at the very start misses
+   * it.
+   */
+  private static boolean isExecutableArchiveCandidate(Path file) {
+    String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+    if (name.endsWith(".jar") || name.endsWith(".war") || name.endsWith(".ear")) {
+      return true;
+    }
+    try (InputStream in = Files.newInputStream(file)) {
+      byte[] header = in.readNBytes(2);
+      return header.length == 2 && header[0] == '#' && header[1] == '!';
+    } catch (IOException e) {
+      throw new UncheckedIOException("Cannot read " + file, e);
+    }
+  }
+
+  /**
+   * Verifies a file that only looked like an executable archive by its name or a shebang, never
+   * confirmed by {@link #isArchive}: unlike {@link #verifyArtifact}, a file that turns out not to
+   * be readable as a zip after all is reported as not checked ({@link RuleId#GB0603}) rather than
+   * failing the whole verification, since the name or the shebang was only ever a hint.
+   */
+  private static void verifyExecutableArchiveCandidate(
+      Path artifact, boolean main, Catalog catalog, Diagnostics diagnostics) {
+    try (ZipFile zip = new ZipFile(artifact.toFile())) {
+      scanEntries(zip, artifact.getFileName().toString(), main, catalog, diagnostics);
+    } catch (IOException e) {
+      diagnostics.report(
+          RuleId.GB0603,
+          artifact.getFileName().toString(),
+          "the file is an archive or compressed file GlassBox cannot read (only jar, war, ear"
+              + " and zip are); it was not checked for opened classes");
+    }
+  }
+
+  private static void scanEntries(
+      ZipFile zip, String artifactName, boolean main, Catalog catalog, Diagnostics diagnostics)
+      throws IOException {
+    Enumeration<? extends ZipEntry> entries = zip.entries();
+    while (entries.hasMoreElements()) {
+      ZipEntry entry = entries.nextElement();
+      if (entry.isDirectory()) {
+        continue;
+      }
+      String entryName = entry.getName();
+      String location = artifactName + "!/" + entryName;
+      if (isNestedArchiveName(entryName)) {
+        byte[] bytes;
+        try (InputStream in = zip.getInputStream(entry)) {
+          bytes = in.readAllBytes();
+        }
+        verifyNestedArchive(bytes, location, catalog, diagnostics, 1);
+      } else if (entryName.endsWith(".class")) {
+        byte[] bytes;
+        try (InputStream in = zip.getInputStream(entry)) {
+          bytes = in.readAllBytes();
+        }
+        checkClassEntry(location, classPath(entryName), bytes, main, catalog, diagnostics);
+      }
     }
   }
 

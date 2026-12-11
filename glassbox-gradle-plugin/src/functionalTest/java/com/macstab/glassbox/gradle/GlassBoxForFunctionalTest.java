@@ -129,6 +129,32 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void aZipPackingAnOpenedLibraryCopyFailsTheAggregateVerification() {
+    FixtureProject project =
+        project()
+            .build(
+                """
+                tasks.register<Zip>("leakyLibraryZip") {
+                    archiveClassifier = "leaky"
+                    dependsOn("glassboxLibrariesTest")
+                    from(layout.buildDirectory.dir("glassbox/libraries/test/opened"))
+                }
+                tasks.check { dependsOn("leakyLibraryZip") }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check").buildAndFail();
+
+    // leakyLibraryZip packs a @GlassBoxFor library copy, not the main code: its own self-check
+    // (which only ever compares against this project's own classes, never a library's) finds
+    // nothing and succeeds. Only the aggregate verifyGlassBoxNoLeak, which also checks every
+    // library's opened classes, catches the leak.
+    assertThat(result.task(":leakyLibraryZip").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput()).contains("[GB0601]").contains("leaky.zip");
+  }
+
+  @Test
   void otherTestClassesCannotUseMembersTheyDidNotDeclare() {
     FixtureProject project =
         project()

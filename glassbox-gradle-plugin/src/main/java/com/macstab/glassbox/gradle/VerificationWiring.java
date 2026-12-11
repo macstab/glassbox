@@ -19,11 +19,11 @@ import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.bundling.AbstractArchiveTask;
-import org.gradle.jvm.tasks.Jar;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 import com.macstab.glassbox.core.LeakVerifier;
@@ -97,7 +97,7 @@ final class VerificationWiring {
                                   .flatMap(GlassBoxLibrariesTask::getOutputDirectory));
                     }
                   }
-                  task.getArtifacts().from(project.getTasks().withType(Jar.class));
+                  task.getArtifacts().from(project.getTasks().withType(AbstractArchiveTask.class));
                   task.getMainRuntimeClasspath()
                       .from(project.files((Callable<FileCollection>) main::getRuntimeClasspath));
                   task.getMainArtifact().set(mainJar);
@@ -125,6 +125,21 @@ final class VerificationWiring {
         .getTasks()
         .withType(AbstractArchiveTask.class)
         .configureEach(task -> {
+          // A real dependency, unlike opened below: the self-check always reads policy.json, so
+          // writing it is not optional the way the opened classes are. Nothing a plain project
+          // archive depends on ever depends on an archive in turn, so this adds no cycle; the
+          // policy task itself is cheap (it only serializes the extension's configuration).
+          task.dependsOn(policyFile);
+          // failOnLeak and the policy content decide the self-check's verdict, not just whether
+          // an archive needs to exist; without declaring them as inputs, an archive with a leak
+          // built once with failOnLeak = false would stay UP_TO_DATE after turning it back on,
+          // since nothing about the archive's own content changed, and never get checked again
+          // under the stricter setting a later build (or a shared cache entry from one) relies on.
+          task.getInputs().property("glassboxFailOnLeak", extension.getFailOnLeak());
+          task.getInputs()
+              .file(policyFile)
+              .withPropertyName("glassboxPolicyFile")
+              .withPathSensitivity(PathSensitivity.NONE);
           // Ordering only, never a dependency: glassboxClasses is not forced to run just because
           // an archive does, but if it is already scheduled (for the configured suites' own
           // compilation), the self-check must not run before it has written the opened classes it
