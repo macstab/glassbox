@@ -1,16 +1,24 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.netbeans.hints;
 
+import java.io.File;
 import java.lang.reflect.Field;
 import java.net.URL;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import org.netbeans.api.java.source.JavaSource;
 import org.netbeans.junit.NbTestCase;
 import org.netbeans.modules.java.hints.test.api.HintTest;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
+
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyJson;
+import com.sun.source.tree.AnnotationTree;
+import com.sun.source.util.TreePath;
 
 /** The declaration checks of the build as NetBeans hints, through the real hints engine. */
 public class DeclarationHintTest extends NbTestCase {
@@ -18,7 +26,12 @@ public class DeclarationHintTest extends NbTestCase {
   private static final String GLASSBOX =
       """
       package com.macstab.glassbox;
-      public @interface GlassBox { String value() default ""; }
+      public @interface GlassBox {
+        String OVERRIDE = "override";
+        String value() default "";
+        String until() default "";
+        String[] accept() default {};
+      }
       """;
 
   private static final String GLASSBOX_FOR =
@@ -29,8 +42,19 @@ public class DeclarationHintTest extends NbTestCase {
         String typeName() default "";
         String[] methods() default {};
         String[] fields() default {};
+        String reason() default "";
+        Conflict[] accept() default {};
       }
       """;
+
+  private static final String CONFLICT =
+      """
+      package com.macstab.glassbox.api;
+      public enum Conflict { OVERRIDE, FRAMEWORK }
+      """;
+
+  private static final String REQUIRE_REASON_AND_EXPIRY =
+      PolicyJson.write(Policy.builder().requiredAttributes(List.of("value", "until")).build());
 
   public DeclarationHintTest(String name) {
     super(name);
@@ -93,10 +117,164 @@ public class DeclarationHintTest extends NbTestCase {
         .classpath(library)
         .input("src/test/java/com/acme/ClientTest.java", test)
         .input("src/test/java/com/macstab/glassbox/api/GlassBoxFor.java", GLASSBOX_FOR)
+        .input("src/test/java/com/macstab/glassbox/api/Conflict.java", CONFLICT)
         .run(DeclarationHint.class)
         .assertWarnings(
             Positions.span(test, "@GlassBoxFor(methods = \"missing\")")
                 + ":error:[GB0203] methods pattern \"missing\" matches nothing in Client");
+  }
+
+  public void testAttributesTheProjectPolicyRequiresAreCheckedWithAFix() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        class Calc { @GlassBox private int state; }
+        """;
+    String reason = ":error:[GB0112] the project's GlassBox policy requires a reason in value";
+
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", calc)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .input("build/glassbox/policy.json", REQUIRE_REASON_AND_EXPIRY, false)
+        .run(DeclarationHint.class)
+        .assertWarnings(
+            Positions.span(calc, "@GlassBox") + reason,
+            Positions.span(calc, "@GlassBox")
+                + ":error:[GB0112] the project's GlassBox policy requires a version in until")
+        .findWarning(Positions.span(calc, "@GlassBox") + reason)
+        .assertFixes(AddMissingAttributes.LABEL);
+  }
+
+  public void testAddsTheMissingAttributesAsPlaceholders() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        class Calc {
+          @GlassBox int a;
+          @GlassBox() int b;
+          @GlassBox("pricing rules") int c;
+          @GlassBox(accept = GlassBox.OVERRIDE) int d() { return 2; }
+          @GlassBox(value = "", until = "") int e;
+        }
+        """;
+    // HintTest keys its directory by the calling test method: create it here, not in a helper.
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", calc, false)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .run(DeclarationHint.class);
+    FileObject file = sourceFile("src/main/java/com/acme/Calc.java");
+    Policy expiry = Policy.builder().requiredAttributes(List.of("until")).build();
+    Policy strict = Policy.builder().requiredAttributes(List.of("value", "until")).build();
+
+    assertEquals(
+        "@GlassBox(value = \"\", until = \"\") int a;",
+        line(compute(file, "@GlassBox int a", strict), "int a"));
+    assertEquals(
+        "@GlassBox(value = \"\", until = \"\") int b;",
+        line(compute(file, "@GlassBox() int b", strict), "int b"));
+    assertEquals(
+        "@GlassBox(value = \"pricing rules\", until = \"\") int c;",
+        line(compute(file, "@GlassBox(\"pricing", expiry), "int c"));
+    assertEquals(
+        "@GlassBox(accept = GlassBox.OVERRIDE, value = \"\") int d() { return 2; }",
+        line(compute(file, "@GlassBox(accept", Policy.defaults()), "int d"));
+    assertNull("nothing is missing", compute(file, "@GlassBox(value", strict));
+    assertNull("nothing is required", compute(file, "@GlassBox int a", Policy.defaults()));
+  }
+
+  public void testTheCaretLandsInTheFirstPlaceholder() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        class Calc { @GlassBox("pricing rules") private int state; }
+        """;
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", calc, false)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .run(DeclarationHint.class);
+
+    AddMissingAttributes.Edit edit =
+        compute(
+            sourceFile("src/main/java/com/acme/Calc.java"),
+            "@GlassBox",
+            Policy.builder().requiredAttributes(List.of("until")).build());
+
+    assertTrue(edit.text().substring(0, edit.caret()).endsWith("until = \""));
+    assertTrue(edit.text().substring(edit.caret()).startsWith("\") private int state;"));
+  }
+
+  public void testAddsTheReasonOfAGlassBoxForThatAcceptsAConflict() throws Exception {
+    String test =
+        """
+        package com.acme;
+        import com.macstab.glassbox.api.Conflict;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class ClientTest {
+          @GlassBoxFor(methods = "reset", accept = Conflict.FRAMEWORK) Client client;
+        }
+        class Client { private void reset() {} }
+        """;
+    HintTest.create()
+        .input("src/test/java/com/acme/ClientTest.java", test, false)
+        .input("src/test/java/com/macstab/glassbox/api/GlassBoxFor.java", GLASSBOX_FOR)
+        .input("src/test/java/com/macstab/glassbox/api/Conflict.java", CONFLICT)
+        .run(DeclarationHint.class);
+
+    AddMissingAttributes.Edit edit =
+        compute(
+            sourceFile("src/test/java/com/acme/ClientTest.java"),
+            "@GlassBoxFor",
+            Policy.builder().requiredAttributes(List.of("until")).build());
+
+    // until does not exist on @GlassBoxFor yet; only the reason is added.
+    assertEquals(
+        "@GlassBoxFor(methods = \"reset\", accept = Conflict.FRAMEWORK, reason = \"\") Client"
+            + " client;",
+        line(edit, "Client client"));
+  }
+
+  /** The stripped line of the fixed text that contains {@code marker}. */
+  private static String line(AddMissingAttributes.Edit edit, String marker) {
+    assertNotNull("no fix", edit);
+    for (String line : edit.text().split("\n")) {
+      if (line.contains(marker)) {
+        return line.strip();
+      }
+    }
+    throw new AssertionError("marker not found: " + marker);
+  }
+
+  /** Runs {@link AddMissingAttributes#compute} on the annotation at a marker of a file. */
+  private static AddMissingAttributes.Edit compute(FileObject file, String marker, Policy policy)
+      throws Exception {
+    String source = file.asText("UTF-8");
+    int offset = source.indexOf(marker) + 1;
+    assertTrue("marker not found: " + marker, offset > 0);
+    AddMissingAttributes.Edit[] result = new AddMissingAttributes.Edit[1];
+    JavaSource.forFileObject(file)
+        .runUserActionTask(
+            controller -> {
+              controller.toPhase(JavaSource.Phase.RESOLVED);
+              TreePath path = controller.getTreeUtilities().pathFor(offset);
+              while (path != null && !(path.getLeaf() instanceof AnnotationTree)) {
+                path = path.getParentPath();
+              }
+              result[0] = AddMissingAttributes.compute(controller, path, policy);
+            },
+            true);
+    return result[0];
+  }
+
+  /** The {@link FileObject} of a file {@code HintTest.input} wrote, under its source root. */
+  private FileObject sourceFile(String fileName) throws Exception {
+    File file = new File(new File(getWorkDir(), "src"), fileName);
+    FileUtil.refreshFor(file.getParentFile());
+    FileObject fileObject = FileUtil.toFileObject(FileUtil.normalizeFile(file));
+    assertNotNull("no FileObject for " + file, fileObject);
+    return fileObject;
   }
 
   public void testTheCacheIsBoundedByFileObjectInsteadOfGrowingForever() throws Exception {
