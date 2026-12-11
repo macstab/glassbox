@@ -76,7 +76,7 @@ public final class ReplaceReflectionAction
         case GLASSBOX -> {
           PsiMember copy = writable.get(target);
           if (copy != null) {
-            Openers.openWithGlassBox(copy);
+            Openers.openWithGlassBox(target, copy, null, false);
           }
         }
         case GLASSBOX_FOR -> {

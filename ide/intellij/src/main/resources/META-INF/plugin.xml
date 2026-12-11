@@ -35,7 +35,11 @@ main code keeps every Java access check.</p>
       <li><i>Open 'Client.reset()' for this test class with @GlassBoxFor</i> &mdash; for library classes</li>
     </ul>
     New declarations start with a reason to refine, and members that look like secrets are rated
-    <code>Risk.HIGH</code>.</li>
+    <code>Risk.HIGH</code>. Where the build requires more (a reason and <code>until</code> by the project's
+    <code>requiredAttributes</code>, <code>accept</code> for a framework annotation or an overriding subclass), they
+    get empty placeholders to fill instead.</li>
+  <li><b>Add missing GlassBox attributes</b> (<kbd>Alt+Enter</kbd> on GB0110/GB0112) &mdash; inserts the
+      attributes a declaration lacks as empty placeholders; the caret starts in the first, <kbd>Tab</kbd> moves on.</li>
   <li><b>Reflection to plain Java</b> &mdash; Spring <code>ReflectionTestUtils</code>, commons-lang3
       <code>FieldUtils</code>/<code>MethodUtils</code>, <code>Whitebox</code> and the JDK
       <code>getDeclared*</code>/<code>setAccessible</code> pattern become direct calls, and the targets are opened.</li>

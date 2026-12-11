@@ -19,6 +19,7 @@ import org.jetbrains.annotations.Nullable;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleUtilCore;
 import com.intellij.openapi.roots.ModuleRootManager;
+import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
@@ -55,6 +56,7 @@ import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.PolicyFiles;
+import com.macstab.glassbox.rules.PolicyJson;
 import com.macstab.glassbox.rules.Visibility;
 
 /**
@@ -500,7 +502,10 @@ final class OpenedMembers {
     return null;
   }
 
-  /** The policy the build wrote, or the defaults before the first build. */
+  /**
+   * The policy the build wrote, or the defaults before the first build. A policy file that is not
+   * on disk (in memory, remote) is read through the virtual file system.
+   */
   static Policy policy(PsiElement place) {
     Module module = ModuleUtilCore.findModuleForPsiElement(place);
     if (module == null) {
@@ -512,8 +517,30 @@ final class OpenedMembers {
         if (Files.isRegularFile(file)) {
           return PolicyFiles.read(file);
         }
+        Policy virtual = virtualPolicy(root, candidate);
+        if (virtual != null) {
+          return virtual;
+        }
       }
     }
     return Policy.defaults();
+  }
+
+  /**
+   * A policy file that only the virtual file system has, such as one in memory; {@code null} if
+   * there is none or it cannot be read, an invalid one gives the defaults.
+   */
+  private static @Nullable Policy virtualPolicy(VirtualFile root, String candidate) {
+    VirtualFile file = root.findFileByRelativePath(candidate);
+    if (file == null || file.isDirectory()) {
+      return null;
+    }
+    try {
+      return PolicyJson.read(VfsUtilCore.loadText(file));
+    } catch (java.io.IOException e) {
+      return null;
+    } catch (IllegalArgumentException e) {
+      return Policy.defaults();
+    }
   }
 }
