@@ -164,6 +164,26 @@ class SourceFingerprintTest {
   }
 
   @Test
+  void aFileAddedToARootThatDidNotExistAtTheLastBuildIsDetected() throws Exception {
+    // OpenedCopies recomputes "current" using exactly the roots the marker recorded, so a root
+    // that did not exist yet when the marker was written (src/main/kotlin, before the first
+    // Kotlin class) must still be in built.roots(), or the new file below it is never checked.
+    Path project = project();
+    Path kotlin = project.resolve("src/main/kotlin");
+    List<Path> configuredRoots = List.of(project.resolve("src/main/java"), kotlin);
+    Fingerprint built = SourceFingerprint.of(project, configuredRoots, POLICY);
+
+    Files.createDirectories(kotlin);
+    Files.writeString(kotlin.resolve("Added.kt"), "class Added");
+    Fingerprint now =
+        SourceFingerprint.of(
+            project, built.roots().stream().map(project::resolve).toList(), POLICY);
+
+    assertThat(SourceFingerprint.staleReason(built, now))
+        .contains("src/main/kotlin/Added.kt was added since the last build");
+  }
+
+  @Test
   void aGeneratedRootUnderTheBuildDirectoryIsIgnored() throws Exception {
     Path project = project();
     Path generated = project.resolve("build/generated/sources/annotationProcessor/java/main");

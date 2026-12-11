@@ -113,15 +113,25 @@ public final class SourceFingerprint {
    */
   static Fingerprint of(
       Path projectDir, List<Path> sourceRoots, byte[] policy, Map<Path, CachedHash> hashCache) {
-    List<Path> real = new ArrayList<>();
+    List<Path> configured = new ArrayList<>();
+    List<Path> existing = new ArrayList<>();
     for (Path root : sourceRoots) {
-      if (Files.isDirectory(root) && !generated(projectDir, root)) {
-        real.add(root);
+      if (!generated(projectDir, root)) {
+        configured.add(root);
+        if (Files.isDirectory(root)) {
+          existing.add(root);
+        }
       }
     }
-    List<String> roots = real.stream().map(root -> relative(projectDir, root)).sorted().toList();
+    // Every configured root is recorded, even one that does not exist yet (a language's source
+    // root before its first file): OpenedCopies recomputes "current" over exactly these roots, so
+    // a root missing here would never be checked once it is created. Only existing roots are
+    // walked; a root created later is walked the next time, with nothing recorded for it yet, so
+    // its new files show up as additions.
+    List<String> roots =
+        configured.stream().map(root -> relative(projectDir, root)).sorted().toList();
     List<Entry> entries = new ArrayList<>();
-    for (Path root : real) {
+    for (Path root : existing) {
       try (Stream<Path> files = Files.walk(root)) {
         for (Path file : files.filter(Files::isRegularFile).toList()) {
           long size = Files.size(file);
