@@ -62,9 +62,9 @@ final class CoverageTranslation {
       originals.add(Path.of(libraries, "original"));
       openedDirs.add(Path.of(libraries, "opened"));
     }
-    Map<Long, Long> ids = CoverageTranslator.classIds(originals, openedDirs);
-    for (Path file : files) {
-      try {
+    try {
+      Map<Long, Long> ids = CoverageTranslator.classIds(originals, openedDirs);
+      for (Path file : files) {
         int translated = CoverageTranslator.translate(file, ids);
         if (translated > 0) {
           LOG.info(
@@ -72,9 +72,9 @@ final class CoverageTranslation {
               translated,
               file);
         }
-      } catch (UncheckedIOException e) {
-        throw new IllegalStateException("GlassBox: " + e.getMessage(), e);
       }
+    } catch (UncheckedIOException e) {
+      throw new IllegalStateException("GlassBox: " + e.getMessage(), e);
     }
   }
 
