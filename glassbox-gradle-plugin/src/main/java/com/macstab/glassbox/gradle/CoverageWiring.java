@@ -91,11 +91,11 @@ final class CoverageWiring {
       if (!active.get() || file == null || !file.isFile()) {
         return;
       }
-      Map<Long, Long> ids =
-          CoverageTranslator.classIds(
-              originals.getFiles().stream().map(File::toPath).toList(),
-              opened.getFiles().stream().map(File::toPath).toList());
       try {
+        Map<Long, Long> ids =
+            CoverageTranslator.classIds(
+                originals.getFiles().stream().map(File::toPath).toList(),
+                opened.getFiles().stream().map(File::toPath).toList());
         int translated = CoverageTranslator.translate(file.toPath(), ids);
         if (translated > 0) {
           task.getLogger()

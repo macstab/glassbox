@@ -115,16 +115,28 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     // Files that are no zip archive (the Maven 4 consumer POM, signatures) were looked at, not verified.
     long archives = artifacts.stream().filter(LeakVerifier::isArchive).count();
     getLog().info("GlassBox: verified " + archives + " archive(s)");
-    if (leaks.isEmpty()) {
-      return;
+    // GB0603 (an artifact not checked) is not a leak: it gets its own header, so a result that
+    // holds only GB0603 never reads as "opened classes leaked" when none did.
+    List<Diagnostic> findings = leaks.stream().filter(d -> d.rule() != RuleId.GB0603).toList();
+    List<Diagnostic> notChecked = leaks.stream().filter(d -> d.rule() == RuleId.GB0603).toList();
+    if (!findings.isEmpty()) {
+      String message =
+          "GlassBox: opened classes leaked into produced artifacts:\n  "
+              + findings.stream().map(Diagnostic::format).collect(Collectors.joining("\n  "));
+      if (failOnLeak && findings.stream().anyMatch(d -> d.severity() == Severity.ERROR)) {
+        throw new MojoFailureException(message);
+      }
+      getLog().warn(message);
     }
-    String message =
-        "GlassBox: opened classes leaked into produced artifacts:\n  "
-            + leaks.stream().map(Diagnostic::format).collect(Collectors.joining("\n  "));
-    if (failOnLeak && leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR)) {
-      throw new MojoFailureException(message);
+    if (!notChecked.isEmpty()) {
+      String message =
+          "GlassBox: artifacts not checked:\n  "
+              + notChecked.stream().map(Diagnostic::format).collect(Collectors.joining("\n  "));
+      if (failOnLeak && notChecked.stream().anyMatch(d -> d.severity() == Severity.ERROR)) {
+        throw new MojoFailureException(message);
+      }
+      getLog().warn(message);
     }
-    getLog().warn(message);
   }
 
   private static Path file(Artifact artifact) {

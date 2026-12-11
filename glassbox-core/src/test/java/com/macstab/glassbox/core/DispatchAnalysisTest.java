@@ -192,6 +192,36 @@ class DispatchAnalysisTest {
 
   @ParameterizedTest(name = "--release {0}")
   @MethodSource("releases")
+  void acceptedOverrideSilencesTheDefaultMethodConflictEvenForAFinalMethod(
+      int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/Named.java",
+                "package com.acme; public interface Named { default String name() { return \"default\"; } }",
+                "com/acme/Base.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public class Base {
+                  @GlassBox(value = "verified", accept = GlassBox.OVERRIDE)
+                  private final String name() { return "base"; }
+                }
+                """,
+                "com/acme/Child.java",
+                "package com.acme; public class Child extends Base implements Named {}"));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    // The final method is still a GB0305 candidate, but Child never declares name() itself, so
+    // the JVM load never fails; accept = OVERRIDE silences the GB0301 dispatch warning as usual.
+    assertThat(report.diagnostics()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
   void detectsDefaultMethodsOfJdkInterfaces(int release, @TempDir Path dir) {
     Path classes =
         Fixtures.compile(

@@ -189,11 +189,25 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
                 "GlassBox: [{}] leak verification is disabled (glassbox.failOnLeak = false)",
                 RuleId.GB0602);
       }
-      if (!leaks.isEmpty()) {
+      // GB0603 (an artifact not checked) is not a leak: it gets its own header, so a result that
+      // holds only GB0603 never reads as "opened classes leaked" when none did.
+      List<Diagnostic> findings = leaks.stream().filter(d -> d.rule() != RuleId.GB0603).toList();
+      List<Diagnostic> notChecked = leaks.stream().filter(d -> d.rule() == RuleId.GB0603).toList();
+      if (!findings.isEmpty()) {
         String message =
             "GlassBox: opened classes leaked into produced artifacts:\n  "
-                + leaks.stream().map(Diagnostic::format).collect(Collectors.joining("\n  "));
-        boolean errors = leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR);
+                + findings.stream().map(Diagnostic::format).collect(Collectors.joining("\n  "));
+        boolean errors = findings.stream().anyMatch(d -> d.severity() == Severity.ERROR);
+        if (fail && errors) {
+          throw new GradleException(message);
+        }
+        getLogger().warn(message);
+      }
+      if (!notChecked.isEmpty()) {
+        String message =
+            "GlassBox: artifacts not checked:\n  "
+                + notChecked.stream().map(Diagnostic::format).collect(Collectors.joining("\n  "));
+        boolean errors = notChecked.stream().anyMatch(d -> d.severity() == Severity.ERROR);
         if (fail && errors) {
           throw new GradleException(message);
         }

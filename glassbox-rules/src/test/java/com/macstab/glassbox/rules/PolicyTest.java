@@ -32,4 +32,24 @@ class PolicyTest {
     assertThat(policy.isFrameworkAnnotation("com.acme.fw.Marker")).isTrue();
     assertThat(policy.isFrameworkAnnotation("jakarta.persistence.Entity")).isFalse();
   }
+
+  @Test
+  void theConstructorWithoutRequiredAttributesDefaultsToNone() {
+    Policy policy =
+        new Policy(
+            PatternList.EMPTY,
+            PatternList.EMPTY,
+            PatternList.EMPTY,
+            AccessRules.UNRESTRICTED,
+            java.util.Map.of(),
+            Policy.DEFAULT_FRAMEWORK_PACKAGES,
+            true,
+            false,
+            "acme.main",
+            "1.0.0",
+            java.util.List.of());
+
+    assertThat(policy.requiredAttributes()).isEmpty();
+    assertThat(policy.requires("value")).isFalse();
+  }
 }

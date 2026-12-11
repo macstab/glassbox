@@ -1,13 +1,16 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.core;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -16,6 +19,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -42,6 +47,14 @@ public final class CoverageTranslator {
   private static final Pattern ARGUMENT = Pattern.compile("\"([^\"]*)\"|(\\S+)");
 
   private static final String AGENT = "-javaagent:";
+
+  /**
+   * One lock per execution data file, so two threads of this JVM translating the same file wait for
+   * each other instead of racing for the {@link FileChannel#lock()} below: a second explicit lock
+   * on a file this JVM already holds throws {@link java.nio.channels.OverlappingFileLockException}
+   * rather than blocking, since file locks are held per JVM, not per thread.
+   */
+  private static final Map<Path, ReentrantLock> LOCKS = new ConcurrentHashMap<>();
 
   private CoverageTranslator() {}
 
@@ -92,35 +105,42 @@ public final class CoverageTranslator {
     if (classIds.isEmpty() || !Files.isRegularFile(executionData)) {
       return 0;
     }
-    try {
-      List<ExecutionData.Block> blocks;
-      try (InputStream in = Files.newInputStream(executionData)) {
-        blocks = ExecutionData.read(in);
-      }
-      int translated = 0;
-      for (ExecutionData.Block block : blocks) {
-        if (block instanceof ExecutionData.ClassData data && classIds.containsKey(data.id())) {
-          translated++;
+    Path key = executionData.toAbsolutePath().normalize();
+    ReentrantLock jvmLock = LOCKS.computeIfAbsent(key, ignored -> new ReentrantLock());
+    jvmLock.lock();
+    try (FileChannel channel =
+        FileChannel.open(executionData, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+      // Held for the whole read/translate/write, the same span JaCoCo's agent locks the file for
+      // while appending a dump, so a still-appending agent or a second module sharing the same
+      // destfile is waited for instead of raced.
+      FileLock fileLock = channel.lock();
+      try {
+        ByteBuffer buffer = ByteBuffer.allocate((int) channel.size());
+        while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
+          // keep reading until the buffer, sized to the file, is full
         }
-      }
-      List<ExecutionData.Block> result = ExecutionData.translate(blocks, classIds);
-      if (!result.equals(blocks)) {
-        // Written next to the file and moved over it, so a reader never sees half a file.
-        Path temporary =
-            Files.createTempFile(
-                executionData.toAbsolutePath().getParent(),
-                executionData.getFileName().toString(),
-                ".glassbox");
-        try {
-          try (OutputStream out = Files.newOutputStream(temporary)) {
-            ExecutionData.write(result, out);
+        List<ExecutionData.Block> blocks =
+            ExecutionData.read(new ByteArrayInputStream(buffer.array(), 0, buffer.position()));
+        int translated = 0;
+        for (ExecutionData.Block block : blocks) {
+          if (block instanceof ExecutionData.ClassData data && classIds.containsKey(data.id())) {
+            translated++;
           }
-          Files.move(temporary, executionData, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-          Files.deleteIfExists(temporary);
         }
+        List<ExecutionData.Block> result = ExecutionData.translate(blocks, classIds);
+        if (!result.equals(blocks)) {
+          // Rewritten in place through the locked channel, not via a temporary file moved over
+          // it, so the inode and its permissions (owner, group and other read) stay as they are.
+          ByteArrayOutputStream rewritten = new ByteArrayOutputStream();
+          ExecutionData.write(result, rewritten);
+          channel.position(0);
+          channel.write(ByteBuffer.wrap(rewritten.toByteArray()));
+          channel.truncate(rewritten.size());
+        }
+        return translated;
+      } finally {
+        fileLock.release();
       }
-      return translated;
     } catch (IOException e) {
       throw new UncheckedIOException(
           "Cannot translate the JaCoCo execution data "
@@ -128,6 +148,8 @@ public final class CoverageTranslator {
               + " to the original classes: "
               + e.getMessage(),
           e);
+    } finally {
+      jvmLock.unlock();
     }
   }
 
