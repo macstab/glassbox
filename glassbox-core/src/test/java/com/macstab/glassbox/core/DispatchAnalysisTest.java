@@ -450,8 +450,10 @@ class DispatchAnalysisTest {
     Path out = dir.resolve("warned");
     GlassBoxTransformer.transform(classes, out, warn);
     assertThatThrownBy(() -> Fixtures.call("com.acme.B", "load", out))
-        .isInstanceOf(IncompatibleClassChangeError.class)
-        .hasMessageContaining("overrides final method");
+        // HotSpot: IncompatibleClassChangeError "overrides final method"; OpenJ9: VerifyError
+        // "final method overridden".
+        .isInstanceOf(LinkageError.class)
+        .hasMessageContaining("final method");
   }
 
   @ParameterizedTest(name = "--release {0}")
