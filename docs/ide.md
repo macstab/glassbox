@@ -4,8 +4,8 @@ An IDE checks access on the source, not on the opened classes the build produces
 use of an opened member in a test is an error (*"applyDiscount(BigDecimal) has private access in
 PriceCalculator"*), although the build compiles and runs the test.
 
-**Run tests with Gradle or Maven in every IDE.** Only the build plugins produce the opened classes; output the IDE
-compiles itself is not opened, and a test run on it fails with `IllegalAccessError`.
+Only the build plugins produce the opened classes. Tests run through Gradle or Maven always use them; tests the
+IDE runs with its own runner use them as far as the IDE allows, see [Test runs started by the IDE](#test-runs-started-by-the-ide).
 
 ## Mechanism
 
@@ -86,6 +86,48 @@ int state = calc.state;                                          // after; Calc 
 - NetBeans (*Source*): the places in the open projects in the *Output* window; a click opens one, where the hint
   offers the rewrite.
 
+## Test runs started by the IDE
+
+A test run through Gradle or Maven (`./gradlew test`, `mvn test`, or the IDE's Gradle or Maven run configuration)
+always gets the opened classes. A run of the IDE's own test runner uses the IDE's compiler output, where nothing is
+opened; a test that uses an opened member fails there with `IllegalAccessError`. Where the IDE lets a plugin change
+that run's classpath, GlassBox puts the opened classes of the **last** Gradle or Maven build in front of the IDE's
+output and the `@GlassBoxFor` library copies in place of their originals:
+
+| IDE run | Result |
+|---|---|
+| IntelliJ IDEA: JUnit and TestNG run configurations and gutter runs, with *Build and run using: Gradle* or *Delegate IDE build/run actions to Maven* | opened classes in front |
+| IntelliJ IDEA: *Build and run using: IntelliJ IDEA* (JPS) | the build already fails, see below |
+| VS Code: *Test Runner for Java* (Testing view, CodeLens *Run Test*) | opened classes in front |
+| Eclipse: *Run As > JUnit Test* | `IllegalAccessError`, explained in a GlassBox dialog |
+| NetBeans | tests of Gradle and Maven projects always run through Gradle or Maven |
+
+Before such a run GlassBox checks the copy of the run's project (`build/glassbox/classes/main` for Gradle,
+`target/glassbox-classes` for Maven) and stops the run with a message instead of starting it:
+
+- **missing**: *GlassBox: the opened classes of `<project>` are missing. Build them once with Gradle
+  (`./gradlew glassboxClasses`) or run the tests through Gradle.* (Maven: `mvn process-classes`).
+- **stale**: a file or directory below the project's main source or resource roots changed after the copy was
+  written (an edit, a new, renamed or deleted file; generated roots below `build/` or `target/` do not count):
+  *GlassBox: the opened classes of `<project>` are older than your code (`src/main/java/...` changed since the last
+  build). Rebuild them with Gradle (`./gradlew glassboxClasses --rerun`) or run the tests through Gradle.* (Maven:
+  `mvn process-classes`). `--rerun` because Gradle skips `glassboxClasses` when the compiled classes did not change,
+  for example after an edit of a comment, and the copy would stay older than the source.
+
+With a build delegated to Gradle or Maven (IntelliJ), the IDE's build before the run already rewrites the copy. In
+VS Code and Eclipse the IDE compiles itself, so run the Gradle or Maven command after changing main code. The run's
+project is the Gradle or Maven project of the run configuration's module (IntelliJ) or of the launch's project
+(VS Code); a run without a module is left alone. The library copies are matched by path (Gradle,
+`build/glassbox/libraries/test.replaced`) or by file name if exactly one classpath entry has it (Maven); they are
+those of the last build, so a `@GlassBoxFor` added since then needs a build too, else that member fails with
+`IllegalAccessError`. Only the `test` suite's copies are used. Main classes on the module path are not replaced.
+
+Eclipse's JUnit launches take their classpath from a classpath provider set per launch configuration, which m2e and
+Buildship already set; GlassBox would have to rewrite the user's launch configurations to change it. Instead, a run
+in a GlassBox project whose test fails with `IllegalAccessError` shows once: *GlassBox: Eclipse runs JUnit tests on
+its own compiler output, where nothing is opened, ... Run the tests through Gradle or Maven: Run As > Gradle Test
+(Buildship) or Run As > Maven test (m2e).*
+
 ## IntelliJ IDEA
 
 Sandbox IDE under `ide/intellij/build`; open `examples/gradle-basic`:
@@ -100,8 +142,19 @@ Install from the JetBrains Marketplace once listed, or `glassbox-intellij-X.Y.Z.
 and 2026.2.1. Active when *Settings > Plugins* lists it enabled; uninstall there, nothing else to remove.
 
 Beyond the matrix: reads `@GlassBoxFor` on parameters and local variables, applies `allow`/`deny`, and *Find
-Usages* / *Rename* reach the tests. Gradle projects: *Build Tools > Gradle*, build and run tests using **Gradle**
-(the default). Maven projects: *Build Tools > Maven > Runner*, **Delegate IDE build/run actions to Maven**.
+Usages* / *Rename* reach the tests.
+
+Builds: Gradle projects *Build Tools > Gradle*, *Build and run using:* **Gradle** (the default); Maven projects
+*Build Tools > Maven > Runner*, **Delegate IDE build/run actions to Maven**. IntelliJ IDEA's own build (*Build and run
+using: IntelliJ IDEA*) compiles tests with plain javac, which rejects every use of an opened member
+(*"state has private access in Calc"*), so the build fails before any test runs; the plugin cannot change that
+compiler. After such a failed build with errors in the tests of a GlassBox module, the notification *GlassBox: tests
+need the Gradle or Maven build* names both settings and opens *Build Tools*.
+
+Tests: *Run tests using: Gradle* (the default for Gradle projects) runs them through Gradle. *Run tests using:
+IntelliJ IDEA*, and Maven projects even with *Delegate IDE build/run actions to Maven* (which delegates the build,
+not the JUnit run to Surefire), use IntelliJ IDEA's JUnit or TestNG runner; GlassBox puts the opened classes in front
+for them, see [Test runs started by the IDE](#test-runs-started-by-the-ide).
 
 ## Eclipse
 
@@ -128,7 +181,9 @@ restart. By hand, below `-vmargs`:
 
 Active when *Help > About > Installation Details > Configuration* lists `com.macstab.glassbox.jdt.hooks=true`.
 Uninstall the feature, remove the `-javaagent` line and the copy in `~/.glassbox/agents`. The code mining follows
-*Preferences > Java > Editor > Code Minings*. Run tests through Buildship or m2e (*Run As > Maven test*).
+*Preferences > Java > Editor > Code Minings*. Run tests through Buildship (*Run As > Gradle Test*) or m2e (*Run As >
+Maven test*); *Run As > JUnit Test* runs Eclipse's own output, see
+[Test runs started by the IDE](#test-runs-started-by-the-ide).
 
 ## VS Code
 
@@ -155,8 +210,12 @@ and *GlassBox: Remove the agent from the Java language server* change it later. 
 
 Active when the setting (user or workspace) names the agent and the window was reloaded since. Uninstall: the
 remove command, *Java: Clean Java Language Server Workspace*, then the extension. The fixes, completion, CodeLens
-and diagnostics run inside jdt.ls (`server/com.macstab.glassbox.jdtls.jar`, `contributes.javaExtensions`). Run
-tests with the Gradle or Maven task, not *Test Runner for Java*, which runs jdt.ls output.
+and diagnostics run inside jdt.ls (`server/com.macstab.glassbox.jdtls.jar`, `contributes.javaExtensions`). *Test
+Runner for Java* runs the output of jdt.ls; GlassBox resolves every Java launch
+(`resolveDebugConfigurationWithSubstitutedVariables`) and, for one with the project's test output on its class path,
+asks jdt.ls (`glassbox.testClasspath`) for the opened classes in front, see
+[Test runs started by the IDE](#test-runs-started-by-the-ide). jdt.ls does not run Gradle or Maven, so run
+`./gradlew glassboxClasses` or `mvn process-classes` after changing main code.
 
 ## NetBeans
 

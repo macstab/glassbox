@@ -11,6 +11,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { Client } = require('./lsp');
 const fixes = require('../../fixes');
+const testClasspath = require('../../testclasspath');
 
 const env = process.env;
 const ready = env.GLASSBOX_JDTLS_HOME && env.GLASSBOX_AGENT && env.GLASSBOX_BUNDLE;
@@ -197,6 +198,34 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     });
     assert.ok((references || []).some((r) => r.uri.endsWith('CalcTest.java')),
       `find references reaches CalcTest: ${JSON.stringify(references)}`);
+
+    // A test launch of the Test Runner for Java: the opened classes of the last Gradle build go in
+    // front, or the launch is refused with the reason. A build file makes the folder a project of
+    // the build; written after the import, so the server keeps the Eclipse project.
+    fs.writeFileSync(path.join(project, 'build.gradle.kts'), '');
+    const annotations = env.GLASSBOX_LIBRARIES.split(path.delimiter)
+      .find((l) => path.basename(l).startsWith('glassbox-annotation'));
+    const output = (dir) => path.join(project, 'bin', dir);
+    const launch = (classPaths) => server.request('workspace/executeCommand', {
+      command: testClasspath.COMMAND,
+      arguments: ['demo', classPaths],
+    });
+    const testRun = [output('main'), output('test'), annotations];
+    assert.match((await launch(testRun)).error, /^GlassBox: the opened classes of .* are missing\./);
+
+    const openedDir = path.join(project, 'build', 'glassbox', 'classes', 'main');
+    fs.mkdirSync(path.join(openedDir, 'com', 'acme'), { recursive: true });
+    const built = new Date(Date.now() + 10000);
+    fs.writeFileSync(path.join(openedDir, 'com', 'acme', 'Calc.class'), 'opened');
+    fs.utimesSync(path.join(openedDir, 'com', 'acme', 'Calc.class'), built, built);
+    assert.deepStrictEqual((await launch(testRun)).classPaths, [openedDir, ...testRun]);
+    // A main class of main code: no test output on the class path, nothing to open.
+    const mainRun = [output('main'), annotations];
+    assert.deepStrictEqual((await launch(mainRun)).classPaths, mainRun);
+
+    const changed = new Date(Date.now() + 20000);
+    fs.utimesSync(path.join(project, 'src/main/java/com/acme/Calc.java'), changed, changed);
+    assert.match((await launch(testRun)).error, /are older than your code \(src.main.java.com.acme.Calc\.java/);
 
   } catch (e) {
     if (env.GLASSBOX_IT_LOG) fs.writeFileSync(env.GLASSBOX_IT_LOG, server.log.join(''));

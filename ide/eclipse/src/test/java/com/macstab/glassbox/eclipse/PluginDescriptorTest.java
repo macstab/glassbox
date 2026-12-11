@@ -12,6 +12,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.eclipse.core.commands.IHandler;
 import org.eclipse.jdt.core.compiler.IProblem;
+import org.eclipse.jdt.junit.TestRunListener;
 import org.eclipse.jdt.ui.text.java.IQuickAssistProcessor;
 import org.eclipse.jdt.ui.text.java.IQuickFixProcessor;
 import org.eclipse.jface.text.codemining.ICodeMiningProvider;
@@ -31,7 +32,8 @@ class PluginDescriptorTest {
           "startup", IStartup.class,
           "codeMiningProvider", ICodeMiningProvider.class,
           "handler", IHandler.class,
-          "markerResolutionGenerator", IMarkerResolutionGenerator2.class);
+          "markerResolutionGenerator", IMarkerResolutionGenerator2.class,
+          "testRunListener", TestRunListener.class);
 
   @Test
   void everyExtensionNamesAClassOfItsKind() throws Exception {
@@ -49,7 +51,7 @@ class PluginDescriptorTest {
       assertThat(type.getConstructor()).isNotNull();
       found.add(name);
     }
-    assertThat(found).hasSize(6);
+    assertThat(found).hasSize(7);
   }
 
   @Test

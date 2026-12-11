@@ -146,5 +146,13 @@ the opened classes the tests run against.</p>
     <useScopeEnlarger implementation="com.macstab.glassbox.intellij.OpenedUseScope"/>
     <codeInsight.lineMarkerProvider language="JAVA"
         implementationClass="com.macstab.glassbox.intellij.GlassBoxLineMarkers"/>
+    <runConfigurationExtension
+        implementation="com.macstab.glassbox.intellij.OpenedClassesRunExtension"/>
+    <notificationGroup id="GlassBox" displayType="BALLOON"/>
   </extensions>
+
+  <projectListeners>
+    <listener class="com.macstab.glassbox.intellij.NativeBuildNotice"
+        topic="com.intellij.openapi.compiler.CompilationStatusListener"/>
+  </projectListeners>
 </idea-plugin>

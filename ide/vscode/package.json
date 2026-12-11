@@ -45,6 +45,7 @@
   ],
   "activationEvents": [
     "onLanguage:java",
+    "onDebugResolve:java",
     "workspaceContains:**/*.java"
   ],
   "main": "./extension.js",

@@ -45,6 +45,10 @@
             markerType="com.macstab.glassbox.eclipse.reflection"
             class="com.macstab.glassbox.eclipse.ReflectionResolutions"/>
    </extension>
+   <!-- Eclipse's JUnit runs use Eclipse's own output: an IllegalAccessError there is explained. -->
+   <extension point="org.eclipse.jdt.junit.testRunListeners">
+      <testRunListener class="com.macstab.glassbox.eclipse.IdeTestRunAdvice"/>
+   </extension>
    <extension point="org.eclipse.ui.startup">
       <startup class="com.macstab.glassbox.eclipse.AgentSetup"/>
    </extension>
