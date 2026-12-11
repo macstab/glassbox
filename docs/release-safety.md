@@ -58,17 +58,22 @@ the risk with a warning on every build. Details: [design/maven-classpath.md](des
 `verifyGlassBoxNoLeak` (Gradle; a dependency of `check` and of every task whose name starts with `publish`) and
 `glassbox:verify` (Maven, phase `verify`) both call `LeakVerifier`. Originals are the compiler output plus the
 `original/` library classes; opened classes are those in the opened trees whose bytes differ from the original.
-For every `.class` entry of every checked archive:
+For every `.class` entry of every checked archive, at any nesting depth inside a `.jar`, `.war`, `.ear` or `.zip`
+entry (for example `app.jar!/BOOT-INF/lib/lib.jar!/com/acme/Foo.class`):
 
-1. Bytes equal to an opened class: leak.
-2. Name of an opened class, bytes different from the original, and access flags wider than the original
-   (`AccessSummary.widens`): leak. This catches repackaged or relocated copies.
+1. Bytes equal to an opened class, wherever in the archive they are found: leak.
+2. Simple name and member shape (field and method names and descriptors, with package names stripped) of an
+   opened class, and access flags wider than that class's compiler output (`AccessSummary.widens`): leak. Because
+   the shape ignores package names, this also catches a relocated or repackaged copy whose formerly private
+   member is still widened.
 3. In the main jar, any class that exists in the compiler output must be byte-identical to it.
    `module-info.class` is exempt, because packaging adds attributes such as `ModulePackages`.
 
-Entries below `BOOT-INF/classes/` and `WEB-INF/classes/` are compared by their path after that prefix. Only files
-that start with a zip header (`PK\3\4` or `PK\5\6`) are read; others, such as the Maven 4 consumer POM, are
-skipped.
+Entries below `BOOT-INF/classes/` and `WEB-INF/classes/`, and `META-INF/versions/<N>/` prefixes, are compared by
+their path after stripping that prefix, so Spring Boot jars/wars and multi-release jars are covered by all three
+rules. Only files that start with a zip header (`PK\3\4` or `PK\5\6`) are read as archives; a file that exists but
+is not one, such as the Maven 4 consumer POM, is reported as not checked (`GB0603`, a warning) instead of being
+skipped silently.
 
 | | Archives checked | Main jar |
 |---|---|---|

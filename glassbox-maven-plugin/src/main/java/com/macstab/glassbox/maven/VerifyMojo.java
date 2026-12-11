@@ -7,6 +7,7 @@ import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -76,7 +77,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     if (additionalArtifacts != null) {
       additionalArtifacts.stream()
           .map(File::toPath)
-          .filter(LeakVerifier::isArchive)
+          .filter(Files::isRegularFile)
           .forEach(artifacts::add);
     }
     Path libraries = workDirectory.toPath().resolve("libraries");
@@ -129,6 +130,6 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       return null;
     }
     File file = artifact.getFile();
-    return file != null && LeakVerifier.isArchive(file.toPath()) ? file.toPath() : null;
+    return file != null && file.isFile() ? file.toPath() : null;
   }
 }

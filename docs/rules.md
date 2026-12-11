@@ -73,5 +73,6 @@ Reported by: `J` javac plugin, at the source line; `T` main transformation (`gla
 
 | Id | Default | By | Trigger | Fix |
 |---|---|---|---|---|
-| <a id="gb0601"></a>GB0601 | error | V | A produced archive contains an opened class, a class with wider flags than the compiler output, or a main-jar class that differs from the compiler output (`module-info.class` excepted). Always `error`. | Find the task or plugin that packages the opened classes ([release safety](release-safety.md)). |
+| <a id="gb0601"></a>GB0601 | error | V | A produced archive contains an opened class (anywhere in it, at any nesting depth), a class with the shape of an opened class and wider flags than the compiler output (even relocated to another package), or a main-jar class that differs from the compiler output (`module-info.class` excepted). Always `error`. | Find the task or plugin that packages the opened classes ([release safety](release-safety.md)). |
 | <a id="gb0602"></a>GB0602 | warn | V | `failOnLeak = false`: logged on every build; the severity setting does not apply. | Remove `failOnLeak = false`. |
+| <a id="gb0603"></a>GB0603 | warn | V | A checked artifact exists but is not a zip-based archive (jar, war, ear or zip); it was not checked for leaks. | Verify the file by other means, or remove it from the artifacts to check. |
