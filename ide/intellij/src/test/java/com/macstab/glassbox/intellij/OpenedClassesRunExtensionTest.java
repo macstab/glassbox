@@ -100,7 +100,8 @@ public class OpenedClassesRunExtensionTest extends LightJavaCodeInsightFixtureTe
   public void testStaleOpenedClassesShowAGlassBoxNotificationAndRunWithoutTheCopy()
       throws Exception {
     build();
-    touch(project.resolve("src/main/java/a/Calc.java"), BUILD + 5_000);
+    Files.writeString(
+        project.resolve("src/main/java/a/Calc.java"), "package a; class Calc { int x; }");
     JavaParameters parameters = parameters(project.resolve("out/production/app"), annotation());
 
     Notification notification = notify(parameters);

@@ -113,22 +113,21 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
   (`./gradlew glassboxClasses`) or run the tests through Gradle.* (Maven: `mvn process-classes`).
 - **stale**: not decided by file timestamps, but by an exact fingerprint. `glassboxClasses` and `transform` record,
   in the marker next to `policy.json`, the main source roots the build compiled (no resources, no generated roots
-  below `build/` or `target/`) and a fingerprint over every file below them (its path, size and last-modified time)
-  plus the policy content that decided what to open. An IDE recomputes that fingerprint over exactly those roots and
-  compares; any difference is stale, named where that is possible: *GlassBox: the opened classes of `<project>` are
-  older than your code (`src/main/java/...` changed since the last build). Rebuild them with Gradle
+  below `build/` or `target/`) and a fingerprint over every file below them (its path, size and a SHA-256 of its
+  content) plus the policy content that decided what to open. An IDE recomputes that fingerprint over exactly those
+  roots and compares; any difference is stale, named where that is possible: *GlassBox: the opened classes of
+  `<project>` are older than your code (`src/main/java/...` changed since the last build). Rebuild them with Gradle
   (`./gradlew glassboxClasses --rerun`) or run the tests through Gradle.* (Maven: `mvn process-classes`). A changed
   policy (`glassbox {}` or the Maven plugin's configuration) is reported the same way, without naming a file. A
-  marker from before this fingerprint existed (an older GlassBox version) is always stale, with a message to rebuild
-  once.
+  marker from before this fingerprint existed, or from a GlassBox version that fingerprinted by file timestamp
+  instead of content, is always stale, with a message to rebuild once.
 
   `glassboxClasses` takes the main source roots and the policy as inputs (their content, not their timestamps), so
-  Gradle reruns it, and refreshes the fingerprint, even on an edit that leaves the compiled bytecode unchanged, for
-  example a comment. `--rerun` is still needed for the one edit Gradle's own content check cannot see: touching a
-  file without changing it (same content, a newer modification time). The fingerprint, unlike Gradle's own check,
-  does look at that time, so it correctly reports such a touch as stale; only a forced rerun clears it, because
-  Gradle itself sees nothing to rebuild. The one remaining limit: a file saved *during* the build, after its
-  fingerprint was taken but before the IDE re-reads it, is not detected until the next build.
+  Gradle reruns it, and refreshes the fingerprint, on any real edit, even one that leaves the compiled bytecode
+  unchanged, for example a comment. Touching a file without changing it (same content, a newer modification time)
+  is not stale: the hash is unchanged, whether the newer time comes from an editor's save or from a build cache hit
+  that restores another build's timestamps along with its content. The one remaining limit: a file saved *during*
+  the build, after its fingerprint was taken but before the IDE re-reads it, is not detected until the next build.
 
 With a build delegated to Gradle or Maven (IntelliJ), the IDE's build before the run already rewrites the copy. In
 VS Code and Eclipse the IDE compiles itself, so run the Gradle or Maven command after changing main code. The run's

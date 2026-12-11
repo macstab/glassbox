@@ -7,7 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -15,6 +17,7 @@ import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 
+import com.macstab.glassbox.rules.SourceFingerprint.CachedHash;
 import com.macstab.glassbox.rules.SourceFingerprint.Fingerprint;
 import com.macstab.glassbox.rules.SourceFingerprint.Marker;
 
@@ -64,7 +67,30 @@ public final class OpenedCopies {
   private static final List<String> BUILD_FILES =
       List.of("build.gradle.kts", "build.gradle", "pom.xml");
 
+  /**
+   * How many files' hashes {@link #HASH_CACHE} keeps: an IDE session that keeps testing a large
+   * project must not grow it without bound; the least recently used entry is dropped first.
+   */
+  private static final int MAX_HASHES = 20_000;
+
+  /**
+   * A file's hash, by its absolute path, from the last time this process fingerprinted it: a test
+   * launch recomputes the current fingerprint on every run, and a source tree of thousands of files
+   * would otherwise be rehashed from scratch every time.
+   */
+  private static final Map<Path, CachedHash> HASH_CACHE = bounded();
+
   private OpenedCopies() {}
+
+  private static <V> Map<Path, V> bounded() {
+    return Collections.synchronizedMap(
+        new LinkedHashMap<>(16, 0.75f, true) {
+          @Override
+          protected boolean removeEldestEntry(Map.Entry<Path, V> eldest) {
+            return size() > MAX_HASHES;
+          }
+        });
+  }
 
   /**
    * The classpath of a test run, and the warning to show instead of blocking it.
@@ -174,7 +200,7 @@ public final class OpenedCopies {
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-    Fingerprint current = SourceFingerprint.of(projectDir, roots, policy);
+    Fingerprint current = SourceFingerprint.of(projectDir, roots, policy, HASH_CACHE);
     return SourceFingerprint.staleReason(recorded, current);
   }
 

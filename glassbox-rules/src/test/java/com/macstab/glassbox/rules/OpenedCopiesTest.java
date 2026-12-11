@@ -135,16 +135,14 @@ class OpenedCopiesTest {
   }
 
   @Test
-  void aTouchThatOnlyChangesTheTimeIsStaleUntilRebuiltThenFresh() throws Exception {
+  void aTouchThatOnlyChangesTheTimeIsFresh() throws Exception {
+    // A build cache hit, or a plain checkout, restores a file with another build's modification
+    // time: content, not timestamps, decides staleness.
     Path project = gradleProject();
-    build(project, "build/glassbox/classes/main");
+    Path opened = build(project, "build/glassbox/classes/main");
     Path source = project.resolve("src/main/java/a/Calc.java");
     Files.setLastModifiedTime(source, FileTime.fromMillis(System.currentTimeMillis() + 60_000));
 
-    assertThat(OpenedCopies.testClasspath(project, classpath()).warning())
-        .contains("are older than");
-
-    Path opened = build(project, "build/glassbox/classes/main");
     assertThat(OpenedCopies.testClasspath(project, classpath()).classpath()).startsWith(opened);
   }
 
@@ -165,12 +163,26 @@ class OpenedCopiesTest {
   @Test
   void anEditWithTheSameMtimeAsTheBuildIsStale() throws Exception {
     // A coarse timestamp file system can report the same mtime for a build and an edit a moment
-    // later; the size still tells them apart.
+    // later; the hash still tells them apart.
     Path project = gradleProject();
     build(project, "build/glassbox/classes/main");
     Path source = project.resolve("src/main/java/a/Calc.java");
     FileTime same = Files.getLastModifiedTime(source);
     Files.writeString(source, "class Calc { int edited; }");
+    Files.setLastModifiedTime(source, same);
+
+    assertThat(OpenedCopies.testClasspath(project, classpath()).warning())
+        .contains("are older than");
+  }
+
+  @Test
+  void sameSizeAndMtimeButDifferentContentIsStale() throws Exception {
+    // Same length, same timestamp: only the content hash tells the edit apart.
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path source = project.resolve("src/main/java/a/Calc.java");
+    FileTime same = Files.getLastModifiedTime(source);
+    Files.writeString(source, "class Xalc {}");
     Files.setLastModifiedTime(source, same);
 
     assertThat(OpenedCopies.testClasspath(project, classpath()).warning())

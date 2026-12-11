@@ -8,7 +8,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.Enumeration;
+import java.util.List;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -16,6 +19,8 @@ import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.OpenedCopies;
 
 /** End-to-end behaviour of the Gradle plugin on the current Gradle version. */
 class GlassBoxPluginFunctionalTest {
@@ -74,7 +79,7 @@ class GlassBoxPluginFunctionalTest {
     // Then the fingerprint of the main sources and the policy that OpenedCopies compares to tell
     // a stale copy from a fresh one.
     assertThat(Files.readString(dir.resolve("out/glassbox/opened-classes.location")))
-        .startsWith("out/glassbox/classes/main\nformat=2\n")
+        .startsWith("out/glassbox/classes/main\nformat=3\n")
         .contains("root=src/main/java")
         .contains("file=src/main/java/com/acme/shop/PriceCalculator.java");
   }
@@ -425,6 +430,41 @@ class GlassBoxPluginFunctionalTest {
     assertThat(relocated.task(":compileJava").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
     assertThat(relocated.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
     assertThat(relocated.task(":compileTestJava").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
+  }
+
+  @Test
+  void aBuildCacheHitFromARelocatedCopyWithDifferentTimestampsIsFresh() throws IOException {
+    // The bug this guards: a build cache hit (another checkout, or CI's shared cache) restores
+    // glassboxClasses' marker and sources with a different build's modification times, so an IDE
+    // that still decided staleness by mtime reported every fresh copy as stale.
+    Path cache = dir.resolve("shared-cache");
+    String settings =
+        "buildCache { local { directory = file(\""
+            + cache.toString().replace('\\', '/')
+            + "\") } }";
+    FixtureProject first = FixtureProject.in(dir.resolve("first")).settings(settings).write();
+    first.runner(CURRENT_GRADLE, "glassboxClasses", "--build-cache").build();
+
+    FixtureProject second = FixtureProject.in(dir.resolve("second")).settings(settings).write();
+    touch(second.dir(), System.currentTimeMillis() + 3_600_000);
+    BuildResult relocated =
+        second.runner(CURRENT_GRADLE, "glassboxClasses", "--build-cache").build();
+
+    assertThat(relocated.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
+    Path annotation = Path.of(System.getProperty("glassbox.annotationJar"));
+    List<Path> classpath = List.of(second.dir().resolve("build/classes/java/main"), annotation);
+    OpenedCopies.Result result = OpenedCopies.testClasspath(second.dir(), classpath);
+    assertThat(result.warning()).isNull();
+    assertThat(result.classpath()).startsWith(second.dir().resolve("build/glassbox/classes/main"));
+  }
+
+  /** Sets every regular file below {@code dir} to the same modification time. */
+  private static void touch(Path dir, long millis) throws IOException {
+    try (Stream<Path> files = Files.walk(dir)) {
+      for (Path file : files.filter(Files::isRegularFile).toList()) {
+        Files.setLastModifiedTime(file, FileTime.fromMillis(millis));
+      }
+    }
   }
 
   @Test

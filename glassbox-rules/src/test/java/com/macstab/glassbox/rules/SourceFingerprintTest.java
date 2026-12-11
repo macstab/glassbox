@@ -84,7 +84,9 @@ class SourceFingerprintTest {
   }
 
   @Test
-  void onlyTheMtimeChangingIsStillStale() throws Exception {
+  void onlyTheMtimeChangingIsNowFresh() throws Exception {
+    // A build cache hit, or a plain checkout, restores a file with another build's modification
+    // time: content, not timestamps, decides staleness.
     Path project = project();
     Path source = project.resolve("src/main/java/a/Calc.java");
     Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
@@ -92,7 +94,7 @@ class SourceFingerprintTest {
     Files.setLastModifiedTime(source, FileTime.fromMillis(System.currentTimeMillis() + 10_000));
     Fingerprint touched = SourceFingerprint.of(project, mainSources(project), POLICY);
 
-    assertThat(SourceFingerprint.staleReason(built, touched)).isPresent();
+    assertThat(SourceFingerprint.staleReason(built, touched)).isEmpty();
   }
 
   @Test
@@ -113,13 +115,28 @@ class SourceFingerprintTest {
   @Test
   void anEditWithTheSameMtimeIsStillStale() throws Exception {
     // A coarse timestamp file system can report the same mtime for a build and an edit a moment
-    // later; the size still tells them apart.
+    // later; the hash still tells them apart.
     Path project = project();
     Path source = project.resolve("src/main/java/a/Calc.java");
     Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
     FileTime same = Files.getLastModifiedTime(source);
 
     Files.writeString(source, "class Calc { int edited; }");
+    Files.setLastModifiedTime(source, same);
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(SourceFingerprint.staleReason(built, now)).isPresent();
+  }
+
+  @Test
+  void sameSizeAndMtimeButDifferentContentIsStillStale() throws Exception {
+    // Same length, same timestamp: only the content hash tells the edit apart.
+    Path project = project();
+    Path source = project.resolve("src/main/java/a/Calc.java");
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+    FileTime same = Files.getLastModifiedTime(source);
+
+    Files.writeString(source, "class Xalc {}");
     Files.setLastModifiedTime(source, same);
     Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
 
@@ -166,16 +183,16 @@ class SourceFingerprintTest {
   void windowsStyleSeparatorsAreNormalized() {
     String text =
         "build\\glassbox\\classes\\main\n"
-            + "format=2\n"
+            + "format=3\n"
             + "root=src\\main\\java\n"
             + "policy=abc\n"
-            + "file=src\\main\\java\\a\\Calc.java\t10\t20\n";
+            + "file=src\\main\\java\\a\\Calc.java\t10\tabc123\n";
 
     Marker marker = SourceFingerprint.read(text);
 
     assertThat(marker.fingerprint().roots()).containsExactly("src/main/java");
     assertThat(marker.fingerprint().entries())
-        .containsExactly(new Entry("src/main/java/a/Calc.java", 10, 20));
+        .containsExactly(new Entry("src/main/java/a/Calc.java", 10, "abc123"));
   }
 
   private Path project() throws Exception {

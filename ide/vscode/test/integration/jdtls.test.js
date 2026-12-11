@@ -233,8 +233,10 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     const mainRun = [output('main'), annotations];
     assert.deepStrictEqual((await launch(mainRun)).classPaths, mainRun);
 
+    // Content, not timestamps, decides staleness: the edit, not the touch, makes the copy stale.
     const changed = new Date(Date.now() + 20000);
-    fs.utimesSync(path.join(project, 'src/main/java/com/acme/Calc.java'), changed, changed);
+    fs.appendFileSync(sourceFile, '\n// edited');
+    fs.utimesSync(sourceFile, changed, changed);
     const stale = await launch(testRun);
     assert.match(stale.warning, /are older than your code \(src.main.java.com.acme.Calc\.java/);
     assert.deepStrictEqual(stale.classPaths, testRun);
@@ -276,16 +278,17 @@ function start(dir) {
 
 // The marker format testClasspath's OpenedCopies reads: the opened classes' location, then a
 // fingerprint over the given main source root and the policy, so it tells the opened copy is
-// fresh without relying on file timestamps alone.
+// fresh by content, not by file timestamps.
 function writeMarker(workDir, location, policy, sourceFile) {
   const policyDigest = crypto.createHash('sha256').update(policy).digest('hex');
-  const stat = fs.statSync(sourceFile);
+  const content = fs.readFileSync(sourceFile);
+  const hash = crypto.createHash('sha256').update(content).digest('hex');
   const marker = [
     location,
-    'format=2',
+    'format=3',
     'root=src/main/java',
     `policy=${policyDigest}`,
-    `file=src/main/java/com/acme/Calc.java\t${stat.size}\t${stat.mtime.getTime()}`,
+    `file=src/main/java/com/acme/Calc.java\t${content.length}\t${hash}`,
   ].join('\n') + '\n';
   fs.writeFileSync(path.join(workDir, 'opened-classes.location'), marker);
 }
