@@ -24,6 +24,16 @@ public final class PolicyFiles {
   public static final List<String> LOCATIONS =
       GlassBoxWorkDir.DEFAULTS.stream().map(dir -> dir + "/policy.json").toList();
 
+  /**
+   * The files that mark a directory as a project's own, the walk up to find its policy stops at:
+   * the nearest one, so a project without a policy does not keep walking into directories outside
+   * it, up to the home directory. A multi-module Gradle root often has only the {@code
+   * settings.gradle(.kts)}, not a {@code build.gradle(.kts)} of its own.
+   */
+  private static final List<String> BUILD_FILES =
+      List.of(
+          "build.gradle.kts", "build.gradle", "settings.gradle.kts", "settings.gradle", "pom.xml");
+
   /** How long a directory's lookup result is reused: compilers ask on every access check. */
   private static final long LOOKUP_MILLIS = 2_000;
 
@@ -87,8 +97,20 @@ public final class PolicyFiles {
           return policy;
         }
       }
+      if (isProjectDir(dir)) {
+        return null;
+      }
     }
     return null;
+  }
+
+  private static boolean isProjectDir(Path dir) {
+    for (String file : BUILD_FILES) {
+      if (Files.isRegularFile(dir.resolve(file))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
