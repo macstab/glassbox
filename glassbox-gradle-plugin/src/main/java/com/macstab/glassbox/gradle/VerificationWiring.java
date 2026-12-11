@@ -125,6 +125,11 @@ final class VerificationWiring {
         .getTasks()
         .withType(AbstractArchiveTask.class)
         .configureEach(task -> {
+          // A real dependency, unlike opened below: the self-check always reads policy.json, so
+          // writing it is not optional the way the opened classes are. Nothing a plain project
+          // archive depends on ever depends on an archive in turn, so this adds no cycle; the
+          // policy task itself is cheap (it only serializes the extension's configuration).
+          task.dependsOn(policyFile);
           // Ordering only, never a dependency: glassboxClasses is not forced to run just because
           // an archive does, but if it is already scheduled (for the configured suites' own
           // compilation), the self-check must not run before it has written the opened classes it

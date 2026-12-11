@@ -635,6 +635,34 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void sourcesJarAloneSucceedsOnAFreshProject() {
+    FixtureProject project = FixtureProject.in(dir).build("java { withSourcesJar() }").write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "sourcesJar").build();
+
+    // sourcesJar packs the source directories, not the main classes: nothing else schedules
+    // glassboxPolicy, so the archive's own self-check must still find the policy it needs.
+    assertThat(result.task(":sourcesJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void aCustomZipFromSourcesAloneSucceedsOnAFreshProject() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Zip>("sourcesZip") {
+                    from("src/main")
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "sourcesZip").build();
+
+    assertThat(result.task(":sourcesZip").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
   void excludingVerificationStillChecksAnArchiveBuiltInTheSameBuild() {
     FixtureProject project = leakyJarFixture().write();
 
