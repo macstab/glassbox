@@ -365,6 +365,10 @@ class GlassBoxPluginFunctionalTest {
     assertThat(first.getOutput()).contains("Configuration cache entry stored");
     assertThat(second.getOutput()).contains("Configuration cache entry reused");
     assertThat(second.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+    // The jar is UP_TO_DATE too, so its self-check (a plain action of the task) did not run
+    // again; that is safe only because it already ran, on this same content, when the jar was
+    // last written.
+    assertThat(second.task(":jar").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
   }
 
   @Test
@@ -402,6 +406,10 @@ class GlassBoxPluginFunctionalTest {
 
     BuildResult result = project.runner(CURRENT_GRADLE, "check").buildAndFail();
 
+    // leakyJar checks its own output as soon as it is written; the build never reaches the
+    // aggregate verifyGlassBoxNoLeak.
+    assertThat(result.task(":leakyJar").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.task(":verifyGlassBoxNoLeak")).isNull();
     assertThat(result.getOutput())
         .contains("[GB0601] shop-1.0.0-leaky.jar!/com/acme/shop/PriceCalculator.class")
         .contains("GlassBox-opened version");
@@ -481,6 +489,91 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void aCustomZipPackingTheOpenedClassesFailsTheBuildAtThatZipTask() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Zip>("leakyZip") {
+                    archiveClassifier = "leaky"
+                    from(tasks.named("glassboxClasses"))
+                }
+                tasks.assemble { dependsOn("leakyZip") }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").buildAndFail();
+
+    assertThat(result.task(":leakyZip").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput())
+        .contains("[GB0601] shop-1.0.0-leaky.zip!/com/acme/shop/PriceCalculator.class")
+        .contains("GlassBox-opened version");
+  }
+
+  @Test
+  void distZipIsCheckedButDistTarIsReportedAsNotCheckedInstead() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("application")
+            .build("application { mainClass = \"com.acme.shop.PriceCalculator\" }")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").build();
+
+    // distZip is a real zip, read like any other archive; nothing in it leaks. distTar is a
+    // plain (ustar) tar, which LeakVerifier cannot read as an archive at all, so it is reported
+    // as not checked (GB0603, a warning) rather than skipped silently or treated as a leak.
+    assertThat(result.task(":distZip").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":distTar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.getOutput())
+        .contains("GlassBox: artifacts not checked:")
+        .contains("[GB0603]")
+        .contains("shop-1.0.0.tar")
+        .doesNotContain("GlassBox: opened classes leaked into produced artifacts:");
+  }
+
+  @Test
+  void aProjectDependencyDoesNotBuildTheOtherProjectsPublicationArtifactsOrVerification() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .settings("include(\"a\")")
+            .build("dependencies { testImplementation(project(\":a\")) }")
+            .file(
+                "a/build.gradle.kts",
+                """
+                plugins {
+                    java
+                    id("com.macstab.glassbox")
+                }
+                java {
+                    toolchain { languageVersion = JavaLanguageVersion.of(17) }
+                    withSourcesJar()
+                    withJavadocJar()
+                }
+                repositories { mavenCentral() }
+                """)
+            .file(
+                "a/src/main/java/com/acme/a/Thing.java",
+                """
+                package com.acme.a;
+
+                public class Thing {}
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "test").build();
+
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    // :a:jar is needed on the test classpath and is built, checking itself on the way; the rest
+    // of :a's archives and its own aggregate verification are not, because nothing here needs
+    // them built.
+    assertThat(result.task(":a:jar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":a:javadocJar")).isNull();
+    assertThat(result.task(":a:sourcesJar")).isNull();
+    assertThat(result.task(":a:verifyGlassBoxNoLeak")).isNull();
+  }
+
+  @Test
   void leakVerificationCanOnlyBeDisabledExplicitlyAndThenWarns() {
     FixtureProject project =
         FixtureProject.in(dir)
@@ -512,61 +605,76 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
-  void assembleAloneStillRunsTheLeakVerification() {
+  void assembleAloneChecksTheJarWithoutRunningTheAggregateVerification() {
     FixtureProject project = FixtureProject.in(dir).write();
 
     BuildResult result = project.runner(CURRENT_GRADLE, "assemble").build();
 
-    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    // The archive's own self-check ran as part of writing the jar; the aggregate
+    // verifyGlassBoxNoLeak, part of check and publishing only, was never part of this build.
+    assertThat(result.task(":jar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":verifyGlassBoxNoLeak")).isNull();
   }
 
   @Test
-  void excludingVerificationWhileAnArchiveIsBuiltFailsTheBuild() {
-    FixtureProject project = FixtureProject.in(dir).write();
+  void excludingVerificationStillChecksAnArchiveBuiltInTheSameBuild() {
+    FixtureProject project = leakyJarFixture().write();
 
     BuildResult result =
-        project.runner(CURRENT_GRADLE, "assemble", "-x", "verifyGlassBoxNoLeak").buildAndFail();
+        project.runner(CURRENT_GRADLE, "build", "-x", "verifyGlassBoxNoLeak").buildAndFail();
 
-    assertThat(result.getOutput()).contains("verifyGlassBoxNoLeak was excluded or disabled");
+    assertThat(result.task(":leakyJar").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.task(":verifyGlassBoxNoLeak")).isNull();
+    assertThat(result.getOutput()).contains("[GB0601]").contains("GlassBox-opened version");
   }
 
   @Test
-  void disablingVerificationWhileAnArchiveIsBuiltFailsTheBuild() {
+  void disablingVerificationStillChecksAnArchiveBuiltInTheSameBuild() {
     FixtureProject project =
-        FixtureProject.in(dir)
+        leakyJarFixture()
             .build("tasks.named(\"verifyGlassBoxNoLeak\") { enabled = false }")
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").buildAndFail();
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").buildAndFail();
 
-    assertThat(result.getOutput()).contains("verifyGlassBoxNoLeak was excluded or disabled");
+    // leakyJar fails before Gradle's non-continuing build even starts verifyGlassBoxNoLeak,
+    // scheduled after it; it never appears in the result at all, the same as if it had been
+    // excluded.
+    assertThat(result.task(":leakyJar").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.task(":verifyGlassBoxNoLeak")).isNull();
+    assertThat(result.getOutput()).contains("[GB0601]").contains("GlassBox-opened version");
   }
 
   @Test
-  void makingVerificationAnOnlyIfNoOpWhileAnArchiveIsBuiltIsNotCaught() {
-    // Unlike -x and enabled = false, onlyIf is not a graph fact: its predicate can depend on
-    // state that is only correct once other tasks have run, so checking it before any task of
-    // the graph has executed could answer wrongly either way (see VerificationWiring); this is a
-    // known, documented gap, not a target of this test.
+  void anOnlyIfNoOpOnVerificationStillChecksAnArchiveBuiltInTheSameBuild() {
+    // Unlike -x and enabled = false, onlyIf is not a graph fact and so is never checked by
+    // VerificationWiring's whenReady guard; but that guard no longer protects archives at all,
+    // so this is not a gap for them any more: the archive's own self-check is not mediated by
+    // verifyGlassBoxNoLeak's onlyIf in the first place.
     FixtureProject project =
-        FixtureProject.in(dir)
+        leakyJarFixture()
             .build("tasks.named(\"verifyGlassBoxNoLeak\") { onlyIf { false } }")
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").build();
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").buildAndFail();
 
-    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SKIPPED);
+    // leakyJar fails before Gradle's non-continuing build even starts verifyGlassBoxNoLeak,
+    // scheduled after it; its onlyIf is never even evaluated.
+    assertThat(result.task(":leakyJar").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.task(":verifyGlassBoxNoLeak")).isNull();
+    assertThat(result.getOutput()).contains("[GB0601]").contains("GlassBox-opened version");
   }
 
-  @Test
-  void excludingVerificationIsAllowedWhenFailOnLeakIsFalse() {
-    FixtureProject project =
-        FixtureProject.in(dir).build("glassbox { failOnLeak = false }").write();
-
-    BuildResult result =
-        project.runner(CURRENT_GRADLE, "assemble", "-x", "verifyGlassBoxNoLeak").build();
-
-    assertThat(result.getOutput()).contains("[GB0602] leak verification is disabled");
+  private FixtureProject leakyJarFixture() {
+    return FixtureProject.in(dir)
+        .build(
+            """
+            tasks.register<Jar>("leakyJar") {
+                archiveClassifier = "leaky"
+                from(tasks.named("glassboxClasses"))
+            }
+            tasks.assemble { dependsOn("leakyJar") }
+            """);
   }
 
   @Test

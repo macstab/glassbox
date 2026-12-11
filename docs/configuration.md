@@ -22,7 +22,7 @@ the [placeholders](semantics.md#test-access); `{module}` is the Gradle project n
 | `closeExpired` | `<closeExpired>` | `false` | `true`: an expired `until` stops opening instead of only reporting `GB0502` |
 | `requiredAttributes` | `<requiredAttributes><requiredAttribute>` | empty | attributes every `@GlassBox` must carry non-blank: `value` (also the `reason` of `@GlassBoxFor`), `until` (a version); missing is `GB0112`. The IDE fixes insert them as empty placeholders |
 | `javacPlugin` | `<javacPlugin>`, `glassbox.javacPlugin` | `true` | `false` removes the javac plugin: no compile-time checks, no [test access](semantics.md#test-access) rules |
-| `failOnLeak` | `<failOnLeak>`, `glassbox.failOnLeak` (`verify`) | `true` | `false` reports leaks as warnings and logs `GB0602` on every build; the only way to turn off the leak check. Also the only way to go on when the check itself would not run: a missing, skipped or unbound `glassbox:verify` (Maven), or `verifyGlassBoxNoLeak` excluded or disabled while an archive is built or published (Gradle) |
+| `failOnLeak` | `<failOnLeak>`, `glassbox.failOnLeak` (`verify`) | `true` | `false` reports leaks as warnings and logs `GB0602` on every build; the only way to turn off the leak check, since on Gradle every archive checks itself regardless of whether `verifyGlassBoxNoLeak` runs. Also the only way to go on when the check itself would not run: a missing, skipped or unbound `glassbox:verify` (Maven), or `verifyGlassBoxNoLeak` excluded or disabled while something is published (Gradle) |
 | `allowGlassBoxInMain`, `-Pglassbox.allowGlassBoxInMain` | `<allowGlassBoxInMain>`, `glassbox.allowGlassBoxInMain` | `false` | `true` downgrades `GB0212` to warnings, logged on every build; also env `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN=true` |
 | | `<allowConcurrentBuilder>`, `glassbox.allowConcurrentBuilder` (`transform`) | `false` | `true` lets a Maven 4 concurrent build (`-b concurrent`) go on when the project artifact has no file, so other modules could see the opened classes; logged as a warning on every build ([release safety](release-safety.md)) |
 | | `<skip>`, `glassbox.skip` | `false` | skips all goals and the extension for the project |
@@ -70,6 +70,9 @@ glassbox {
 | `glassboxScan<Suite>` | before `compile<Suite>Java` | `@GlassBoxFor` declarations, `declarations/<suite>.json` |
 | `glassboxLibraries<Suite>` | before `compile<Suite>Java` | opened copies in `libraries/<suite>`, `reports/<suite>-libraries.json` |
 | `verifyGlassBoxNoLeak` | `check`, before every `publish*` | `reports/leaks.json` |
+
+Every `AbstractArchiveTask` also checks the archive it just wrote on its own, right after writing it, whether or
+not `verifyGlassBoxNoLeak` runs in that build.
 
 Only the compile and test tasks of the configured suites are rewired. With the `jacoco` plugin, the last action
 of each of those test tasks translates its execution data (`destinationFile`) to the original classes; every

@@ -11,10 +11,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 import org.gradle.api.DefaultTask;
-import org.gradle.api.GradleException;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
@@ -37,7 +35,6 @@ import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Json;
 import com.macstab.glassbox.rules.PolicyJson;
 import com.macstab.glassbox.rules.RuleId;
-import com.macstab.glassbox.rules.Severity;
 
 /**
  * Proves that no opened class reached a jar, war or other archive the project produces.
@@ -189,31 +186,7 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
                 "GlassBox: [{}] leak verification is disabled (glassbox.failOnLeak = false)",
                 RuleId.GB0602);
       }
-      // GB0603 (an artifact not checked) is not a leak: it gets its own header, so a result that
-      // holds only GB0603 never reads as "opened classes leaked" when none did.
-      List<Diagnostic> findings = leaks.stream().filter(d -> d.rule() != RuleId.GB0603).toList();
-      List<Diagnostic> notChecked = leaks.stream().filter(d -> d.rule() == RuleId.GB0603).toList();
-      List<String> messages = new ArrayList<>();
-      if (!findings.isEmpty()) {
-        messages.add(
-            "GlassBox: opened classes leaked into produced artifacts:\n  "
-                + findings.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
-      }
-      if (!notChecked.isEmpty()) {
-        messages.add(
-            "GlassBox: artifacts not checked:\n  "
-                + notChecked.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
-      }
-      if (!messages.isEmpty()) {
-        // Both messages are built before either is logged or thrown, so a leak that fails the
-        // build never hides a not-checked artifact reported in the same run, or the other way
-        // around.
-        String message = String.join("\n", messages);
-        if (fail && leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR)) {
-          throw new GradleException(message);
-        }
-        getLogger().warn(message);
-      }
+      LeakReporting.reportOrFail(getLogger(), fail, leaks);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
