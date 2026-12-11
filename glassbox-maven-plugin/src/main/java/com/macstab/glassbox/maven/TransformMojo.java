@@ -76,7 +76,10 @@ public class TransformMojo extends AbstractGlassBoxMojo {
     Path report = workDirectory.toPath().resolve("report.json");
     try {
       Report result =
-          GlassBoxTransformer.transform(input, output, new Options(policy(), classpath(input)));
+          GlassBoxTransformer.transform(
+              input,
+              output,
+              new Options(policy(), classpath(input), paths(project.getCompileSourceRoots())));
       Files.createDirectories(report.getParent());
       Files.writeString(report, result.toJson(), StandardCharsets.UTF_8);
       Path access = accessDirectory().toPath().resolve("opened-main.json");
@@ -153,7 +156,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
             classpath,
             List.of(mainClasses),
             workDirectory.toPath().resolve("libraries"),
-            Options.defaults().withPolicy(policy()));
+            Options.defaults().withPolicy(policy()).withSourceRoots(roots));
     Files.writeString(report, result.toJson(), StandardCharsets.UTF_8);
     Files.writeString(
         accessDirectory().toPath().resolve("opened-test.json"),
@@ -220,6 +223,10 @@ public class TransformMojo extends AbstractGlassBoxMojo {
     } catch (DependencyResolutionRequiredException e) {
       throw new MojoExecutionException("The compile classpath is not resolved", e);
     }
+  }
+
+  private static List<Path> paths(List<String> paths) {
+    return paths.stream().map(Path::of).toList();
   }
 
   private void log(Report result, Path report) {

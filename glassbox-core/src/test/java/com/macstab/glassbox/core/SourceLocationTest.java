@@ -1,0 +1,332 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+
+import com.macstab.glassbox.core.internal.SourceLocator;
+import com.macstab.glassbox.rules.Declaration;
+import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.ElementKind;
+import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.SourceLocation;
+import com.macstab.glassbox.rules.Visibility;
+
+/** Every finding about source code names the file and the line of the element's declaration. */
+class SourceLocationTest {
+
+  private static final String CALC =
+      """
+      package com.acme;
+
+      import com.macstab.glassbox.GlassBox;
+      import java.util.List;
+
+      @GlassBox(all = true)
+      public class Calc {
+        @GlassBox
+        private int count;
+
+        private Calc(String name) {}
+
+        Calc() {}
+
+        @Deprecated
+        private <T> T apply(List<T> items, int[] ids, String... rest) { return null; }
+
+        private void apply(int x) {}
+
+        static class Nested {
+          private void run() {}
+        }
+
+        class Inner {
+          Inner(int x) {}
+        }
+      }
+
+      class Helper {}
+      """;
+
+  @TempDir static Path dir;
+  private static Path sources;
+  private static Path classes;
+
+  @BeforeAll
+  static void compile() {
+    classes = Fixtures.compile(dir.resolve("main"), 17, Map.of("com/acme/Calc.java", CALC));
+    sources = dir.resolve("main/src");
+  }
+
+  @Test
+  void locatesTypesFieldsConstructorsAndMethodsAtTheirDeclaration() {
+    SourceLocator locator = locator(sources);
+
+    assertThat(line(locator, type("com.acme.Calc"))).isEqualTo(7);
+    assertThat(line(locator, member(ElementKind.FIELD, "com.acme.Calc", "count", "I")))
+        .isEqualTo(9);
+    assertThat(
+            line(
+                locator,
+                member(
+                    ElementKind.CONSTRUCTOR, "com.acme.Calc", "<init>", "(Ljava/lang/String;)V")))
+        .isEqualTo(11);
+    assertThat(line(locator, member(ElementKind.CONSTRUCTOR, "com.acme.Calc", "<init>", "()V")))
+        .isEqualTo(13);
+    assertThat(
+            line(
+                locator,
+                member(
+                    ElementKind.METHOD,
+                    "com.acme.Calc",
+                    "apply",
+                    "(Ljava/util/List;[I[Ljava/lang/String;)Ljava/lang/Object;")))
+        .isEqualTo(16);
+    assertThat(line(locator, member(ElementKind.METHOD, "com.acme.Calc", "apply", "(I)V")))
+        .isEqualTo(18);
+  }
+
+  @Test
+  void locatesNestedTypesAndTheirMembers() {
+    SourceLocator locator = locator(sources);
+
+    assertThat(line(locator, type("com.acme.Calc$Nested"))).isEqualTo(20);
+    assertThat(line(locator, member(ElementKind.METHOD, "com.acme.Calc$Nested", "run", "()V")))
+        .isEqualTo(21);
+    // The outer instance is a parameter of the constructor in the class file, not in the source.
+    assertThat(
+            line(
+                locator,
+                member(
+                    ElementKind.CONSTRUCTOR,
+                    "com.acme.Calc$Inner",
+                    "<init>",
+                    "(Lcom/acme/Calc;I)V")))
+        .isEqualTo(25);
+  }
+
+  @Test
+  void anImplicitMemberIsAtItsType() {
+    assertThat(
+            line(
+                locator(sources),
+                member(ElementKind.CONSTRUCTOR, "com.acme.Calc$Nested", "<init>", "()V")))
+        .isEqualTo(20);
+  }
+
+  @Test
+  void aTypeInTheFileOfAnotherTypeIsFoundThroughItsSourceFileAttribute() {
+    assertThat(locator(sources).locate(type("com.acme.Helper")))
+        .contains(new SourceLocation(sources.resolve("com/acme/Calc.java").toString(), 29));
+  }
+
+  @Test
+  void withoutTheSourceNothingIsLocated(@TempDir Path empty) {
+    assertThat(locator(empty).locate(type("com.acme.Calc"))).isEmpty();
+    assertThat(new SourceLocator(List.of(), name -> null).locate(type("com.acme.Calc"))).isEmpty();
+  }
+
+  @Test
+  void aSourceThatIsNotJavaIsLocatedWithoutLine(@TempDir Path kotlin) throws Exception {
+    Path file = Files.createDirectories(kotlin.resolve("com/acme")).resolve("Calc.kt");
+    Files.writeString(file, "class Calc\n");
+    ClassWriter writer = new ClassWriter(0);
+    writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "com/acme/Calc", null, "java/lang/Object", null);
+    writer.visitSource("Calc.kt", null);
+    writer.visitEnd();
+    byte[] bytes = writer.toByteArray();
+
+    assertThat(new SourceLocator(List.of(kotlin), name -> bytes).locate(type("com.acme.Calc")))
+        .contains(new SourceLocation(file.toString(), 0));
+  }
+
+  @Test
+  void theTransformerReportsTheOpenedMethodAndTheOverridingSubclassAtTheirLines(
+      @TempDir Path work) {
+    Path main =
+        Fixtures.compile(
+            work.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/A.java",
+                """
+                package com.acme;
+
+                import com.macstab.glassbox.GlassBox;
+
+                public class A {
+                  @GlassBox
+                  private String m() { return "A"; }
+
+                  public String call() { return m(); }
+                }
+                """,
+                "com/acme/B.java",
+                """
+                package com.acme;
+
+                public class B extends A {
+                  public String m() { return "B"; }
+                }
+                """));
+    Path src = work.resolve("main/src");
+
+    Report report =
+        GlassBoxTransformer.transform(
+            main, work.resolve("out"), Options.defaults().withSourceRoots(List.of(src)));
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0301);
+          assertThat(d.location())
+              .isEqualTo(new SourceLocation(src.resolve("com/acme/A.java").toString(), 7));
+          assertThat(d.message())
+              .contains(
+                  "com.acme.B declares the same method (" + src.resolve("com/acme/B.java") + ":4)");
+          assertThat(d.format()).startsWith(src.resolve("com/acme/A.java") + ":7: [GB0301] ");
+        });
+    assertThat(report.toJson())
+        .contains("\"file\": \"" + src.resolve("com/acme/A.java") + "\"")
+        .contains("\"line\": 7");
+
+    Report withoutSources =
+        GlassBoxTransformer.transform(main, work.resolve("out"), Options.defaults());
+
+    assertThat(withoutSources.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.location()).isNull();
+          assertThat(d.message()).contains("com.acme.B declares the same method and");
+          assertThat(d.format()).startsWith("[GB0301] ");
+        });
+  }
+
+  @Test
+  void libraryFindingsPointAtTheGlassBoxForDeclaration(@TempDir Path work) {
+    Path testSources = work.resolve("test-src");
+    Declaration typo =
+        new Declaration(
+            "com.acme.CalcTest",
+            "com.acme.Calc",
+            Map.of("methods", List.of("rest")),
+            "com/acme/CalcTest.java",
+            7);
+
+    LibraryReport report =
+        LibraryTransformer.transform(
+            List.of(typo),
+            List.of(classes),
+            List.of(),
+            work.resolve("out"),
+            Options.defaults().withSourceRoots(List.of(testSources)));
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0203);
+          // The test source is not on disk here: the location stays relative to its root.
+          assertThat(d.location()).isEqualTo(new SourceLocation("com/acme/CalcTest.java", 7));
+        });
+  }
+
+  @Test
+  void aLibraryFindingPointsAtTheDeclarationItIsAbout(@TempDir Path work) {
+    Declaration valid =
+        new Declaration(
+            "com.acme.CalcTest", "com.acme.Calc", Map.of(), "com/acme/CalcTest.java", 5);
+    Declaration typo =
+        new Declaration(
+            "com.acme.TypoTest",
+            "com.acme.Calc",
+            Map.of("methods", List.of("rest")),
+            "com/acme/TypoTest.java",
+            9);
+
+    LibraryReport report =
+        LibraryTransformer.transform(
+            List.of(valid, typo),
+            List.of(classes),
+            List.of(),
+            work.resolve("out"),
+            Options.defaults());
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .extracting(d -> d.location())
+        .isEqualTo(new SourceLocation("com/acme/TypoTest.java", 9));
+  }
+
+  @Test
+  void libraryFindingsNameTheTestSourceFileWhenItExists(@TempDir Path work) throws Exception {
+    Path testSources = work.resolve("test-src");
+    Path test = Files.createDirectories(testSources.resolve("com/acme")).resolve("CalcTest.java");
+    Files.writeString(test, "// the declaring test\n");
+    Declaration unknown =
+        new Declaration(
+            "com.acme.CalcTest", "com.acme.Missing", Map.of(), "com/acme/CalcTest.java", 3);
+
+    LibraryReport report =
+        LibraryTransformer.transform(
+            List.of(unknown),
+            List.of(classes),
+            List.of(),
+            work.resolve("out"),
+            Options.defaults().withSourceRoots(List.of(testSources)));
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0204);
+          assertThat(d.location()).isEqualTo(new SourceLocation(test.toString(), 3));
+        });
+    assertThat(report.toJson()).contains("\"line\": 3");
+  }
+
+  private SourceLocator locator(Path root) {
+    return new SourceLocator(
+        List.of(root),
+        internalName -> {
+          try {
+            Path file = classes.resolve(internalName + ".class");
+            return Files.isRegularFile(file) ? Files.readAllBytes(file) : null;
+          } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+          }
+        });
+  }
+
+  private static long line(SourceLocator locator, ElementInfo element) {
+    SourceLocation location = locator.locate(element).orElseThrow();
+    assertThat(location.file()).isEqualTo(sources.resolve("com/acme/Calc.java").toString());
+    return location.line();
+  }
+
+  private static ElementInfo type(String binaryName) {
+    return new ElementInfo(
+        ElementKind.CLASS,
+        binaryName,
+        binaryName.substring(binaryName.lastIndexOf('.') + 1),
+        "",
+        Visibility.PUBLIC,
+        null,
+        Set.of());
+  }
+
+  private static ElementInfo member(
+      ElementKind kind, String owner, String name, String descriptor) {
+    return new ElementInfo(
+        kind, owner, name, descriptor, Visibility.PRIVATE, ElementKind.CLASS, Set.of());
+  }
+}

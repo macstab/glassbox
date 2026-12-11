@@ -42,6 +42,7 @@ public final class DispatchAnalyzer {
   private final ClassIndex index;
   private final Plan plan;
   private final Diagnostics diagnostics;
+  private final ElementFactory elements;
 
   /**
    * Creates an analyzer.
@@ -54,6 +55,7 @@ public final class DispatchAnalyzer {
     this.index = index;
     this.plan = plan;
     this.diagnostics = diagnostics;
+    this.elements = new ElementFactory(index);
   }
 
   /** Analyzes all planned method changes. */
@@ -94,15 +96,18 @@ public final class DispatchAnalyzer {
           report(
               change,
               Names.sourceName(Names.binaryName(subclass.name()))
-                  + " declares the same method and would override a final method once it is"
-                  + " opened; the JVM refuses to load it in tests");
+                  + " declares the same method"
+                  + at(subclass, declared.get())
+                  + " and would override a final method once it is opened; the JVM refuses to"
+                  + " load it in tests");
         } else if (hasVirtualCallSites(owner, key)) {
           report(
               change,
               Names.sourceName(Names.binaryName(subclass.name()))
-                  + " declares the same method and overrides it once it is opened; existing calls"
-                  + " in the main code use invokevirtual and would dispatch to the subclass in"
-                  + " tests");
+                  + " declares the same method"
+                  + at(subclass, declared.get())
+                  + " and overrides it once it is opened; existing calls in the main code use"
+                  + " invokevirtual and would dispatch to the subclass in tests");
         }
       } else if (!declaredBetween(subclass, owner, key)) {
         for (ClassInfo iface : introducedInterfaces(subclass)) {
@@ -133,14 +138,20 @@ public final class DispatchAnalyzer {
       String name = Names.sourceName(Names.binaryName(implementer.name()));
       Optional<String> declaring = declaringInHierarchy(implementer, key);
       if (declaring.isPresent()) {
+        String at =
+            index
+                .resolve(declaring.get())
+                .flatMap(type -> type.method(key.name(), key.descriptor()).map(m -> at(type, m)))
+                .orElse("");
         report(
             change,
             name
                 + (declaring.get().equals(implementer.name())
                     ? " declares"
                     : " inherits from " + Names.sourceName(Names.binaryName(declaring.get())))
-                + " a method with the same signature, which overrides it once it is opened as a"
-                + " default method");
+                + " a method with the same signature"
+                + at
+                + ", which overrides it once it is opened as a default method");
         continue;
       }
       for (ClassInfo other : index.allInterfaces(implementer.name())) {
@@ -252,6 +263,14 @@ public final class DispatchAnalyzer {
         .filter(m ->
             (m.access() & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) == 0)
         .isPresent();
+  }
+
+  /** Where a conflicting method is, as {@code " (path:line)"}; empty if its source is unknown. */
+  private String at(ClassInfo owner, ClassInfo.MethodInfo method) {
+    return diagnostics
+        .locate(elements.method(owner, method))
+        .map(location -> " (" + location + ")")
+        .orElse("");
   }
 
   private void report(Plan.Change change, String detail) {

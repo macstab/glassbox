@@ -414,7 +414,7 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
-  void aDispatchConflictFailsTheBuild() {
+  void aDispatchConflictFailsTheBuildAtTheSourceLines() throws IOException {
     FixtureProject project =
         FixtureProject.in(dir)
             .file(
@@ -430,9 +430,15 @@ class GlassBoxPluginFunctionalTest {
 
     BuildResult result = project.runner(CURRENT_GRADLE, "glassboxClasses").buildAndFail();
 
+    Path sources = dir.toRealPath().resolve("src/main/java/com/acme/shop");
     assertThat(result.getOutput())
-        .contains("[GB0301] com.acme.shop.PriceCalculator.applyDiscount(java.math.BigDecimal)")
-        .contains("com.acme.shop.SpecialCalculator declares the same method");
+        .contains(
+            sources.resolve("PriceCalculator.java")
+                + ":17: [GB0301] com.acme.shop.PriceCalculator.applyDiscount(java.math.BigDecimal)")
+        .contains(
+            "com.acme.shop.SpecialCalculator declares the same method ("
+                + sources.resolve("SpecialCalculator.java")
+                + ":4)");
   }
 
   @Test

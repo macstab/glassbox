@@ -82,6 +82,7 @@ final class MainTransformation {
                       "Copies the main classes and opens every @GlassBox element for the tests.");
                   task.getClassesDirs().from(main.getOutput().getClassesDirs());
                   task.getAnalysisClasspath().from(main.getCompileClasspath());
+                  task.getSourceRoots().from(project.provider(() -> sourceDirectories(main)));
                   task.getPolicyFile().set(policyFile);
                   task.getOutputDirectory().set(buildDir.map(dir -> dir.dir("classes/main")));
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/main.json")));
@@ -127,17 +128,21 @@ final class MainTransformation {
     Set<File> roots = new LinkedHashSet<>();
     for (String suite : suites) {
       SourceSet sourceSet = sourceSets.findByName(suite);
-      if (sourceSet == null) {
-        continue;
+      if (sourceSet != null) {
+        roots.addAll(sourceDirectories(sourceSet));
       }
-      Set<File> dirs = new LinkedHashSet<>(sourceSet.getAllSource().getSrcDirs());
-      dirs.removeAll(sourceSet.getResources().getSrcDirs());
-      roots.addAll(dirs);
     }
     // Relative to the project, so the policy (an input of compilation) does not depend on where the
     // project is checked out and the build cache stays relocatable.
     return roots.stream()
         .map(root -> projectDir.toPath().relativize(root.toPath()).toString().replace('\\', '/'))
         .toList();
+  }
+
+  /** The source directories of a source set, every language: its sources minus its resources. */
+  private static Set<File> sourceDirectories(SourceSet sourceSet) {
+    Set<File> dirs = new LinkedHashSet<>(sourceSet.getAllSource().getSrcDirs());
+    dirs.removeAll(sourceSet.getResources().getSrcDirs());
+    return dirs;
   }
 }

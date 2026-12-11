@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.regex.Pattern;
@@ -40,11 +41,13 @@ import com.macstab.glassbox.core.internal.ModuleExports;
 import com.macstab.glassbox.core.internal.Plan;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostics;
+import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.Names;
 import com.macstab.glassbox.rules.OpenedElement;
 import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.SourceLocation;
 
 /**
  * Opens the classes that test code declares with {@code @GlassBoxFor}: classes of dependencies and
@@ -58,6 +61,9 @@ import com.macstab.glassbox.rules.RuleId;
  *
  * <p>For the leak verification, the opened class files and their originals are written to {@code
  * <output>/opened/} and {@code <output>/original/}.
+ *
+ * <p>The opened classes have no source: findings point at the {@code @GlassBoxFor} declaration in
+ * the test sources ({@link Options#sourceRoots()}) instead.
  */
 public final class LibraryTransformer {
 
@@ -79,7 +85,8 @@ public final class LibraryTransformer {
    * @param projectClasses the project's own compiled classes; they are analyzed for dispatch
    *     conflicts, but never opened here
    * @param outputDir the directory to write; it is emptied first
-   * @param options the policy; the classpath of the options is not used
+   * @param options the policy and the test source directories; the classpath of the options is not
+   *     used
    * @return the report; without output if it has errors
    */
   public static LibraryReport transform(
@@ -89,18 +96,21 @@ public final class LibraryTransformer {
       Path outputDir,
       Options options) {
     long start = System.nanoTime();
-    Diagnostics diagnostics = new Diagnostics(options.policy());
+    Diagnostics diagnostics =
+        new Diagnostics(options.policy(), locator(declarations, options.sourceRoots()));
     ClasspathEntries entries = new ClasspathEntries(classpath);
     Map<Integer, List<ForPlanner.Request>> byEntry = new TreeMap<>();
     for (Declaration declaration : declarations) {
+      SourceLocation location = location(declaration, options.sourceRoots());
+      Diagnostics atDeclaration = diagnostics.at(location);
       GlassBoxForSpec spec =
-          GlassBoxForSpec.parse(declaration.attributes(), display(declaration), diagnostics);
+          GlassBoxForSpec.parse(declaration.attributes(), display(declaration), atDeclaration);
       // Every entry with the type is opened: compile and runtime classpath may hold different
       // copies of the same library, for example a class directory and a jar of another project.
-      for (int entry : locate(declaration, entries, projectClasses, diagnostics)) {
+      for (int entry : locate(declaration, entries, projectClasses, atDeclaration)) {
         byEntry
             .computeIfAbsent(entry, k -> new ArrayList<>())
-            .add(new ForPlanner.Request(declaration, spec));
+            .add(new ForPlanner.Request(declaration, spec, location));
       }
     }
     Map<String, ClassInfo> project = scanDirectories(projectClasses);
@@ -176,6 +186,41 @@ public final class LibraryTransformer {
       Map<String, byte[]> files,
       Map<String, ClassInfo> library,
       Plan plan) {}
+
+  /**
+   * Locates an element of an opened class at the first declaration of its type or of an enclosing
+   * type, for the findings of the analyses after planning; the elements of the project's own
+   * classes and of superclasses opened with {@code inherited} are not located.
+   */
+  private static Function<ElementInfo, Optional<SourceLocation>> locator(
+      List<Declaration> declarations, List<Path> sourceRoots) {
+    Map<String, SourceLocation> byType = new HashMap<>();
+    for (Declaration declaration : declarations) {
+      byType.computeIfAbsent(declaration.type(), type -> location(declaration, sourceRoots));
+    }
+    return element -> {
+      for (String type = element.ownerName(); ; type = type.substring(0, type.lastIndexOf('$'))) {
+        SourceLocation location = byType.get(type);
+        if (location != null || type.lastIndexOf('$') < 0) {
+          return Optional.ofNullable(location);
+        }
+      }
+    };
+  }
+
+  /**
+   * The file and line of a declaration: below the first source directory that has the file, else
+   * relative to its source directory, as the scan found it.
+   */
+  private static SourceLocation location(Declaration declaration, List<Path> sourceRoots) {
+    for (Path root : sourceRoots) {
+      Path file = root.resolve(declaration.source()).toAbsolutePath().normalize();
+      if (Files.isRegularFile(file)) {
+        return new SourceLocation(file.toString(), declaration.line());
+      }
+    }
+    return new SourceLocation(declaration.source(), declaration.line());
+  }
 
   private static List<Integer> locate(
       Declaration declaration,

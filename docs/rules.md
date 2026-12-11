@@ -19,6 +19,14 @@ Reported by: `J` javac plugin, at the source line; `T` main transformation (`gla
 `glassbox:transform`), naming the declaration's file and line; `V` verification (`verifyGlassBoxNoLeak`,
 `glassbox:verify`); `-` reserved, never reported.
 
+`T` and `L` findings start with the absolute source path and line, as javac's do, so consoles and IDEs link
+them: `/work/shop/src/main/java/com/acme/shop/PriceCalculator.java:17: [GB0301] element: message`. The line is
+that of the element's declaration after its annotations and modifiers; a member the source does not declare
+(an implicit constructor) is located at its type. An `L` finding about a library class names the
+`@GlassBoxFor` declaration in the test sources, a `GB0301` also the conflicting subclass method. A source in
+another language than Java is named without line; without the source, a finding names the element only. The
+JSON reports carry the location as `file` and `line`. Leak findings (`V`) name the archive entry instead.
+
 ## Declarations
 
 | Id | Default | By | Trigger | Fix |
