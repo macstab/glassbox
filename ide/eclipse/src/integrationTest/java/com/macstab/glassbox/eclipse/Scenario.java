@@ -214,7 +214,7 @@ public final class Scenario implements IApplication {
     apply(fixFor(calcTest, IProblem.NotVisibleField), "Open 'Calc.state' for tests with @GlassBox");
     check(
         read(calc).contains("import com.macstab.glassbox.GlassBox;")
-            && read(calc).contains("@GlassBox(\"used directly by CalcTest\") private int state;"),
+            && read(calc).contains("@GlassBox private int state;"),
         "Calc is annotated:\n" + read(calc));
 
     // Quick fix on a library: @GlassBoxFor on the field the member is reached through.
@@ -222,9 +222,7 @@ public final class Scenario implements IApplication {
         fixFor(clientTest, IProblem.NotVisibleMethod),
         "Open 'Client.reset()' for this test class with @GlassBoxFor");
     check(
-        read(clientTest)
-            .contains(
-                "@GlassBoxFor(methods = \"reset\", reason = \"used directly by ClientTest\") Client client"),
+        read(clientTest).contains("@GlassBoxFor(methods = \"reset\") Client client"),
         "ClientTest declares the access:\n" + read(clientTest));
 
     // Quick assist: reflection becomes plain Java.
@@ -305,9 +303,7 @@ public final class Scenario implements IApplication {
 
     // Like IntelliJ's gutter icon: an info mark on the opened field of the main code.
     List<String> marks = reconcile(calc);
-    check(
-        marks.contains("Opened for tests by @GlassBox: used directly by CalcTest"),
-        "the opened field is marked: " + marks);
+    check(marks.contains("Opened for tests by @GlassBox"), "the opened field is marked: " + marks);
 
     // Like JDT's "N references": the line above the opened field, with its uses in tests; the
     // same computation the code mining provider runs in the editor, on a plain document here.
@@ -318,13 +314,11 @@ public final class Scenario implements IApplication {
         OpenedCodeMinings.minings(calcUnit, calcDocument, MONITOR);
     List<String> labels = minings.stream().map(OpenedCodeMinings.Entry::label).toList();
     check(
-        labels.equals(
-            List.of("Opened for tests by @GlassBox: used directly by CalcTest · 2 uses in tests")),
+        labels.equals(List.of("Opened for tests by @GlassBox · 2 uses in tests")),
         "the code mining counts the uses in CalcTest and the rewritten ReflectionTest: " + labels);
     check(
         minings.get(0).line()
-            == calcDocument.getLineOfOffset(
-                calcSource.indexOf("@GlassBox(\"used directly by CalcTest\") private int state")),
+            == calcDocument.getLineOfOffset(calcSource.indexOf("@GlassBox private int state")),
         "the code mining sits above the field: " + minings.get(0).line());
     var provider =
         Arrays.stream(

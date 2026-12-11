@@ -41,7 +41,7 @@ public class OpenFixTest extends GlassBoxTestCase {
 
     assertTrue(
         text("com/acme/Calc.java"),
-        text("com/acme/Calc.java").contains("@GlassBox(\"used directly by CalcTest\")"));
+        text("com/acme/Calc.java").contains("@GlassBox\n  private int state;"));
     assertTrue(text("com/acme/Calc.java").contains("import com.macstab.glassbox.GlassBox;"));
     assertEquals(List.of(), accessErrors());
   }
@@ -62,9 +62,7 @@ public class OpenFixTest extends GlassBoxTestCase {
 
     assertTrue(
         text("com/acme/Calc.java"),
-        text("com/acme/Calc.java")
-            .contains(
-                "@GlassBox(value = \"used directly by CalcTest\", testClasses = \"CalcTest\")"));
+        text("com/acme/Calc.java").contains("@GlassBox(testClasses = \"CalcTest\")"));
     assertEquals(List.of(), accessErrors());
   }
 
@@ -109,8 +107,7 @@ public class OpenFixTest extends GlassBoxTestCase {
         myFixture
             .getFile()
             .getText()
-            .contains(
-                "@GlassBoxFor(methods = \"reset\", reason = \"used directly by ClientTest\")\n  Client client"));
+            .contains("@GlassBoxFor(methods = \"reset\")\n  Client client"));
     assertEquals(List.of(), accessErrors());
   }
 
@@ -164,7 +161,7 @@ public class OpenFixTest extends GlassBoxTestCase {
             .getFile()
             .getText()
             .contains(
-                "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"used directly by SessionTest\")"));
+                "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\")"));
     assertEquals(List.of(), accessErrors());
   }
 

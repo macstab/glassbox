@@ -51,10 +51,9 @@ own test roots (`test="true"` in `.classpath`). Main code keeps every access err
 | Declaration checks with rule ids (GB0101 to GB0212) | inspections | problem markers | diagnostics | hints |
 
 The fixes read *Open 'Calc.state' for tests with @GlassBox*, *Open 'Calc.state' only for CalcTest with @GlassBox*
-(adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. A new declaration gets a
-reason to refine (*used directly by CalcTest*); a `@GlassBoxFor` on a name like `password`, `token` or `secret`
-also gets `risk = Risk.HIGH`. An existing `@GlassBoxFor` is extended. JDK types (`java.*`, `javax.*`, `jdk.*`) get
-no fix.
+(adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. A new declaration gets
+no reason to fill in; a `@GlassBoxFor` on a name like `password`, `token` or `secret` also gets `risk =
+Risk.HIGH`. An existing `@GlassBoxFor` is extended. JDK types (`java.*`, `javax.*`, `jdk.*`) get no fix.
 
 Fixes and the reflection rewrite write what the build will require, as empty placeholders to fill, never an
 invented reason: `value = ""` (`reason = ""` on `@GlassBoxFor`) and `until = ""` when the project's

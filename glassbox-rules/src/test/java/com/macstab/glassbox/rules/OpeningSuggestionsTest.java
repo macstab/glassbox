@@ -12,12 +12,6 @@ import org.junit.jupiter.api.Test;
 class OpeningSuggestionsTest {
 
   @Test
-  void theReasonNamesTheTestClass() {
-    assertThat(OpeningSuggestions.usedDirectlyBy("CalcTest"))
-        .isEqualTo("used directly by CalcTest");
-  }
-
-  @Test
   void aDeclarationNeedsTheAttributesItsConflictsAndThePolicyRequire() {
     Policy expiry = Policy.builder().requiredAttributes(List.of("until")).build();
     Policy strict = Policy.builder().requiredAttributes(List.of("until", "value")).build();
@@ -31,28 +25,19 @@ class OpeningSuggestionsTest {
   }
 
   @Test
-  void aNewGlassBoxGetsPlaceholdersInsteadOfAnInventedReason() {
+  void aNewGlassBoxNeverGetsAnInventedReason() {
     Policy strict = Policy.builder().requiredAttributes(List.of("value", "until")).build();
     Set<ConflictKind> none = Set.of();
 
-    assertThat(OpeningSuggestions.glassBox("GlassBox", null, null, Policy.defaults(), none))
+    assertThat(OpeningSuggestions.glassBox("GlassBox", null, Policy.defaults(), none))
         .isEqualTo("@GlassBox");
-    assertThat(
-            OpeningSuggestions.glassBox(
-                "GlassBox", "used directly by CalcTest", null, Policy.defaults(), none))
-        .isEqualTo("@GlassBox(\"used directly by CalcTest\")");
-    assertThat(
-            OpeningSuggestions.glassBox(
-                "GlassBox", "used directly by CalcTest", "CalcTest", Policy.defaults(), none))
-        .isEqualTo("@GlassBox(value = \"used directly by CalcTest\", testClasses = \"CalcTest\")");
-    assertThat(
-            OpeningSuggestions.glassBox(
-                "GlassBox", "used directly by CalcTest", "CalcTest", strict, none))
+    assertThat(OpeningSuggestions.glassBox("GlassBox", "CalcTest", Policy.defaults(), none))
+        .isEqualTo("@GlassBox(testClasses = \"CalcTest\")");
+    assertThat(OpeningSuggestions.glassBox("GlassBox", "CalcTest", strict, none))
         .isEqualTo("@GlassBox(value = \"\", testClasses = \"CalcTest\", until = \"\")");
     assertThat(
             OpeningSuggestions.glassBox(
                 "com.macstab.glassbox.GlassBox",
-                null,
                 null,
                 Policy.defaults(),
                 Set.of(ConflictKind.FRAMEWORK)))
@@ -63,14 +48,12 @@ class OpeningSuggestionsTest {
             OpeningSuggestions.glassBox(
                 "GlassBox",
                 null,
-                null,
                 Policy.defaults(),
                 Set.of(ConflictKind.FRAMEWORK, ConflictKind.OVERRIDE)))
         .isEqualTo("@GlassBox(value = \"\", accept = {GlassBox.OVERRIDE, GlassBox.FRAMEWORK})");
     assertThat(
             OpeningSuggestions.glassBox(
                 "GlassBox",
-                null,
                 null,
                 Policy.builder().requiredAttributes(List.of("value")).build(),
                 none))

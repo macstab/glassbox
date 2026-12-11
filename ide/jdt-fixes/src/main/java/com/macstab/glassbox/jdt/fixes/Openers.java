@@ -116,11 +116,10 @@ public final class Openers {
   }
 
   /**
-   * Puts {@code @GlassBox} on the declaration of an element for the test class {@code testClass},
-   * with a first reason (which test needs the access) and, if {@code onlyThisTestClass}, restricted
-   * to that test class with {@code testClasses}. The author refines the reason. Where the policy or
-   * a conflict requires a reason, an empty one is left for the author to fill instead (see {@link
-   * OpeningSuggestions#glassBox}).
+   * Puts {@code @GlassBox} on the declaration of an element, restricted to the test class {@code
+   * testClass} with {@code testClasses} if {@code onlyThisTestClass}. Where the policy or a
+   * conflict requires a reason, an empty one is left for the author to fill; the IDE never invents
+   * one (see {@link OpeningSuggestions#glassBox}).
    *
    * @param session the changes of the unit that declares the element
    * @param target the binding of the element
@@ -152,7 +151,6 @@ public final class Openers {
         body,
         OpeningSuggestions.glassBox(
             session.typeName(GLASSBOX),
-            testClass == null ? null : OpeningSuggestions.usedDirectlyBy(testClass),
             testClass != null && onlyThisTestClass ? regex(testClass) : null,
             project.policy(),
             Conflicts.ofGlassBox(target, session.unit(), project)));
@@ -209,8 +207,7 @@ public final class Openers {
 
   /**
    * As {@link #openWithGlassBoxFor(Session, ASTNode, IBinding, Policy)}; a new declaration also
-   * gets a first reason (which test needs the access) and, for what looks like a secret, the risk
-   * {@code HIGH}. The author refines both.
+   * gets, for what looks like a secret, the risk {@code HIGH}. The author refines it.
    *
    * @param session the changes of the test unit
    * @param place where the element is used
@@ -387,12 +384,8 @@ public final class Openers {
       if (onClass) {
         declaration.attribute("type", session.typeName(owner) + ".class");
       }
-      String reasonTest = suggest ? testClassName(place) : null;
       if (reasonRequired) {
         declaration.attribute("reason", "\"\"");
-      } else if (reasonTest != null) {
-        declaration.attribute(
-            "reason", GlassBoxForSource.literal(OpeningSuggestions.usedDirectlyBy(reasonTest)));
       }
       if (suggest && group.stream().anyMatch(Openers::looksSecret)) {
         declaration.attribute("risk", session.typeName(RISK) + ".HIGH");

@@ -86,13 +86,13 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     apply(server, project, texts, fix);
     const calc = texts[uri('src/main/java/com/acme/Calc.java')];
     assert.match(calc, /import com\.macstab\.glassbox\.GlassBox;/);
-    assert.match(calc, /@GlassBox\("used directly by CalcTest"\) private int state;/);
+    assert.match(calc, /@GlassBox private int state;/);
 
     // Quick fix on a library: @GlassBoxFor.
     fix = await accessFix(server, diagnostics, texts, clientTest, '67108965');
     assert.strictEqual(fix.title, "Open 'Client.reset()' for this test class with @GlassBoxFor");
     apply(server, project, texts, fix);
-    assert.match(texts[clientTest], /@GlassBoxFor\(methods = "reset", reason = "used directly by ClientTest"\) Client client/);
+    assert.match(texts[clientTest], /@GlassBoxFor\(methods = "reset"\) Client client/);
 
     // GlassBox: Find reflection usages, over the workspace: the lookup in ReflectionTest, nothing else.
     const found = await server.request('workspace/executeCommand', {
@@ -181,8 +181,7 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       command: fixes.OPENED,
       arguments: [calcUri],
     });
-    assert.deepStrictEqual(
-      opened.map((o) => o.message), ['Opened for tests by @GlassBox: used directly by CalcTest']);
+    assert.deepStrictEqual(opened.map((o) => o.message), ['Opened for tests by @GlassBox']);
     // The uses, resolved separately (glassbox.uses), as the code lens resolves them on demand.
     const uses = await server.request('workspace/executeCommand', {
       command: fixes.USES,
