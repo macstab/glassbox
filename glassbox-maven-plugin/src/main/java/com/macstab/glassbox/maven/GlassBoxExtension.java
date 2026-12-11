@@ -2,6 +2,7 @@
 package com.macstab.glassbox.maven;
 
 import com.macstab.glassbox.rules.RuleId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import javax.inject.Named;
@@ -29,6 +30,9 @@ import org.slf4j.LoggerFactory;
  *   <li>It adds the GlassBox javac plugin to the compiler plugin of every project that uses
  *       GlassBox, unless {@code javacPlugin} is {@code false}; with {@code allowGlassBoxInMain} it
  *       reports test API uses in main code as warnings (GB0212).
+ *   <li>It binds {@code glassbox:fingerprint} to {@code process-sources} for every project that
+ *       does not already bind it itself, so the before-compile snapshot {@link FingerprintMojo}
+ *       describes is not missed just because a POM forgot to list the goal.
  *   <li>Once the requested goals reach a default-lifecycle phase at or after {@code package}, where
  *       an archive could first be produced, it requires {@code glassbox:verify} to be bound to a
  *       real phase, on every execution, so a leak cannot pass unnoticed by a build that never runs
@@ -119,6 +123,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       }
       used = true;
       project.setContextValue(ACTIVE, Boolean.TRUE);
+      addFingerprintExecution(plugin);
       if (verifyMustBeBound) {
         checkVerifyBinding(session, project, plugin);
       }
@@ -250,5 +255,27 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
     return found
         ? "its verify goal is bound to phase none or skipped on every execution"
         : "its verify goal is not bound to any phase";
+  }
+
+  /**
+   * Adds a {@code fingerprint} execution at {@code process-sources} to {@code plugin}'s model,
+   * unless one is bound already (to any phase, including {@code none}): a POM that binds or
+   * disables {@code fingerprint} itself is left alone. Mutating the model here, like {@link
+   * JavacPluginInjector} does for the compiler plugin, is enough for Maven to run the goal; a
+   * build that reaches it only through a direct goal invocation (for example {@code mvn
+   * glassbox:transform} alone) never evaluates this binding, so {@link TransformMojo} keeps its
+   * own fallback for that case.
+   */
+  private static void addFingerprintExecution(Plugin plugin) {
+    for (PluginExecution execution : plugin.getExecutions()) {
+      if (execution.getGoals().contains("fingerprint")) {
+        return;
+      }
+    }
+    PluginExecution execution = new PluginExecution();
+    execution.setId("glassbox-fingerprint");
+    execution.setPhase("process-sources");
+    execution.setGoals(new ArrayList<>(List.of("fingerprint")));
+    plugin.addExecution(execution);
   }
 }

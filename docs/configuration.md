@@ -88,11 +88,13 @@ JaCoCo report reads the main classes ([semantics](semantics.md#coverage)).
 | `glassbox:transform` | `process-classes` | `target/glassbox-classes`, `target/glassbox/report.json`; `@GlassBoxFor` copies in `target/glassbox/libraries`, `libraries.json` |
 | `glassbox:verify` | `verify` | checks the main artifact and every attached archive |
 
-The extension (`<extensions>true</extensions>`) switches `project.build.outputDirectory` to the opened
-classes and replaced dependency files to their copies only for the duration of
-`maven-compiler-plugin:testCompile`, `maven-surefire-plugin:test` and `maven-failsafe-plugin:integration-test`.
-After Surefire and Failsafe it translates the JaCoCo execution data of the run to the original classes
-([semantics](semantics.md#coverage)). It adds `glassbox-javac` to every
+The extension (`<extensions>true</extensions>`) adds `fingerprint` to the model of every project that does not
+bind it already, at `process-sources`, so a POM that forgot to list the goal still gets the before-compile
+snapshot [ide.md](ide.md#troubleshooting) describes, not only the after-compile fallback. It switches
+`project.build.outputDirectory` to the opened classes and replaced dependency files to their copies only for the
+duration of `maven-compiler-plugin:testCompile`, `maven-surefire-plugin:test` and
+`maven-failsafe-plugin:integration-test`. After Surefire and Failsafe it translates the JaCoCo execution data of
+the run to the original classes ([semantics](semantics.md#coverage)). It adds `glassbox-javac` to every
 `maven-compiler-plugin` execution: to `annotationProcessorPaths` when configured, otherwise as a `provided`
 dependency, which stays out of the installed and deployed POM.
 

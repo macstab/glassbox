@@ -10,6 +10,8 @@ assert transformIndex >= 0
 // the fact. fingerprint-no-leftover proves the "not recomputed" half across separate builds.
 assert fingerprintIndex < compileIndex
 assert compileIndex < transformIndex
+// The POM binds fingerprint itself: the extension must not add a second binding on top of it.
+assert new File(basedir, 'build.log').text.count(':fingerprint (') == 1
 
 def marker = new File(basedir, 'target/glassbox/opened-classes.location').text
 assert marker.contains('format=4')

@@ -94,7 +94,8 @@ to Maven Central. A build that only reaches a company mirror adds `mavenCentral(
 ```
 
 `<extensions>true</extensions>` is required: the extension points the output directory at the opened copy only
-for `testCompile`, Surefire and Failsafe.
+for `testCompile`, Surefire and Failsafe. `fingerprint` is listed above for clarity, but the extension adds it
+itself, at `process-sources`, whenever a project does not bind it already.
 
 Runnable projects in [`examples/`](examples): `gradle-basic`, `gradle-multimodule`, `gradle-jpms`,
 `gradle-glassboxfor`, `maven-basic`, `maven-jpms`.
