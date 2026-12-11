@@ -96,6 +96,17 @@ class PolicySettingsTest {
         .isEqualTo(Severity.ERROR);
   }
 
+  @Test
+  void theConstructorWithoutRequiredAttributesDefaultsToNone() {
+    PolicySettings settings =
+        new PolicySettings(
+            List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+            Map.of(), false, false, "", "");
+
+    assertThat(settings.requiredAttributes()).isEmpty();
+    assertThat(settings.toPolicy().requiredAttributes()).isEmpty();
+  }
+
   private static PolicySettings empty(Map<String, String> severities) {
     return new PolicySettings(
         List.of(),
