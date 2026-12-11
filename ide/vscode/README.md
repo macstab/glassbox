@@ -21,6 +21,8 @@ Hat* accept those accesses in tests; main code keeps every access check.
 - Completion of members not opened yet, marked *(not opened: choosing it opens it with @GlassBox)*.
 - *Refactor... > Replace reflection with direct access*: `ReflectionTestUtils`, commons-lang3, `Whitebox` and
   `getDeclared*` / `setAccessible` become plain Java, and the targets are opened.
+- *GlassBox: Find reflection usages* (Command Palette) lists every such place in the workspace's test code in the
+  Problems view, each with the rewrite as its quick fix.
 - CodeLens *Opened for tests by @GlassBox · N uses in tests* over every opened member.
 - Declaration diagnostics with the build's rule ids (GB0101 to GB0212).
 

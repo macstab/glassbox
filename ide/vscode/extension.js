@@ -302,6 +302,7 @@ class GlassBoxCompletions {
 }
 
 const OPEN_CHOSEN = 'glassbox.openChosen';
+const FIND_REFLECTION_USAGES = 'glassbox.findReflectionUsages';
 
 /** Opens the member just inserted at {@code start}: the first fix of its access error. */
 async function openChosen(uri, start) {
@@ -321,10 +322,80 @@ async function openChosen(uri, start) {
   }
 }
 
+/**
+ * GlassBox: Find reflection usages. The reflective access in test code the rewrite replaces, from
+ * the language server (glassbox.reflectionUsages), as diagnostics in the Problems view, each with
+ * the rewrite as its quick fix; a listed document is checked again when it changes.
+ */
+function watchReflectionUsages(context) {
+  const collection = vscode.languages.createDiagnosticCollection('glassbox-reflection');
+  const timers = new Map();
+  const usages = (...uri) =>
+    vscode.commands.executeCommand('java.execute.workspaceCommand', fixes.REFLECTION_USAGES, ...uri);
+  const toDiagnostic = (usage) => {
+    const { start, end } = usage.range;
+    const diagnostic = new vscode.Diagnostic(
+      new vscode.Range(start.line, start.character, end.line, end.character),
+      usage.message,
+      vscode.DiagnosticSeverity.Information);
+    diagnostic.source = 'GlassBox';
+    diagnostic.code = fixes.REFLECTION_USAGE;
+    return diagnostic;
+  };
+  const find = async () => {
+    let found;
+    try {
+      found = (await usages()) || [];
+    } catch (e) {
+      vscode.window.showInformationMessage('GlassBox: the Java language server is not ready yet.');
+      return;
+    }
+    const byUri = new Map();
+    for (const usage of found) {
+      if (!byUri.has(usage.uri)) byUri.set(usage.uri, []);
+      byUri.get(usage.uri).push(toDiagnostic(usage));
+    }
+    collection.clear();
+    byUri.forEach((diagnostics, uri) => collection.set(vscode.Uri.parse(uri), diagnostics));
+    if (found.length === 0) {
+      vscode.window.showInformationMessage('GlassBox: no reflection in test code that GlassBox can replace.');
+      return;
+    }
+    await vscode.commands.executeCommand('workbench.actions.view.problems');
+    vscode.window.showInformationMessage(
+      `GlassBox: ${found.length === 1 ? '1 reflection usage' : `${found.length} reflection usages`}`
+        + ' in test code can be plain Java; see the Problems view.');
+  };
+  const refresh = async (document) => {
+    let found;
+    try {
+      found = (await usages(document.uri.toString())) || [];
+    } catch (e) {
+      return;
+    }
+    if (found.length === 0) {
+      collection.delete(document.uri);
+    } else {
+      collection.set(document.uri, found.map(toDiagnostic));
+    }
+  };
+  context.subscriptions.push(
+    collection,
+    vscode.commands.registerCommand(FIND_REFLECTION_USAGES, find),
+    vscode.workspace.onDidChangeTextDocument(({ document }) => {
+      if (collection.has(document.uri)) {
+        debounce(timers, document.uri.toString(), 500, () => refresh(document));
+      }
+    }),
+    { dispose: () => timers.forEach((_, key) => cancel(timers, key)) });
+}
+
 function toAction(fix, kind, diagnostics) {
+  const listed = diagnostics.filter((d) => d.code === fixes.REFLECTION_USAGE);
+  const quickFix = kind === 'access' || listed.length > 0;
   const action = new vscode.CodeAction(
     fix.title,
-    kind === 'access' ? vscode.CodeActionKind.QuickFix : vscode.CodeActionKind.RefactorRewrite);
+    quickFix ? vscode.CodeActionKind.QuickFix : vscode.CodeActionKind.RefactorRewrite);
   const edit = new vscode.WorkspaceEdit();
   for (const change of fix.changes) {
     const { start, end } = change.range;
@@ -337,6 +408,8 @@ function toAction(fix, kind, diagnostics) {
   if (kind === 'access') {
     action.diagnostics = [...diagnostics];
     action.isPreferred = true;
+  } else if (listed.length > 0) {
+    action.diagnostics = listed;
   }
   return action;
 }
@@ -359,6 +432,7 @@ async function activate(context) {
     vscode.languages.registerCompletionItemProvider(
       { language: 'java', scheme: 'file' }, new GlassBoxCompletions(), '.'));
   watchDeclarations(context);
+  watchReflectionUsages(context);
   context.subscriptions.push(
     vscode.languages.registerCodeLensProvider(
       { language: 'java', scheme: 'file' }, new GlassBoxCodeLenses()));

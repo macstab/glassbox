@@ -20,6 +20,9 @@ const DECLARATIONS = 'glassbox.declarations';
 const OPENED = 'glassbox.opened';
 const USES = 'glassbox.uses';
 const COMPLETIONS = 'glassbox.completions';
+const REFLECTION_USAGES = 'glassbox.reflectionUsages';
+// The code of the diagnostics of "GlassBox: Find reflection usages": each asks for the rewrite.
+const REFLECTION_USAGE = 'reflection';
 
 /**
  * The requests for the code actions at a place.
@@ -35,9 +38,11 @@ function requests(diagnostics, offset, text) {
     const code = typeof diagnostic.code === 'object' ? diagnostic.code.value : diagnostic.code;
     if (NOT_VISIBLE.has(String(code))) {
       result.push({ kind: 'access', start: diagnostic.start, length: diagnostic.end - diagnostic.start });
+    } else if (code === REFLECTION_USAGE && !result.some((r) => r.kind === 'reflection')) {
+      result.push({ kind: 'reflection', start: diagnostic.start, length: 0 });
     }
   }
-  if (REFLECTION.test(around(text, offset, 3))) {
+  if (!result.some((r) => r.kind === 'reflection') && REFLECTION.test(around(text, offset, 3))) {
     result.push({ kind: 'reflection', start: offset, length: 0 });
   }
   return result;
@@ -161,4 +166,4 @@ function lensTitle(message, uses) {
   return `${message} · ${uses === 1 ? '1 use' : `${uses} uses`} in tests`;
 }
 
-module.exports = { NOT_VISIBLE, COMMAND, DECLARATIONS, OPENED, USES, COMPLETIONS, dotBefore, completion, lensTitle, requests, commandArguments, apply, offsetAt };
+module.exports = { NOT_VISIBLE, COMMAND, DECLARATIONS, OPENED, USES, COMPLETIONS, REFLECTION_USAGES, REFLECTION_USAGE, dotBefore, completion, lensTitle, requests, commandArguments, apply, offsetAt };

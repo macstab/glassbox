@@ -13,6 +13,7 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
+import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.search.SearchMatch;
@@ -24,6 +25,7 @@ import com.macstab.glassbox.jdt.fixes.GlassBoxCompletions;
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.jdt.fixes.GlassBoxParticipant;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
+import com.macstab.glassbox.jdt.fixes.ReflectionUsages;
 import com.macstab.glassbox.jdt.fixes.TestUses;
 
 /**
@@ -39,6 +41,11 @@ import com.macstab.glassbox.jdt.fixes.TestUses;
  * #OPENED} reports. Arguments: the document URI and the member's LSP position ({@code line}, {@code
  * character}). Result: a list of locations, each with {@code uri} and {@code range}; a match
  * without a resource location is left out.
+ *
+ * <p>{@value #REFLECTION_USAGES}: the reflective access in test code the rewrite replaces, for the
+ * command "GlassBox: Find reflection usages" of the VS Code extension. Argument: a document URI, or
+ * none for every test unit of the workspace. Result: a list of {@code uri}, {@code range} and
+ * {@code message}.
  */
 public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
 
@@ -47,6 +54,7 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
   static final String OPENED = "glassbox.opened";
   static final String USES = "glassbox.uses";
   static final String COMPLETIONS = "glassbox.completions";
+  static final String REFLECTION_USAGES = "glassbox.reflectionUsages";
   static final String ACCESS = "access";
   static final String REFLECTION = "reflection";
 
@@ -65,6 +73,10 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     if (COMPLETIONS.equals(commandId) && arguments.size() >= 2) {
       return completions(
           String.valueOf(arguments.get(0)), ((Number) arguments.get(1)).intValue(), monitor);
+    }
+    if (REFLECTION_USAGES.equals(commandId)) {
+      return reflectionUsages(
+          arguments.isEmpty() ? null : String.valueOf(arguments.get(0)), monitor);
     }
     if (DECLARATIONS.equals(commandId) && !arguments.isEmpty()) {
       return declarations(String.valueOf(arguments.get(0)));
@@ -158,6 +170,49 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
           });
       diagnostic.put("message", problem.message());
       result.add(diagnostic);
+    }
+    return result;
+  }
+
+  /** The reflective access of one test document, or of every test unit of the workspace. */
+  private static List<Object> reflectionUsages(@Nullable String uri, IProgressMonitor monitor)
+      throws Exception {
+    List<ICompilationUnit> units = new ArrayList<>();
+    if (uri != null) {
+      ICompilationUnit unit = unit(uri);
+      if (unit != null && JavaModelProject.isTest(unit)) {
+        units.add(unit);
+      }
+    } else {
+      for (IJavaProject project :
+          JavaCore.create(ResourcesPlugin.getWorkspace().getRoot()).getJavaProjects()) {
+        units.addAll(ReflectionUsages.testUnits(project));
+      }
+    }
+    List<Object> result = new ArrayList<>();
+    for (ICompilationUnit unit : units) {
+      if (monitor != null && monitor.isCanceled()) {
+        break;
+      }
+      String source = unit.getSource();
+      URI location = unit.getResource() == null ? null : unit.getResource().getLocationURI();
+      if (source == null || location == null || !ReflectionUsages.mayContain(source)) {
+        continue;
+      }
+      for (ReflectionUsages.Usage usage :
+          ReflectionUsages.in(
+              JavaModelProject.parse(unit, monitor),
+              source,
+              new JavaModelProject(unit.getJavaProject()))) {
+        Map<String, Object> range = new LinkedHashMap<>();
+        range.put("start", LspEdits.position(source, usage.offset()));
+        range.put("end", LspEdits.position(source, usage.offset() + usage.length()));
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("uri", lspUri(location));
+        entry.put("range", range);
+        entry.put("message", usage.message());
+        result.add(entry);
+      }
     }
     return result;
   }

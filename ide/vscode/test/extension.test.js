@@ -41,6 +41,15 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
         this.range = range;
       }
     },
+    CodeAction: class {
+      constructor(title, kind) {
+        this.title = title;
+        this.kind = kind;
+      }
+    },
+    WorkspaceEdit: class {
+      replace() {}
+    },
     CodeLens: class {
       constructor(range) {
         this.range = range;
@@ -59,7 +68,8 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
         return { dispose() {} };
       },
       onDidChangeTextDocument: (fn) => {
-        handlers.change = fn;
+        const previous = handlers.change;
+        handlers.change = previous ? (event) => { previous(event); fn(event); } : fn;
         return { dispose() {} };
       },
       onDidCloseTextDocument: (fn) => {
@@ -81,7 +91,10 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
       },
     },
     commands: {
-      registerCommand: () => ({}),
+      registerCommand: (id, fn) => {
+        handlers[id] = fn;
+        return {};
+      },
       executeCommand:
         executeCommand
         || (async (command) => {
@@ -89,7 +102,10 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
         }),
     },
     languages: {
-      registerCodeActionsProvider: () => ({}),
+      registerCodeActionsProvider: (selector, provider) => {
+        handlers.codeActions = provider;
+        return { dispose() {} };
+      },
       registerCompletionItemProvider: () => ({}),
       registerCodeLensProvider: (selector, provider) => {
         handlers.codeLens = provider;
@@ -98,6 +114,8 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
       createDiagnosticCollection: () => ({
         set: (uri, diagnostics) => state.diagnostics.set(uri.toString(), diagnostics),
         delete: (uri) => state.diagnostics.delete(uri.toString()),
+        has: (uri) => state.diagnostics.has(uri.toString()),
+        clear: () => state.diagnostics.clear(),
         dispose() {},
       }),
     },
@@ -382,5 +400,121 @@ test(
     );
     assert.strictEqual(resolved.command.title, 'Opened for tests by @GlassBox · 1 use in tests');
     assert.strictEqual(resolved.command.arguments[2].length, 1);
+  }),
+);
+
+const USAGE =
+  "Reflective access to 'Calc.state'; GlassBox turns it into plain Java that the compiler checks";
+
+test(
+  'GlassBox: Find reflection usages lists them in the Problems view',
+  withHome(async () => {
+    const requests = [];
+    const { api, state, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, ...args) => {
+        requests.push([command, cmd, args]);
+        if (cmd === 'glassbox.reflectionUsages') {
+          return [
+            { uri: 'file:///ATest.java', range: range(4, 4, 4, 30), message: USAGE },
+            { uri: 'file:///ATest.java', range: range(6, 4, 6, 30), message: USAGE },
+            { uri: 'file:///BTest.java', range: range(2, 4, 2, 30), message: USAGE },
+          ];
+        }
+        return undefined;
+      },
+    });
+    await load(api).activate(context());
+    state.diagnostics.set('file:///Stale.java', []);
+
+    await handlers['glassbox.findReflectionUsages']();
+
+    // The whole workspace: no document argument.
+    assert.deepStrictEqual(
+      requests.find((r) => r[1] === 'glassbox.reflectionUsages'),
+      ['java.execute.workspaceCommand', 'glassbox.reflectionUsages', []]);
+    assert.deepStrictEqual([...state.diagnostics.keys()], ['file:///ATest.java', 'file:///BTest.java']);
+    const [first] = state.diagnostics.get('file:///ATest.java');
+    assert.deepStrictEqual(
+      [first.message, first.source, first.code, first.severity, first.range.start],
+      [USAGE, 'GlassBox', 'reflection', 3, { line: 4, character: 4 }]);
+    assert.strictEqual(state.diagnostics.get('file:///ATest.java').length, 2);
+    assert.ok(requests.some((r) => r[0] === 'workbench.actions.view.problems'));
+    assert.strictEqual(
+      state.messages.at(-1).message,
+      'GlassBox: 3 reflection usages in test code can be plain Java; see the Problems view.');
+  }),
+);
+
+test(
+  'GlassBox: Find reflection usages says so when there are none',
+  withHome(async () => {
+    const { api, state, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd) => (cmd === 'glassbox.reflectionUsages' ? [] : undefined),
+    });
+    await load(api).activate(context());
+
+    await handlers['glassbox.findReflectionUsages']();
+
+    assert.strictEqual(state.diagnostics.size, 0);
+    assert.strictEqual(
+      state.messages.at(-1).message,
+      'GlassBox: no reflection in test code that GlassBox can replace.');
+  }),
+);
+
+test(
+  'a document with listed reflection usages is checked again when it changes',
+  withHome(async () => {
+    const asked = [];
+    const { api, state, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, ...args) => {
+        if (cmd !== 'glassbox.reflectionUsages') return undefined;
+        asked.push(args);
+        return args.length === 0
+          ? [{ uri: 'file:///ATest.java', range: range(4, 4, 4, 30), message: USAGE }]
+          : [];
+      },
+    });
+    await load(api).activate(context());
+    await handlers['glassbox.findReflectionUsages']();
+
+    handlers.change({ document: fakeDocument('file:///Other.java', 'class Other {}') });
+    handlers.change({ document: fakeDocument('file:///ATest.java', 'class ATest {}') });
+    await delay(600);
+
+    assert.deepStrictEqual(asked, [[], ['file:///ATest.java']]);
+    assert.strictEqual(state.diagnostics.has('file:///ATest.java'), false);
+  }),
+);
+
+test(
+  'a listed reflection usage gets the rewrite as its quick fix',
+  withHome(async () => {
+    const asked = [];
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, ...args) => {
+        if (cmd !== 'glassbox.fixes') return undefined;
+        asked.push(args);
+        return [{ title: "Replace reflection with direct access to 'Calc.state' (GlassBox)", changes: [] }];
+      },
+    });
+    await load(api).activate(context());
+    const text = 'class ATest {\n  void t(Calc c) {\n    setField(c, "state", 3);\n  }\n}\n';
+    const document = {
+      ...fakeDocument('file:///ATest.java', text),
+      offsetAt: (p) => text.split('\n').slice(0, p.line).join('\n').length + 1 + p.character,
+    };
+    const diagnostic = { code: 'reflection', range: range(2, 4, 2, 27) };
+
+    const [action] = await handlers.codeActions.provideCodeActions(
+      document, range(2, 4, 2, 4), { diagnostics: [diagnostic] });
+
+    assert.deepStrictEqual(asked, [['file:///ATest.java', text.indexOf('setField'), 0, 'reflection']]);
+    assert.strictEqual(action.kind, 'quickfix');
+    assert.deepStrictEqual(action.diagnostics, [diagnostic]);
   }),
 );

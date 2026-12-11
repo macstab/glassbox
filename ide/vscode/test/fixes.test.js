@@ -30,6 +30,16 @@ test('asks about reflection in documents that may hold it', () => {
   assert.deepStrictEqual(requests([], 7, 'int x = calc.state();'), []);
 });
 
+test('asks about the reflection "Find reflection usages" listed, at its start', () => {
+  // A statically imported setField: nothing near the cursor names reflection, the diagnostic does.
+  assert.deepStrictEqual(
+    requests([{ code: fixes.REFLECTION_USAGE, start: 4, end: 30 }], 12, 'setField(calc, "state", 3);'),
+    [{ kind: 'reflection', start: 4, length: 0 }]);
+  assert.deepStrictEqual(
+    requests([{ code: fixes.REFLECTION_USAGE, start: 4, end: 30 }], 12, 'ReflectionTestUtils.setField(c, "s", 3);'),
+    [{ kind: 'reflection', start: 4, length: 0 }]);
+});
+
 test('passes the URI, the place and the kind', () => {
   assert.deepStrictEqual(
     commandArguments('file:///a/B.java', { kind: 'access', start: 3, length: 4 }),

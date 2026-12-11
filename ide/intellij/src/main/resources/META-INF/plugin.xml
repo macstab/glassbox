@@ -105,6 +105,15 @@ the opened classes the tests run against.</p>
   <depends>com.intellij.modules.platform</depends>
   <depends>com.intellij.java</depends>
 
+  <actions>
+    <action id="GlassBox.FindReflectionUsages"
+        class="com.macstab.glassbox.intellij.FindReflectionUsagesAction"
+        text="GlassBox: Find Reflection Usages"
+        description="Lists the reflection in test code that GlassBox replaces with plain Java">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+    </action>
+  </actions>
+
   <extensions defaultExtensionNs="com.intellij.lang.java">
     <javaErrorFilter implementation="com.macstab.glassbox.intellij.GlassBoxErrorFilter"/>
   </extensions>
