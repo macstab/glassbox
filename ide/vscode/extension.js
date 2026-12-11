@@ -10,6 +10,7 @@ const { withAgent, withoutAgent } = require('./vmargs');
 const fixes = require('./fixes');
 const setup = require('./setup');
 const { debounce, cancel, retry } = require('./schedule');
+const testClasspath = require('./testclasspath');
 
 const SECTION = 'java.jdt.ls';
 const KEY = 'vmargs';
@@ -442,6 +443,13 @@ async function activate(context) {
   context.subscriptions.push(
     vscode.languages.registerCodeLensProvider(
       { language: 'java', scheme: 'file' }, new GlassBoxCodeLenses()));
+  // Every Java launch, also those of the Test Runner for Java, passes here before it starts.
+  context.subscriptions.push(
+    vscode.debug.registerDebugConfigurationProvider('java', {
+      resolveDebugConfigurationWithSubstitutedVariables: (folder, config) =>
+        testClasspath.resolve(
+          config, vscode.commands.executeCommand, (m) => vscode.window.showErrorMessage(m)),
+    }));
   const decision = setup.plan(settings(), agent, context.globalState.get(DECLINED, false));
   if (decision.action === 'ask') {
     // Not awaited: activation must not stay pending until the user answers the prompt.

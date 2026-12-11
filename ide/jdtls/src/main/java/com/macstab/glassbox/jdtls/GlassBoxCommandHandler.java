@@ -48,6 +48,11 @@ import com.macstab.glassbox.jdt.fixes.TestUses;
  * command "GlassBox: Find reflection usages" of the VS Code extension. Argument: a document URI, or
  * none for every test unit of the workspace. Result: a list of {@code uri}, {@code range} and
  * {@code message}.
+ *
+ * <p>{@value #TEST_CLASSPATH}: the classpath of a test launch with the opened copies of the last
+ * build, for the debug configurations of the Test Runner for Java. Arguments: the project name and
+ * the launch's class path. Result: {@code classPaths}, or {@code error} with the message why the
+ * launch must not start.
  */
 public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
 
@@ -57,6 +62,7 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
   static final String USES = "glassbox.uses";
   static final String COMPLETIONS = "glassbox.completions";
   static final String REFLECTION_USAGES = "glassbox.reflectionUsages";
+  static final String TEST_CLASSPATH = "glassbox.testClasspath";
   static final String ACCESS = "access";
   static final String REFLECTION = "reflection";
   static final String ATTRIBUTES = "attributes";
@@ -80,6 +86,11 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     if (REFLECTION_USAGES.equals(commandId)) {
       return reflectionUsages(
           arguments.isEmpty() ? null : String.valueOf(arguments.get(0)), monitor);
+    }
+    if (TEST_CLASSPATH.equals(commandId) && arguments.size() >= 2) {
+      return TestClasspath.resolve(
+          String.valueOf(arguments.get(0)),
+          ((List<?>) arguments.get(1)).stream().map(String::valueOf).toList());
     }
     if (DECLARATIONS.equals(commandId) && !arguments.isEmpty()) {
       return declarations(String.valueOf(arguments.get(0)));

@@ -16,7 +16,7 @@ function range(l1, c1, l2, c2) {
 }
 
 function fakeVscode({ answers = [], global, workspace, folders = true, executeCommand } = {}) {
-  const state = { global, workspace, messages: [], reloads: 0, diagnostics: new Map() };
+  const state = { global, workspace, messages: [], errors: [], reloads: 0, diagnostics: new Map() };
   const handlers = {};
   const api = {
     ConfigurationTarget: { Global: 1, Workspace: 2 },
@@ -85,6 +85,9 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
       }),
     },
     window: {
+      showErrorMessage: async (message) => {
+        state.errors.push(message);
+      },
       showInformationMessage: async (message, ...choices) => {
         state.messages.push({ message, choices });
         return answers.shift();
@@ -100,6 +103,12 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
         || (async (command) => {
           if (command === 'workbench.action.reloadWindow') state.reloads++;
         }),
+    },
+    debug: {
+      registerDebugConfigurationProvider: (type, provider) => {
+        handlers.debug = { type, provider };
+        return { dispose() {} };
+      },
     },
     languages: {
       registerCodeActionsProvider: (selector, provider) => {
@@ -625,3 +634,29 @@ test(
     assert.deepStrictEqual(reflectionAction.diagnostics, [reflection]);
   }),
 );
+
+test(
+  'test launches get the classpath with the opened classes from the language server',
+  withHome(async () => {
+    const asked = [];
+    const { api, state, handlers } = fakeVscode({
+      global: '-javaagent:/x/glassbox-jdt.jar',
+      executeCommand: async (command, server, ...args) => {
+        asked.push([command, server, ...args]);
+        return args[0] === 'stale'
+          ? { error: 'GlassBox: the opened classes of /stale are older than your code' }
+          : { classPaths: ['/demo/opened', ...args[1]] };
+      },
+    });
+    await load(api).activate(context());
+
+    assert.strictEqual(handlers.debug.type, 'java');
+    const resolve = handlers.debug.provider.resolveDebugConfigurationWithSubstitutedVariables;
+    const resolved = await resolve(undefined, { projectName: 'demo', classPaths: ['/demo/bin/main'] });
+    assert.deepStrictEqual(resolved.classPaths, ['/demo/opened', '/demo/bin/main']);
+    assert.deepStrictEqual(asked.at(-1),
+      ['java.execute.workspaceCommand', 'glassbox.testClasspath', 'demo', ['/demo/bin/main']]);
+
+    assert.strictEqual(await resolve(undefined, { projectName: 'stale', classPaths: [] }), undefined);
+    assert.deepStrictEqual(state.errors, ['GlassBox: the opened classes of /stale are older than your code']);
+  }));
