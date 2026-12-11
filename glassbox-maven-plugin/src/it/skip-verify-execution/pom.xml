@@ -51,8 +51,9 @@
       <plugin>
         <!-- The plugin is active (policy, transform bound normally), but the verify execution
              alone carries <skip>${skipLeaks}</skip>: the plugin-level skip the extension reads
-             stays unset, so it never notices by itself, and the expression must be resolved to
-             see that it does skip. -->
+             stays unset, so it never notices by itself. Maven interpolates this expression,
+             command line first, before GlassBoxExtension.afterProjectsRead ever sees it, so the
+             extension just reads the already-resolved value. -->
         <groupId>com.macstab.glassbox</groupId>
         <artifactId>glassbox-maven-plugin</artifactId>
         <version>@project.version@</version>

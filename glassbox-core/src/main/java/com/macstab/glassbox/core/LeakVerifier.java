@@ -1,7 +1,6 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.core;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -195,25 +194,46 @@ public final class LeakVerifier {
   }
 
   /**
-   * Reads one nested archive; an entry that is not valid zip data (a {@link ZipException}, for
-   * example a {@code STORED} entry with a data descriptor an old packer wrote, or a file merely
-   * named {@code .jar}) is reported as not checked ({@link RuleId#GB0603}) at its own location, so
-   * one bad entry does not abort the check of the rest of the artifact.
+   * Reads one nested archive through its central directory, the way {@link ZipFile} does, so a
+   * fully executable jar (a launch script prepended before the zip data, as Spring Boot writes) is
+   * still read correctly; a sequential reader such as {@link ZipInputStream} expects the first
+   * local file header at offset 0 and silently sees an empty archive instead. An entry that is not
+   * valid zip data at all, or a file merely named {@code .jar}, is reported as not checked ({@link
+   * RuleId#GB0603}) at its own location, so one bad entry does not abort the check of the rest of
+   * the artifact; nesting deeper than {@link #MAX_NESTING_DEPTH} is reported the same way instead
+   * of silently stopping.
    */
   private static void verifyNestedArchive(
       byte[] bytes, String location, Catalog catalog, Diagnostics diagnostics, int depth) {
     if (depth > MAX_NESTING_DEPTH) {
+      diagnostics.report(
+          RuleId.GB0603,
+          location,
+          "the archive is nested more than "
+              + MAX_NESTING_DEPTH
+              + " levels deep; it was not checked for opened classes");
       return;
     }
-    try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
-      ZipEntry entry;
-      while ((entry = zip.getNextEntry()) != null) {
+    Path temp;
+    try {
+      temp = Files.createTempFile("glassbox-nested-", ".zip");
+      Files.write(temp, bytes);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Cannot create a temporary file to read " + location, e);
+    }
+    try (ZipFile zip = new ZipFile(temp.toFile())) {
+      Enumeration<? extends ZipEntry> entries = zip.entries();
+      while (entries.hasMoreElements()) {
+        ZipEntry entry = entries.nextElement();
         if (entry.isDirectory()) {
           continue;
         }
         String entryName = entry.getName();
         String entryLocation = location + "!/" + entryName;
-        byte[] entryBytes = zip.readAllBytes();
+        byte[] entryBytes;
+        try (InputStream in = zip.getInputStream(entry)) {
+          entryBytes = in.readAllBytes();
+        }
         if (isNestedArchiveName(entryName)) {
           verifyNestedArchive(entryBytes, entryLocation, catalog, diagnostics, depth + 1);
         } else if (entryName.endsWith(".class")) {
@@ -229,6 +249,12 @@ public final class LeakVerifier {
               + e.getMessage()
               + "); it was not checked for"
               + " opened classes");
+    } finally {
+      try {
+        Files.deleteIfExists(temp);
+      } catch (IOException e) {
+        // Best effort: a stale temp file does not affect the result, and the OS cleans it up.
+      }
     }
   }
 

@@ -8,6 +8,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -49,12 +50,22 @@ public final class CoverageTranslator {
   private static final String AGENT = "-javaagent:";
 
   /**
-   * One lock per execution data file, so two threads of this JVM translating the same file wait for
-   * each other instead of racing for the {@link FileChannel#lock()} below: a second explicit lock
-   * on a file this JVM already holds throws {@link java.nio.channels.OverlappingFileLockException}
-   * rather than blocking, since file locks are held per JVM, not per thread.
+   * One lock per execution data file, keyed by its real path so a symlink does not defeat it, so
+   * two threads of this JVM translating the same file through this map wait for each other instead
+   * of racing for the {@link FileChannel#lock()} below. A different class loader (a second plugin
+   * realm with its own copy of this class, hence its own {@code LOCKS} map) locking the same file
+   * through a different channel is not caught by this map at all; {@link #lockRetrying} waits that
+   * case out too, since file locks are held per JVM, not per thread or class loader.
    */
   private static final Map<Path, ReentrantLock> LOCKS = new ConcurrentHashMap<>();
+
+  /**
+   * How long {@link #lockRetrying} retries {@link OverlappingFileLockException} before giving up.
+   */
+  private static final long LOCK_RETRY_TIMEOUT_MILLIS = 30_000;
+
+  /** How long {@link #lockRetrying} waits between retries. */
+  private static final long LOCK_RETRY_INTERVAL_MILLIS = 20;
 
   private CoverageTranslator() {}
 
@@ -105,7 +116,7 @@ public final class CoverageTranslator {
     if (classIds.isEmpty() || !Files.isRegularFile(executionData)) {
       return 0;
     }
-    Path key = executionData.toAbsolutePath().normalize();
+    Path key = realPath(executionData);
     ReentrantLock jvmLock = LOCKS.computeIfAbsent(key, ignored -> new ReentrantLock());
     jvmLock.lock();
     try (FileChannel channel =
@@ -113,7 +124,7 @@ public final class CoverageTranslator {
       // Held for the whole read/translate/write, the same span JaCoCo's agent locks the file for
       // while appending a dump, so a still-appending agent or a second module sharing the same
       // destfile is waited for instead of raced.
-      FileLock fileLock = channel.lock();
+      FileLock fileLock = lockRetrying(channel);
       try {
         ByteBuffer buffer = ByteBuffer.allocate((int) channel.size());
         while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
@@ -150,6 +161,49 @@ public final class CoverageTranslator {
           e);
     } finally {
       jvmLock.unlock();
+    }
+  }
+
+  /**
+   * Locks the channel, retrying an {@link OverlappingFileLockException} until it succeeds or {@link
+   * #LOCK_RETRY_TIMEOUT_MILLIS} passes: a different class loader of this JVM (a second plugin
+   * realm) holding the lock through its own channel is reported immediately rather than blocked
+   * for, since file locks are held per JVM, so the only way to wait it out is to retry.
+   *
+   * @throws IOException if the lock is still held by the other channel once the timeout passes; the
+   *     caller wraps this the same way as any other translation failure
+   */
+  private static FileLock lockRetrying(FileChannel channel) throws IOException {
+    long deadline = System.nanoTime() + LOCK_RETRY_TIMEOUT_MILLIS * 1_000_000L;
+    while (true) {
+      try {
+        return channel.lock();
+      } catch (OverlappingFileLockException e) {
+        if (System.nanoTime() >= deadline) {
+          throw new IOException(
+              "another class loader in this JVM still holds the lock on the file after "
+                  + LOCK_RETRY_TIMEOUT_MILLIS
+                  + " ms",
+              e);
+        }
+        try {
+          Thread.sleep(LOCK_RETRY_INTERVAL_MILLIS);
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          throw new IOException("Interrupted while waiting for the file lock", interrupted);
+        }
+      }
+    }
+  }
+
+  /**
+   * @return the real path of {@code file}, or its normalized absolute path if it does not exist
+   */
+  private static Path realPath(Path file) {
+    try {
+      return file.toRealPath();
+    } catch (IOException e) {
+      return file.toAbsolutePath().normalize();
     }
   }
 

@@ -443,6 +443,44 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void aLeakAndAnUnreadableNestedArchiveAreBothReported() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Jar>("leakyJar") {
+                    archiveClassifier = "leaky"
+                    from(tasks.named("glassboxClasses"))
+                    // A STORED entry whose general purpose flag claims a trailing data
+                    // descriptor: valid zip tooling never writes this, but ZipInputStream
+                    // refuses it with a ZipException ("only DEFLATED entries can have EXT
+                    // descriptor"). No opened class is anywhere in this entry.
+                    val fixture = layout.buildDirectory.dir("fixture").get().asFile
+                    val garbage = File(fixture, "BOOT-INF/lib/garbage.jar")
+                    garbage.parentFile.mkdirs()
+                    garbage.writeBytes(
+                        byteArrayOf(
+                            80, 75, 3, 4, 20, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 0, 0, 5, 0, 0, 0, 116, 46, 98, 105, 110, 1, 2, 3, 4, 80, 75, 7,
+                            8, 0, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0))
+                    from(fixture)
+                }
+                tasks.assemble { dependsOn("leakyJar") }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check").buildAndFail();
+
+    // The leak fails the build, but it must not hide the not-checked report from the same run:
+    // both are built before either is logged or thrown.
+    assertThat(result.getOutput())
+        .contains("GlassBox: opened classes leaked into produced artifacts:")
+        .contains("[GB0601] shop-1.0.0-leaky.jar!/com/acme/shop/PriceCalculator.class")
+        .contains("GlassBox: artifacts not checked:")
+        .contains("[GB0603] shop-1.0.0-leaky.jar!/BOOT-INF/lib/garbage.jar");
+  }
+
+  @Test
   void leakVerificationCanOnlyBeDisabledExplicitlyAndThenWarns() {
     FixtureProject project =
         FixtureProject.in(dir)
