@@ -195,19 +195,29 @@ public final class LeakVerifier {
   /**
    * Verifies a file that only looked like an executable archive by its name or a shebang, never
    * confirmed by {@link #isArchive}: unlike {@link #verifyArtifact}, a file that turns out not to
-   * be readable as a zip after all is reported as not checked ({@link RuleId#GB0603}) rather than
-   * failing the whole verification, since the name or the shebang was only ever a hint.
+   * even open as a zip is reported as not checked ({@link RuleId#GB0603}) rather than failing the
+   * whole verification, since the name or the shebang was only ever a hint. Once it opens, a
+   * failure while scanning its entries (corrupt entry data) fails the build the same way {@link
+   * #verifyArtifact} does, instead of being downgraded to the same "not checked" diagnostic after
+   * only a partial scan.
    */
   private static void verifyExecutableArchiveCandidate(
       Path artifact, boolean main, Catalog catalog, Diagnostics diagnostics) {
-    try (ZipFile zip = new ZipFile(artifact.toFile())) {
-      scanEntries(zip, artifact.getFileName().toString(), main, catalog, diagnostics);
+    ZipFile zip;
+    try {
+      zip = new ZipFile(artifact.toFile());
     } catch (IOException e) {
       diagnostics.report(
           RuleId.GB0603,
           artifact.getFileName().toString(),
           "the file is an archive or compressed file GlassBox cannot read (only jar, war, ear"
               + " and zip are); it was not checked for opened classes");
+      return;
+    }
+    try (ZipFile opened = zip) {
+      scanEntries(opened, artifact.getFileName().toString(), main, catalog, diagnostics);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Cannot read the artifact " + artifact, e);
     }
   }
 
