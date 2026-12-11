@@ -503,8 +503,11 @@ final class OpenedMembers {
   }
 
   /**
-   * The policy the build wrote, or the defaults before the first build. A policy file that is not
-   * on disk (in memory, remote) is read through the virtual file system.
+   * The policy the build wrote, or the defaults before the first build. Walks up from each content
+   * root the way {@link PolicyFiles#near} walks up from a source file, since a Gradle import with
+   * one module per source set puts the test module's content root (e.g. {@code src/test}) below the
+   * project directory the build writes {@code build/glassbox/policy.json} to. A policy file that is
+   * not on disk (in memory, remote) is read through the virtual file system.
    */
   static Policy policy(PsiElement place) {
     Module module = ModuleUtilCore.findModuleForPsiElement(place);
@@ -512,14 +515,16 @@ final class OpenedMembers {
       return Policy.defaults();
     }
     for (VirtualFile root : ModuleRootManager.getInstance(module).getContentRoots()) {
-      for (String candidate : PolicyFiles.LOCATIONS) {
-        Path file = Path.of(root.getPath(), candidate);
-        if (Files.isRegularFile(file)) {
-          return PolicyFiles.read(file);
-        }
-        Policy virtual = virtualPolicy(root, candidate);
-        if (virtual != null) {
-          return virtual;
+      for (VirtualFile dir = root; dir != null; dir = dir.getParent()) {
+        for (String candidate : PolicyFiles.LOCATIONS) {
+          Path file = Path.of(dir.getPath(), candidate);
+          if (Files.isRegularFile(file)) {
+            return PolicyFiles.read(file);
+          }
+          Policy virtual = virtualPolicy(dir, candidate);
+          if (virtual != null) {
+            return virtual;
+          }
         }
       }
     }
@@ -530,8 +535,8 @@ final class OpenedMembers {
    * A policy file that only the virtual file system has, such as one in memory; {@code null} if
    * there is none or it cannot be read, an invalid one gives the defaults.
    */
-  private static @Nullable Policy virtualPolicy(VirtualFile root, String candidate) {
-    VirtualFile file = root.findFileByRelativePath(candidate);
+  private static @Nullable Policy virtualPolicy(VirtualFile dir, String candidate) {
+    VirtualFile file = dir.findFileByRelativePath(candidate);
     if (file == null || file.isDirectory()) {
       return null;
     }
