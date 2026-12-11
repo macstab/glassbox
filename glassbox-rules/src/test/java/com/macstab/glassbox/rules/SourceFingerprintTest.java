@@ -252,7 +252,7 @@ class SourceFingerprintTest {
   void windowsStyleSeparatorsAreNormalized() {
     String text =
         "build\\glassbox\\classes\\main\n"
-            + "format=3\n"
+            + "format=4\n"
             + "root=src\\main\\java\n"
             + "policy=abc\n"
             + "file=src\\main\\java\\a\\Calc.java\t10\tabc123\n";
@@ -262,6 +262,36 @@ class SourceFingerprintTest {
     assertThat(marker.fingerprint().roots()).containsExactly("src/main/java");
     assertThat(marker.fingerprint().entries())
         .containsExactly(new Entry("src/main/java/a/Calc.java", 10, "abc123"));
+  }
+
+  @Test
+  void anOldFormatThreeMarkerHasNoFingerprint() {
+    // format=3 did not escape the path field, so bumping to format=4 (which does) must make an old
+    // marker stale rather than misread: the usual "rebuild once" message, not a wrong entry.
+    String text =
+        "build\\glassbox\\classes\\main\n"
+            + "format=3\n"
+            + "root=src/main/java\n"
+            + "policy=abc\n"
+            + "file=src/main/java/a/Calc.java\t10\tabc123\n";
+
+    Marker marker = SourceFingerprint.read(text);
+
+    assertThat(marker.fingerprint()).isNull();
+  }
+
+  @Test
+  void aPathContainingATabRoundTripsThroughTheMarker() throws Exception {
+    // An unescaped tab in a file name would be mistaken for the field separator and break the
+    // round trip, dropping the entry and making the opened classes stale forever.
+    Path project = project();
+    Files.writeString(project.resolve("src/main/java/a/Ca\tlc2.java"), "class X {}");
+    Fingerprint fingerprint = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    String text = SourceFingerprint.write("build/glassbox/classes/main", fingerprint);
+    Marker marker = SourceFingerprint.read(text);
+
+    assertThat(marker.fingerprint()).isEqualTo(fingerprint);
   }
 
   private Path project() throws Exception {

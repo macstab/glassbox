@@ -30,7 +30,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class SourceFingerprint {
 
-  private static final String FORMAT = "format=3";
+  private static final String FORMAT = "format=4";
   private static final List<String> GENERATED = List.of("build", "target");
 
   /**
@@ -239,7 +239,7 @@ public final class SourceFingerprint {
     text.append("policy=").append(fingerprint.policyDigest()).append('\n');
     for (Entry entry : fingerprint.entries()) {
       text.append("file=")
-          .append(entry.path())
+          .append(escape(entry.path()))
           .append('\t')
           .append(entry.size())
           .append('\t')
@@ -247,6 +247,53 @@ public final class SourceFingerprint {
           .append('\n');
     }
     return text.toString();
+  }
+
+  /**
+   * Percent-encodes {@code %}, tab, CR and LF, so a path containing one of them (rare, but valid
+   * on most file systems) cannot be mistaken for the {@code file=} line's own field separator or
+   * line break; {@link #unescape} reverses it.
+   */
+  private static String escape(String path) {
+    if (path.indexOf('%') < 0
+        && path.indexOf('\t') < 0
+        && path.indexOf('\r') < 0
+        && path.indexOf('\n') < 0) {
+      return path;
+    }
+    StringBuilder out = new StringBuilder(path.length());
+    for (int i = 0; i < path.length(); i++) {
+      char c = path.charAt(i);
+      switch (c) {
+        case '%' -> out.append("%25");
+        case '\t' -> out.append("%09");
+        case '\r' -> out.append("%0D");
+        case '\n' -> out.append("%0A");
+        default -> out.append(c);
+      }
+    }
+    return out.toString();
+  }
+
+  private static String unescape(String text) {
+    if (text.indexOf('%') < 0) {
+      return text;
+    }
+    StringBuilder out = new StringBuilder(text.length());
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (c == '%' && i + 2 < text.length()) {
+        try {
+          out.append((char) Integer.parseInt(text.substring(i + 1, i + 3), 16));
+          i += 2;
+          continue;
+        } catch (NumberFormatException e) {
+          // not one of our escapes after all: keep the literal '%'.
+        }
+      }
+      out.append(c);
+    }
+    return out.toString();
   }
 
   /**
@@ -273,7 +320,8 @@ public final class SourceFingerprint {
       } else if (line.startsWith("file=")) {
         String[] fields = line.substring("file=".length()).split("\t");
         if (fields.length == 3) {
-          entries.add(new Entry(normalize(fields[0]), Long.parseLong(fields[1]), fields[2]));
+          entries.add(
+              new Entry(normalize(unescape(fields[0])), Long.parseLong(fields[1]), fields[2]));
         }
       }
     }

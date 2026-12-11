@@ -11,7 +11,7 @@ assert opened.isFile()
 def marker = new File(basedir, 'target/glassbox/opened-classes.location')
 def lines = marker.text.readLines()
 assert lines[0] == 'target/custom-opened'
-assert lines[1] == 'format=3'
+assert lines[1] == 'format=4'
 assert lines.contains('root=src/main/java')
 assert lines.any { it.startsWith('file=src/main/java/com/acme/shop/PriceCalculator.java\t') }
 true

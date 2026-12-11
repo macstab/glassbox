@@ -79,7 +79,7 @@ class GlassBoxPluginFunctionalTest {
     // Then the fingerprint of the main sources and the policy that OpenedCopies compares to tell
     // a stale copy from a fresh one.
     assertThat(Files.readString(dir.resolve("out/glassbox/opened-classes.location")))
-        .startsWith("out/glassbox/classes/main\nformat=3\n")
+        .startsWith("out/glassbox/classes/main\nformat=4\n")
         .contains("root=src/main/java")
         .contains("file=src/main/java/com/acme/shop/PriceCalculator.java");
   }
