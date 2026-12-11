@@ -44,6 +44,15 @@ public final class SourceFingerprint {
   public record Entry(String path, long size, String hash) {}
 
   /**
+   * How much older than {@link CachedHash#hashedAt} a file's modification time must be for the
+   * cached hash to be trusted: the "racy git" rule. A file saved within this window of when it was
+   * hashed could be saved again, by a coarse-timestamp file system or a second save in the same
+   * tick, without its modification time changing again; only outside the window is "same size, same
+   * mtime" reliable evidence that the content is unchanged too.
+   */
+  private static final long HASH_CACHE_SAFETY_WINDOW_MILLIS = 2_000;
+
+  /**
    * A file's hash, from the last time {@link #of} computed it, with the size and modification time
    * it saw then: a cheap, usually reliable sign that a file an IDE process already hashed is
    * unchanged, so {@link #hash} can skip reading it again.
@@ -51,9 +60,11 @@ public final class SourceFingerprint {
    * @param size the file's size when {@code hash} was computed
    * @param modified the file's last-modified time when {@code hash} was computed, in epoch
    *     milliseconds
+   * @param hashedAt the wall-clock time {@code hash} was computed, in epoch milliseconds: see
+   *     {@link #HASH_CACHE_SAFETY_WINDOW_MILLIS}
    * @param hash the SHA-256 of the file's content, hex-encoded
    */
-  record CachedHash(long size, long modified, String hash) {}
+  record CachedHash(long size, long modified, long hashedAt, String hash) {}
 
   /**
    * The fingerprint of a build: its main source roots, every file below them, and the GlassBox
@@ -126,24 +137,23 @@ public final class SourceFingerprint {
     return new Fingerprint(roots, List.copyOf(entries), digest(policy));
   }
 
-  /** {@code file}'s content hash, from {@code cache} if its size and modification time match. */
-  private static String hash(Path file, long size, long modified, Map<Path, CachedHash> cache) {
+  /**
+   * {@code file}'s content hash, from {@code cache} if its size and modification time match and
+   * the cached hash is outside the {@link #HASH_CACHE_SAFETY_WINDOW_MILLIS} racy window.
+   */
+  private static String hash(Path file, long size, long modified, Map<Path, CachedHash> cache)
+      throws IOException {
     Path key = file.toAbsolutePath();
     CachedHash cached = cache.get(key);
-    if (cached != null && cached.size() == size && cached.modified() == modified) {
+    if (cached != null
+        && cached.size() == size
+        && cached.modified() == modified
+        && modified < cached.hashedAt() - HASH_CACHE_SAFETY_WINDOW_MILLIS) {
       return cached.hash();
     }
-    String fresh = digest(readBytes(file));
-    cache.put(key, new CachedHash(size, modified, fresh));
+    String fresh = digest(Files.readAllBytes(file));
+    cache.put(key, new CachedHash(size, modified, System.currentTimeMillis(), fresh));
     return fresh;
-  }
-
-  private static byte[] readBytes(Path file) {
-    try {
-      return Files.readAllBytes(file);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
   }
 
   /**

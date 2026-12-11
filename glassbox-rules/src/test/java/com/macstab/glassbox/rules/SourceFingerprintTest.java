@@ -7,7 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -141,6 +143,24 @@ class SourceFingerprintTest {
     Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
 
     assertThat(SourceFingerprint.staleReason(built, now)).isPresent();
+  }
+
+  @Test
+  void aCachedHashIsNotReusedWhenContentChangesWithTheSameSizeAndMtime() throws Exception {
+    // A hash cache keyed only by size and mtime (coarse-timestamp file system, two saves in one
+    // tick, a tool that sets a fixed mtime) would wrongly trust a stale hash here.
+    Path project = project();
+    Path source = project.resolve("src/main/java/a/Calc.java");
+    Map<Path, SourceFingerprint.CachedHash> cache = new HashMap<>();
+    FileTime same = Files.getLastModifiedTime(source);
+    SourceFingerprint.of(project, mainSources(project), POLICY, cache);
+
+    Files.writeString(source, "class Xalc {}");
+    Files.setLastModifiedTime(source, same);
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY, cache);
+    Fingerprint fresh = SourceFingerprint.of(project, mainSources(project), POLICY, new HashMap<>());
+
+    assertThat(now).isEqualTo(fresh);
   }
 
   @Test
