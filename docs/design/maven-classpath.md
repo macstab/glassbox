@@ -61,6 +61,10 @@ The plugin must be declared with `<extensions>true</extensions>`:
    the execution to the opened classes, unless the POM sets it.
 4. `mojoSucceeded`, `mojoFailed` and `mojoSkipped` restore all of it. The saved state lives in an
    `IdentityHashMap<MojoExecution, ...>` of the listener instance, not in static fields.
+5. After Surefire and Failsafe (`mojoSucceeded`, `mojoFailed`), `CoverageTranslation` translates the JaCoCo
+   execution data of the run to the original classes (see [semantics](../semantics.md#coverage)). JaCoCo's report
+   goals are not switched: they read `target/classes` with the translated data. A file that cannot be translated
+   fails a successful mojo; after failed tests it is logged, so the test failure stays the reported one.
 
 `SWITCHED_GOALS` is fixed; Kotlin or Groovy test compilers cannot be added:
 
@@ -68,9 +72,6 @@ The plugin must be declared with `<extensions>true</extensions>`:
 org.apache.maven.plugins:maven-compiler-plugin:testCompile
 org.apache.maven.plugins:maven-surefire-plugin:test
 org.apache.maven.plugins:maven-failsafe-plugin:integration-test
-org.jacoco:jacoco-maven-plugin:report
-org.jacoco:jacoco-maven-plugin:report-integration
-org.jacoco:jacoco-maven-plugin:check
 ```
 
 Maven 4's concurrent builder (`-b concurrent`) starts the compilation and tests of dependent modules once a
@@ -88,4 +89,6 @@ warning). The invoker tests `reactor-concurrent` and `concurrent-without-artifac
 The invoker tests in `glassbox-maven-plugin/src/it` run on Maven 3.9 (wrapper) and Maven 4.0.0-rc-7
 (`mavenIt3Jdk*`, `mavenIt4Jdk*`). `reactor` runs `test-compile` and then `verify` over two modules and asserts
 that the downstream module sees the upstream member as `private`; `no-extension` asserts the failure without
-`<extensions>true</extensions>`; `jacoco` covers `jacoco:report`.
+`<extensions>true</extensions>`; `jacoco` compares `jacoco:report` with a build without GlassBox,
+`jacoco-aggregate` covers `report`, `report-integration` and `report-aggregate` over Surefire, Failsafe and a
+`@GlassBoxFor` copy, and `jacoco-unknown-format` the failure on execution data of an unknown format.

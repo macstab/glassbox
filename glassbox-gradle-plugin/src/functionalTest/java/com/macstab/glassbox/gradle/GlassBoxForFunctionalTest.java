@@ -439,6 +439,32 @@ class GlassBoxForFunctionalTest {
     assertThat(second.task(":test").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
   }
 
+  @Test
+  void theAggregatedCoverageReportCoversTheOpenedClassesOfAnotherProject() throws IOException {
+    FixtureProject project =
+        project()
+            .plugins("jacoco\n`jacoco-report-aggregation`")
+            .build(
+                """
+                dependencies { jacocoAggregation(project(":sdk")) }
+                tasks.withType<JacocoReport>().configureEach { reports { xml.required = true } }
+                """)
+            .write();
+
+    project.runner(CURRENT_GRADLE, "test", "testCodeCoverageReport").build();
+
+    String xml =
+        Files.readString(
+            dir.resolve("build/reports/jacoco/testCodeCoverageReport/testCodeCoverageReport.xml"));
+    java.util.regex.Matcher client =
+        java.util.regex.Pattern.compile(
+                "<class name=\"com/acme/sdk/Client\".*?</class>", java.util.regex.Pattern.DOTALL)
+            .matcher(xml);
+    assertThat(client.find()).as("Client in the aggregated report").isTrue();
+    assertThat(client.group())
+        .containsPattern("<counter type=\"LINE\" missed=\"\\d+\" covered=\"[1-9]");
+  }
+
   private FixtureProject project() {
     String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
     return FixtureProject.in(dir)

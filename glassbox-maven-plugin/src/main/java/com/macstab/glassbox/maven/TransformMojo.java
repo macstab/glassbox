@@ -180,6 +180,9 @@ public class TransformMojo extends AbstractGlassBoxMojo {
           replacement.copy().toAbsolutePath().toString());
     }
     project.setContextValue(GlassBoxExtension.REPLACED_ENTRIES, replaced);
+    project.setContextValue(
+        GlassBoxExtension.LIBRARIES,
+        workDirectory.toPath().resolve("libraries").toAbsolutePath().toString());
     getLog()
         .info(
             "GlassBox: "

@@ -30,9 +30,9 @@ import org.gradle.jvm.tasks.Jar;
  *       of {@code check} and run before every {@code publish*} task.
  * </ul>
  *
- * <p>With the {@code jacoco} plugin, {@code jacoco<Suite>Report} and {@code
- * jacoco<Suite>CoverageVerification} of the configured suites read the opened classes, because the
- * coverage data was recorded against them.
+ * <p>With the {@code jacoco} plugin, the execution data of the configured suites' test tasks is
+ * translated to the original classes after the tests ran, so every JaCoCo report reads the main
+ * classes.
  *
  * <p>Only the compile and test tasks of the configured suites are rewired: they see the opened
  * classes instead of the main class directories and the main jar, and the opened library copies
@@ -42,8 +42,9 @@ import org.gradle.jvm.tasks.Jar;
  * <p>The wiring is split by concern: {@link ExtensionDefaults} sets the extension's conventions,
  * {@link MainTransformation} registers {@code glassboxPolicy} and {@code glassboxClasses}, {@link
  * LibrariesWiring} registers {@code glassboxScan<Suite>} and {@code glassboxLibraries<Suite>},
- * {@link SuiteWiring} rewires the compile and test tasks of the configured suites, and {@link
- * VerificationWiring} registers {@code verifyGlassBoxNoLeak}. This class only composes them.
+ * {@link SuiteWiring} rewires the compile and test tasks of the configured suites, {@link
+ * CoverageWiring} translates their JaCoCo data, and {@link VerificationWiring} registers {@code
+ * verifyGlassBoxNoLeak}. This class only composes them.
  */
 public final class GlassBoxGradlePlugin implements Plugin<Project> {
 
@@ -110,6 +111,11 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
     });
 
     SuiteWiring.wire(project, extension, sourceSets, policyFile, opened, mainAccess, mainOutputs);
+    project
+        .getPluginManager()
+        .withPlugin(
+            "jacoco",
+            plugin -> CoverageWiring.wire(project, extension, sourceSets, main, opened, buildDir));
   }
 
   /**

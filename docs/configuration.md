@@ -68,8 +68,9 @@ glassbox {
 | `glassboxLibraries<Suite>` | before `compile<Suite>Java` | opened copies in `libraries/<suite>`, `reports/<suite>-libraries.json` |
 | `verifyGlassBoxNoLeak` | `check`, before every `publish*` | `reports/leaks.json` |
 
-Only the compile and test tasks of the configured suites are rewired. With the `jacoco` plugin,
-`jacoco<Suite>Report` and `jacoco<Suite>CoverageVerification` of those suites read the opened classes.
+Only the compile and test tasks of the configured suites are rewired. With the `jacoco` plugin, the last action
+of each of those test tasks translates its execution data (`destinationFile`) to the original classes; every
+JaCoCo report reads the main classes ([semantics](semantics.md#coverage)).
 
 ## Maven goals
 
@@ -81,8 +82,9 @@ Only the compile and test tasks of the configured suites are rewired. With the `
 
 The extension (`<extensions>true</extensions>`) switches `project.build.outputDirectory` to the opened
 classes and replaced dependency files to their copies only for the duration of
-`maven-compiler-plugin:testCompile`, `maven-surefire-plugin:test`, `maven-failsafe-plugin:integration-test` and
-`jacoco-maven-plugin:report`, `report-integration`, `check`. It adds `glassbox-javac` to every
+`maven-compiler-plugin:testCompile`, `maven-surefire-plugin:test` and `maven-failsafe-plugin:integration-test`.
+After Surefire and Failsafe it translates the JaCoCo execution data of the run to the original classes
+([semantics](semantics.md#coverage)). It adds `glassbox-javac` to every
 `maven-compiler-plugin` execution: to `annotationProcessorPaths` when configured, otherwise as a `provided`
 dependency, which stays out of the installed and deployed POM.
 

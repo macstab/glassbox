@@ -26,7 +26,7 @@ written into the compiler output, `target/test-classes` or a dependency.
 ## Who sees the opened classes
 
 Gradle (`SuiteWiring`): only the `JavaCompile` and `Test` tasks of the configured suites (`suites`, default
-`["test"]`), plus `jacoco<Suite>Report` and `jacoco<Suite>CoverageVerification` of those suites. On their classpath
+`["test"]`). On their classpath
 the opened classes replace the main class directories and the main jar, and `@GlassBoxFor` copies replace the
 original entries; main resources stay. `jar`, sources and javadoc jars, publications and every other consumer of
 the main source set keep the compiler output. During an IDE import (`idea.sync.active=true`) the suites get the
@@ -40,7 +40,6 @@ exactly these goals it sets `project.build.outputDirectory` to `target/glassbox-
 org.apache.maven.plugins:maven-compiler-plugin:testCompile
 org.apache.maven.plugins:maven-surefire-plugin:test
 org.apache.maven.plugins:maven-failsafe-plugin:integration-test
-org.jacoco:jacoco-maven-plugin:report | report-integration | check
 ```
 
 Failsafe runs against the packaged jar unless its `classesDirectory` is set, so it gets `classesDirectory` set to
