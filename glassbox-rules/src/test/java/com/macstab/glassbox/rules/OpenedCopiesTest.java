@@ -4,10 +4,14 @@ package com.macstab.glassbox.rules;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -297,6 +301,52 @@ class OpenedCopiesTest {
             OpenedCopies.testClasspath(project, mainSources(project), classpath(original))
                 .classpath())
         .containsExactly(opened, copy, annotation());
+  }
+
+  @Test
+  void aDirectoryThatBecomesUnreadableWhileWalkingNeverBlocksTheRun() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path unreadable = project.resolve("src/main/java/a/sub");
+    Files.createDirectory(unreadable);
+    touch(Files.writeString(unreadable.resolve("Hidden.java"), "class Hidden {}"), BUILD - 5_000);
+    // Adding "sub" changed its parent's own entry too; aged back so the walk reaches "sub" itself
+    // instead of reporting "a" as the changed file first.
+    touch(unreadable, BUILD - 5_000);
+    touch(project.resolve("src/main/java/a"), BUILD - 5_000);
+    // Old enough itself not to be the "changed" file the walk looks for; unreadable so the walk
+    // fails trying to list what is inside, the way a directory does when deleted mid-walk.
+    Files.setPosixFilePermissions(unreadable, PosixFilePermissions.fromString("---------"));
+    try {
+      List<Path> classpath = classpath();
+
+      OpenedCopies.Result result =
+          OpenedCopies.testClasspath(project, mainSources(project), classpath);
+
+      assertThat(result.classpath()).isEqualTo(classpath);
+      assertThat(result.warning()).startsWith("GlassBox: could not check the opened classes:");
+    } finally {
+      Files.setPosixFilePermissions(unreadable, PosixFilePermissions.fromString("rwx------"));
+    }
+  }
+
+  @Test
+  void aBuildDirectoryOnAnotherFileSystemNeverBlocksTheRun() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path zip = dir.resolve("other.zip");
+    try (FileSystem zipFs = FileSystems.newFileSystem(zip, Map.of("create", "true"))) {
+      Path root = zipFs.getPath("/");
+      Path changed = root.resolve("a/Changed.class");
+      Files.createDirectories(changed.getParent());
+      touch(Files.writeString(changed, "x"), BUILD + 5_000);
+      List<Path> classpath = classpath();
+
+      OpenedCopies.Result result = OpenedCopies.testClasspath(project, List.of(root), classpath);
+
+      assertThat(result.classpath()).isEqualTo(classpath);
+      assertThat(result.warning()).startsWith("GlassBox: could not check the opened classes:");
+    }
   }
 
   @Test

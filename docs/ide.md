@@ -127,10 +127,11 @@ those of the last build, so a `@GlassBoxFor` added since then needs a build too,
 `IllegalAccessError`. Only the `test` suite's copies are used. Main classes on the module path are not replaced.
 
 A custom Gradle build directory (`layout.buildDirectory`), Maven `project.build.directory` or `glassbox.openedClasses`
-is found too: `glassboxClasses` and `transform` (the Maven goal) write a marker next to `policy.json`
-(`<build directory>/glassbox/opened-classes.location`), the opened classes below the project directory where that
-is possible, else absolute; a build from before this marker existed, or one that has not run yet, falls back to the
-default paths above. The library copies are then read from that same work directory
+is found too, as long as it is a direct subdirectory of the project (one outside the project, for example an
+absolute path elsewhere on disk, is not found): `glassboxClasses` and `transform` (the Maven goal) write a marker
+next to `policy.json` (`<build directory>/glassbox/opened-classes.location`), the opened classes below the project
+directory where that is possible, else absolute; a build from before this marker existed, or one that has not run
+yet, falls back to the default paths above. The library copies are then read from that same work directory
 (`<build directory>/glassbox/libraries/...`) instead of the fixed `build/glassbox/libraries/test.replaced` or
 `target/glassbox/libraries/entries`, with the fixed paths as a fallback.
 
