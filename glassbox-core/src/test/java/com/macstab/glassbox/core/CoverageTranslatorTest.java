@@ -3,15 +3,21 @@ package com.macstab.glassbox.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 
 import org.jacoco.core.data.ExecutionDataStore;
@@ -216,6 +222,87 @@ class CoverageTranslatorTest {
   @Test
   void aMissingFileHasNothingToTranslate() {
     assertThat(CoverageTranslator.translate(dir.resolve("none.exec"), Map.of(1L, 2L))).isZero();
+  }
+
+  /**
+   * Two modules sharing one destfile (a reactor-wide {@code jacoco.exec} under Maven -T) each
+   * translate only their own classes; the file lock must serialize the two read-translate-write
+   * cycles so that neither module's result is lost to the other overwriting it.
+   */
+  @Test
+  void concurrentTranslationOfTheSameFileFromTwoThreadsKeepsBothModulesTranslations()
+      throws Exception {
+    Path exec = dir.resolve("shared.exec");
+    long openedA = 0x1111L;
+    long originalA = 0x2222L;
+    long openedB = 0x3333L;
+    long originalB = 0x4444L;
+    byte[] initial =
+        ExecutionData.toBytes(
+            List.of(
+                new ExecutionData.Header(ExecutionData.VERSION),
+                new ExecutionData.Session("s", 1, 2),
+                new ExecutionData.ClassData(openedA, "com/acme/A", new boolean[] {true}),
+                new ExecutionData.ClassData(openedB, "com/acme/B", new boolean[] {true})));
+
+    for (int attempt = 0; attempt < 20; attempt++) {
+      Files.write(exec, initial);
+      CyclicBarrier start = new CyclicBarrier(2);
+      Thread moduleA =
+          new Thread(() -> {
+            awaitBarrier(start);
+            CoverageTranslator.translate(exec, Map.of(openedA, originalA));
+          });
+      Thread moduleB =
+          new Thread(() -> {
+            awaitBarrier(start);
+            CoverageTranslator.translate(exec, Map.of(openedB, originalB));
+          });
+      moduleA.start();
+      moduleB.start();
+      moduleA.join();
+      moduleB.join();
+
+      List<Long> ids =
+          ExecutionData.read(Files.newInputStream(exec)).stream()
+              .filter(ExecutionData.ClassData.class::isInstance)
+              .map(block -> ((ExecutionData.ClassData) block).id())
+              .toList();
+      assertThat(ids).as("attempt %d", attempt).containsExactlyInAnyOrder(originalA, originalB);
+    }
+  }
+
+  @Test
+  void translationKeepsThePosixPermissionsOfTheFile() throws IOException {
+    assumeTrue(
+        dir.getFileSystem().supportedFileAttributeViews().contains("posix"),
+        "POSIX permissions are not supported on this platform");
+    Path exec = dir.resolve("perm.exec");
+    long opened = 0x1111L;
+    long original = 0x2222L;
+    Files.write(
+        exec,
+        ExecutionData.toBytes(
+            List.of(
+                new ExecutionData.Header(ExecutionData.VERSION),
+                new ExecutionData.Session("s", 1, 2),
+                new ExecutionData.ClassData(opened, "com/acme/A", new boolean[] {true}))));
+    Set<PosixFilePermission> permissions = PosixFilePermissions.fromString("rw-rw-r--");
+    Files.setPosixFilePermissions(exec, permissions);
+    Object inode = Files.getAttribute(exec, "unix:ino");
+
+    assertThat(CoverageTranslator.translate(exec, Map.of(opened, original))).isEqualTo(1);
+
+    assertThat(Files.getPosixFilePermissions(exec)).isEqualTo(permissions);
+    assertThat(Files.getAttribute(exec, "unix:ino")).isEqualTo(inode);
+  }
+
+  private static void awaitBarrier(CyclicBarrier barrier) {
+    try {
+      barrier.await();
+    } catch (InterruptedException | BrokenBarrierException e) {
+      throw new AssertionError(e);
+    }
   }
 
   @Test
