@@ -39,9 +39,12 @@ public final class GlassBoxWorkDir {
   private static final int MAX_ENTRIES = 2_000;
 
   /**
-   * The custom candidates below a directory, by the directory's own last modified time: a new
-   * subdirectory (a build writing its first custom work directory) changes that time, so the scan
-   * is redone without waiting for anything to expire.
+   * The direct children of a directory, by the directory's own last modified time: a new
+   * subdirectory (a build writing its first custom work directory there) changes that time, so the
+   * listing is redone without waiting for anything to expire. Only the listing is cached; each
+   * child's own {@code glassbox} subdirectory is checked fresh on every call, since a build can
+   * write its work directory inside a child that already existed (the child's own modified time
+   * changes, not this directory's).
    */
   private static final Map<Path, Scan> SCANS =
       Collections.synchronizedMap(
@@ -52,7 +55,7 @@ public final class GlassBoxWorkDir {
             }
           });
 
-  private record Scan(FileTime modified, List<Path> custom) {}
+  private record Scan(FileTime modified, List<Path> children) {}
 
   private GlassBoxWorkDir() {}
 
@@ -82,11 +85,24 @@ public final class GlassBoxWorkDir {
 
   /**
    * The direct subdirectories of {@code dir} with their own {@code glassbox} directory, newest
-   * first, scanned once per version of {@code dir} (its own last modified time): a directory
-   * without a GlassBox work directory of its own is otherwise rescanned on every call, once per
-   * ancestor {@link PolicyFiles#near} walks past on the way to the project root.
+   * first. The listing of {@code dir} itself is cached once per version of {@code dir} (its own
+   * last modified time): a directory without a GlassBox work directory of its own is otherwise
+   * rescanned on every call, once per ancestor {@link PolicyFiles#near} walks past on the way to
+   * the project root; each child's {@code glassbox} subdirectory is still checked fresh.
    */
   private static List<Path> custom(Path dir) {
+    List<Path> custom = new ArrayList<>();
+    for (Path child : children(dir)) {
+      Path candidate = child.resolve("glassbox");
+      if (Files.isDirectory(candidate)) {
+        custom.add(candidate);
+      }
+    }
+    custom.sort(Comparator.comparingLong(GlassBoxWorkDir::modified).reversed());
+    return custom;
+  }
+
+  private static List<Path> children(Path dir) {
     FileTime modified;
     try {
       modified = Files.getLastModifiedTime(dir);
@@ -95,27 +111,20 @@ public final class GlassBoxWorkDir {
     }
     Scan cached = SCANS.get(dir);
     if (cached != null && cached.modified().equals(modified)) {
-      return cached.custom();
+      return cached.children();
     }
-    List<Path> custom = scan(dir);
-    SCANS.put(dir, new Scan(modified, custom));
-    return custom;
+    List<Path> children = list(dir);
+    SCANS.put(dir, new Scan(modified, children));
+    return children;
   }
 
-  private static List<Path> scan(Path dir) {
-    List<Path> custom = new ArrayList<>();
+  private static List<Path> list(Path dir) {
     try (Stream<Path> children = Files.list(dir)) {
-      for (Path child : children.toList()) {
-        Path candidate = child.resolve("glassbox");
-        if (Files.isDirectory(candidate)) {
-          custom.add(candidate);
-        }
-      }
+      return children.toList();
     } catch (IOException e) {
       // dir does not exist or is unreadable: no custom candidates, the defaults above still apply.
+      return List.of();
     }
-    custom.sort(Comparator.comparingLong(GlassBoxWorkDir::modified).reversed());
-    return custom;
   }
 
   private static long modified(Path dir) {
