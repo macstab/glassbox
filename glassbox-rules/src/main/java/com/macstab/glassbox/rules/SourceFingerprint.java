@@ -118,6 +118,23 @@ public final class SourceFingerprint {
   }
 
   /**
+   * The bytes a policy file's digest is computed from: its content if it exists, an empty array
+   * otherwise. The one rule a writer that may run before the policy is written (Maven's {@code
+   * transform} without {@code policy} bound) and a reader that finds it missing both apply, so
+   * they can never disagree about what a missing file digests to.
+   *
+   * @param policyFile the policy file, may not exist
+   * @return the bytes to digest
+   */
+  public static byte[] policyBytes(Path policyFile) {
+    try {
+      return Files.isRegularFile(policyFile) ? Files.readAllBytes(policyFile) : new byte[0];
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /**
    * The fingerprint of a build, computed now, reusing a hash {@code hashCache} already has for a
    * file whose size and modification time have not changed since. {@link OpenedCopies} is the one
    * caller that keeps its cache across calls, so a long-lived IDE process rehashes only the files

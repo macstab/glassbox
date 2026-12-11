@@ -14,4 +14,12 @@ assert lines[0] == 'target/custom-opened'
 assert lines[1] == 'format=4'
 assert lines.contains('root=src/main/java')
 assert lines.any { it.startsWith('file=src/main/java/com/acme/shop/PriceCalculator.java\t') }
+
+// The writer (transform) and the reader (OpenedCopies) must digest the same bytes: policy.json
+// itself, not a policy recomputed at a later phase, which other plugins' test source roots could
+// have changed in between.
+def policyFile = new File(basedir, 'target/glassbox/policy.json')
+def policyDigest = java.security.MessageDigest.getInstance('SHA-256').digest(policyFile.bytes)
+def policyHex = policyDigest.collect { String.format('%02x', it & 0xFF) }.join('')
+assert lines.contains('policy=' + policyHex)
 true

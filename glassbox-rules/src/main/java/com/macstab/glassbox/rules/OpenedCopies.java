@@ -198,12 +198,7 @@ public final class OpenedCopies {
   private static Optional<String> stale(Path projectDir, Opened opened) {
     Fingerprint recorded = opened.recorded();
     List<Path> roots = recorded.roots().stream().map(projectDir::resolve).toList();
-    byte[] policy;
-    try {
-      policy = Files.readAllBytes(opened.workDir().resolve("policy.json"));
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
+    byte[] policy = SourceFingerprint.policyBytes(opened.workDir().resolve("policy.json"));
     Fingerprint current = SourceFingerprint.of(projectDir, roots, policy, HASH_CACHE);
     return SourceFingerprint.staleReason(recorded, current);
   }
