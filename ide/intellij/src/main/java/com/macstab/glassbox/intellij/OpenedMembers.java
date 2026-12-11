@@ -570,8 +570,8 @@ final class OpenedMembers {
   }
 
   /**
-   * The ancestors of {@code root}, nearest first, up to and including the project base directory
-   * or the first one with a build file, whichever comes first: never further up, into directories
+   * The ancestors of {@code root}, nearest first, up to and including the project base directory or
+   * the first one with a build file, whichever comes first: never further up, into directories
    * outside the project. Visible for tests.
    */
   static List<VirtualFile> ancestorsWithinProject(VirtualFile root, Project project) {
