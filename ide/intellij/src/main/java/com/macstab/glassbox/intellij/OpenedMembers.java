@@ -23,7 +23,6 @@ import com.intellij.openapi.project.ProjectUtil;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
-import com.intellij.openapi.vfs.VirtualFileManager;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
@@ -506,8 +505,13 @@ final class OpenedMembers {
     return null;
   }
 
-  /** The policy of a content root backed by a local file, by content root, until the next build. */
-  private record VirtualPolicy(long modificationCount, @Nullable Policy policy) {}
+  /**
+   * The policy a content root's virtual-only lookup last found, with the {@code policy.json} files
+   * it was found among and their own modification stamps at the time: unchanged, the cached policy
+   * is still current, whatever else changed on the virtual file system meanwhile.
+   */
+  private record VirtualPolicy(
+      List<VirtualFile> files, List<Long> stamps, @Nullable Policy policy) {}
 
   private static final Map<VirtualFile, VirtualPolicy> VIRTUAL_POLICIES = new ConcurrentHashMap<>();
 
@@ -548,24 +552,35 @@ final class OpenedMembers {
   }
 
   /**
-   * The policy a content root sees only on the virtual file system, cached by the virtual file
-   * system's modification count: cheap to compare, conservative to invalidate on (any change
-   * anywhere recomputes it, not only below the root).
+   * The policy a content root sees only on the virtual file system, cached by the {@code
+   * policy.json} files the lookup visits and their own modification stamps: an edit anywhere else
+   * on the virtual file system leaves both unchanged, so it reuses the cached policy instead of
+   * rereading and reparsing a file that did not change. Locating those files (cheap VFS lookups, no
+   * content read) still happens on every call, so a build's first {@code policy.json}, or one
+   * written to another work directory candidate, is still found without waiting for anything to
+   * expire.
    */
   private static @Nullable Policy virtualPolicy(VirtualFile root, Project project) {
-    long modificationCount = VirtualFileManager.getInstance().getModificationCount();
+    List<VirtualFile> files = new ArrayList<>();
+    for (VirtualFile dir : ancestorsWithinProject(root, project)) {
+      VirtualFile file = policyFileOf(dir);
+      if (file != null) {
+        files.add(file);
+      }
+    }
+    List<Long> stamps = files.stream().map(VirtualFile::getModificationStamp).toList();
     VirtualPolicy cached = VIRTUAL_POLICIES.get(root);
-    if (cached != null && cached.modificationCount() == modificationCount) {
+    if (cached != null && cached.files().equals(files) && cached.stamps().equals(stamps)) {
       return cached.policy();
     }
     Policy found = null;
-    for (VirtualFile dir : ancestorsWithinProject(root, project)) {
-      found = atVirtualDir(dir);
+    for (VirtualFile file : files) {
+      found = readPolicy(file);
       if (found != null) {
         break;
       }
     }
-    VIRTUAL_POLICIES.put(root, new VirtualPolicy(modificationCount, found));
+    VIRTUAL_POLICIES.put(root, new VirtualPolicy(files, stamps, found));
     return found;
   }
 
@@ -593,25 +608,29 @@ final class OpenedMembers {
   }
 
   /**
-   * A policy file that only the virtual file system has, such as one in memory; {@code null} if
-   * there is none or it cannot be read, an invalid one gives the defaults. Tries the same work
-   * directory candidates as {@link GlassBoxWorkDir#candidates}, on the virtual file system.
+   * The first {@code policy.json} among {@code dir}'s own work directory candidates (the same ones
+   * {@link GlassBoxWorkDir#candidates} tries, on the virtual file system), {@code null} if it has
+   * none.
    */
-  private static @Nullable Policy atVirtualDir(VirtualFile dir) {
+  private static @Nullable VirtualFile policyFileOf(VirtualFile dir) {
     for (VirtualFile work : virtualWorkDirs(dir)) {
       VirtualFile file = work.findChild("policy.json");
-      if (file == null || file.isDirectory()) {
-        continue;
-      }
-      try {
-        return PolicyJson.read(VfsUtilCore.loadText(file));
-      } catch (java.io.IOException e) {
-        return null;
-      } catch (IllegalArgumentException e) {
-        return Policy.defaults();
+      if (file != null && !file.isDirectory()) {
+        return file;
       }
     }
     return null;
+  }
+
+  /** {@code file}'s policy; {@code null} if it cannot be read, the defaults if it is invalid. */
+  private static @Nullable Policy readPolicy(VirtualFile file) {
+    try {
+      return PolicyJson.read(VfsUtilCore.loadText(file));
+    } catch (java.io.IOException e) {
+      return null;
+    } catch (IllegalArgumentException e) {
+      return Policy.defaults();
+    }
   }
 
   /**
