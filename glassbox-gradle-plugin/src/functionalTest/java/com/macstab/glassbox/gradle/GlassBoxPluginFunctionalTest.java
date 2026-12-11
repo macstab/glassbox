@@ -393,6 +393,63 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void assembleAloneStillRunsTheLeakVerification() {
+    FixtureProject project = FixtureProject.in(dir).write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").build();
+
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void excludingVerificationWhileAnArchiveIsBuiltFailsTheBuild() {
+    FixtureProject project = FixtureProject.in(dir).write();
+
+    BuildResult result =
+        project.runner(CURRENT_GRADLE, "assemble", "-x", "verifyGlassBoxNoLeak").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("verifyGlassBoxNoLeak was excluded, disabled or made a no-op");
+  }
+
+  @Test
+  void disablingVerificationWhileAnArchiveIsBuiltFailsTheBuild() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build("tasks.named(\"verifyGlassBoxNoLeak\") { enabled = false }")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("verifyGlassBoxNoLeak was excluded, disabled or made a no-op");
+  }
+
+  @Test
+  void makingVerificationAnOnlyIfNoOpWhileAnArchiveIsBuiltFailsTheBuild() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build("tasks.named(\"verifyGlassBoxNoLeak\") { onlyIf { false } }")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("verifyGlassBoxNoLeak was excluded, disabled or made a no-op");
+  }
+
+  @Test
+  void excludingVerificationIsAllowedWhenFailOnLeakIsFalse() {
+    FixtureProject project =
+        FixtureProject.in(dir).build("glassbox { failOnLeak = false }").write();
+
+    BuildResult result =
+        project.runner(CURRENT_GRADLE, "assemble", "-x", "verifyGlassBoxNoLeak").build();
+
+    assertThat(result.getOutput()).contains("[GB0602] leak verification is disabled");
+  }
+
+  @Test
   void theJavacPluginReportsInvalidDeclarationsAtTheSourceLine() {
     FixtureProject project =
         FixtureProject.in(dir)
@@ -623,6 +680,23 @@ class GlassBoxPluginFunctionalTest {
             .write();
 
     BuildResult result = project.runner(CURRENT_GRADLE, "publish", "--dry-run").build();
+
+    assertThat(result.getOutput()).contains(":verifyGlassBoxNoLeak SKIPPED");
+  }
+
+  @Test
+  void aPublishingTaskRunsTheLeakVerificationFirstEvenWithoutThatNamePrefix() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register("artifactoryPublish") {
+                    group = "publishing"
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "artifactoryPublish", "--dry-run").build();
 
     assertThat(result.getOutput()).contains(":verifyGlassBoxNoLeak SKIPPED");
   }

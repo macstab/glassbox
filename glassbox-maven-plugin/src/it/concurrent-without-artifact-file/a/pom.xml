@@ -26,8 +26,12 @@
         <extensions>true</extensions>
         <executions>
           <execution>
+            <!-- verify stays bound (phase verify, never reached by process-classes here) only so
+                 the extension's own check for that does not pre-empt the concurrent-builder guard
+                 this test targets. -->
             <goals>
               <goal>transform</goal>
+              <goal>verify</goal>
             </goals>
           </execution>
         </executions>

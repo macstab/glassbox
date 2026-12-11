@@ -1,14 +1,20 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.maven;
 
+import com.macstab.glassbox.rules.RuleId;
+import java.util.List;
 import javax.inject.Named;
 import javax.inject.Singleton;
 import org.apache.maven.AbstractMavenLifecycleParticipant;
+import org.apache.maven.MavenExecutionException;
 import org.apache.maven.execution.ExecutionListener;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Plugin;
+import org.apache.maven.model.PluginExecution;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The GlassBox build extension, active when the plugin is declared with {@code
@@ -21,12 +27,18 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  *   <li>It adds the GlassBox javac plugin to the compiler plugin of every project that uses
  *       GlassBox, unless {@code javacPlugin} is {@code false}; with {@code allowGlassBoxInMain} it
  *       reports test API uses in main code as warnings (GB0212).
- *   <li>A project with {@code skip} set ({@code glassbox.skip}) is left alone.
+ *   <li>It requires {@code glassbox:verify} to be bound to a real phase, on every execution, so a
+ *       leak cannot pass unnoticed by a build that never runs it; {@code failOnLeak = false}
+ *       accepts that risk and logs a warning instead (GB0602).
+ *   <li>A project with {@code skip} set ({@code glassbox.skip}) is left alone; that is logged as a
+ *       warning, because it turns off the leak check too.
  * </ul>
  */
 @Named("glassbox")
 @Singleton
 public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
+
+  private static final Logger LOGGER = LoggerFactory.getLogger(GlassBoxExtension.class);
 
   /** Plugin key of the GlassBox Maven plugin. */
   static final String PLUGIN_KEY = "com.macstab.glassbox:glassbox-maven-plugin";
@@ -47,15 +59,22 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   public GlassBoxExtension() {}
 
   @Override
-  public void afterProjectsRead(MavenSession session) {
+  public void afterProjectsRead(MavenSession session) throws MavenExecutionException {
     boolean used = false;
     for (MavenProject project : session.getProjects()) {
       Plugin plugin = project.getPlugin(PLUGIN_KEY);
-      if (plugin == null || "true".equals(setting(session, project, plugin, "skip"))) {
+      if (plugin == null) {
+        continue;
+      }
+      if ("true".equals(setting(session, project, plugin, "skip"))) {
+        LOGGER.warn(
+            "GlassBox: skipped for {} (glassbox.skip = true); its leak check does not run either.",
+            project.getArtifactId());
         continue;
       }
       used = true;
       project.setContextValue(ACTIVE, Boolean.TRUE);
+      checkVerifyBinding(session, project, plugin);
       if (!"false".equals(setting(session, project, plugin, "javacPlugin"))) {
         boolean allowMain =
             "true".equals(setting(session, project, plugin, "allowGlassBoxInMain"))
@@ -96,10 +115,68 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   }
 
   static String configValue(Plugin plugin, String name) {
-    if (plugin.getConfiguration() instanceof Xpp3Dom configuration) {
-      Xpp3Dom child = configuration.getChild(name);
+    return configValue(plugin.getConfiguration(), name);
+  }
+
+  private static String configValue(Object configuration, String name) {
+    if (configuration instanceof Xpp3Dom dom) {
+      Xpp3Dom child = dom.getChild(name);
       return child == null ? null : child.getValue();
     }
     return null;
+  }
+
+  /**
+   * Fails the build if no {@code verify} execution of this plugin would actually run: none bound,
+   * or every bound one set to phase {@code none} or skipped on that execution alone (bypassing the
+   * plugin-level {@code skip} the loop above already checked). {@code failOnLeak = false} turns
+   * that failure into the same warning {@code glassbox:verify} itself logs when it runs.
+   */
+  private void checkVerifyBinding(MavenSession session, MavenProject project, Plugin plugin)
+      throws MavenExecutionException {
+    String problem = verifyBindingProblem(plugin);
+    if (problem == null) {
+      return;
+    }
+    String message =
+        "GlassBox: "
+            + problem
+            + " for "
+            + project.getArtifactId()
+            + ": a leaking archive would pass unnoticed. Bind glassbox:verify to phase verify, not"
+            + " skipped (<execution><goals><goal>verify</goal></goals></execution>), or accept the"
+            + " risk with -Dglassbox.failOnLeak=false (then every build logs ["
+            + RuleId.GB0602
+            + "]).";
+    if ("false".equals(setting(session, project, plugin, "failOnLeak"))) {
+      LOGGER.warn(message);
+      return;
+    }
+    throw new MavenExecutionException(message, project.getFile());
+  }
+
+  /**
+   * @return why no {@code verify} execution of this plugin would run, or {@code null} if at least
+   *     one does
+   */
+  private static String verifyBindingProblem(Plugin plugin) {
+    List<PluginExecution> executions = plugin.getExecutions();
+    boolean found = false;
+    for (PluginExecution execution : executions) {
+      if (!execution.getGoals().contains("verify")) {
+        continue;
+      }
+      found = true;
+      if ("none".equals(execution.getPhase())) {
+        continue;
+      }
+      if ("true".equals(configValue(execution.getConfiguration(), "skip"))) {
+        continue;
+      }
+      return null;
+    }
+    return found
+        ? "its verify goal is bound to phase none or skipped on every execution"
+        : "its verify goal is not bound to any phase";
   }
 }
