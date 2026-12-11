@@ -29,7 +29,7 @@ dependencies {
     eclipse(libs.jdt.core)
     for (module in listOf(
         "org.eclipse.jdt:org.eclipse.jdt.ui:3.39.0",
-        "org.eclipse.jdt:org.eclipse.jdt.junit.core:3.16.0",
+        "org.eclipse.jdt:org.eclipse.jdt.junit.core:3.15.0",
         "org.eclipse.platform:org.eclipse.ltk.core.refactoring:3.16.0",
         "org.eclipse.platform:org.eclipse.jface.text:3.31.100",
         "org.eclipse.platform:org.eclipse.jface:3.40.0",
