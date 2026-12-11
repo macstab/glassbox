@@ -92,6 +92,7 @@ opened non-static method that was `private` or package-private, over the copy an
 | Case | Before | After |
 |---|---|---|
 | `private m()` in `A`; subclass declares instance `m()`; virtual call sites exist | `A.m` | subclass `m` |
+| `final m()` in `A`, `private`, or package-private with the subclass in another package; subclass declares instance `m()` it overrides once opened; with or without call sites | subclass loads | `IncompatibleClassChangeError`: the JVM refuses to load the subclass |
 | package-private `m()` in `A`; subclass in another package declares `m()` | no override | override |
 | subclass inherits `default m()` from an interface `A` does not implement | `I.m` | `A.m` |
 | private `m()` in interface `I`; implementer declares or inherits `m()` | `I.m` | implementer's `m` |
@@ -99,7 +100,8 @@ opened non-static method that was `private` or package-private, over the copy an
 
 Call sites are `invokevirtual`/`invokeinterface` instructions and `REF_invokeVirtual`/`REF_invokeInterface`
 handles in `invokedynamic` bootstrap arguments and `ldc`. Class files for Java 10 and older call private
-methods with `invokespecial`, so nothing is reported. Protected methods, static methods and constructors are
+methods with `invokespecial`, so nothing is reported, except an overridden `final` method, which fails at class
+loading regardless of calls. Protected methods, static methods and constructors are
 not checked. The javac plugin also reports `GB0301` for a test class declaring a method with the signature of
 an opened method it could not override before. Accept with `accept = GlassBox.OVERRIDE` and a reason
 (`GB0110` without one, `GB0104` with `allowAccept = false`).

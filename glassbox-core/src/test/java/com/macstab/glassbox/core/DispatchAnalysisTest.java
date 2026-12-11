@@ -2,6 +2,7 @@
 package com.macstab.glassbox.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
@@ -402,6 +403,122 @@ class DispatchAnalysisTest {
     assertThat(report.diagnostics(Severity.WARN)).hasSize(1);
     assertThat(Fixtures.call("com.acme.B", "runB", dir.resolve("out")))
         .isEqualTo("B.m,B.m,B.m,B.m");
+  }
+
+  private static final String FINAL_OWNER =
+      """
+      package com.acme;
+
+      import com.macstab.glassbox.GlassBox;
+
+      public class A {
+        @GlassBox %s String m() { return "A.m"; }
+      }
+      """;
+
+  /** No call site of m() anywhere: the final check must not depend on calls. */
+  private static final String FINAL_OVERRIDER =
+      """
+      package %s;
+
+      public class B extends com.acme.A {
+        %s String m() { return "B.m"; }
+        public static String load() { return "loaded"; }
+      }
+      """;
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
+  void failsWhenASubclassWouldOverrideAnOpenedFinalMethodWithoutAnyCalls(
+      int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/A.java", FINAL_OWNER.formatted("private final"),
+                "com/acme/B.java", FINAL_OVERRIDER.formatted("com.acme", "public")));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertFinalOverrideReported(report, "com.acme.B");
+
+    // Why it is an error: lowered to a warning, the opened A makes B unloadable.
+    Options warn =
+        Options.defaults()
+            .withPolicy(Policy.builder().severity(RuleId.GB0301, Severity.WARN).build());
+    Path out = dir.resolve("warned");
+    GlassBoxTransformer.transform(classes, out, warn);
+    assertThatThrownBy(() -> Fixtures.call("com.acme.B", "load", out))
+        .isInstanceOf(IncompatibleClassChangeError.class)
+        .hasMessageContaining("overrides final method");
+  }
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
+  void failsWhenASubclassInAnotherPackageWouldOverrideAnOpenedPackagePrivateFinalMethod(
+      int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/A.java", FINAL_OWNER.formatted("final"),
+                "com/acme/sub/B.java", FINAL_OVERRIDER.formatted("com.acme.sub", "public")));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertFinalOverrideReported(report, "com.acme.sub.B");
+  }
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
+  void privateOrStaticSubclassMethodsCannotOverrideAnOpenedFinalMethod(
+      int release, @TempDir Path dir) {
+    for (String modifiers : new String[] {"private", "public static"}) {
+      Path base = dir.resolve(modifiers.replace(' ', '-'));
+      Path classes =
+          Fixtures.compile(
+              base.resolve("main"),
+              release,
+              Map.of(
+                  "com/acme/A.java", FINAL_OWNER.formatted("private final"),
+                  "com/acme/B.java", FINAL_OVERRIDER.formatted("com.acme", modifiers)));
+      Path out = base.resolve("out");
+
+      Report report = GlassBoxTransformer.transform(classes, out, Options.defaults());
+
+      assertThat(report.diagnostics()).as(modifiers).isEmpty();
+      assertThat(Fixtures.call("com.acme.B", "load", out)).as(modifiers).isEqualTo("loaded");
+    }
+  }
+
+  @Test
+  void classFilesBeforeJava11StillFailOnAnOverriddenFinalMethod(@TempDir Path dir) {
+    Fixtures.Result result =
+        Fixtures.tryCompile(
+            dir.resolve("main"),
+            8,
+            Map.of(
+                "com/acme/A.java", FINAL_OWNER.formatted("private final"),
+                "com/acme/B.java", FINAL_OVERRIDER.formatted("com.acme", "public")));
+    assumeTrue(result.success(), "javac of this JDK no longer supports --release 8");
+
+    Report report =
+        GlassBoxTransformer.transform(result.classes(), dir.resolve("out"), Options.defaults());
+
+    assertFinalOverrideReported(report, "com.acme.B");
+  }
+
+  private static void assertFinalOverrideReported(Report report, String subclass) {
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0301);
+          assertThat(d.element()).isEqualTo("com.acme.A.m()");
+          assertThat(d.message()).contains(subclass, "override a final method");
+        });
   }
 
   private static String caller(String annotation) {

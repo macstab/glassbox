@@ -27,7 +27,8 @@ import com.macstab.glassbox.rules.Visibility;
  *
  * <ol>
  *   <li>a subclass declares the method, and the opened method was private, or package-private while
- *       the subclass lives in another package; existing virtual call sites must exist,
+ *       the subclass lives in another package; existing virtual call sites must exist, unless the
+ *       opened method is {@code final}: then the JVM refuses to load the subclass, calls or not,
  *   <li>a subclass inherits a {@code default} method with the same signature from an interface the
  *       opened class does not implement; the opened method then wins over the default method,
  *   <li>a private instance method of an interface: opened, it is a {@code default} method. A class
@@ -85,9 +86,17 @@ public final class DispatchAnalyzer {
     for (ClassInfo subclass : index.subclassesOf(owner.name())) {
       Optional<ClassInfo.MethodInfo> declared = subclass.method(key.name(), key.descriptor());
       if (declared.isPresent()) {
-        if (declared.get().isInstanceMethod()
-            && overridesOnlyAfterOpening(owner, subclass, declared.get(), change)
-            && hasVirtualCallSites(owner, key)) {
+        if (!declared.get().isInstanceMethod()
+            || !overridesOnlyAfterOpening(owner, subclass, declared.get(), change)) {
+          continue;
+        }
+        if (change.element().has(ElementInfo.Flag.FINAL)) {
+          report(
+              change,
+              Names.sourceName(Names.binaryName(subclass.name()))
+                  + " declares the same method and would override a final method once it is"
+                  + " opened; the JVM refuses to load it in tests");
+        } else if (hasVirtualCallSites(owner, key)) {
           report(
               change,
               Names.sourceName(Names.binaryName(subclass.name()))
