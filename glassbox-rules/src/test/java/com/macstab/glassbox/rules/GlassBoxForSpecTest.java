@@ -2,6 +2,7 @@
 package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import java.util.Map;
@@ -99,6 +100,25 @@ class GlassBoxForSpecTest {
 
     assertThat(spec.accept()).isEmpty();
     assertThat(strict.all()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0104);
+  }
+
+  @Test
+  void thePolicyCanRequireAReason() {
+    Diagnostics strict =
+        new Diagnostics(Policy.builder().requiredAttributes(List.of("value", "until")).build());
+
+    GlassBoxForSpec.parse(Map.of("methods", List.of("reset")), "decl", strict);
+    GlassBoxForSpec.parse(Map.of("accept", List.of("OVERRIDE")), "decl", strict);
+    GlassBoxForSpec.parse(Map.of("reason", "why"), "decl", strict);
+
+    // @GlassBoxFor has no until yet; only the reason is required there.
+    assertThat(strict.all())
+        .extracting(Diagnostic::rule, Diagnostic::message)
+        .containsExactly(
+            tuple(
+                RuleId.GB0112,
+                "the project's GlassBox policy requires a reason; add reason = \"...\""),
+            tuple(RuleId.GB0110, "accept requires a reason; add reason = \"...\""));
   }
 
   @Test

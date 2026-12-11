@@ -1,6 +1,8 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.rules;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -26,6 +28,27 @@ public final class OpeningSuggestions {
    */
   public static String usedDirectlyBy(String testClass) {
     return "used directly by " + testClass;
+  }
+
+  /**
+   * The attributes a declaration must carry non-blank, in source order: {@code value} if it accepts
+   * a conflict (GB0110) or the policy requires a reason, {@code until} if the policy requires it
+   * (GB0112). The IDEs insert the missing ones as empty placeholders for the author to fill; they
+   * never invent a reason. On {@code @GlassBoxFor}, {@code value} is its {@code reason}.
+   *
+   * @param policy the project's policy
+   * @param accepts whether the declaration accepts a conflict
+   * @return the attribute names
+   */
+  public static List<String> requiredAttributes(Policy policy, boolean accepts) {
+    List<String> attributes = new ArrayList<>();
+    if (accepts || policy.requires("value")) {
+      attributes.add("value");
+    }
+    if (policy.requires("until")) {
+      attributes.add("until");
+    }
+    return List.copyOf(attributes);
   }
 
   /**

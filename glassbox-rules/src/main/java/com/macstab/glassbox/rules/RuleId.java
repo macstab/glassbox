@@ -32,6 +32,8 @@ public enum RuleId {
   GB0110(Severity.ERROR, "accept without reason"),
   /** A type is opened, but its implicit constructor keeps the original visibility. */
   GB0111(Severity.INFO, "implicit constructor not opened"),
+  /** An attribute the policy requires is missing or blank. */
+  GB0112(Severity.ERROR, "required attribute missing"),
   /** An opened member is accessed from a test class without a declaration. */
   GB0201(Severity.ERROR, "undeclared access"),
   /** The test class or package is not allowed to access the element. */

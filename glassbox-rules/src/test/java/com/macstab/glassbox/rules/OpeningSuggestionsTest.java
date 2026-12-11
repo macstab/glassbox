@@ -3,6 +3,8 @@ package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 /** The wording and heuristics the IDE plugins share when they suggest opening an element. */
@@ -12,6 +14,19 @@ class OpeningSuggestionsTest {
   void theReasonNamesTheTestClass() {
     assertThat(OpeningSuggestions.usedDirectlyBy("CalcTest"))
         .isEqualTo("used directly by CalcTest");
+  }
+
+  @Test
+  void aDeclarationNeedsTheAttributesItsConflictsAndThePolicyRequire() {
+    Policy expiry = Policy.builder().requiredAttributes(List.of("until")).build();
+    Policy strict = Policy.builder().requiredAttributes(List.of("until", "value")).build();
+
+    assertThat(OpeningSuggestions.requiredAttributes(Policy.defaults(), false)).isEmpty();
+    assertThat(OpeningSuggestions.requiredAttributes(Policy.defaults(), true))
+        .containsExactly("value");
+    assertThat(OpeningSuggestions.requiredAttributes(expiry, false)).containsExactly("until");
+    assertThat(OpeningSuggestions.requiredAttributes(strict, false))
+        .containsExactly("value", "until");
   }
 
   @Test

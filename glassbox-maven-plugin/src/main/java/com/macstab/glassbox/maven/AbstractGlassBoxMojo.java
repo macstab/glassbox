@@ -86,6 +86,12 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
   @Parameter(defaultValue = "false")
   protected boolean closeExpired;
 
+  /**
+   * Attributes every {@code @GlassBox} must carry non-blank: {@code value} (the reason, also the
+   * {@code reason} of {@code @GlassBoxFor}) and {@code until}. Empty requires none.
+   */
+  @Parameter protected List<String> requiredAttributes = List.of();
+
   /** Creates the mojo; Maven instantiates it. */
   protected AbstractGlassBoxMojo() {}
 
@@ -112,6 +118,7 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
                   severities == null ? Map.of() : severities,
                   allowAccept,
                   closeExpired,
+                  nonNull(requiredAttributes),
                   project.getArtifactId(),
                   project.getVersion())
               .toPolicy();

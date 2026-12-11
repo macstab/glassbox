@@ -20,6 +20,7 @@ the [placeholders](semantics.md#test-access); `{module}` is the Gradle project n
 | `frameworkPackages` | `<frameworkPackages><frameworkPackage>` | 14 prefixes ([frameworks](semantics.md#frameworks)) | annotation prefixes for `GB0302`; setting replaces the defaults (Maven: empty means defaults) |
 | `allowAccept` | `<allowAccept>` | `true` | `false` makes every `accept` a `GB0104` |
 | `closeExpired` | `<closeExpired>` | `false` | `true`: an expired `until` stops opening instead of only reporting `GB0502` |
+| `requiredAttributes` | `<requiredAttributes><requiredAttribute>` | empty | attributes every `@GlassBox` must carry non-blank: `value` (also the `reason` of `@GlassBoxFor`), `until` (a version); missing is `GB0112`. The IDE fixes insert them as empty placeholders |
 | `javacPlugin` | `<javacPlugin>`, `glassbox.javacPlugin` | `true` | `false` removes the javac plugin: no compile-time checks, no [test access](semantics.md#test-access) rules |
 | `failOnLeak` | `<failOnLeak>`, `glassbox.failOnLeak` (`verify`) | `true` | `false` reports leaks as warnings and logs `GB0602` on every build; the only way to turn off the leak check |
 | `allowGlassBoxInMain`, `-Pglassbox.allowGlassBoxInMain` | `<allowGlassBoxInMain>`, `glassbox.allowGlassBoxInMain` | `false` | `true` downgrades `GB0212` to warnings, logged on every build; also env `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN=true` |
@@ -37,6 +38,7 @@ glassbox {
     targets { deny(".*\\.api\\..*") }
     members { deny("(?i).*(password|secret|token|privateKey).*"); denyTypes("char\\[\\]", "javax\\.crypto\\..*") }
     access { testClasses.add("{outer}Test"); denyTestPackages.add(".*\\.legacy") }
+    requiredAttributes = listOf("value", "until")
     severity("GB0301", "warn")
 }
 ```
@@ -50,6 +52,7 @@ glassbox {
   <configuration>
     <denyTargets><denyTarget>.*\.api\..*</denyTarget></denyTargets>
     <testClasses><testClass>{outer}Test</testClass></testClasses>
+    <requiredAttributes><requiredAttribute>value</requiredAttribute><requiredAttribute>until</requiredAttribute></requiredAttributes>
     <severities><GB0301>warn</GB0301></severities>
   </configuration>
   <executions>

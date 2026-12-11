@@ -77,6 +77,14 @@ public abstract class GlassBoxExtension {
   public abstract Property<Boolean> getCloseExpired();
 
   /**
+   * Attributes every {@code @GlassBox} must carry non-blank: {@code value} (the reason, also the
+   * {@code reason} of {@code @GlassBoxFor}) and {@code until}. Default: none.
+   *
+   * @return the attribute names
+   */
+  public abstract ListProperty<String> getRequiredAttributes();
+
+  /**
    * Package prefixes whose annotations cause a framework conflict. Defaults to Spring, Jakarta
    * Persistence, Jackson, Micronaut, Quarkus, CDI and others.
    *

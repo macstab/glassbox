@@ -6,6 +6,7 @@ import static com.macstab.glassbox.rules.Elements.member;
 import static com.macstab.glassbox.rules.Elements.method;
 import static com.macstab.glassbox.rules.Elements.type;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import java.util.Map;
@@ -162,6 +163,36 @@ class DeclarationValidatorTest {
 
     assertThat(rules(withoutReason)).containsExactly(RuleId.GB0110);
     assertThat(rules(forbidden)).containsExactly(RuleId.GB0104);
+  }
+
+  @Test
+  void thePolicyCanRequireAReasonAndAnExpiry() {
+    Policy policy = Policy.builder().requiredAttributes(List.of("value", "until")).build();
+    Diagnostics missing = new Diagnostics(policy);
+    Diagnostics blank = new Diagnostics(policy);
+    Diagnostics complete = new Diagnostics(policy);
+
+    assertThat(validate(PRIVATE_METHOD, Map.of(), missing)).isTrue();
+    validate(PRIVATE_METHOD, Map.of("value", " ", "until", ""), blank);
+    validate(PRIVATE_METHOD, Map.of("value", "why", "until", "2.0.0"), complete);
+
+    assertThat(missing.all())
+        .extracting(Diagnostic::rule, Diagnostic::message)
+        .containsExactly(
+            tuple(RuleId.GB0112, "the project's GlassBox policy requires a reason in value"),
+            tuple(RuleId.GB0112, "the project's GlassBox policy requires a version in until"));
+    assertThat(rules(blank)).containsExactly(RuleId.GB0112, RuleId.GB0112);
+    assertThat(complete.all()).isEmpty();
+  }
+
+  @Test
+  void aReasonMissingForAcceptAndThePolicyIsReportedOnce() {
+    Diagnostics diagnostics =
+        new Diagnostics(Policy.builder().requiredAttributes(List.of("value")).build());
+
+    validate(PRIVATE_METHOD, Map.of("accept", List.of("override")), diagnostics);
+
+    assertThat(rules(diagnostics)).containsExactly(RuleId.GB0110);
   }
 
   @Test

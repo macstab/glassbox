@@ -58,6 +58,7 @@ final class MainTransformation {
                   task.getSeverities().set(extension.getSeverities());
                   task.getAllowAccept().set(extension.getAllowAccept());
                   task.getCloseExpired().set(extension.getCloseExpired());
+                  task.getRequiredAttributes().set(extension.getRequiredAttributes());
                   task.getModuleName().set(project.getName());
                   task.getProjectVersion()
                       .set(project.provider(() -> String.valueOf(project.getVersion())));

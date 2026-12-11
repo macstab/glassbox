@@ -32,8 +32,9 @@ Reported by: `J` javac plugin, at the source line; `T` main transformation (`gla
 | <a id="gb0107"></a>GB0107 | error | J T L | Member name matches `members.deny`, or field type matches `members.denyTypes`. | Do not open it, or change the policy. |
 | <a id="gb0108"></a>GB0108 | error | - | Reserved: audit data required by the policy missing. | |
 | <a id="gb0109"></a>GB0109 | error | - | Reserved: risk level above the allowed maximum. | |
-| <a id="gb0110"></a>GB0110 | error | J T L | `accept` without a reason. | `@GlassBox(value = "why", accept = ...)`, `@GlassBoxFor(reason = "why", accept = ...)`. |
+| <a id="gb0110"></a>GB0110 | error | J T L | `accept` without a reason. | `@GlassBox(value = "why", accept = ...)`, `@GlassBoxFor(reason = "why", accept = ...)`; the IDE fix "Add missing GlassBox attributes" inserts the empty placeholder. |
 | <a id="gb0111"></a>GB0111 | info | J | Type opened, implicit constructor keeps its visibility. | `constructors = true`. |
+| <a id="gb0112"></a>GB0112 | error | J T L | An attribute listed in `requiredAttributes` is missing or blank: `value` (`reason` on `@GlassBoxFor`), or `until` without a valid version. `@GlassBoxFor` has no `until` yet and is not checked for it. | Fill it in; the IDE fix "Add missing GlassBox attributes" inserts empty placeholders. |
 
 ## Test access
 

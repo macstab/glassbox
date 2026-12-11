@@ -136,6 +136,30 @@ class LibraryTransformerTest {
   }
 
   @Test
+  void thePolicyCanRequireAReason() throws IOException {
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
+    Options strict =
+        Options.defaults()
+            .withPolicy(Policy.builder().requiredAttributes(List.of("value", "until")).build());
+
+    LibraryReport report =
+        LibraryTransformer.transform(
+            List.of(declaration("com.acme.ClientTest", Map.of("methods", List.of("reset")))),
+            List.of(jar),
+            List.of(),
+            dir.resolve("out"),
+            strict);
+
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.diagnostics())
+        .extracting(Diagnostic::rule, Diagnostic::message)
+        .contains(
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0112,
+                "the project's GlassBox policy requires a reason; add reason = \"...\""));
+  }
+
+  @Test
   void raisingGB0304ToErrorStopsTheWrite() throws IOException {
     Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
     Options error =
