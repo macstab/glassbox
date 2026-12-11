@@ -124,10 +124,9 @@ class GlassBoxFixesTest {
     String calc = workspace.apply(fixes.get(0)).get("main/com/acme/Calc.java");
     assertThat(calc)
         .contains("import com.macstab.glassbox.GlassBox;")
-        .contains("@GlassBox(\"used directly by CalcTest\") private int state;");
+        .contains("@GlassBox private int state;");
     assertThat(workspace.apply(fixes.get(1)).get("main/com/acme/Calc.java"))
-        .contains(
-            "@GlassBox(value = \"used directly by CalcTest\", testClasses = \"CalcTest\") private int state;");
+        .contains("@GlassBox(testClasses = \"CalcTest\") private int state;");
   }
 
   @Test
@@ -161,7 +160,7 @@ class GlassBoxFixesTest {
             "Open 'Port.twice()' for tests with @GlassBox",
             "Open 'Port.twice()' only for PortTest with @GlassBox");
     assertThat(workspace.apply(fixes.get(0)).get("main/com/acme/Port.java"))
-        .contains("@GlassBox(\"used directly by PortTest\") private int twice(int value)");
+        .contains("@GlassBox private int twice(int value)");
   }
 
   @Test
@@ -189,8 +188,7 @@ class GlassBoxFixesTest {
         .containsExactly("Open 'Client.reset()' for this test class with @GlassBoxFor");
     assertThat(workspace.apply(fixes.get(0)).get(test))
         .contains("import com.macstab.glassbox.api.GlassBoxFor;")
-        .contains(
-            "@GlassBoxFor(methods = \"reset\", reason = \"used directly by ClientTest\") Client client = new Client();");
+        .contains("@GlassBoxFor(methods = \"reset\") Client client = new Client();");
   }
 
   @Test
@@ -229,14 +227,9 @@ class GlassBoxFixesTest {
 
     assertThat(token)
         .contains("import com.macstab.glassbox.api.Risk;")
-        .contains(
-            "@GlassBoxFor(fields = \"apiToken\", reason = \"used directly by VaultTest\", risk = Risk.HIGH)");
-    assertThat(key)
-        .contains("fields = \"key\", reason = \"used directly by VaultTest\", risk = Risk.HIGH)");
-    assertThat(size)
-        .contains(
-            "@GlassBoxFor(fields = \"size\", reason = \"used directly by VaultTest\") Vault vault")
-        .doesNotContain("Risk");
+        .contains("@GlassBoxFor(fields = \"apiToken\", risk = Risk.HIGH)");
+    assertThat(key).contains("fields = \"key\", risk = Risk.HIGH)");
+    assertThat(size).contains("@GlassBoxFor(fields = \"size\") Vault vault").doesNotContain("Risk");
   }
 
   @Test
@@ -267,7 +260,7 @@ class GlassBoxFixesTest {
         .contains("@GlassBoxFor(methods = \"reset\", fields = \"retries\", reason = \"retries\")");
     assertThat(constructor)
         .contains(
-            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"used directly by ClientTest\")\nclass ClientTest");
+            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\")\nclass ClientTest");
   }
 
   @Test
@@ -321,12 +314,12 @@ class GlassBoxFixesTest {
         .extracting(GlassBoxFixes.Fix::label)
         .startsWith("Open 'Box.secret' for tests with @GlassBox");
     assertThat(workspace.apply(fieldFix.get(0)).get("main/com/acme/Box.java"))
-        .contains("@GlassBox(\"used directly by BoxTest\") private T secret;");
+        .contains("@GlassBox private T secret;");
     assertThat(methodFix)
         .extracting(GlassBoxFixes.Fix::label)
         .startsWith("Open 'Box.identity()' for tests with @GlassBox");
     assertThat(workspace.apply(methodFix.get(0)).get("main/com/acme/Box.java"))
-        .contains("@GlassBox(\"used directly by BoxTest\") private <U> U identity(U value)");
+        .contains("@GlassBox private <U> U identity(U value)");
   }
 
   @Test
@@ -711,7 +704,7 @@ class GlassBoxFixesTest {
     assertThat(openedTwice(called, test))
         .contains("@GlassBox(value = \"\", accept = GlassBox.OVERRIDE)");
     assertThat(openedTwice(uncalled, test))
-        .contains("@GlassBox(\"used directly by CalcTest\") private int twice")
+        .contains("@GlassBox private int twice")
         .doesNotContain("accept");
     // A test subclass takes it over in the tests, calls or not (the javac plugin's GB0301).
     assertThat(

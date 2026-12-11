@@ -72,8 +72,7 @@ class NotOpenedCompletionTest {
             fixture.project());
 
     assertThat(texts).containsKey(fixture.calc);
-    assertThat(texts.get(fixture.calc))
-        .contains("@GlassBox(\"used directly by CalcTest\") private int state;");
+    assertThat(texts.get(fixture.calc)).contains("@GlassBox private int state;");
   }
 
   @Test

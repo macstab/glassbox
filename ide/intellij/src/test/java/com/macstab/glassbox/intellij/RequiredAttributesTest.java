@@ -111,12 +111,9 @@ public class RequiredAttributesTest extends GlassBoxTestCase {
     open("Open 'Calc.half()' for tests with @GlassBox", "Calc.half(1)", "half(1)");
     open("Open 'Calc.thrice()' for tests with @GlassBox", "calc.thrice(1)", "thrice(1)");
 
-    assertContains(
-        "com/acme/Calc.java", "@GlassBox(\"used directly by CalcTest\") private int twice");
-    assertContains(
-        "com/acme/Calc.java", "@GlassBox(\"used directly by CalcTest\") private static int half");
-    assertContains(
-        "com/acme/Calc.java", "@GlassBox(\"used directly by CalcTest\") private int thrice");
+    assertContains("com/acme/Calc.java", "@GlassBox private int twice");
+    assertContains("com/acme/Calc.java", "@GlassBox private static int half");
+    assertContains("com/acme/Calc.java", "@GlassBox private int thrice");
   }
 
   public void testAGlassBoxForGetsAnEmptyReasonWhenThePolicyRequiresOne() {

@@ -100,14 +100,13 @@ final class Openers {
   /**
    * Puts {@code @GlassBox} on an element of the main code, unless it has one, with what the build
    * requires of it ({@link OpeningSuggestions#glassBox}): placeholders for the reason and the
-   * expiry the policy requires, and {@code accept} for the conflicts the opening causes. For the
-   * test code at {@code place}, a new declaration gets a first reason (which test needs the access)
-   * where none is required and, if {@code onlyThisTestClass}, is restricted to that test class with
-   * {@code testClasses}.
+   * expiry the policy requires, and {@code accept} for the conflicts the opening causes. If {@code
+   * onlyThisTestClass}, it is restricted to the test class at {@code place} with {@code
+   * testClasses}.
    *
    * @param target the element, as it is in the project, for the policy and the conflicts
    * @param writable where to write: {@code target} itself, or its copy in a modification command
-   * @param place the test code that needs the access, or {@code null} for no suggested reason
+   * @param place the test code that needs the access, or {@code null} for no restriction
    */
   static void openWithGlassBox(
       PsiMember target,
@@ -123,7 +122,6 @@ final class Openers {
     String text =
         OpeningSuggestions.glassBox(
             GLASSBOX,
-            testClass == null ? null : OpeningSuggestions.usedDirectlyBy(testClass),
             onlyThisTestClass && testClass != null ? regex(testClass) : null,
             policy,
             conflicts(target, policy));
@@ -268,8 +266,7 @@ final class Openers {
 
   /**
    * As {@link #openWithGlassBoxFor(PsiMember, PsiElement)}; with {@code suggest}, a new declaration
-   * also gets a first reason (which test needs the access) and, for what looks like a secret, the
-   * risk {@code HIGH}.
+   * also gets, for what looks like a secret, the risk {@code HIGH}.
    */
   static void openWithGlassBoxFor(PsiMember target, PsiElement place, boolean suggest) {
     PsiClass owner =
@@ -307,11 +304,8 @@ final class Openers {
       if (through == null) {
         others.put("type", owner.getQualifiedName() + ".class");
       }
-      String reasonTest = suggest ? testClassName(place) : null;
       if (reasonRequired) {
         others.put("reason", "\"\"");
-      } else if (reasonTest != null) {
-        others.put("reason", literal(OpeningSuggestions.usedDirectlyBy(reasonTest)));
       }
       String risk = suggest ? riskFor(target) : null;
       if (risk != null) {
