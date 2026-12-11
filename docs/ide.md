@@ -42,6 +42,7 @@ own test roots (`test="true"` in `.classpath`). Main code keeps every access err
 | Fix: `@GlassBox` for all tests | Alt+Enter | Ctrl+1 | Ctrl+. | Alt+Enter |
 | Fix: `@GlassBox` only for this test class | yes | yes | yes | yes |
 | Fix: `@GlassBoxFor` for a library member | yes | yes | yes | yes |
+| Fix: *Add missing GlassBox attributes* (GB0110, GB0112) | Alt+Enter, template | Ctrl+1 assist, linked mode | Ctrl+., snippet | Alt+Enter, caret in first placeholder |
 | Reflection to plain Java | intention, inspection | quick assist | *Refactor...* | hint |
 | Find reflection usages in test code | *Tools* menu | *Search* menu | Command Palette | *Source* menu |
 | Completion of opened members | yes | yes | yes | yes |
@@ -54,6 +55,15 @@ The fixes read *Open 'Calc.state' for tests with @GlassBox*, *Open 'Calc.state' 
 reason to refine (*used directly by CalcTest*); a `@GlassBoxFor` on a name like `password`, `token` or `secret`
 also gets `risk = Risk.HIGH`. An existing `@GlassBoxFor` is extended. JDK types (`java.*`, `javax.*`, `jdk.*`) get
 no fix.
+
+Fixes and the reflection rewrite write what the build will require, as empty placeholders to fill, never an
+invented reason: `value = ""` (`reason = ""` on `@GlassBoxFor`) and `until = ""` when the project's
+[`requiredAttributes`](configuration.md) list them, and `accept` with `value = ""` for a conflict the IDE finds for
+certain: a framework annotation on the element or its class (`GlassBox.FRAMEWORK`, also on `@GlassBoxFor`), or a
+subclass of the project that would override the opened method (`GlassBox.OVERRIDE`: the subclass is test code, the
+method is `final`, or its own file calls it). Other conflicts (default methods, calls from elsewhere in the package,
+library subclasses) are left to the build. *Add missing GlassBox attributes* completes an existing declaration the
+same way: missing attributes go to the end, the caret into the first placeholder.
 
 The rewrite handles Spring `ReflectionTestUtils` (`setField`, `getField`, `invokeMethod`), commons-lang3
 `FieldUtils`, `MethodUtils`, `ConstructorUtils`, Mockito's and PowerMock's `Whitebox`, and `getDeclaredField` /

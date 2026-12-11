@@ -6,23 +6,28 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import com.intellij.codeInsight.template.impl.ConstantNode;
 import com.intellij.codeInspection.LocalInspectionTool;
 import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.codeInspection.ProblemHighlightType;
 import com.intellij.codeInspection.ProblemsHolder;
 import com.intellij.modcommand.ActionContext;
 import com.intellij.modcommand.ModPsiUpdater;
+import com.intellij.modcommand.ModTemplateBuilder;
 import com.intellij.modcommand.Presentation;
 import com.intellij.modcommand.PsiUpdateModCommandAction;
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.JavaElementVisitor;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
+import com.intellij.psi.PsiAnnotationMemberValue;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiClassType;
 import com.intellij.psi.PsiElementVisitor;
 import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
+import com.intellij.psi.PsiNameValuePair;
 import com.intellij.psi.PsiTypeElement;
 import com.intellij.psi.PsiVariable;
 import com.macstab.glassbox.rules.DeclarationValidator;
@@ -31,6 +36,8 @@ import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
+import com.macstab.glassbox.rules.OpeningSuggestions;
+import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
 
@@ -71,7 +78,8 @@ public final class DeclarationInspection extends LocalInspectionTool {
     if (element == null || values == null) {
       return;
     }
-    Diagnostics diagnostics = new Diagnostics(OpenedMembers.policy(annotation));
+    Policy policy = OpenedMembers.policy(annotation);
+    Diagnostics diagnostics = new Diagnostics(policy);
     GlassBoxSpec spec = GlassBoxSpec.parse(values, element, diagnostics);
     boolean openable = DeclarationValidator.validate(element, spec, diagnostics);
     if (openable
@@ -90,10 +98,47 @@ public final class DeclarationInspection extends LocalInspectionTool {
               + element.visibility().keyword()
               + "; add constructors = true to open it as well");
     }
+    List<String> missing =
+        missing(
+            annotation, OpeningSuggestions.requiredAttributes(policy, !spec.accept().isEmpty()));
+    register(annotation, holder, diagnostics, missing);
+  }
+
+  /**
+   * Reports the findings at the annotation; the first GB0110 or GB0112 with the fix that adds the
+   * {@code missing} attributes, if there are any.
+   */
+  private static void register(
+      PsiAnnotation annotation,
+      ProblemsHolder holder,
+      Diagnostics diagnostics,
+      List<String> missing) {
+    boolean offered = missing.isEmpty();
     for (Diagnostic diagnostic : diagnostics.all()) {
+      boolean incomplete = diagnostic.rule() == RuleId.GB0110 || diagnostic.rule() == RuleId.GB0112;
+      LocalQuickFix[] fixes = LocalQuickFix.EMPTY_ARRAY;
+      if (incomplete && !offered) {
+        fixes =
+            new LocalQuickFix[] {
+              LocalQuickFix.from(new AddMissingAttributesFix(annotation, missing))
+            };
+        offered = true;
+      }
       holder.registerProblem(
-          annotation, "[" + diagnostic.rule() + "] " + diagnostic.message(), type(diagnostic));
+          annotation,
+          "[" + diagnostic.rule() + "] " + diagnostic.message(),
+          type(diagnostic),
+          fixes);
     }
+  }
+
+  /** The required attributes the annotation does not declare at all; the short form is value. */
+  private static List<String> missing(PsiAnnotation annotation, List<String> required) {
+    List<String> missing = new ArrayList<>(required);
+    for (PsiNameValuePair attribute : annotation.getParameterList().getAttributes()) {
+      missing.remove(attribute.getAttributeName());
+    }
+    return missing;
   }
 
   private static void glassBoxFor(PsiAnnotation annotation, ProblemsHolder holder) {
@@ -109,12 +154,17 @@ public final class DeclarationInspection extends LocalInspectionTool {
     if (target == null) {
       return;
     }
-    Diagnostics diagnostics = new Diagnostics(OpenedMembers.policy(annotation));
+    Policy policy = OpenedMembers.policy(annotation);
+    Diagnostics diagnostics = new Diagnostics(policy);
     GlassBoxForSpec spec = GlassBoxForSpec.parse(values, "@GlassBoxFor", diagnostics);
-    for (Diagnostic diagnostic : diagnostics.all()) {
-      holder.registerProblem(
-          annotation, "[" + diagnostic.rule() + "] " + diagnostic.message(), type(diagnostic));
-    }
+    // The reason of @GlassBoxFor is its reason attribute; it has no until yet.
+    boolean reason =
+        OpeningSuggestions.requiredAttributes(policy, !spec.accept().isEmpty()).contains("value");
+    register(
+        annotation,
+        holder,
+        diagnostics,
+        missing(annotation, reason ? List.of("reason") : List.of()));
     check(
         annotation,
         holder,
@@ -309,6 +359,47 @@ public final class DeclarationInspection extends LocalInspectionTool {
         : diagnostic.severity() == Severity.WARN
             ? ProblemHighlightType.WARNING
             : ProblemHighlightType.WEAK_WARNING;
+  }
+
+  /**
+   * GB0110, GB0112: adds the attributes the build requires as empty placeholders, at the end of the
+   * annotation, and starts a template: the caret in the first placeholder, Tab to the next. There
+   * is no reason to suggest; the author writes it.
+   */
+  static final class AddMissingAttributesFix extends PsiUpdateModCommandAction<PsiAnnotation> {
+    private final List<String> attributes;
+
+    AddMissingAttributesFix(PsiAnnotation annotation, List<String> attributes) {
+      super(annotation);
+      this.attributes = List.copyOf(attributes);
+    }
+
+    @Override
+    public String getFamilyName() {
+      return "Add missing GlassBox attributes";
+    }
+
+    @Override
+    protected Presentation getPresentation(ActionContext context, PsiAnnotation annotation) {
+      return Presentation.of(getFamilyName());
+    }
+
+    @Override
+    protected void invoke(ActionContext context, PsiAnnotation annotation, ModPsiUpdater updater) {
+      var factory = JavaPsiFacade.getElementFactory(annotation.getProject());
+      for (String attribute : attributes) {
+        annotation.setDeclaredAttributeValue(
+            attribute, factory.createExpressionFromText("\"\"", annotation));
+      }
+      // Looked up once all are added: naming a short-form value replaces its element.
+      ModTemplateBuilder template = updater.templateBuilder();
+      for (String attribute : attributes) {
+        PsiAnnotationMemberValue placeholder = annotation.findDeclaredAttributeValue(attribute);
+        if (placeholder != null) {
+          template.field(placeholder, new TextRange(1, 1), attribute, new ConstantNode(""));
+        }
+      }
+    }
   }
 
   /** GB0207: adds {@code inherited = true}. */

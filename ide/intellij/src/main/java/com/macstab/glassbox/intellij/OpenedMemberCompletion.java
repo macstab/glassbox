@@ -147,7 +147,7 @@ public final class OpenedMemberCompletion extends CompletionContributor {
               }
               Openers.Way way = Openers.way(target, at);
               if (way == Openers.Way.GLASSBOX) {
-                Openers.openWithGlassBox(target, at, false);
+                Openers.openWithGlassBox(target, target, at, false);
               } else if (way == Openers.Way.GLASSBOX_FOR) {
                 Openers.openWithGlassBoxFor(target, at, true);
               }

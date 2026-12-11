@@ -39,7 +39,11 @@ public abstract class GlassBoxTestCase extends LightJavaCodeInsightFixtureTestCa
         package com.macstab.glassbox;
         public @interface GlassBox {
           String PACKAGE = "package";
+          String OVERRIDE = "override";
+          String FRAMEWORK = "framework";
           String value() default "";
+          String until() default "";
+          String[] accept() default {};
           String visibility() default "public";
           boolean all() default false;
           boolean fields() default false;
@@ -62,11 +66,14 @@ public abstract class GlassBoxTestCase extends LightJavaCodeInsightFixtureTestCa
           boolean inherited() default false;
           Access[] allow() default {};
           String reason() default "";
+          Conflict[] accept() default {};
           @interface List { GlassBoxFor[] value(); }
         }
         """);
     myFixture.addClass(
         "package com.macstab.glassbox.api; public enum Access { READ, WRITE, CALL, REFERENCE, NEW, EXTEND }");
+    myFixture.addClass(
+        "package com.macstab.glassbox.api; public enum Conflict { OVERRIDE, FRAMEWORK }");
     testRoot = myFixture.getTempDirFixture().findOrCreateDir("test");
     PsiTestUtil.addSourceRoot(getModule(), testRoot, true);
     if (usesLibrary()) {
@@ -97,6 +104,26 @@ public abstract class GlassBoxTestCase extends LightJavaCodeInsightFixtureTestCa
   /** Whether the test module has the library jar (src/testLibrary: com.acme.sdk.Client). */
   protected boolean usesLibrary() {
     return false;
+  }
+
+  /** The project's policy, where the build writes it and the plugin reads it. */
+  protected void policy(String json) {
+    write("build/glassbox/policy.json", json);
+  }
+
+  /** Creates a file of the project, or replaces the text of an existing one. */
+  protected void write(String path, String text) {
+    VirtualFile existing = myFixture.findFileInTempDir(path);
+    if (existing == null) {
+      myFixture.addFileToProject(path, text);
+      return;
+    }
+    try {
+      com.intellij.openapi.application.WriteAction.runAndWait(
+          () -> com.intellij.openapi.vfs.VfsUtil.saveText(existing, text));
+    } catch (java.io.IOException e) {
+      throw new java.io.UncheckedIOException(e);
+    }
   }
 
   /** Opens a test source and returns the texts of its access errors, in source order. */

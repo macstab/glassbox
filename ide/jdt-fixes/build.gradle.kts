@@ -22,4 +22,5 @@ tasks.matching { it.name == "testJdk17" }.configureEach {
 tasks.withType<Test>().configureEach {
     systemProperty("glassbox.goldenDeclarations", rootDir.resolve("ide/golden/declarations").absolutePath)
     systemProperty("glassbox.goldenReflection", rootDir.resolve("ide/golden/reflection").absolutePath)
+    systemProperty("glassbox.goldenAttributes", rootDir.resolve("ide/golden/attributes").absolutePath)
 }

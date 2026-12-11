@@ -130,6 +130,23 @@ class TransformerContractTest {
   }
 
   @Test
+  void reportsTheAttributesThePolicyRequires(@TempDir Path dir) {
+    Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
+    Options strict =
+        Options.defaults()
+            .withPolicy(Policy.builder().requiredAttributes(List.of("value", "until")).build());
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), strict);
+
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.diagnostics())
+        .extracting(d -> d.rule(), d -> d.message())
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0112, "the project's GlassBox policy requires a version in until"));
+  }
+
+  @Test
   void appliesThePolicyDenyListToATypeLevelDeclaration(@TempDir Path dir) {
     Path classes =
         Fixtures.compile(

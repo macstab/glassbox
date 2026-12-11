@@ -51,8 +51,13 @@ final class TestCode {
     return TestSources.isTest(folder.getPath() + "/Probe.java", policy(folder).testSourceRoots());
   }
 
-  /** The GlassBox policy of the file's project, as the build wrote it, or the defaults. */
-  private static Policy policy(FileObject file) {
+  /**
+   * The GlassBox policy of the file's project, as the build wrote it, or the defaults.
+   *
+   * @param file a file of the project
+   * @return the policy
+   */
+  static Policy policy(FileObject file) {
     File local = FileUtil.toFile(file);
     return local == null ? Policy.defaults() : PolicyFiles.near(local.toPath());
   }

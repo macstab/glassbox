@@ -73,6 +73,7 @@ tasks.test {
     systemProperty("glassbox.testLibrary", jar.get().asFile.absolutePath)
     systemProperty("glassbox.goldenDeclarations", rootDir.resolve("../golden/declarations").absolutePath)
     systemProperty("glassbox.goldenReflection", rootDir.resolve("../golden/reflection").absolutePath)
+    systemProperty("glassbox.goldenAttributes", rootDir.resolve("../golden/attributes").absolutePath)
 }
 
 intellijPlatform {

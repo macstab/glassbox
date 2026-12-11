@@ -5,10 +5,14 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 import javax.swing.text.BadLocationException;
 import javax.swing.text.StyledDocument;
@@ -19,6 +23,7 @@ import org.eclipse.jdt.core.dom.ASTParser;
 import org.eclipse.jdt.core.dom.ASTVisitor;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.ITypeBinding;
+import org.eclipse.jdt.core.dom.TypeDeclaration;
 import org.eclipse.jdt.core.dom.TypeLiteral;
 import org.eclipse.jface.text.Document;
 import org.jspecify.annotations.Nullable;
@@ -33,6 +38,8 @@ import org.openide.loaders.DataObjectNotFoundException;
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.jdt.fixes.Openers;
 import com.macstab.glassbox.jdt.fixes.Session;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyFiles;
 
 /**
  * Runs the Eclipse compiler ({@code glassbox-jdt-fixes}, the same engine as the Eclipse and VS Code
@@ -47,6 +54,7 @@ final class StandaloneProject implements GlassBoxFixes.Project {
   private final Map<String, Session> sessions = new HashMap<>();
   private final Map<CompilationUnit, FileObject> unitFiles = new IdentityHashMap<>();
   private final Map<CompilationUnit, String> unitSources = new IdentityHashMap<>();
+  private @Nullable Policy policy;
 
   /**
    * Builds the environment (classpath, sourcepath) from the classpath of a file in the project.
@@ -274,6 +282,111 @@ final class StandaloneProject implements GlassBoxFixes.Project {
           }
         });
     return found[0];
+  }
+
+  /**
+   * The GlassBox policy of the project, as the build wrote it above its source roots, or the
+   * defaults before the first build.
+   *
+   * @return the policy
+   */
+  @Override
+  public Policy policy() {
+    if (policy == null) {
+      policy = Policy.defaults();
+      for (FileObject root : sourcePath == null ? new FileObject[0] : sourcePath.getRoots()) {
+        File local = FileUtil.toFile(root);
+        if (local != null) {
+          // A file in the root, as TestCode.isTestFolder asks: the lookup starts at its folder.
+          policy = PolicyFiles.near(new File(local, "Probe.java").toPath());
+          break;
+        }
+      }
+    }
+    return policy;
+  }
+
+  /**
+   * The classes of the project's sources, main and test, that extend a type, directly or not. Only
+   * the files that name one of them after {@code extends} are parsed; the rest is read as text.
+   *
+   * @param type the type
+   * @return the subclasses
+   */
+  @Override
+  public List<ITypeBinding> subclassesOf(ITypeBinding type) {
+    List<ITypeBinding> result = new ArrayList<>();
+    if (sourcePath == null) {
+      return result;
+    }
+    Map<FileObject, String> texts = new LinkedHashMap<>();
+    for (FileObject root : sourcePath.getRoots()) {
+      collectSources(root, texts);
+    }
+    String key = type.getErasure().getKey();
+    Set<String> keys = new HashSet<>();
+    Set<String> names = new LinkedHashSet<>(List.of(type.getErasure().getName()));
+    Set<FileObject> parsed = new HashSet<>();
+    boolean found = true;
+    while (found) {
+      found = false;
+      Pattern extending =
+          Pattern.compile(
+              "\\bextends\\s+(?:[\\w$]+\\s*\\.\\s*)*(?:"
+                  + String.join("|", names.stream().map(Pattern::quote).toList())
+                  + ")\\b");
+      for (Map.Entry<FileObject, String> entry : texts.entrySet()) {
+        if (parsed.contains(entry.getKey()) || !extending.matcher(entry.getValue()).find()) {
+          continue;
+        }
+        parsed.add(entry.getKey());
+        for (ITypeBinding subclass :
+            subclassesIn(parse(entry.getValue(), unitName(entry.getKey())), key)) {
+          if (keys.add(subclass.getKey())) {
+            result.add(subclass);
+            names.add(subclass.getName());
+            found = true;
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  /** The types declared in a unit whose superclasses include the type with {@code key}. */
+  private static List<ITypeBinding> subclassesIn(CompilationUnit unit, String key) {
+    List<ITypeBinding> result = new ArrayList<>();
+    unit.accept(
+        new ASTVisitor() {
+          @Override
+          public boolean visit(TypeDeclaration node) {
+            ITypeBinding binding = node.resolveBinding();
+            for (ITypeBinding current = binding == null ? null : binding.getSuperclass();
+                current != null;
+                current = current.getSuperclass()) {
+              if (current.getErasure().getKey().equals(key)) {
+                result.add(binding);
+                break;
+              }
+            }
+            return true;
+          }
+        });
+    return result;
+  }
+
+  private static void collectSources(FileObject dir, Map<FileObject, String> texts) {
+    for (FileObject child : dir.getChildren()) {
+      if (child.isFolder()) {
+        collectSources(child, texts);
+      } else if ("java".equals(child.getExt()) && !texts.containsKey(child)) {
+        try {
+          texts.put(child, textOf(child));
+        } catch (IOException e) {
+          // Unreadable: it cannot be parsed either.
+        }
+      }
+    }
   }
 
   /** The file that declares a type, by its expected location on the source path. */

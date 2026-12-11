@@ -98,6 +98,7 @@ class GlassBoxCodeActions {
     const requests = fixes.requests(
       context.diagnostics.map((d) => ({
         code: d.code,
+        message: d.message,
         start: document.offsetAt(d.range.start),
         end: document.offsetAt(d.range.end),
       })),
@@ -392,20 +393,25 @@ function watchReflectionUsages(context) {
 
 function toAction(fix, kind, diagnostics) {
   const listed = diagnostics.filter((d) => d.code === fixes.REFLECTION_USAGE);
-  const quickFix = kind === 'access' || listed.length > 0;
+  const quickFix = kind === 'access' || kind === 'attributes' || listed.length > 0;
   const action = new vscode.CodeAction(
     fix.title,
     quickFix ? vscode.CodeActionKind.QuickFix : vscode.CodeActionKind.RefactorRewrite);
   const edit = new vscode.WorkspaceEdit();
   for (const change of fix.changes) {
     const { start, end } = change.range;
-    edit.replace(
-      vscode.Uri.parse(change.uri),
-      new vscode.Range(start.line, start.character, end.line, end.character),
-      change.newText);
+    const range = new vscode.Range(start.line, start.character, end.line, end.character);
+    if (change.snippet !== undefined && vscode.SnippetTextEdit) {
+      // Values the author has to fill: the caret goes into the first, Tab to the next.
+      edit.set(vscode.Uri.parse(change.uri), [
+        new vscode.SnippetTextEdit(range, new vscode.SnippetString(change.snippet)),
+      ]);
+    } else {
+      edit.replace(vscode.Uri.parse(change.uri), range, change.newText);
+    }
   }
   action.edit = edit;
-  if (kind === 'access') {
+  if (quickFix) {
     action.diagnostics = [...diagnostics];
     action.isPreferred = true;
   } else if (listed.length > 0) {

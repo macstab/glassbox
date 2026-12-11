@@ -24,6 +24,8 @@ import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jface.text.Document;
 import org.jspecify.annotations.Nullable;
 
+import com.macstab.glassbox.rules.Policy;
+
 /**
  * A project for the tests, without Eclipse: main sources, test sources and a library jar, parsed
  * together with bindings by the Eclipse compiler, as the IDE does.
@@ -35,7 +37,11 @@ final class Workspace implements GlassBoxFixes.Project {
       package com.macstab.glassbox;
       public @interface GlassBox {
         String PACKAGE = "package";
+        String OVERRIDE = "override";
+        String FRAMEWORK = "framework";
         String value() default "";
+        String until() default "";
+        String[] accept() default {};
         String visibility() default "public";
         boolean all() default false;
         boolean fields() default false;
@@ -58,7 +64,14 @@ final class Workspace implements GlassBoxFixes.Project {
         String[] types() default {};
         boolean inherited() default false;
         String reason() default "";
+        Conflict[] accept() default {};
       }
+      """;
+
+  static final String CONFLICT =
+      """
+      package com.macstab.glassbox.api;
+      public enum Conflict { OVERRIDE, FRAMEWORK }
       """;
 
   private final Path root;
@@ -68,11 +81,19 @@ final class Workspace implements GlassBoxFixes.Project {
   private final Map<CompilationUnit, String> freshUnits = new LinkedHashMap<>();
   private Path library;
   private boolean freshSessions;
+  private Policy policy = Policy.defaults();
 
   Workspace(Path root) {
     this.root = root;
     main("com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
     test("com/macstab/glassbox/api/GlassBoxFor.java", API);
+    test("com/macstab/glassbox/api/Conflict.java", CONFLICT);
+  }
+
+  /** The project's policy, as the build would have written it. */
+  Workspace policy(Policy policy) {
+    this.policy = policy;
+    return this;
   }
 
   Workspace main(String path, String source) {
@@ -278,6 +299,35 @@ final class Workspace implements GlassBoxFixes.Project {
     CompilationUnit unit = (CompilationUnit) parser.createAST(null);
     freshUnits.put(unit, path);
     return unit;
+  }
+
+  @Override
+  public Policy policy() {
+    return policy;
+  }
+
+  @Override
+  public List<ITypeBinding> subclassesOf(ITypeBinding type) {
+    List<ITypeBinding> result = new ArrayList<>();
+    for (CompilationUnit unit : units.values()) {
+      unit.accept(
+          new org.eclipse.jdt.core.dom.ASTVisitor() {
+            @Override
+            public boolean visit(org.eclipse.jdt.core.dom.TypeDeclaration node) {
+              ITypeBinding binding = node.resolveBinding();
+              for (ITypeBinding current = binding == null ? null : binding.getSuperclass();
+                  current != null;
+                  current = current.getSuperclass()) {
+                if (current.getErasure().getKey().equals(type.getErasure().getKey())) {
+                  result.add(binding);
+                  break;
+                }
+              }
+              return true;
+            }
+          });
+    }
+    return result;
   }
 
   @Override

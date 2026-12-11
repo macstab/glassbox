@@ -64,7 +64,7 @@ final class OpenFix extends PsiUpdateModCommandAction<PsiElement> {
       return;
     }
     if (way == Openers.Way.GLASSBOX) {
-      Openers.openWithGlassBox(updater.getWritable(member), place, onlyThisTestClass);
+      Openers.openWithGlassBox(member, updater.getWritable(member), place, onlyThisTestClass);
     } else {
       Openers.openWithGlassBoxFor(member, place, true);
     }

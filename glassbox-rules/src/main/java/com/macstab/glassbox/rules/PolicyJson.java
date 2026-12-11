@@ -46,6 +46,7 @@ public final class PolicyJson {
     root.put("frameworkPackages", policy.frameworkPackages());
     root.put("allowAccept", policy.allowAccept());
     root.put("closeExpired", policy.closeExpired());
+    root.put("requiredAttributes", policy.requiredAttributes());
     root.put("moduleName", policy.moduleName());
     root.put("projectVersion", policy.projectVersion());
     root.put("testSourceRoots", policy.testSourceRoots());
@@ -98,6 +99,14 @@ public final class PolicyJson {
     if (root.get("closeExpired") instanceof Boolean close) {
       builder.closeExpired(close);
     }
+    List<String> required = strings(root, "requiredAttributes");
+    for (String attribute : required) {
+      if (!Policy.REQUIRABLE_ATTRIBUTES.contains(attribute)) {
+        throw new IllegalArgumentException(
+            "Unknown required attribute \"" + attribute + "\"; use value or until");
+      }
+    }
+    builder.requiredAttributes(required);
     if (root.get("moduleName") instanceof String module) {
       builder.moduleName(module);
     }

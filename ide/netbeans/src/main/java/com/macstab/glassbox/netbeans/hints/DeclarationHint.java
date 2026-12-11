@@ -13,6 +13,7 @@ import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.netbeans.api.java.source.CompilationInfo;
 import org.netbeans.spi.editor.hints.ErrorDescription;
 import org.netbeans.spi.editor.hints.ErrorDescriptionFactory;
+import org.netbeans.spi.editor.hints.Fix;
 import org.netbeans.spi.editor.hints.Severity;
 import org.netbeans.spi.java.hints.Hint;
 import org.netbeans.spi.java.hints.HintContext;
@@ -20,7 +21,6 @@ import org.netbeans.spi.java.hints.TriggerTreeKind;
 import org.openide.filesystems.FileObject;
 
 import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
-import com.macstab.glassbox.rules.Policy;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
@@ -91,18 +91,36 @@ public final class DeclarationHint {
             .getSourcePositions()
             .getStartPosition(info.getCompilationUnit(), annotation);
     List<ErrorDescription> result = new ArrayList<>();
+    List<Fix> addMissing = null;
     for (DeclarationChecks.Problem problem : problems(info)) {
       if (problem.start() == start) {
+        List<Fix> fixes = List.of();
+        if (problem.message().startsWith("[GB0110]") || problem.message().startsWith("[GB0112]")) {
+          if (addMissing == null) {
+            addMissing = addMissing(info, path);
+          }
+          fixes = addMissing;
+        }
         result.add(
             ErrorDescriptionFactory.createErrorDescription(
                 severity(problem.severity()),
                 problem.message(),
+                fixes,
                 info.getFileObject(),
                 problem.start(),
                 problem.start() + problem.length()));
       }
     }
     return result;
+  }
+
+  /** The fix for a missing reason or a missing attribute the policy requires, if it applies. */
+  private static List<Fix> addMissing(CompilationInfo info, TreePath path) {
+    AddMissingAttributes.Edit edit =
+        AddMissingAttributes.compute(info, path, TestCode.policy(info.getFileObject()));
+    return edit == null
+        ? List.of()
+        : List.of(new AddMissingAttributes(info.getFileObject(), info.getText(), edit));
   }
 
   private static List<DeclarationChecks.Problem> problems(CompilationInfo info) {
@@ -128,7 +146,8 @@ public final class DeclarationHint {
     checked =
         new Checked(
             text,
-            DeclarationChecks.check(unit, TestCode.isTestFile(file), project, Policy.defaults()),
+            DeclarationChecks.check(
+                unit, TestCode.isTestFile(file), project, TestCode.policy(file)),
             DeclarationChecks.opened(unit));
     CHECKED.put(file, checked);
     return checked;

@@ -14,6 +14,7 @@ import java.util.Map;
 import javax.swing.text.StyledDocument;
 
 import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.netbeans.api.java.classpath.ClassPath;
@@ -25,6 +26,8 @@ import org.openide.filesystems.FileUtil;
 import org.openide.loaders.DataObject;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyJson;
 
 /**
  * Exercises {@link StandaloneProject} and {@code glassbox-jdt-fixes} directly (no {@code HintTest},
@@ -218,6 +221,153 @@ class StandaloneProjectTest {
       }
       return result;
     }
+  }
+
+  @Test
+  void readsThePolicyTheBuildWroteForTheProject() throws Exception {
+    Project project = project();
+    Files.createDirectories(dir.resolve("build/glassbox"));
+    Files.writeString(
+        dir.resolve("build/glassbox/policy.json"),
+        PolicyJson.write(Policy.builder().requiredAttributes(List.of("value", "until")).build()),
+        StandardCharsets.UTF_8);
+
+    assertThat(project.standalone.policy().requiredAttributes()).containsExactly("value", "until");
+  }
+
+  @Test
+  void findsTheSubclassesInTheMainAndTestSources() throws Exception {
+    Project project = project();
+    write("main/com/acme/FastCalc.java", "package com.acme; public class FastCalc extends Calc {}");
+    write(
+        "test/com/acme/other/FasterCalc.java",
+        "package com.acme.other; class FasterCalc extends com.acme.FastCalc {}");
+    write(
+        "main/com/acme/Unrelated.java",
+        "package com.acme; class Unrelated { /* extends Calc */ Calc calc; }");
+
+    assertThat(project.standalone.subclassesOf(project.standalone.find("com.acme.Calc")))
+        .extracting(ITypeBinding::getQualifiedName)
+        .containsExactlyInAnyOrder("com.acme.FastCalc", "com.acme.other.FasterCalc");
+  }
+
+  @Test
+  void theOpenFixInsertsThePlaceholdersThePolicyRequires() throws Exception {
+    Project project = project();
+    requireAttributes("value", "until");
+    write(
+        "test/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+
+    Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
+
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(value = \"\", until = \"\") private int state;")
+        .doesNotContain("used directly by");
+  }
+
+  @Test
+  void theOpenFixAcceptsAFrameworkConflict() throws Exception {
+    Project project = project();
+    write(
+        "main/org/springframework/stereotype/Component.java",
+        "package org.springframework.stereotype; public @interface Component {}");
+    write(
+        "main/com/acme/Calc.java",
+        """
+        package com.acme;
+        @org.springframework.stereotype.Component
+        public class Calc {
+          private int state;
+        }
+        """);
+    write(
+        "test/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+
+    Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
+
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(value = \"\", accept = GlassBox.FRAMEWORK) private int state;");
+  }
+
+  @Test
+  void theReflectionRewriteAcceptsAnOverridingSubclass() throws Exception {
+    Project project = project();
+    write(
+        "main/com/acme/Calc.java",
+        """
+        package com.acme;
+        public class Calc {
+          private int twice(int value) { return 2 * value; }
+          int quadruple(int value) { return twice(twice(value)); }
+        }
+        """);
+    write(
+        "main/com/acme/FastCalc.java",
+        """
+        package com.acme;
+        class FastCalc extends Calc {
+          int twice(int value) { return value << 1; }
+        }
+        """);
+    write(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          Object test(Calc calc) { return ReflectionTestUtils.invokeMethod(calc, "twice", 21); }
+        }
+        """);
+
+    Map<String, String> result =
+        project.reflectionFix("test/com/acme/CalcTest.java", "invokeMethod");
+
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains(
+            "@GlassBox(value = \"\", accept = GlassBox.OVERRIDE) private int twice(int value)");
+  }
+
+  @Test
+  void aNewGlassBoxForGetsAnEmptyReasonWhenThePolicyRequiresOne() throws Exception {
+    Project project = project("library");
+    requireAttributes("value");
+    write(
+        "test/com/acme/ClientTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        class ClientTest {
+          Client client = new Client();
+          void use() { client.reset(); }
+        }
+        """);
+
+    Map<String, String> result = project.accessFix("test/com/acme/ClientTest.java", "reset()");
+
+    assertThat(result.get("test/com/acme/ClientTest.java"))
+        .contains("reason = \"\"")
+        .doesNotContain("used directly by");
+  }
+
+  /** Writes the policy of the build with these required attributes. */
+  private void requireAttributes(String... attributes) throws Exception {
+    Files.createDirectories(dir.resolve("build/glassbox"));
+    Files.writeString(
+        dir.resolve("build/glassbox/policy.json"),
+        PolicyJson.write(Policy.builder().requiredAttributes(List.of(attributes)).build()),
+        StandardCharsets.UTF_8);
   }
 
   @Test

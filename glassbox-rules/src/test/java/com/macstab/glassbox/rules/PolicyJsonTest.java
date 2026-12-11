@@ -29,6 +29,7 @@ class PolicyJsonTest {
             .frameworkPackages(List.of("com.example.framework."))
             .allowAccept(false)
             .closeExpired(true)
+            .requiredAttributes(List.of("value", "until"))
             .moduleName("pricing \"core\"")
             .projectVersion("1.2.3-SNAPSHOT")
             .build();
@@ -69,6 +70,8 @@ class PolicyJsonTest {
         .hasMessageContaining("Unknown rule \"GB9999\"");
     assertThatThrownBy(() -> PolicyJson.read("{\"denyTargets\": [\"(x\"]}"))
         .hasMessageContaining("Invalid pattern \"(x\" in denyTargets");
+    assertThatThrownBy(() -> PolicyJson.read("{\"requiredAttributes\": [\"risk\"]}"))
+        .hasMessageContaining("Unknown required attribute \"risk\"; use value or until");
     assertThatThrownBy(() -> PolicyJson.read("{\"denyTargets\": \"x\"}"))
         .hasMessageContaining("denyTargets must be an array of strings");
   }

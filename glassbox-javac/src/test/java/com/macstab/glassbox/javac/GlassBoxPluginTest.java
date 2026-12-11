@@ -245,6 +245,39 @@ class GlassBoxPluginTest {
   }
 
   @Test
+  void reportsTheAttributesThePolicyFileRequires(@TempDir Path dir) throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(
+        policyFile,
+        PolicyJson.write(Policy.builder().requiredAttributes(List.of("value", "until")).build()));
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("build"),
+            17,
+            Map.of(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                class Calc {
+                  @GlassBox private int a;
+                  @GlassBox(value = "pricing rules", until = "2.0.0") private int b;
+                }
+                """),
+            true,
+            "policy=" + policyFile.toUri());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::message, PluginCompiler.Finding::line)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                "[GB0112] the project's GlassBox policy requires a reason in value", 4L),
+            org.assertj.core.groups.Tuple.tuple(
+                "[GB0112] the project's GlassBox policy requires a version in until", 4L));
+  }
+
+  @Test
   void rejectsUnknownPluginArguments() {
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> GlassBoxPlugin.readPolicy("verbose"))
         .hasMessageContaining("unknown plugin argument \"verbose\"");

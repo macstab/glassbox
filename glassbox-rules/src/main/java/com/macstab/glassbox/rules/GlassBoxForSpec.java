@@ -146,6 +146,11 @@ public record GlassBoxForSpec(
     }
     if (!accept.isEmpty() && reason.isBlank()) {
       diagnostics.report(RuleId.GB0110, element, "accept requires a reason; add reason = \"...\"");
+    } else if (diagnostics.policy().requires("value") && reason.isBlank()) {
+      diagnostics.report(
+          RuleId.GB0112,
+          element,
+          "the project's GlassBox policy requires a reason; add reason = \"...\"");
     }
     if (!accept.isEmpty() && !diagnostics.policy().allowAccept()) {
       diagnostics.report(RuleId.GB0104, element, "the project does not allow accepting conflicts");

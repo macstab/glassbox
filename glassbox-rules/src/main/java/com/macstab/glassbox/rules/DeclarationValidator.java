@@ -46,6 +46,7 @@ public final class DeclarationValidator {
           "a top-level type cannot be protected; use GlassBox.PACKAGE or GlassBox.PUBLIC");
       openable = false;
     }
+    boolean reasonReported = false;
     if (!spec.accept().isEmpty()) {
       if (!policy.allowAccept()) {
         diagnostics.report(
@@ -55,7 +56,16 @@ public final class DeclarationValidator {
             RuleId.GB0110,
             element,
             "accept = " + spec.accept() + " requires a reason in @GlassBox(\"...\")");
+        reasonReported = true;
       }
+    }
+    if (policy.requires("value") && spec.reason().isBlank() && !reasonReported) {
+      diagnostics.report(
+          RuleId.GB0112, element, "the project's GlassBox policy requires a reason in value");
+    }
+    if (policy.requires("until") && spec.until().isEmpty()) {
+      diagnostics.report(
+          RuleId.GB0112, element, "the project's GlassBox policy requires a version in until");
     }
     if (!checkTargetAllowed(element, diagnostics)) {
       return false;

@@ -33,8 +33,10 @@ import com.macstab.glassbox.jdt.fixes.TestUses;
  * code, for the code actions of the VS Code extension.
  *
  * <p>Arguments: the document URI, the offset, the length and the kind ({@value #ACCESS} for an
- * access error, {@value #REFLECTION} for reflective access). Result: a list of fixes, each with
- * {@code title} and {@code changes}, a list of {@code uri}, {@code range} and {@code newText}.
+ * access error, {@value #REFLECTION} for reflective access, {@value #ATTRIBUTES} for a declaration
+ * that lacks attributes). Result: a list of fixes, each with {@code title} and {@code changes}, a
+ * list of {@code uri}, {@code range} and {@code newText}; a change with values to fill also has
+ * {@code snippet}, its {@code newText} as a snippet with a tab stop in each empty value.
  *
  * <p>{@value #USES}: the uses in test code of the member at a place, for the code lens of the VS
  * Code extension to resolve lazily instead of searching the whole project for every member {@value
@@ -57,6 +59,7 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
   static final String REFLECTION_USAGES = "glassbox.reflectionUsages";
   static final String ACCESS = "access";
   static final String REFLECTION = "reflection";
+  static final String ATTRIBUTES = "attributes";
 
   /** Creates the handler; the language server instantiates it. */
   public GlassBoxCommandHandler() {}
@@ -85,7 +88,9 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
       return List.of();
     }
     ICompilationUnit unit = unit(String.valueOf(arguments.get(0)));
-    if (unit == null || !JavaModelProject.isTest(unit)) {
+    String kind = String.valueOf(arguments.get(3));
+    // Declarations lack attributes in main code (@GlassBox) and test code (@GlassBoxFor) alike.
+    if (unit == null || !ATTRIBUTES.equals(kind) && !JavaModelProject.isTest(unit)) {
       return List.of();
     }
     int offset = ((Number) arguments.get(1)).intValue();
@@ -94,9 +99,11 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     CompilationUnit ast = JavaModelProject.parse(unit);
     JavaModelProject project = new JavaModelProject(unit.getJavaProject());
     List<GlassBoxFixes.Fix> fixes =
-        switch (String.valueOf(arguments.get(3))) {
+        switch (kind) {
           case ACCESS -> GlassBoxFixes.forAccessError(ast, source, offset, length, project);
           case REFLECTION -> GlassBoxFixes.forReflection(ast, source, offset, project);
+          case ATTRIBUTES ->
+              GlassBoxFixes.forMissingAttributes(ast, offset, GlassBoxParticipant.policy(unit));
           default -> List.of();
         };
     List<Object> result = new ArrayList<>();
@@ -306,7 +313,12 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
       if (location == null) {
         return null;
       }
-      Map<String, Object> edit = new LinkedHashMap<>(LspEdits.of(unit.getSource(), change.edit()));
+      // The placeholders are offsets in the first unit, the one the fix is offered in.
+      Map<String, Object> edit =
+          new LinkedHashMap<>(
+              changes.isEmpty() && !fix.placeholders().isEmpty()
+                  ? LspEdits.withPlaceholders(unit.getSource(), change.edit(), fix.placeholders())
+                  : LspEdits.of(unit.getSource(), change.edit()));
       edit.put("uri", lspUri(location));
       changes.add(edit);
     }

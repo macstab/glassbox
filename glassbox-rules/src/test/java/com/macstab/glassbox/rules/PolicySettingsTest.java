@@ -27,6 +27,7 @@ class PolicySettingsTest {
             Map.of("GB0102", "error"),
             true,
             true,
+            List.of("value", "until"),
             "acme.main",
             "2.0.0");
 
@@ -40,6 +41,7 @@ class PolicySettingsTest {
     assertThat(policy.frameworkPackages()).containsExactly("org.other.");
     assertThat(policy.allowAccept()).isTrue();
     assertThat(policy.closeExpired()).isTrue();
+    assertThat(policy.requiredAttributes()).containsExactly("value", "until");
     assertThat(policy.moduleName()).isEqualTo("acme.main");
     assertThat(policy.projectVersion()).isEqualTo("2.0.0");
     assertThat(policy.severityOf(RuleId.GB0102)).isEqualTo(Severity.ERROR);
@@ -69,6 +71,7 @@ class PolicySettingsTest {
             Map.of("GB9999", "error", "GB0301", "loud"),
             false,
             false,
+            List.of("value", "risk"),
             "",
             "");
 
@@ -76,7 +79,8 @@ class PolicySettingsTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("targets.deny")
         .hasMessageContaining("unknown rule id \"GB9999\"")
-        .hasMessageContaining("unknown severity \"loud\" for GB0301");
+        .hasMessageContaining("unknown severity \"loud\" for GB0301")
+        .hasMessageContaining("requiredAttributes: unknown attribute \"risk\"; use value or until");
   }
 
   @Test
@@ -105,6 +109,7 @@ class PolicySettingsTest {
         severities,
         false,
         false,
+        List.of(),
         "",
         "");
   }

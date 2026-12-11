@@ -1,0 +1,1 @@
+@GlassBox(value = "", accept = GlassBox.OVERRIDE) private int twice(int value)

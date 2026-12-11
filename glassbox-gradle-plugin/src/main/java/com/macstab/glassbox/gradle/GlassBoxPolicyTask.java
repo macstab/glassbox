@@ -121,6 +121,14 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
   public abstract Property<Boolean> getCloseExpired();
 
   /**
+   * Attributes every declaration must carry non-blank.
+   *
+   * @return the attribute names
+   */
+  @Input
+  public abstract ListProperty<String> getRequiredAttributes();
+
+  /**
    * The module name for the {@code {module}} placeholder.
    *
    * @return the name
@@ -171,6 +179,7 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
                   getSeverities().get(),
                   getAllowAccept().get(),
                   getCloseExpired().get(),
+                  getRequiredAttributes().get(),
                   getModuleName().get(),
                   getProjectVersion().get())
               .toPolicy();

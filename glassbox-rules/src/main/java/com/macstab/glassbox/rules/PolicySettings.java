@@ -23,6 +23,7 @@ import java.util.TreeMap;
  * @param severities severity overrides by rule id, values {@code none|info|warn|error}
  * @param allowAccept whether conflicts may be accepted
  * @param closeExpired whether expired declarations stop opening
+ * @param requiredAttributes attributes every declaration must carry, {@code value} or {@code until}
  * @param moduleName the module name
  * @param projectVersion the project version
  */
@@ -38,6 +39,7 @@ public record PolicySettings(
     Map<String, String> severities,
     boolean allowAccept,
     boolean closeExpired,
+    List<String> requiredAttributes,
     String moduleName,
     String projectVersion) {
 
@@ -55,6 +57,7 @@ public record PolicySettings(
    * @param severities severity overrides
    * @param allowAccept whether conflicts may be accepted
    * @param closeExpired whether expired declarations stop opening
+   * @param requiredAttributes attributes every declaration must carry
    * @param moduleName the module name
    * @param projectVersion the project version
    */
@@ -67,6 +70,7 @@ public record PolicySettings(
     denyTestPackages = List.copyOf(denyTestPackages);
     denyTestClasses = List.copyOf(denyTestClasses);
     frameworkPackages = List.copyOf(frameworkPackages);
+    requiredAttributes = List.copyOf(requiredAttributes);
     severities = Map.copyOf(new TreeMap<>(severities));
   }
 
@@ -92,8 +96,15 @@ public record PolicySettings(
             .frameworkPackages(frameworkPackages)
             .allowAccept(allowAccept)
             .closeExpired(closeExpired)
+            .requiredAttributes(requiredAttributes)
             .moduleName(moduleName)
             .projectVersion(projectVersion);
+    for (String attribute : requiredAttributes) {
+      if (!Policy.REQUIRABLE_ATTRIBUTES.contains(attribute)) {
+        problems.add(
+            "requiredAttributes: unknown attribute \"" + attribute + "\"; use value or until");
+      }
+    }
     for (Map.Entry<String, String> entry : new TreeMap<>(severities).entrySet()) {
       Optional<RuleId> rule = parse(RuleId.class, entry.getKey());
       Optional<Severity> severity = parse(Severity.class, entry.getValue());
