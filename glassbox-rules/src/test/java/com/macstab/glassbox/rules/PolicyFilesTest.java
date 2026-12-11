@@ -94,6 +94,60 @@ class PolicyFilesTest {
         .isTrue();
   }
 
+  @Test
+  void aPolicyUnderACustomGradleBuildDirectoryIsFound(@TempDir Path dir) throws Exception {
+    Path policy = dir.resolve("app/out/glassbox/policy.json");
+    Files.createDirectories(policy.getParent());
+    Files.writeString(policy, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
+    Path source = dir.resolve("app/src/test/java/a/ATest.java");
+
+    assertThat(PolicyFiles.near(source).testSourceRoots())
+        .containsExactly(abs(dir, "/app/src/test/java"));
+  }
+
+  @Test
+  void aPolicyUnderACustomMavenBuildDirectoryIsFound(@TempDir Path dir) throws Exception {
+    Path policy = dir.resolve("app/output/glassbox/policy.json");
+    Files.createDirectories(policy.getParent());
+    Files.writeString(policy, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
+    Path source = dir.resolve("app/src/test/java/a/ATest.java");
+
+    assertThat(PolicyFiles.near(source).testSourceRoots())
+        .containsExactly(abs(dir, "/app/src/test/java"));
+  }
+
+  @Test
+  void theDefaultLocationIsPreferredOverACustomBuildDirectory(@TempDir Path dir) throws Exception {
+    Path defaultPolicy = dir.resolve("app/build/glassbox/policy.json");
+    Files.createDirectories(defaultPolicy.getParent());
+    Files.writeString(defaultPolicy, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
+    Path customPolicy = dir.resolve("app/out/glassbox/policy.json");
+    Files.createDirectories(customPolicy.getParent());
+    Files.writeString(customPolicy, "{\"testSourceRoots\": [\"/app/src/it/java\"]}");
+    Path source = dir.resolve("app/src/test/java/a/ATest.java");
+
+    assertThat(PolicyFiles.near(source).testSourceRoots())
+        .containsExactly(abs(dir, "/app/src/test/java"));
+  }
+
+  @Test
+  void theNewestOfSeveralCustomBuildDirectoriesIsUsed(@TempDir Path dir) throws Exception {
+    Path older = dir.resolve("app/out/glassbox/policy.json");
+    Files.createDirectories(older.getParent());
+    Files.writeString(older, "{\"testSourceRoots\": [\"/app/src/it/java\"]}");
+
+    Path newer = dir.resolve("app/dist/glassbox/policy.json");
+    Files.createDirectories(newer.getParent());
+    Files.writeString(newer, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
+    Files.setLastModifiedTime(
+        newer.getParent(), FileTime.fromMillis(System.currentTimeMillis() + 10_000));
+
+    Path source = dir.resolve("app/src/test/java/a/ATest.java");
+
+    assertThat(PolicyFiles.near(source).testSourceRoots())
+        .containsExactly(abs(dir, "/app/src/test/java"));
+  }
+
   /**
    * An absolute path as the policy resolves it on this system: against the policy's directory, so
    * on Windows on the drive of {@code dir} ({@code C:/p/...}), whatever the working directory.

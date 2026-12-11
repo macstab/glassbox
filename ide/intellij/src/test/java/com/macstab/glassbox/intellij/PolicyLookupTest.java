@@ -54,4 +54,27 @@ public class PolicyLookupTest extends GlassBoxTestCase {
 
     assertEquals(java.util.List.of("state"), accessErrors());
   }
+
+  public void testAPolicyUnderACustomBuildDirectoryStillTakesEffect() {
+    write("mod/out/glassbox/policy.json", "{\"access\": {\"denyTestClasses\": [\".*Test\"]}}");
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox private int state;
+        }
+        """);
+    myFixture.addFileToProject(
+        "mod/src/test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        class CalcTest {
+          int use(Calc calc) { return calc.state; }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("mod/src/test/com/acme/CalcTest.java");
+
+    assertEquals(java.util.List.of("state"), accessErrors());
+  }
 }

@@ -262,6 +262,44 @@ class OpenedCopiesTest {
   }
 
   @Test
+  void gradleLibraryCopiesAreFoundUnderACustomBuildDirectory() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "out/glassbox/classes/main");
+    Files.writeString(
+        project.resolve("out/glassbox/opened-classes.location"), "out/glassbox/classes/main");
+    Path original = dir.resolve("cache/client-1.0.jar");
+    Path copy = project.resolve("out/glassbox/libraries/test/entries/002/client-1.0.jar");
+    Files.createDirectories(copy.getParent());
+    Files.writeString(copy, "jar");
+    Files.writeString(
+        project.resolve("out/glassbox/libraries/test.replaced"), original + "\t" + copy + "\n");
+
+    assertThat(
+            OpenedCopies.testClasspath(
+                    project, mainSources(project), classpath(project.resolve("bin/main"), original))
+                .classpath())
+        .containsExactly(opened, project.resolve("bin/main"), copy, annotation());
+  }
+
+  @Test
+  void mavenLibraryCopiesAreFoundUnderACustomBuildDirectory() throws Exception {
+    Path project = mavenProject();
+    Path opened = build(project, "out/glassbox-classes");
+    Files.createDirectories(project.resolve("out/glassbox"));
+    Files.writeString(
+        project.resolve("out/glassbox/opened-classes.location"), "out/glassbox-classes");
+    Path copy = project.resolve("out/glassbox/libraries/entries/003/client-1.0.jar");
+    Files.createDirectories(copy.getParent());
+    Files.writeString(copy, "jar");
+    Path original = dir.resolve("m2/client-1.0.jar");
+
+    assertThat(
+            OpenedCopies.testClasspath(project, mainSources(project), classpath(original))
+                .classpath())
+        .containsExactly(opened, copy, annotation());
+  }
+
+  @Test
   void theProjectDirectoryIsTheNearestDirectoryWithABuildFile() throws Exception {
     Path project = gradleProject();
     Path source = project.resolve("src/main/java/a");

@@ -54,6 +54,7 @@ import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
+import com.macstab.glassbox.rules.GlassBoxWorkDir;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.PolicyFiles;
 import com.macstab.glassbox.rules.PolicyJson;
@@ -506,8 +507,9 @@ final class OpenedMembers {
    * The policy the build wrote, or the defaults before the first build. Walks up from each content
    * root the way {@link PolicyFiles#near} walks up from a source file, since a Gradle import with
    * one module per source set puts the test module's content root (e.g. {@code src/test}) below the
-   * project directory the build writes {@code build/glassbox/policy.json} to. A policy file that is
-   * not on disk (in memory, remote) is read through the virtual file system.
+   * project directory the build writes {@code build/glassbox/policy.json} to (a custom build
+   * directory too, see {@link GlassBoxWorkDir}). A policy file that is not on disk (in memory,
+   * remote) is read through the virtual file system.
    */
   static Policy policy(PsiElement place) {
     Module module = ModuleUtilCore.findModuleForPsiElement(place);
@@ -516,15 +518,15 @@ final class OpenedMembers {
     }
     for (VirtualFile root : ModuleRootManager.getInstance(module).getContentRoots()) {
       for (VirtualFile dir = root; dir != null; dir = dir.getParent()) {
-        for (String candidate : PolicyFiles.LOCATIONS) {
-          Path file = Path.of(dir.getPath(), candidate);
+        for (Path work : GlassBoxWorkDir.candidates(Path.of(dir.getPath()))) {
+          Path file = work.resolve("policy.json");
           if (Files.isRegularFile(file)) {
             return PolicyFiles.read(file);
           }
-          Policy virtual = virtualPolicy(dir, candidate);
-          if (virtual != null) {
-            return virtual;
-          }
+        }
+        Policy virtual = virtualPolicy(dir);
+        if (virtual != null) {
+          return virtual;
         }
       }
     }
@@ -533,19 +535,51 @@ final class OpenedMembers {
 
   /**
    * A policy file that only the virtual file system has, such as one in memory; {@code null} if
-   * there is none or it cannot be read, an invalid one gives the defaults.
+   * there is none or it cannot be read, an invalid one gives the defaults. Tries the same work
+   * directory candidates as {@link GlassBoxWorkDir#candidates}, on the virtual file system.
    */
-  private static @Nullable Policy virtualPolicy(VirtualFile dir, String candidate) {
-    VirtualFile file = dir.findFileByRelativePath(candidate);
-    if (file == null || file.isDirectory()) {
-      return null;
+  private static @Nullable Policy virtualPolicy(VirtualFile dir) {
+    for (VirtualFile work : virtualWorkDirs(dir)) {
+      VirtualFile file = work.findChild("policy.json");
+      if (file == null || file.isDirectory()) {
+        continue;
+      }
+      try {
+        return PolicyJson.read(VfsUtilCore.loadText(file));
+      } catch (java.io.IOException e) {
+        return null;
+      } catch (IllegalArgumentException e) {
+        return Policy.defaults();
+      }
     }
-    try {
-      return PolicyJson.read(VfsUtilCore.loadText(file));
-    } catch (java.io.IOException e) {
-      return null;
-    } catch (IllegalArgumentException e) {
-      return Policy.defaults();
+    return null;
+  }
+
+  /**
+   * The work directory candidates directly below {@code dir}, on the virtual file system: the
+   * defaults first, then every other direct subdirectory's own {@code glassbox} directory, newest
+   * (by its own timestamp) first.
+   */
+  private static List<VirtualFile> virtualWorkDirs(VirtualFile dir) {
+    List<VirtualFile> result = new ArrayList<>();
+    for (String location : GlassBoxWorkDir.DEFAULTS) {
+      VirtualFile candidate = dir.findFileByRelativePath(location);
+      if (candidate != null && candidate.isDirectory()) {
+        result.add(candidate);
+      }
     }
+    List<VirtualFile> custom = new ArrayList<>();
+    for (VirtualFile child : dir.getChildren()) {
+      if (!child.isDirectory()) {
+        continue;
+      }
+      VirtualFile candidate = child.findChild("glassbox");
+      if (candidate != null && candidate.isDirectory() && !result.contains(candidate)) {
+        custom.add(candidate);
+      }
+    }
+    custom.sort(java.util.Comparator.comparingLong(VirtualFile::getTimeStamp).reversed());
+    result.addAll(custom);
+    return result;
   }
 }
