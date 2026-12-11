@@ -130,13 +130,18 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
 
   The fingerprint is taken *before* compilation reads the sources, not after: `glassboxFingerprint` (Gradle) and
   `glassbox:fingerprint` (Maven, bound to `process-sources`, the latest default phase before `compile`) snapshot
-  the main sources first, and `compileJava` / `compile` run only after that. A save landing between the snapshot
-  and compilation still shows up as stale, because the marker keeps recording the code from before the save, never
-  the save itself: the only consequence is one extra, safe stale warning the next build clears, never a build that
-  looks fresh on code it never actually compiled. A build that binds only `glassbox:transform` (no `fingerprint`
-  goal, for example a concurrent reactor module without the project artifact's file yet) falls back to the old
-  limit: the fingerprint is then taken at `transform` time, after compilation, so a save in that narrower window is
-  not detected until the next build.
+  the main sources first, and `compileJava` / `compile` run only after that. Gradle orders `compileKotlin` the same
+  way if the Kotlin plugin is applied (Groovy's and Scala's own compile task already runs after `compileJava`, so
+  neither needs a rule of its own). A save landing between the snapshot and compilation still shows up as stale,
+  because the marker keeps recording the code from before the save, never the save itself: the only consequence is
+  one extra, safe stale warning the next build clears, never a build that looks fresh on code it never actually
+  compiled. A build that binds only `glassbox:transform` (no `fingerprint` goal — for example a POM that never adds
+  that goal to an execution) falls back to the old limit: the fingerprint is then taken at `transform` time, after
+  compilation, so a save in that narrower window is not detected until the next build. The same fallback applies,
+  for that one root only, to a main source root a plugin adds *after* `glassbox:fingerprint` already ran (for
+  example `build-helper-maven-plugin` bound to `compile`, or to `process-sources` but declared after GlassBox):
+  `glassbox:transform` notices the root is missing from the snapshot, fingerprints it itself at the after-compile
+  limit, and logs which root was late.
 
 With a build delegated to Gradle or Maven (IntelliJ), the IDE's build before the run already rewrites the copy. In
 VS Code and Eclipse the IDE compiles itself, so run the Gradle or Maven command after changing main code. The run's
