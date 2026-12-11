@@ -42,6 +42,18 @@
       <plugin>
         <artifactId>maven-jar-plugin</artifactId>
         <version>3.5.1</version>
+        <executions>
+          <!-- Packages the opened classes themselves, so this run also produces a real leak
+               (GB0601) next to the not-checked garbage.jar (GB0603): verify must report both. -->
+          <execution>
+            <id>leaky</id>
+            <goals><goal>jar</goal></goals>
+            <configuration>
+              <classifier>leaky</classifier>
+              <classesDirectory>${project.build.directory}/glassbox-classes</classesDirectory>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
       <plugin>
         <groupId>com.macstab.glassbox</groupId>

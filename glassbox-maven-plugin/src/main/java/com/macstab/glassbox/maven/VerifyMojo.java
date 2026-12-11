@@ -119,20 +119,23 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     // holds only GB0603 never reads as "opened classes leaked" when none did.
     List<Diagnostic> findings = leaks.stream().filter(d -> d.rule() != RuleId.GB0603).toList();
     List<Diagnostic> notChecked = leaks.stream().filter(d -> d.rule() == RuleId.GB0603).toList();
+    List<String> messages = new ArrayList<>();
     if (!findings.isEmpty()) {
-      String message =
+      messages.add(
           "GlassBox: opened classes leaked into produced artifacts:\n  "
-              + findings.stream().map(Diagnostic::format).collect(Collectors.joining("\n  "));
-      if (failOnLeak && findings.stream().anyMatch(d -> d.severity() == Severity.ERROR)) {
-        throw new MojoFailureException(message);
-      }
-      getLog().warn(message);
+              + findings.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
     }
     if (!notChecked.isEmpty()) {
-      String message =
+      messages.add(
           "GlassBox: artifacts not checked:\n  "
-              + notChecked.stream().map(Diagnostic::format).collect(Collectors.joining("\n  "));
-      if (failOnLeak && notChecked.stream().anyMatch(d -> d.severity() == Severity.ERROR)) {
+              + notChecked.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
+    }
+    if (!messages.isEmpty()) {
+      // Both messages are built before either is logged or thrown, so a leak that fails the
+      // build never hides a not-checked artifact reported in the same run, or the other way
+      // around.
+      String message = String.join("\n", messages);
+      if (failOnLeak && leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR)) {
         throw new MojoFailureException(message);
       }
       getLog().warn(message);
