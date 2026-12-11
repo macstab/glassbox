@@ -7,19 +7,29 @@ import java.util.List;
 import java.util.Map;
 
 import org.eclipse.jdt.core.dom.ASTNode;
+import org.eclipse.jdt.core.dom.Annotation;
+import org.eclipse.jdt.core.dom.ArrayInitializer;
 import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.IBinding;
 import org.eclipse.jdt.core.dom.IMethodBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
+import org.eclipse.jdt.core.dom.MarkerAnnotation;
+import org.eclipse.jdt.core.dom.MemberValuePair;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.NodeFinder;
+import org.eclipse.jdt.core.dom.NormalAnnotation;
 import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.jdt.core.dom.SingleMemberAnnotation;
 import org.eclipse.jdt.core.dom.Type;
+import org.eclipse.text.edits.InsertEdit;
+import org.eclipse.text.edits.MultiTextEdit;
 import org.eclipse.text.edits.TextEdit;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.OpeningSuggestions;
+import com.macstab.glassbox.rules.Policy;
 
 /**
  * The GlassBox fixes for an IDE on the Eclipse compiler: what to offer at a place of a test unit,
@@ -57,6 +67,26 @@ public final class GlassBoxFixes {
     default @Nullable Session newSessionFor(ITypeBinding type) {
       return sessionFor(type);
     }
+
+    /**
+     * The project's GlassBox policy, as the build wrote it: what a new declaration must carry.
+     *
+     * @return the policy, the defaults before the first build
+     */
+    default Policy policy() {
+      return Policy.defaults();
+    }
+
+    /**
+     * The classes of the project's sources that extend a type, directly or not: the ones that would
+     * take over an opened method.
+     *
+     * @param type a type of the main sources
+     * @return the subclasses, empty if unknown
+     */
+    default List<ITypeBinding> subclassesOf(ITypeBinding type) {
+      return List.of();
+    }
   }
 
   /**
@@ -72,8 +102,36 @@ public final class GlassBoxFixes {
    *
    * @param label the text the IDE shows
    * @param changes the changes, the test unit's first
+   * @param placeholders the offsets, in the first unit's text after the fix, of the empty values
+   *     the author has to fill, for the IDE to put the caret there; empty for none
    */
-  public record Fix(String label, List<Change> changes) {}
+  public record Fix(String label, List<Change> changes, List<Integer> placeholders) {
+
+    /**
+     * Creates a fix, copying the lists.
+     *
+     * @param label the text the IDE shows
+     * @param changes the changes, the test unit's first
+     * @param placeholders the offsets of the empty values to fill
+     */
+    public Fix {
+      changes = List.copyOf(changes);
+      placeholders = List.copyOf(placeholders);
+    }
+
+    /**
+     * Creates a fix without placeholders.
+     *
+     * @param label the text the IDE shows
+     * @param changes the changes, the test unit's first
+     */
+    public Fix(String label, List<Change> changes) {
+      this(label, changes, List.of());
+    }
+  }
+
+  /** The label of {@link #forMissingAttributes}, the same as in IntelliJ and NetBeans. */
+  public static final String ADD_MISSING_ATTRIBUTES = "Add missing GlassBox attributes";
 
   private GlassBoxFixes() {}
 
@@ -105,7 +163,7 @@ public final class GlassBoxFixes {
       String testClass = Openers.testClassName(node);
       List<Fix> fixes = new ArrayList<>();
       Session main = project.sessionFor(owner.getErasure());
-      if (main == null || !Openers.openWithGlassBox(main, target, testClass, false)) {
+      if (main == null || !Openers.openWithGlassBox(main, target, testClass, false, project)) {
         return List.of();
       }
       fixes.add(
@@ -113,7 +171,7 @@ public final class GlassBoxFixes {
               OpeningSuggestions.openForTests(name),
               List.of(new Change(main.unit(), main.edit()))));
       Session only = testClass == null ? null : project.newSessionFor(owner.getErasure());
-      if (only != null && Openers.openWithGlassBox(only, target, testClass, true)) {
+      if (only != null && Openers.openWithGlassBox(only, target, testClass, true, project)) {
         fixes.add(
             new Fix(
                 OpeningSuggestions.openOnlyForTest(name, testClass),
@@ -123,7 +181,7 @@ public final class GlassBoxFixes {
     }
     if (way == Openers.Way.GLASSBOX_FOR) {
       Session session = new Session(unit, source);
-      if (!Openers.openWithGlassBoxForSuggested(session, node, target)) {
+      if (!Openers.openWithGlassBoxForSuggested(session, node, target, project.policy())) {
         return List.of();
       }
       return List.of(
@@ -177,7 +235,7 @@ public final class GlassBoxFixes {
           Session main = project.sessionFor(owner.getErasure());
           if (main != null) {
             Session shared = others.computeIfAbsent(topLevelKey(owner.getErasure()), k -> main);
-            Openers.openWithGlassBox(shared, target);
+            Openers.openWithGlassBox(shared, target, project);
           }
         }
         case GLASSBOX_FOR -> glassBoxFor.add(target);
@@ -187,7 +245,8 @@ public final class GlassBoxFixes {
     if (!glassBoxFor.isEmpty()) {
       // Targets sharing a declaring type (the member and the non-public classes around it) are
       // merged into one declaration; writing one per target would duplicate or overwrite it.
-      Openers.openWithGlassBoxFor(session, rewrite.anchor(), glassBoxFor, rewrite.receiver());
+      Openers.openWithGlassBoxFor(
+          session, rewrite.anchor(), glassBoxFor, rewrite.receiver(), project.policy());
     }
     List<Change> changes = new ArrayList<>();
     changes.add(new Change(unit, session.edit()));
@@ -198,6 +257,90 @@ public final class GlassBoxFixes {
                 + describe(rewrite.targets().get(0))
                 + " (GlassBox)",
             changes));
+  }
+
+  /**
+   * The fix for a {@code @GlassBox} or {@code @GlassBoxFor} at a place that lacks attributes its
+   * accepted conflicts or the project's policy require (GB0110, GB0112): appends each missing one
+   * as an empty value the author has to fill, and names it as a short-form reason. Never invents a
+   * value. On {@code @GlassBoxFor} the reason is {@code reason}; it has no {@code until}.
+   *
+   * @param unit the unit, parsed with bindings
+   * @param offset a place inside the annotation
+   * @param policy the project's policy
+   * @return the fix, empty if nothing is missing; a declared but blank attribute is left to its
+   *     error
+   */
+  public static List<Fix> forMissingAttributes(CompilationUnit unit, int offset, Policy policy) {
+    Annotation annotation = null;
+    for (ASTNode node = NodeFinder.perform(unit, offset, 0);
+        node != null && annotation == null;
+        node = node.getParent()) {
+      if (node instanceof Annotation found) {
+        annotation = found;
+      }
+    }
+    boolean glassBoxFor = annotation != null && Openers.isGlassBoxFor(annotation);
+    if (annotation == null || !glassBoxFor && !Openers.isGlassBox(annotation)) {
+      return List.of();
+    }
+    Map<String, Expression> declared = new LinkedHashMap<>();
+    if (annotation instanceof SingleMemberAnnotation single) {
+      declared.put("value", single.getValue());
+    } else if (annotation instanceof NormalAnnotation normal) {
+      for (Object item : normal.values()) {
+        MemberValuePair pair = (MemberValuePair) item;
+        declared.put(pair.getName().getIdentifier(), pair.getValue());
+      }
+    }
+    Expression accept = declared.get("accept");
+    boolean accepts =
+        accept != null
+            && !(accept instanceof ArrayInitializer array && array.expressions().isEmpty());
+    List<String> missing = new ArrayList<>();
+    for (String attribute : OpeningSuggestions.requiredAttributes(policy, accepts)) {
+      String name = !glassBoxFor ? attribute : attribute.equals("value") ? "reason" : null;
+      if (name != null && !declared.containsKey(name)) {
+        missing.add(name);
+      }
+    }
+    if (missing.isEmpty()) {
+      return List.of();
+    }
+    // Where the attributes go: after the last one, or into the parentheses that are added.
+    int end = annotation.getStartPosition() + annotation.getLength();
+    String before = ", ";
+    String after = "";
+    int at = end;
+    int shift = 0;
+    MultiTextEdit edit = new MultiTextEdit();
+    if (annotation instanceof MarkerAnnotation) {
+      before = "(";
+      after = ")";
+    } else if (annotation instanceof SingleMemberAnnotation single) {
+      edit.addChild(new InsertEdit(single.getValue().getStartPosition(), "value = "));
+      shift = "value = ".length();
+      at = single.getValue().getStartPosition() + single.getValue().getLength();
+    } else if (declared.isEmpty()) {
+      // @GlassBox(): into the parentheses.
+      before = "";
+      at = end - 1;
+    } else {
+      Expression last = new ArrayList<>(declared.values()).get(declared.size() - 1);
+      at = last.getStartPosition() + last.getLength();
+    }
+    StringBuilder text = new StringBuilder(before);
+    List<Integer> placeholders = new ArrayList<>();
+    for (String name : missing) {
+      if (text.length() > before.length()) {
+        text.append(", ");
+      }
+      text.append(name).append(" = \"");
+      placeholders.add(at + shift + text.length());
+      text.append('"');
+    }
+    edit.addChild(new InsertEdit(at, text.append(after).toString()));
+    return List.of(new Fix(ADD_MISSING_ATTRIBUTES, List.of(new Change(unit, edit)), placeholders));
   }
 
   /**

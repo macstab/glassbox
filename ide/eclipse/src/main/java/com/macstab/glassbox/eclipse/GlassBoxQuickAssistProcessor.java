@@ -1,6 +1,9 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.eclipse;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.ui.text.java.IInvocationContext;
@@ -9,9 +12,14 @@ import org.eclipse.jdt.ui.text.java.IProblemLocation;
 import org.eclipse.jdt.ui.text.java.IQuickAssistProcessor;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.jdt.fixes.GlassBoxParticipant;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 
-/** Offers, on reflective access in test code, to replace it with plain Java (Ctrl+1). */
+/**
+ * Offers, on a GlassBox declaration that lacks what its conflicts or the project's policy require,
+ * to add the missing attributes, and, on reflective access in test code, to replace it with plain
+ * Java (Ctrl+1).
+ */
 public final class GlassBoxQuickAssistProcessor implements IQuickAssistProcessor {
 
   /** Creates the processor; Eclipse instantiates it. */
@@ -26,16 +34,22 @@ public final class GlassBoxQuickAssistProcessor implements IQuickAssistProcessor
   public IJavaCompletionProposal[] getAssists(
       IInvocationContext context, IProblemLocation[] locations) {
     ICompilationUnit unit = context.getCompilationUnit();
-    if (!JavaModelProject.isTest(unit)) {
-      return new IJavaCompletionProposal[0];
-    }
     try {
-      return Proposals.of(
-          GlassBoxFixes.forReflection(
-              context.getASTRoot(),
-              unit.getSource(),
-              context.getSelectionOffset(),
-              new JavaModelProject(unit.getJavaProject())));
+      List<GlassBoxFixes.Fix> fixes =
+          new ArrayList<>(
+              GlassBoxFixes.forMissingAttributes(
+                  context.getASTRoot(),
+                  context.getSelectionOffset(),
+                  GlassBoxParticipant.policy(unit)));
+      if (JavaModelProject.isTest(unit)) {
+        fixes.addAll(
+            GlassBoxFixes.forReflection(
+                context.getASTRoot(),
+                unit.getSource(),
+                context.getSelectionOffset(),
+                new JavaModelProject(unit.getJavaProject())));
+      }
+      return Proposals.of(fixes);
     } catch (JavaModelException e) {
       return new IJavaCompletionProposal[0];
     }

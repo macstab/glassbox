@@ -17,6 +17,20 @@ test('asks about the not visible problems only', () => {
   ]);
 });
 
+test('asks about declarations that lack attributes their conflicts or the policy require', () => {
+  const diagnostics = [
+    { message: '[GB0110] accept = [OVERRIDE] requires a reason', start: 10, end: 40 },
+    { message: "[GB0112] the project's GlassBox policy requires a version in until", start: 50, end: 60 },
+    // One fix adds every missing attribute of a declaration: one request per annotation.
+    { message: "[GB0112] the project's GlassBox policy requires a reason in value", start: 50, end: 60 },
+    { message: '[GB0102] already public', start: 70, end: 80 },
+  ];
+  assert.deepStrictEqual(requests(diagnostics, 12, '@GlassBox int x;'), [
+    { kind: 'attributes', start: 10, length: 30 },
+    { kind: 'attributes', start: 50, length: 10 },
+  ]);
+});
+
 test('asks about reflection in documents that may hold it', () => {
   assert.deepStrictEqual(requests([], 7, 'Field f = Calc.class.getDeclaredField("state");'), [
     { kind: 'reflection', start: 7, length: 0 },

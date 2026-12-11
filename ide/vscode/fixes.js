@@ -15,6 +15,10 @@ const NOT_VISIBLE = new Set([
 const REFLECTION =
   /getDeclared(Field|Method|Constructor)|setAccessible|ReflectionTestUtils|Whitebox|FieldUtils|MethodUtils|getField\(|invokeMethod|setInternalState|getInternalState/;
 
+// GlassBox's own declaration problems (glassbox.declarations) for a declaration that lacks
+// attributes: a reason for an accepted conflict, or what the project's policy requires.
+const MISSING_ATTRIBUTES = /^\[GB01(10|12)\]/;
+
 const COMMAND = 'glassbox.fixes';
 const DECLARATIONS = 'glassbox.declarations';
 const OPENED = 'glassbox.opened';
@@ -24,7 +28,7 @@ const COMPLETIONS = 'glassbox.completions';
 /**
  * The requests for the code actions at a place.
  *
- * @param diagnostics the diagnostics at the place: {code, range} with a start and end offset
+ * @param diagnostics the diagnostics at the place: {code, message, start, end} with offsets
  * @param offset the offset of the cursor
  * @param text the text of the document
  * @returns the arguments of the language server command, one list per request
@@ -33,8 +37,13 @@ function requests(diagnostics, offset, text) {
   const result = [];
   for (const diagnostic of diagnostics) {
     const code = typeof diagnostic.code === 'object' ? diagnostic.code.value : diagnostic.code;
+    const place = { start: diagnostic.start, length: diagnostic.end - diagnostic.start };
     if (NOT_VISIBLE.has(String(code))) {
-      result.push({ kind: 'access', start: diagnostic.start, length: diagnostic.end - diagnostic.start });
+      result.push({ kind: 'access', ...place });
+    } else if (MISSING_ATTRIBUTES.test(diagnostic.message || '')
+        && !result.some((r) => r.kind === 'attributes' && r.start === place.start)) {
+      // One fix adds every missing attribute of the annotation.
+      result.push({ kind: 'attributes', ...place });
     }
   }
   if (REFLECTION.test(around(text, offset, 3))) {

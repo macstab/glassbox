@@ -89,7 +89,10 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
         }),
     },
     languages: {
-      registerCodeActionsProvider: () => ({}),
+      registerCodeActionsProvider: (selector, provider) => {
+        handlers.codeActions = provider;
+        return { dispose() {} };
+      },
       registerCompletionItemProvider: () => ({}),
       registerCodeLensProvider: (selector, provider) => {
         handlers.codeLens = provider;
@@ -315,6 +318,80 @@ test(
 
     assert.ok(calls >= 2, `retried: ${calls}`);
     assert.ok(state.diagnostics.has('file:///A.java'));
+  }),
+);
+
+test(
+  'missing attributes are added as a snippet, the caret in the first value to fill',
+  withHome(async () => {
+    const requests = [];
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, ...args) => {
+        if (cmd !== 'glassbox.fixes') return [];
+        requests.push(args);
+        return [{
+          title: 'Add missing GlassBox attributes',
+          changes: [{
+            uri: 'file:///A.java',
+            range: range(0, 19, 0, 19),
+            newText: '(value = "")',
+            snippet: '(value = "$1")',
+          }],
+        }];
+      },
+    });
+    class Edit {
+      constructor() {
+        this.entries = [];
+      }
+      set(uri, edits) {
+        this.entries.push(...edits);
+      }
+      replace(uri, r, text) {
+        this.entries.push({ range: r, text });
+      }
+    }
+    Object.assign(api, {
+      CodeAction: class {
+        constructor(title, kind) {
+          this.title = title;
+          this.kind = kind;
+        }
+      },
+      WorkspaceEdit: Edit,
+      SnippetString: class {
+        constructor(value) {
+          this.value = value;
+        }
+      },
+      SnippetTextEdit: class {
+        constructor(r, snippet) {
+          this.range = r;
+          this.snippet = snippet;
+        }
+      },
+    });
+    await load(api).activate(context());
+    const text = 'class A { @GlassBox int x; }';
+    const diagnostic = {
+      range: range(0, 10, 0, 19),
+      message: '[GB0110] accept = [OVERRIDE] requires a reason in @GlassBox("...")',
+    };
+    const document = {
+      uri: { toString: () => 'file:///A.java' },
+      getText: () => text,
+      offsetAt: (position) => position.character,
+    };
+
+    const actions = await handlers.codeActions.provideCodeActions(
+      document, range(0, 12, 0, 12), { diagnostics: [diagnostic] });
+
+    assert.deepStrictEqual(requests, [['file:///A.java', 10, 9, 'attributes']]);
+    assert.strictEqual(actions.length, 1);
+    assert.strictEqual(actions[0].kind, 'quickfix');
+    assert.deepStrictEqual(actions[0].diagnostics, [diagnostic]);
+    assert.strictEqual(actions[0].edit.entries[0].snippet.value, '(value = "$1")');
   }),
 );
 
