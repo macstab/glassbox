@@ -43,9 +43,15 @@ org.apache.maven.plugins:maven-failsafe-plugin:integration-test
 org.jacoco:jacoco-maven-plugin:report | report-integration | check
 ```
 
+Failsafe runs against the packaged jar unless its `classesDirectory` is set, so it gets `classesDirectory` set to
+`target/glassbox-classes` for that execution instead, unless the POM sets it; the project artifact is never touched.
+
 Other goals, other reactor modules, `jar`, `install` and `deploy` see `target/classes`, also when the build stops
-in the middle. State is keyed by `MojoExecution`, so `-T` builds do not share it. Details:
-[design/maven-classpath.md](design/maven-classpath.md).
+in the middle. State is keyed by `MojoExecution`, so `-T` builds do not share it. Maven 4's concurrent builder
+(`-b concurrent`) builds other modules while this one runs its tests; they resolve it through the project
+artifact's file, which `compile` sets to `target/classes`. Without that file Maven would fall back to the switched
+output directory, so `glassbox:transform` then fails the build; `glassbox.allowConcurrentBuilder=true` accepts
+the risk with a warning on every build. Details: [design/maven-classpath.md](design/maven-classpath.md).
 
 ## Verification
 

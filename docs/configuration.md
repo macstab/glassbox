@@ -23,6 +23,7 @@ the [placeholders](semantics.md#test-access); `{module}` is the Gradle project n
 | `javacPlugin` | `<javacPlugin>`, `glassbox.javacPlugin` | `true` | `false` removes the javac plugin: no compile-time checks, no [test access](semantics.md#test-access) rules |
 | `failOnLeak` | `<failOnLeak>`, `glassbox.failOnLeak` (`verify`) | `true` | `false` reports leaks as warnings and logs `GB0602` on every build; the only way to turn off the leak check |
 | `allowGlassBoxInMain`, `-Pglassbox.allowGlassBoxInMain` | `<allowGlassBoxInMain>`, `glassbox.allowGlassBoxInMain` | `false` | `true` downgrades `GB0212` to warnings, logged on every build; also env `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN=true` |
+| | `<allowConcurrentBuilder>`, `glassbox.allowConcurrentBuilder` (`transform`) | `false` | `true` lets a Maven 4 concurrent build (`-b concurrent`) go on when the project artifact has no file, so other modules could see the opened classes; logged as a warning on every build ([release safety](release-safety.md)) |
 | | `<skip>`, `glassbox.skip` | `false` | skips all goals and the extension for the project |
 | | `<openedClasses>`, `glassbox.openedClasses` | `${project.build.directory}/glassbox-classes` | directory of the opened main classes |
 | | `<additionalArtifacts><additionalArtifact>` (`verify`) | empty | further archives to check, such as an unattached assembly; non-zip files are skipped |

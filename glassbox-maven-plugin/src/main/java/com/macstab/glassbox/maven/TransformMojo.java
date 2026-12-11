@@ -11,6 +11,7 @@ import com.macstab.glassbox.javac.DeclarationScanner;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Severity;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,10 +23,13 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
+import org.apache.maven.execution.MavenExecutionRequest;
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
+import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
 
 /**
@@ -41,6 +45,17 @@ import org.apache.maven.plugins.annotations.ResolutionScope;
     threadSafe = true)
 public class TransformMojo extends AbstractGlassBoxMojo {
 
+  /** The build session: builder and thread count. */
+  @Parameter(defaultValue = "${session}", readonly = true, required = true)
+  private MavenSession session;
+
+  /**
+   * Whether a build with Maven 4's concurrent builder may go on although other modules could
+   * resolve this project's opened classes. Logged as a warning on every build.
+   */
+  @Parameter(property = "glassbox.allowConcurrentBuilder", defaultValue = "false")
+  private boolean allowConcurrentBuilder;
+
   /** Creates the mojo; Maven instantiates it. */
   public TransformMojo() {}
 
@@ -55,6 +70,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
           "GlassBox needs its build extension to show the opened classes to the tests. Add"
               + " <extensions>true</extensions> to the glassbox-maven-plugin declaration.");
     }
+    checkConcurrentBuilder();
     Path input = Path.of(project.getBuild().getOutputDirectory());
     Path output = openedClasses.toPath();
     Path report = workDirectory.toPath().resolve("report.json");
@@ -83,6 +99,35 @@ public class TransformMojo extends AbstractGlassBoxMojo {
     } catch (IOException e) {
       throw new MojoExecutionException("Cannot write the GlassBox report " + report, e);
     }
+  }
+
+  /**
+   * Maven 4's concurrent builder ({@code -b concurrent}) builds other modules while this one
+   * compiles and runs its tests. They resolve this project through the project artifact's file,
+   * which {@code compile} sets to the compiler output; without that file Maven falls back to {@code
+   * project.build.outputDirectory}, which shows the opened classes to the tests at that moment.
+   */
+  private void checkConcurrentBuilder() throws MojoFailureException {
+    MavenExecutionRequest request = session.getRequest();
+    int threads = Math.min(request.getDegreeOfConcurrency(), session.getProjects().size());
+    File file = project.getArtifact() == null ? null : project.getArtifact().getFile();
+    if (!"concurrent".equals(request.getBuilderId()) || threads < 2
+        || (file != null && file.exists())) {
+      return;
+    }
+    String message =
+        "Maven builds this reactor with the concurrent builder (-b concurrent) on "
+            + threads
+            + " threads, and the artifact of "
+            + project.getArtifactId()
+            + " has no file, so other modules would read its classes from the output directory,"
+            + " which shows the opened classes while tests compile and run. Build without"
+            + " -b concurrent (-T alone is safe)";
+    if (!allowConcurrentBuilder) {
+      throw new MojoFailureException(
+          "GlassBox: " + message + ", or set glassbox.allowConcurrentBuilder=true to accept it.");
+    }
+    getLog().warn("GlassBox: " + message + "; accepted by glassbox.allowConcurrentBuilder.");
   }
 
   /** Opens the classes the test sources declare with {@code @GlassBoxFor}. */

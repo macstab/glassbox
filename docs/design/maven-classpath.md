@@ -57,7 +57,9 @@ The plugin must be declared with `<extensions>true</extensions>`:
    `${project.testClasspathElements}` resolve to the opened classes. For a goal in `SWITCHED_GOALS` the listener
    sets `outputDirectory` to the opened classes and the `File` of each replaced dependency artifact to its copy.
    For `testCompile` it also rewrites the javac plugin argument from `scope=main` to `scope=test` (`GB0212`).
-4. `mojoSucceeded`, `mojoFailed` and `mojoSkipped` restore both. The saved state lives in an
+   For Failsafe, which runs against the packaged jar unless `classesDirectory` is set, it sets that parameter of
+   the execution to the opened classes, unless the POM sets it.
+4. `mojoSucceeded`, `mojoFailed` and `mojoSkipped` restore all of it. The saved state lives in an
    `IdentityHashMap<MojoExecution, ...>` of the listener instance, not in static fields.
 
 `SWITCHED_GOALS` is fixed; Kotlin or Groovy test compilers cannot be added:
@@ -70,6 +72,13 @@ org.jacoco:jacoco-maven-plugin:report
 org.jacoco:jacoco-maven-plugin:report-integration
 org.jacoco:jacoco-maven-plugin:check
 ```
+
+Maven 4's concurrent builder (`-b concurrent`) starts the compilation and tests of dependent modules once a
+module reached `ready`, so they run while its tests run. `ReactorReader` hands them the project artifact's file
+first, which `compiler:compile` sets to `target/classes`; only without it does it fall back to
+`project.build.outputDirectory`, the switched value. `glassbox:transform` therefore fails a concurrent build on more
+than one thread when the project artifact has no file (`glassbox.allowConcurrentBuilder=true` accepts it with a
+warning). The invoker tests `reactor-concurrent` and `concurrent-without-artifact-file` cover both.
 
 `glassbox:verify` (phase `verify`) runs `LeakVerifier` over the main and every attached artifact; see
 [release-safety.md](../release-safety.md).

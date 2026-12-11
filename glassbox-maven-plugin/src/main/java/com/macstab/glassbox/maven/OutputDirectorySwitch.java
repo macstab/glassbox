@@ -10,17 +10,22 @@ import org.apache.maven.execution.ExecutionEvent;
 import org.apache.maven.execution.ExecutionListener;
 import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.project.MavenProject;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
 
 /**
  * Points {@code project.build.outputDirectory} to the opened classes and the dependency artifacts
  * opened with {@code @GlassBoxFor} to their opened copies, for the duration of exactly the mojo
- * executions that compile or run tests, and restores them right after.
+ * executions that compile or run tests, and restores them right after. Failsafe gets its {@code
+ * classesDirectory} instead, because it otherwise runs against the packaged jar.
  *
  * <p>Maven configures a mojo after the {@code MojoStarted} event, so expressions such as {@code
  * ${project.testClasspathElements}} and {@code ${project.build.outputDirectory}} see the opened
  * classes. Every other mojo, every other project of the reactor and all packaging see the compiler
  * output, even if the build stops at any phase. State is kept per mojo execution, so parallel
- * builds ({@code -T}) are safe.
+ * builds ({@code -T}) are safe. Under Maven 4's concurrent builder other modules resolve this
+ * project while its tests run; they get the project artifact's file, which {@code compile} sets
+ * to the compiler output and this class never touches ({@code glassbox:transform} refuses a
+ * concurrent build without that file).
  */
 final class OutputDirectorySwitch implements ExecutionListener {
 
@@ -87,6 +92,9 @@ final class OutputDirectorySwitch implements ExecutionListener {
     if (opened instanceof String path && new File(path).isDirectory()) {
       switched.outputDirectory = project.getBuild().getOutputDirectory();
       project.getBuild().setOutputDirectory(path);
+      if (execution.getArtifactId().equals("maven-failsafe-plugin")) {
+        useOpenedClasses(execution, path, switched);
+      }
     }
     if (project.getContextValue(GlassBoxExtension.REPLACED_ENTRIES) instanceof Map<?, ?> replaced
         && !replaced.isEmpty()) {
@@ -119,18 +127,45 @@ final class OutputDirectorySwitch implements ExecutionListener {
     if (switched.outputDirectory != null) {
       event.getProject().getBuild().setOutputDirectory(switched.outputDirectory);
     }
+    if (switched.classesDirectory != null) {
+      switched.classesDirectory.setValue(switched.classesDirectoryValue);
+    }
     switched.artifacts.forEach(Artifact::setFile);
+  }
+
+  /**
+   * Failsafe runs against the packaged jar, not {@code project.build.outputDirectory}, unless its
+   * {@code classesDirectory} is set. Sets it to the opened classes for this execution only, unless
+   * the POM sets it: the project artifact stays untouched, so no other module of the reactor can
+   * resolve the opened classes through it.
+   */
+  private static void useOpenedClasses(MojoExecution execution, String opened, Switched switched) {
+    Xpp3Dom configuration = execution.getConfiguration();
+    if (configuration == null) {
+      configuration = new Xpp3Dom("configuration");
+      execution.setConfiguration(configuration);
+    }
+    Xpp3Dom classes = configuration.getChild("classesDirectory");
+    if (classes == null) {
+      classes = new Xpp3Dom("classesDirectory");
+      configuration.addChild(classes);
+    } else if (classes.getValue() != null && !classes.getValue().isBlank()) {
+      return;
+    }
+    switched.classesDirectory = classes;
+    switched.classesDirectoryValue = classes.getValue();
+    classes.setValue(opened);
   }
 
   /** The GlassBox javac plugin argument of the test compilation says scope=test (GB0212). */
   private static void markTestScope(MojoExecution execution) {
-    org.codehaus.plexus.util.xml.Xpp3Dom configuration = execution.getConfiguration();
-    org.codehaus.plexus.util.xml.Xpp3Dom arguments =
+    Xpp3Dom configuration = execution.getConfiguration();
+    Xpp3Dom arguments =
         configuration == null ? null : configuration.getChild("compilerArgs");
     if (arguments == null) {
       return;
     }
-    for (org.codehaus.plexus.util.xml.Xpp3Dom argument : arguments.getChildren()) {
+    for (Xpp3Dom argument : arguments.getChildren()) {
       String value = argument.getValue();
       if (value != null && value.startsWith("-Xplugin:GlassBox") && value.endsWith(" scope=main")) {
         argument.setValue(value.substring(0, value.length() - "main".length()) + "test");
@@ -141,6 +176,8 @@ final class OutputDirectorySwitch implements ExecutionListener {
   /** What one mojo execution sees instead of the originals. */
   private static final class Switched {
     private String outputDirectory;
+    private Xpp3Dom classesDirectory;
+    private String classesDirectoryValue;
     private final Map<Artifact, File> artifacts = new IdentityHashMap<>();
   }
 
