@@ -10,7 +10,10 @@ import com.macstab.glassbox.core.Widening;
 import com.macstab.glassbox.javac.DeclarationScanner;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyJson;
 import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.SourceFingerprint;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -75,21 +78,30 @@ public class TransformMojo extends AbstractGlassBoxMojo {
     Path input = Path.of(project.getBuild().getOutputDirectory());
     Path output = openedClasses.toPath();
     Path report = workDirectory.toPath().resolve("report.json");
+    Path basedir = project.getBasedir().toPath();
+    List<Path> sourceRoots = paths(project.getCompileSourceRoots());
+    Policy policy = policy();
     try {
       Report result =
           GlassBoxTransformer.transform(
-              input,
-              output,
-              new Options(policy(), classpath(input), paths(project.getCompileSourceRoots())));
+              input, output, new Options(policy, classpath(input), sourceRoots));
       Files.createDirectories(report.getParent());
       Files.writeString(report, result.toJson(), StandardCharsets.UTF_8);
       Path access = accessDirectory().toPath().resolve("opened-main.json");
       Files.createDirectories(access.getParent());
       Files.writeString(access, result.opened().toJson(), StandardCharsets.UTF_8);
+      // The policy as PolicyMojo would write it, not read back from policy.json: transform may
+      // run without that goal bound (for example a test isolating another check), and the policy
+      // is deterministic from the same configuration either way.
+      byte[] policyBytes = PolicyJson.write(policy).getBytes(StandardCharsets.UTF_8);
+      SourceFingerprint.Fingerprint fingerprint =
+          SourceFingerprint.of(basedir, sourceRoots, policyBytes);
       Path location = workDirectory.toPath().resolve("opened-classes.location");
       Files.createDirectories(location.getParent());
       Files.writeString(
-          location, location(project.getBasedir().toPath(), output), StandardCharsets.UTF_8);
+          location,
+          SourceFingerprint.write(location(basedir, output), fingerprint),
+          StandardCharsets.UTF_8);
       log(result, report);
       if (result.hasErrors()) {
         throw new MojoFailureException(

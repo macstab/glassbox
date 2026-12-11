@@ -94,6 +94,7 @@ final class MainTransformation {
                       .set(
                           buildDir.map(
                               dir -> location(projectDir, dir.dir("classes/main").getAsFile())));
+                  task.getProjectDirectory().set(project.getLayout().getProjectDirectory());
                 });
     Provider<Directory> opened = classes.flatMap(GlassBoxClassesTask::getOutputDirectory);
     Provider<RegularFile> mainAccess = classes.flatMap(GlassBoxClassesTask::getAccessFile);

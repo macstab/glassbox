@@ -5,6 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -220,6 +221,13 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     const built = new Date(Date.now() + 10000);
     fs.writeFileSync(path.join(openedDir, 'com', 'acme', 'Calc.class'), 'opened');
     fs.utimesSync(path.join(openedDir, 'com', 'acme', 'Calc.class'), built, built);
+    // The marker testClasspath reads: not file timestamps, but a fingerprint of the main source
+    // roots and the policy that decided what to open.
+    const workDir = path.join(project, 'build', 'glassbox');
+    const policy = Buffer.from('{}');
+    fs.writeFileSync(path.join(workDir, 'policy.json'), policy);
+    const sourceFile = path.join(project, 'src/main/java/com/acme/Calc.java');
+    writeMarker(workDir, 'build/glassbox/classes/main', policy, sourceFile);
     assert.deepStrictEqual((await launch(testRun)).classPaths, [openedDir, ...testRun]);
     // A main class of main code: no test output on the class path, nothing to open.
     const mainRun = [output('main'), annotations];
@@ -264,6 +272,22 @@ function start(dir) {
     '-configuration', config,
     '-data', path.join(dir, 'workspace'),
   ], { cwd: dir });
+}
+
+// The marker format testClasspath's OpenedCopies reads: the opened classes' location, then a
+// fingerprint over the given main source root and the policy, so it tells the opened copy is
+// fresh without relying on file timestamps alone.
+function writeMarker(workDir, location, policy, sourceFile) {
+  const policyDigest = crypto.createHash('sha256').update(policy).digest('hex');
+  const stat = fs.statSync(sourceFile);
+  const marker = [
+    location,
+    'format=2',
+    'root=src/main/java',
+    `policy=${policyDigest}`,
+    `file=src/main/java/com/acme/Calc.java\t${stat.size}\t${stat.mtime.getTime()}`,
+  ].join('\n') + '\n';
+  fs.writeFileSync(path.join(workDir, 'opened-classes.location'), marker);
 }
 
 function writeProject(project, files, libraries) {

@@ -1,0 +1,191 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.rules;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.SourceFingerprint.Entry;
+import com.macstab.glassbox.rules.SourceFingerprint.Fingerprint;
+import com.macstab.glassbox.rules.SourceFingerprint.Marker;
+
+class SourceFingerprintTest {
+
+  private static final byte[] POLICY = "{\"format\":1}".getBytes(StandardCharsets.UTF_8);
+
+  @TempDir Path dir;
+
+  @Test
+  void theSameFilesProduceTheSameFingerprint() throws Exception {
+    Path project = project();
+
+    Fingerprint first = SourceFingerprint.of(project, mainSources(project), POLICY);
+    Fingerprint second = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(first).isEqualTo(second);
+    assertThat(SourceFingerprint.staleReason(first, second)).isEmpty();
+  }
+
+  @Test
+  void aChangedFileIsNamedAsTheReason() throws Exception {
+    Path project = project();
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    Files.writeString(project.resolve("src/main/java/a/Calc.java"), "class Calc { int x; }");
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(SourceFingerprint.staleReason(built, now))
+        .contains("src/main/java/a/Calc.java changed since the last build");
+  }
+
+  @Test
+  void anAddedFileIsNamedAsTheReason() throws Exception {
+    Path project = project();
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    Files.writeString(project.resolve("src/main/java/a/Added.java"), "class Added {}");
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(SourceFingerprint.staleReason(built, now))
+        .contains("src/main/java/a/Added.java was added since the last build");
+  }
+
+  @Test
+  void aRemovedFileIsNamedAsTheReason() throws Exception {
+    Path project = project();
+    Files.writeString(project.resolve("src/main/java/a/Gone.java"), "class Gone {}");
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    Files.delete(project.resolve("src/main/java/a/Gone.java"));
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(SourceFingerprint.staleReason(built, now))
+        .contains("src/main/java/a/Gone.java was removed since the last build");
+  }
+
+  @Test
+  void aChangedPolicyIsStaleEvenWithUnchangedSources() throws Exception {
+    Path project = project();
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    Fingerprint now =
+        SourceFingerprint.of(
+            project, mainSources(project), "{\"format\":2}".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(SourceFingerprint.staleReason(built, now))
+        .contains("the GlassBox configuration changed since the last build");
+  }
+
+  @Test
+  void onlyTheMtimeChangingIsStillStale() throws Exception {
+    Path project = project();
+    Path source = project.resolve("src/main/java/a/Calc.java");
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    Files.setLastModifiedTime(source, FileTime.fromMillis(System.currentTimeMillis() + 10_000));
+    Fingerprint touched = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(SourceFingerprint.staleReason(built, touched)).isPresent();
+  }
+
+  @Test
+  void anOldMtimeWithDifferentContentIsStillStale() throws Exception {
+    // rsync -a / cp -p style: the copy keeps the source's older mtime.
+    Path project = project();
+    Path source = project.resolve("src/main/java/a/Calc.java");
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+    FileTime original = Files.getLastModifiedTime(source);
+
+    Files.writeString(source, "class Calc { int longerContent; }");
+    Files.setLastModifiedTime(source, FileTime.fromMillis(original.toMillis() - 60_000));
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(SourceFingerprint.staleReason(built, now)).isPresent();
+  }
+
+  @Test
+  void anEditWithTheSameMtimeIsStillStale() throws Exception {
+    // A coarse timestamp file system can report the same mtime for a build and an edit a moment
+    // later; the size still tells them apart.
+    Path project = project();
+    Path source = project.resolve("src/main/java/a/Calc.java");
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+    FileTime same = Files.getLastModifiedTime(source);
+
+    Files.writeString(source, "class Calc { int edited; }");
+    Files.setLastModifiedTime(source, same);
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(SourceFingerprint.staleReason(built, now)).isPresent();
+  }
+
+  @Test
+  void aGeneratedRootUnderTheBuildDirectoryIsIgnored() throws Exception {
+    Path project = project();
+    Path generated = project.resolve("build/generated/sources/annotationProcessor/java/main");
+    Files.createDirectories(generated);
+    Files.writeString(generated.resolve("Gen.java"), "class Gen {}");
+
+    Fingerprint fingerprint =
+        SourceFingerprint.of(project, List.of(project.resolve("src/main/java"), generated), POLICY);
+
+    assertThat(fingerprint.roots()).containsExactly("src/main/java");
+    assertThat(fingerprint.entries())
+        .extracting(Entry::path)
+        .doesNotContain("build/generated/sources/annotationProcessor/java/main/Gen.java");
+  }
+
+  @Test
+  void writeAndReadRoundTripTheFingerprint() throws Exception {
+    Path project = project();
+    Fingerprint fingerprint = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    String text = SourceFingerprint.write("build/glassbox/classes/main", fingerprint);
+    Marker marker = SourceFingerprint.read(text);
+
+    assertThat(marker.location()).isEqualTo("build/glassbox/classes/main");
+    assertThat(marker.fingerprint()).isEqualTo(fingerprint);
+  }
+
+  @Test
+  void aMarkerWithOnlyALocationHasNoFingerprint() {
+    Marker marker = SourceFingerprint.read("build/glassbox/classes/main");
+
+    assertThat(marker.location()).isEqualTo("build/glassbox/classes/main");
+    assertThat(marker.fingerprint()).isNull();
+  }
+
+  @Test
+  void windowsStyleSeparatorsAreNormalized() {
+    String text =
+        "build\\glassbox\\classes\\main\n"
+            + "format=2\n"
+            + "root=src\\main\\java\n"
+            + "policy=abc\n"
+            + "file=src\\main\\java\\a\\Calc.java\t10\t20\n";
+
+    Marker marker = SourceFingerprint.read(text);
+
+    assertThat(marker.fingerprint().roots()).containsExactly("src/main/java");
+    assertThat(marker.fingerprint().entries())
+        .containsExactly(new Entry("src/main/java/a/Calc.java", 10, 20));
+  }
+
+  private Path project() throws Exception {
+    Path project = dir.resolve("app");
+    Files.createDirectories(project.resolve("src/main/java/a"));
+    Files.writeString(project.resolve("src/main/java/a/Calc.java"), "class Calc {}");
+    return project;
+  }
+
+  private static List<Path> mainSources(Path project) {
+    return List.of(project.resolve("src/main/java"));
+  }
+}

@@ -36,6 +36,7 @@ import com.macstab.glassbox.core.Widening;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.PolicyJson;
 import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.SourceFingerprint;
 
 /**
  * Copies the compiled main classes into a separate directory and opens every {@code @GlassBox}
@@ -69,12 +70,16 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
   public abstract ConfigurableFileCollection getAnalysisClasspath();
 
   /**
-   * The source directories of the main classes, to name the file and line of findings. Not an
-   * input, so the cache entry stays relocatable: only the location of findings depends on them.
+   * The source directories of the main classes: to name the file and line of findings, and the
+   * roots {@link #getLocationFile()}'s fingerprint is computed over. An input, relative paths only,
+   * so a comment-only edit (the compiled bytecode is unchanged) still reruns the transformation and
+   * keeps the fingerprint current, while the cache entry stays relocatable.
    *
    * @return the source directories
    */
-  @Internal
+  @InputFiles
+  @IgnoreEmptyDirectories
+  @PathSensitive(PathSensitivity.RELATIVE)
   public abstract ConfigurableFileCollection getSourceRoots();
 
   /**
@@ -111,8 +116,9 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
   public abstract RegularFileProperty getAccessFile();
 
   /**
-   * The marker with {@link #getLocation()}, read by {@code OpenedCopies} so an IDE finds the opened
-   * classes of a custom build directory too.
+   * The marker with {@link #getLocation()} and the fingerprint of this build, read by {@code
+   * OpenedCopies} so an IDE finds the opened classes of a custom build directory too, and tells a
+   * stale copy from a fresh one.
    *
    * @return the location file
    */
@@ -129,6 +135,16 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
   @Input
   public abstract Property<String> getLocation();
 
+  /**
+   * The project directory, to make {@link #getSourceRoots()} and {@link #getPolicyFile()} relative
+   * in the fingerprint. Not an input: only the relative paths it produces are, so the cache entry
+   * stays relocatable.
+   *
+   * @return the project directory
+   */
+  @Internal
+  public abstract DirectoryProperty getProjectDirectory();
+
   /** Runs the transformation and fails on errors. */
   @TaskAction
   public void transform() {
@@ -137,11 +153,10 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
     List<Path> sourceRoots = getSourceRoots().getFiles().stream().map(File::toPath).toList();
     Path report = getReportFile().get().getAsFile().toPath();
     try {
+      byte[] policy = Files.readAllBytes(getPolicyFile().get().getAsFile().toPath());
       Options options =
           new Options(
-              PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())),
-              classpath,
-              sourceRoots);
+              PolicyJson.read(new String(policy, StandardCharsets.UTF_8)), classpath, sourceRoots);
       Path output = getOutputDirectory().get().getAsFile().toPath();
       Report result = GlassBoxTransformer.transform(inputs, output, options);
       Files.createDirectories(report.getParent());
@@ -149,9 +164,15 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
       Path access = getAccessFile().get().getAsFile().toPath();
       Files.createDirectories(access.getParent());
       Files.writeString(access, result.opened().toJson(), StandardCharsets.UTF_8);
+      Path projectDir = getProjectDirectory().get().getAsFile().toPath();
+      SourceFingerprint.Fingerprint fingerprint =
+          SourceFingerprint.of(projectDir, sourceRoots, policy);
       Path location = getLocationFile().get().getAsFile().toPath();
       Files.createDirectories(location.getParent());
-      Files.writeString(location, getLocation().get(), StandardCharsets.UTF_8);
+      Files.writeString(
+          location,
+          SourceFingerprint.write(getLocation().get(), fingerprint),
+          StandardCharsets.UTF_8);
       log(result, report);
       if (result.hasErrors()) {
         throw new GradleException(

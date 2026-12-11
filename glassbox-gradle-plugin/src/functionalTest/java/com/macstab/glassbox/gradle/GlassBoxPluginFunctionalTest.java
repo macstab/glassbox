@@ -71,8 +71,27 @@ class GlassBoxPluginFunctionalTest {
         .exists();
     // Relative to the project, as OpenedCopies.locate resolves it: the cache entry stays
     // relocatable, and a renamed build directory is found without guessing "build" or "target".
+    // Then the fingerprint of the main sources and the policy that OpenedCopies compares to tell
+    // a stale copy from a fresh one.
     assertThat(Files.readString(dir.resolve("out/glassbox/opened-classes.location")))
-        .isEqualTo("out/glassbox/classes/main");
+        .startsWith("out/glassbox/classes/main\nformat=2\n")
+        .contains("root=src/main/java")
+        .contains("file=src/main/java/com/acme/shop/PriceCalculator.java");
+  }
+
+  @Test
+  void aCommentOnlyEditRerunsGlassboxClassesAndTheMarkerChanges() throws IOException {
+    FixtureProject project = FixtureProject.in(dir).write();
+    project.runner(CURRENT_GRADLE, "glassboxClasses", "--no-watch-fs").build();
+    String before = Files.readString(dir.resolve("build/glassbox/opened-classes.location"));
+
+    Path main = dir.resolve("src/main/java/com/acme/shop/PriceCalculator.java");
+    Files.writeString(main, "// a comment\n" + Files.readString(main));
+    BuildResult result = project.runner(CURRENT_GRADLE, "glassboxClasses", "--no-watch-fs").build();
+
+    assertThat(result.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(Files.readString(dir.resolve("build/glassbox/opened-classes.location")))
+        .isNotEqualTo(before);
   }
 
   @Test
