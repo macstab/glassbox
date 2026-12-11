@@ -16,7 +16,8 @@ function range(l1, c1, l2, c2) {
 }
 
 function fakeVscode({ answers = [], global, workspace, folders = true, executeCommand } = {}) {
-  const state = { global, workspace, messages: [], errors: [], reloads: 0, diagnostics: new Map() };
+  const state =
+    { global, workspace, messages: [], errors: [], warnings: [], reloads: 0, diagnostics: new Map() };
   const handlers = {};
   const api = {
     ConfigurationTarget: { Global: 1, Workspace: 2 },
@@ -87,6 +88,9 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
     window: {
       showErrorMessage: async (message) => {
         state.errors.push(message);
+      },
+      showWarningMessage: async (message) => {
+        state.warnings.push(message);
       },
       showInformationMessage: async (message, ...choices) => {
         state.messages.push({ message, choices });
@@ -702,7 +706,10 @@ test(
       executeCommand: async (command, server, ...args) => {
         asked.push([command, server, ...args]);
         return args[0] === 'stale'
-          ? { error: 'GlassBox: the opened classes of /stale are older than your code' }
+          ? {
+              warning: 'GlassBox: the opened classes of /stale are older than your code',
+              classPaths: args[1],
+            }
           : { classPaths: ['/demo/opened', ...args[1]] };
       },
     });
@@ -715,6 +722,7 @@ test(
     assert.deepStrictEqual(asked.at(-1),
       ['java.execute.workspaceCommand', 'glassbox.testClasspath', 'demo', ['/demo/bin/main']]);
 
-    assert.strictEqual(await resolve(undefined, { projectName: 'stale', classPaths: [] }), undefined);
-    assert.deepStrictEqual(state.errors, ['GlassBox: the opened classes of /stale are older than your code']);
+    const stale = await resolve(undefined, { projectName: 'stale', classPaths: ['/stale/bin/main'] });
+    assert.deepStrictEqual(stale.classPaths, ['/stale/bin/main']);
+    assert.deepStrictEqual(state.warnings, ['GlassBox: the opened classes of /stale are older than your code']);
   }));

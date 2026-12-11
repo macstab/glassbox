@@ -11,12 +11,13 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.jps.model.java.JavaModuleSourceRootTypes;
 
-import com.intellij.execution.CantRunException;
 import com.intellij.execution.RunConfigurationExtension;
 import com.intellij.execution.configurations.JavaParameters;
 import com.intellij.execution.configurations.ModuleBasedConfiguration;
 import com.intellij.execution.configurations.RunConfigurationBase;
 import com.intellij.execution.configurations.RunnerSettings;
+import com.intellij.notification.NotificationGroupManager;
+import com.intellij.notification.NotificationType;
 import com.intellij.openapi.application.Application;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.externalSystem.util.ExternalSystemApiUtil;
@@ -32,8 +33,9 @@ import com.macstab.glassbox.rules.OpenedCopies;
  * JUnit and TestNG runs of IntelliJ IDEA's own test runner (run configurations and gutter runs) use
  * the module output, where nothing is opened. This puts the opened classes of the last Gradle or
  * Maven build in front of it and the {@code @GlassBoxFor} library copies in place of their
- * originals, or stops the run with a GlassBox message when they are missing or older than the code.
- * Runs through Gradle or Maven are other run configurations and stay untouched.
+ * originals. A missing or stale copy never blocks the run: it starts on the module's own output and
+ * a GlassBox notification explains that a test using an opened member will fail. Runs through
+ * Gradle or Maven are other run configurations and stay untouched.
  */
 public final class OpenedClassesRunExtension extends RunConfigurationExtension {
 
@@ -51,8 +53,7 @@ public final class OpenedClassesRunExtension extends RunConfigurationExtension {
 
   @Override
   public <T extends RunConfigurationBase<?>> void updateJavaParameters(
-      @NotNull T configuration, @NotNull JavaParameters params, @Nullable RunnerSettings settings)
-      throws CantRunException {
+      @NotNull T configuration, @NotNull JavaParameters params, @Nullable RunnerSettings settings) {
     Module module =
         ((ModuleBasedConfiguration<?, ?>) configuration).getConfigurationModule().getModule();
     if (module != null) {
@@ -61,7 +62,7 @@ public final class OpenedClassesRunExtension extends RunConfigurationExtension {
   }
 
   /** The classpath of a test run of the module, with the opened copies of its project. */
-  static void patch(Module module, JavaParameters params) throws CantRunException {
+  static void patch(Module module, JavaParameters params) {
     List<Path> classpath = params.getClassPath().getPathList().stream().map(Path::of).toList();
     if (!OpenedCopies.usesGlassBox(classpath)) {
       return;
@@ -74,16 +75,25 @@ public final class OpenedClassesRunExtension extends RunConfigurationExtension {
     List<Path> mainSources =
         application.runReadAction(
             (Computable<List<Path>>) () -> mainSources(module.getProject(), projectDir));
-    List<Path> patched;
-    try {
-      patched = OpenedCopies.testClasspath(projectDir, mainSources, classpath);
-    } catch (OpenedCopies.Unusable e) {
-      throw new CantRunException(e.getMessage());
+    OpenedCopies.Result result = OpenedCopies.testClasspath(projectDir, mainSources, classpath);
+    if (result.warning() != null) {
+      warn(module.getProject(), result.warning());
     }
     params.getClassPath().clear();
-    for (Path entry : patched) {
+    for (Path entry : result.classpath()) {
       params.getClassPath().add(entry.toString());
     }
+  }
+
+  /** Shows the GlassBox message in a balloon instead of blocking the run. */
+  private static void warn(Project project, String message) {
+    NotificationGroupManager.getInstance()
+        .getNotificationGroup(NativeBuildNotice.GROUP)
+        .createNotification(
+            "GlassBox: the opened classes are not used for this run",
+            message,
+            NotificationType.WARNING)
+        .notify(project);
   }
 
   /**

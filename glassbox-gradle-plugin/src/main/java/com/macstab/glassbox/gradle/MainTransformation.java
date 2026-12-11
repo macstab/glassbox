@@ -88,6 +88,12 @@ final class MainTransformation {
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/main.json")));
                   task.getAccessFile()
                       .set(buildDir.map(dir -> dir.file("access/opened-main.json")));
+                  task.getLocationFile()
+                      .set(buildDir.map(dir -> dir.file("opened-classes.location")));
+                  task.getLocation()
+                      .set(
+                          buildDir.map(
+                              dir -> location(projectDir, dir.dir("classes/main").getAsFile())));
                 });
     Provider<Directory> opened = classes.flatMap(GlassBoxClassesTask::getOutputDirectory);
     Provider<RegularFile> mainAccess = classes.flatMap(GlassBoxClassesTask::getAccessFile);
@@ -140,5 +146,18 @@ final class MainTransformation {
     Set<File> dirs = new LinkedHashSet<>(sourceSet.getAllSource().getSrcDirs());
     dirs.removeAll(sourceSet.getResources().getSrcDirs());
     return dirs;
+  }
+
+  /**
+   * A directory as {@code OpenedCopies} reads it from the location marker: relative to the project
+   * directory where that is possible (a custom build directory stays relocatable in the cache),
+   * else absolute (a build directory outside the project).
+   */
+  private static String location(File projectDir, File directory) {
+    try {
+      return projectDir.toPath().relativize(directory.toPath()).toString().replace('\\', '/');
+    } catch (IllegalArgumentException e) {
+      return directory.getAbsolutePath().replace('\\', '/');
+    }
   }
 }

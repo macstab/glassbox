@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,9 +25,10 @@ import com.macstab.glassbox.rules.OpenedCopies;
 /**
  * The classpath of a test launch of the Java language server's project: the opened copies of the
  * last Gradle or Maven build in front, for the Test Runner for Java, which runs the language
- * server's own output. Answers {@code classPaths}, or {@code error} with the GlassBox message when
- * the copies are missing or older than the code. A launch without the project's test output (a main
- * class of main code) is left alone.
+ * server's own output. Answers {@code classPaths}, with {@code warning} the GlassBox message when
+ * the copies are missing or older than the code: the launch still starts, on the classpath as
+ * computed, rather than not at all. A launch without the project's test output (a main class of
+ * main code) is left alone.
  */
 final class TestClasspath {
 
@@ -59,15 +61,13 @@ final class TestClasspath {
     if (projectDir == null || classpath.stream().noneMatch(testOutputs::contains)) {
       return Map.of("classPaths", classPaths);
     }
-    try {
-      return Map.of(
-          "classPaths",
-          OpenedCopies.testClasspath(projectDir, mainSources, classpath).stream()
-              .map(Path::toString)
-              .toList());
-    } catch (OpenedCopies.Unusable e) {
-      return Map.of("error", e.getMessage());
+    OpenedCopies.Result result = OpenedCopies.testClasspath(projectDir, mainSources, classpath);
+    Map<String, Object> response = new LinkedHashMap<>();
+    response.put("classPaths", result.classpath().stream().map(Path::toString).toList());
+    if (result.warning() != null) {
+      response.put("warning", result.warning());
     }
+    return response;
   }
 
   /** Adds the location on disk of a workspace path: a project or a folder in one. */

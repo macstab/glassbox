@@ -51,8 +51,8 @@ import com.macstab.glassbox.jdt.fixes.TestUses;
  *
  * <p>{@value #TEST_CLASSPATH}: the classpath of a test launch with the opened copies of the last
  * build, for the debug configurations of the Test Runner for Java. Arguments: the project name and
- * the launch's class path. Result: {@code classPaths}, or {@code error} with the message why the
- * launch must not start.
+ * the launch's class path. Result: {@code classPaths}, with {@code warning} the message when the
+ * copies are missing or older than the code; the launch still starts, without them.
  */
 public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
 

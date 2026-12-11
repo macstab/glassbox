@@ -199,8 +199,9 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       `find references reaches CalcTest: ${JSON.stringify(references)}`);
 
     // A test launch of the Test Runner for Java: the opened classes of the last Gradle build go in
-    // front, or the launch is refused with the reason. A build file makes the folder a project of
-    // the build; written after the import, so the server keeps the Eclipse project.
+    // front, or the launch starts without them with a warning instead of being refused. A build
+    // file makes the folder a project of the build; written after the import, so the server keeps
+    // the Eclipse project.
     fs.writeFileSync(path.join(project, 'build.gradle.kts'), '');
     const annotations = env.GLASSBOX_LIBRARIES.split(path.delimiter)
       .find((l) => path.basename(l).startsWith('glassbox-annotation'));
@@ -210,7 +211,9 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       arguments: ['demo', classPaths],
     });
     const testRun = [output('main'), output('test'), annotations];
-    assert.match((await launch(testRun)).error, /^GlassBox: the opened classes of .* are missing\./);
+    const missing = await launch(testRun);
+    assert.match(missing.warning, /^GlassBox: the opened classes of .* are missing\./);
+    assert.deepStrictEqual(missing.classPaths, testRun);
 
     const openedDir = path.join(project, 'build', 'glassbox', 'classes', 'main');
     fs.mkdirSync(path.join(openedDir, 'com', 'acme'), { recursive: true });
@@ -224,7 +227,9 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
 
     const changed = new Date(Date.now() + 20000);
     fs.utimesSync(path.join(project, 'src/main/java/com/acme/Calc.java'), changed, changed);
-    assert.match((await launch(testRun)).error, /are older than your code \(src.main.java.com.acme.Calc\.java/);
+    const stale = await launch(testRun);
+    assert.match(stale.warning, /are older than your code \(src.main.java.com.acme.Calc\.java/);
+    assert.deepStrictEqual(stale.classPaths, testRun);
 
   } catch (e) {
     if (env.GLASSBOX_IT_LOG) fs.writeFileSync(env.GLASSBOX_IT_LOG, server.log.join(''));

@@ -35,19 +35,19 @@ test('asks the language server for the classpath with the opened classes', async
   assert.deepStrictEqual(launch.classPaths, ['/demo/bin/main', '/demo/bin/test'], 'the input stays as it was');
 });
 
-test('a missing or stale copy stops the launch with the GlassBox message', async () => {
+test('a missing or stale copy warns and starts the launch without the copy', async () => {
   const shown = [];
   const message = 'GlassBox: the opened classes of /demo are missing.';
-  const { execute } = server({ error: message });
+  const { execute } = server({ warning: message, classPaths: launch.classPaths });
 
   const resolved = await resolve(launch, execute, (m) => shown.push(m));
 
-  assert.strictEqual(resolved, undefined);
+  assert.deepStrictEqual(resolved.classPaths, launch.classPaths);
   assert.deepStrictEqual(shown, [message]);
 });
 
 test('a launch without project or classpath is left alone', async () => {
-  const { calls, execute } = server({ error: 'never asked' });
+  const { calls, execute } = server({ warning: 'never asked' });
   const attach = { type: 'java', request: 'attach', hostName: 'localhost', port: 5005 };
 
   assert.strictEqual(await resolve(attach, execute, () => {}), attach);

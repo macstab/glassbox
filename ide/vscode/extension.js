@@ -452,7 +452,7 @@ async function activate(context) {
     vscode.debug.registerDebugConfigurationProvider('java', {
       resolveDebugConfigurationWithSubstitutedVariables: (folder, config) =>
         testClasspath.resolve(
-          config, vscode.commands.executeCommand, (m) => vscode.window.showErrorMessage(m)),
+          config, vscode.commands.executeCommand, (m) => vscode.window.showWarningMessage(m)),
     }));
   const decision = setup.plan(settings(), agent, context.globalState.get(DECLINED, false));
   if (decision.action === 'ask') {

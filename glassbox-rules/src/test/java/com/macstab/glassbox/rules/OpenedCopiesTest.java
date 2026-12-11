@@ -2,7 +2,6 @@
 package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,8 +24,11 @@ class OpenedCopiesTest {
     Path project = gradleProject();
     List<Path> classpath = List.of(project.resolve("bin/main"), dir.resolve("other.jar"));
 
-    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath))
-        .isEqualTo(classpath);
+    OpenedCopies.Result result =
+        OpenedCopies.testClasspath(project, mainSources(project), classpath);
+
+    assertThat(result.classpath()).isEqualTo(classpath);
+    assertThat(result.warning()).isNull();
   }
 
   @Test
@@ -35,9 +37,13 @@ class OpenedCopiesTest {
     Path opened = build(project, "build/glassbox/classes/main");
     List<Path> classpath = classpath(project.resolve("bin/main"), project.resolve("bin/test"));
 
-    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath))
+    OpenedCopies.Result result =
+        OpenedCopies.testClasspath(project, mainSources(project), classpath);
+
+    assertThat(result.classpath())
         .containsExactly(
             opened, project.resolve("bin/main"), project.resolve("bin/test"), annotation());
+    assertThat(result.warning()).isNull();
   }
 
   @Test
@@ -46,30 +52,36 @@ class OpenedCopiesTest {
     Path opened = build(project, "target/glassbox-classes");
     List<Path> classpath = classpath(project.resolve("target/classes"), opened);
 
-    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath))
+    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath).classpath())
         .containsExactly(opened, project.resolve("target/classes"), annotation());
   }
 
   @Test
   void missingOpenedClassesAskForAGradleBuild() throws Exception {
     Path project = gradleProject();
+    List<Path> classpath = classpath();
 
-    assertThatThrownBy(() -> OpenedCopies.testClasspath(project, mainSources(project), classpath()))
-        .isInstanceOf(OpenedCopies.Unusable.class)
-        .hasMessageStartingWith("GlassBox: the opened classes of " + project + " are missing")
-        .hasMessageContaining("`./gradlew glassboxClasses`")
-        .hasMessageContaining("run the tests through Gradle");
+    OpenedCopies.Result result =
+        OpenedCopies.testClasspath(project, mainSources(project), classpath);
+
+    assertThat(result.classpath()).isEqualTo(classpath);
+    assertThat(result.warning())
+        .startsWith("GlassBox: the opened classes of " + project + " are missing")
+        .contains("`./gradlew glassboxClasses`")
+        .contains("run the tests through Gradle");
   }
 
   @Test
   void missingOpenedClassesAskForAMavenBuildInAMavenProject() throws Exception {
     Path project = mavenProject();
 
-    assertThatThrownBy(() -> OpenedCopies.testClasspath(project, mainSources(project), classpath()))
-        .isInstanceOf(OpenedCopies.Unusable.class)
-        .hasMessageContaining("are missing")
-        .hasMessageContaining("`mvn process-classes`")
-        .hasMessageContaining("run the tests through Maven");
+    OpenedCopies.Result result =
+        OpenedCopies.testClasspath(project, mainSources(project), classpath());
+
+    assertThat(result.warning())
+        .contains("are missing")
+        .contains("`mvn process-classes`")
+        .contains("run the tests through Maven");
   }
 
   @Test
@@ -77,8 +89,8 @@ class OpenedCopiesTest {
     Path project = gradleProject();
     Files.createDirectories(project.resolve("build/glassbox/classes/main"));
 
-    assertThatThrownBy(() -> OpenedCopies.testClasspath(project, mainSources(project), classpath()))
-        .hasMessageContaining("are missing");
+    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath()).warning())
+        .contains("are missing");
   }
 
   @Test
@@ -86,12 +98,16 @@ class OpenedCopiesTest {
     Path project = gradleProject();
     build(project, "build/glassbox/classes/main");
     touch(project.resolve("src/main/java/a/Calc.java"), BUILD + 5_000);
+    List<Path> classpath = classpath();
 
-    assertThatThrownBy(() -> OpenedCopies.testClasspath(project, mainSources(project), classpath()))
-        .isInstanceOf(OpenedCopies.Unusable.class)
-        .hasMessageStartingWith("GlassBox: the opened classes of " + project + " are older than")
-        .hasMessageContaining("src/main/java/a/Calc.java")
-        .hasMessageContaining("`./gradlew glassboxClasses --rerun`");
+    OpenedCopies.Result result =
+        OpenedCopies.testClasspath(project, mainSources(project), classpath);
+
+    assertThat(result.classpath()).isEqualTo(classpath);
+    assertThat(result.warning())
+        .startsWith("GlassBox: the opened classes of " + project + " are older than")
+        .contains("src/main/java/a/Calc.java")
+        .contains("`./gradlew glassboxClasses --rerun`");
   }
 
   @Test
@@ -102,9 +118,9 @@ class OpenedCopiesTest {
     build(project, "build/glassbox/classes/main");
     Files.delete(project.resolve("src/main/java/a/Gone.java"));
 
-    assertThatThrownBy(() -> OpenedCopies.testClasspath(project, mainSources(project), classpath()))
-        .hasMessageContaining("are older than")
-        .hasMessageContaining("src/main/java/a");
+    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath()).warning())
+        .contains("are older than")
+        .contains("src/main/java/a");
   }
 
   @Test
@@ -113,9 +129,9 @@ class OpenedCopiesTest {
     build(project, "target/glassbox-classes");
     Files.writeString(project.resolve("src/main/java/a/Added.java"), "class Added {}");
 
-    assertThatThrownBy(() -> OpenedCopies.testClasspath(project, mainSources(project), classpath()))
-        .hasMessageContaining("are older than")
-        .hasMessageContaining("`mvn process-classes`");
+    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath()).warning())
+        .contains("are older than")
+        .contains("`mvn process-classes`");
   }
 
   @Test
@@ -128,10 +144,11 @@ class OpenedCopiesTest {
     build(project, "target/glassbox-classes");
     touch(resources.resolve("app.properties"), BUILD + 5_000);
 
-    assertThatThrownBy(() ->
+    assertThat(
             OpenedCopies.testClasspath(
-                project, List.of(project.resolve("src/main/java"), resources), classpath()))
-        .hasMessageContaining("app.properties");
+                    project, List.of(project.resolve("src/main/java"), resources), classpath())
+                .warning())
+        .contains("app.properties");
   }
 
   @Test
@@ -143,7 +160,8 @@ class OpenedCopiesTest {
     touch(Files.writeString(generated.resolve("Gen.java"), "class Gen {}"), BUILD + 5_000);
 
     List<Path> roots = List.of(project.resolve("src/main/java"), generated);
-    assertThat(OpenedCopies.testClasspath(project, roots, classpath())).startsWith(opened);
+    assertThat(OpenedCopies.testClasspath(project, roots, classpath()).classpath())
+        .startsWith(opened);
   }
 
   @Test
@@ -154,7 +172,7 @@ class OpenedCopiesTest {
     Files.createDirectories(test.getParent());
     touch(Files.writeString(test, "class CalcTest {}"), BUILD + 5_000);
 
-    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath()))
+    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath()).classpath())
         .startsWith(opened);
   }
 
@@ -171,7 +189,8 @@ class OpenedCopiesTest {
 
     assertThat(
             OpenedCopies.testClasspath(
-                project, mainSources(project), classpath(project.resolve("bin/main"), original)))
+                    project, mainSources(project), classpath(project.resolve("bin/main"), original))
+                .classpath())
         .containsExactly(opened, project.resolve("bin/main"), copy, annotation());
   }
 
@@ -184,7 +203,9 @@ class OpenedCopiesTest {
     Files.writeString(copy, "jar");
     Path original = dir.resolve("m2/client-1.0.jar");
 
-    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath(original)))
+    assertThat(
+            OpenedCopies.testClasspath(project, mainSources(project), classpath(original))
+                .classpath())
         .containsExactly(opened, copy, annotation());
   }
 
@@ -197,8 +218,47 @@ class OpenedCopiesTest {
     Path one = dir.resolve("one/target/classes");
     Path two = dir.resolve("two/target/classes");
 
-    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath(one, two)))
+    assertThat(
+            OpenedCopies.testClasspath(project, mainSources(project), classpath(one, two))
+                .classpath())
         .containsExactly(opened, one, two, annotation());
+  }
+
+  @Test
+  void aLocationMarkerFindsTheOpenedClassesOfACustomGradleBuildDirectory() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "out/glassbox/classes/main");
+    // Written relative to the project directory, as the build does, so the cache stays
+    // relocatable.
+    Files.writeString(
+        project.resolve("out/glassbox/opened-classes.location"), "out/glassbox/classes/main");
+
+    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath()).classpath())
+        .startsWith(opened);
+  }
+
+  @Test
+  void aLocationMarkerFindsTheOpenedClassesOfACustomMavenOpenedClassesDirectory() throws Exception {
+    Path project = mavenProject();
+    Path opened = build(project, "../elsewhere/glassbox-classes");
+    Files.createDirectories(project.resolve("target/glassbox"));
+    Files.writeString(
+        project.resolve("target/glassbox/opened-classes.location"), opened.toString());
+
+    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath()).classpath())
+        .startsWith(opened);
+  }
+
+  @Test
+  void aLocationMarkerWithoutADirectoryFallsBackToTheDefaultPath() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+    Path custom = project.resolve("out/glassbox");
+    Files.createDirectories(custom);
+    Files.writeString(custom.resolve("opened-classes.location"), dir.resolve("gone").toString());
+
+    assertThat(OpenedCopies.testClasspath(project, mainSources(project), classpath()).classpath())
+        .startsWith(opened);
   }
 
   @Test
