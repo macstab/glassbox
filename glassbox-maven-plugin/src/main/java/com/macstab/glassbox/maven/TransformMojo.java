@@ -11,7 +11,6 @@ import com.macstab.glassbox.javac.DeclarationScanner;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Policy;
-import com.macstab.glassbox.rules.PolicyJson;
 import com.macstab.glassbox.rules.Severity;
 import com.macstab.glassbox.rules.SourceFingerprint;
 import java.io.File;
@@ -90,10 +89,12 @@ public class TransformMojo extends AbstractGlassBoxMojo {
       Path access = accessDirectory().toPath().resolve("opened-main.json");
       Files.createDirectories(access.getParent());
       Files.writeString(access, result.opened().toJson(), StandardCharsets.UTF_8);
-      // The policy as PolicyMojo would write it, not read back from policy.json: transform may
-      // run without that goal bound (for example a test isolating another check), and the policy
-      // is deterministic from the same configuration either way.
-      byte[] policyBytes = PolicyJson.write(policy).getBytes(StandardCharsets.UTF_8);
+      // policy.json itself, the way OpenedCopies reads it to decide staleness later: recomputing
+      // policy() here instead could disagree with the file on disk, since test source roots other
+      // plugins add between PolicyMojo's initialize and this phase would change its output. An
+      // empty array if transform runs without policy bound (for example a test isolating this
+      // goal): the one rule OpenedCopies applies to a missing file too.
+      byte[] policyBytes = SourceFingerprint.policyBytes(policyFile().toPath());
       SourceFingerprint.Fingerprint fingerprint =
           SourceFingerprint.of(basedir, sourceRoots, policyBytes);
       Path location = workDirectory.toPath().resolve("opened-classes.location");

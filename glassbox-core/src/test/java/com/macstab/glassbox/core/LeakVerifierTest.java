@@ -2,6 +2,7 @@
 package com.macstab.glassbox.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -316,6 +317,37 @@ class LeakVerifierTest {
   }
 
   @Test
+  void aCorruptEntryInAPlainArchiveFailsTheBuild() throws IOException {
+    byte[] data = Files.readAllBytes(classes.resolve("com/acme/Plain.class"));
+    Path corrupt = corruptJar("app.jar", "com/acme/Plain.class", data);
+
+    assertThat(LeakVerifier.isArchive(corrupt)).isTrue();
+    assertThatThrownBy(() -> verify(List.of(corrupt), null))
+        .isInstanceOf(java.io.UncheckedIOException.class);
+  }
+
+  @Test
+  void aCorruptEntryInALaunchScriptPrefixedArchiveAlsoFailsTheBuild() throws IOException {
+    // Unlike a corrupt entry that the archive never even opens as a zip, a mid-scan failure after
+    // the central directory was read fine must fail the build the same way a plain jar would, not
+    // be downgraded to "not checked".
+    byte[] data = Files.readAllBytes(classes.resolve("com/acme/Plain.class"));
+    byte[] zipBytes = Files.readAllBytes(corruptJar("plain.zip", "com/acme/Plain.class", data));
+    byte[] prefixed = new byte[300 + zipBytes.length];
+    byte[] script = "#!/bin/sh\nexec java -jar \"$0\" \"$@\"\n".getBytes(StandardCharsets.UTF_8);
+    for (int i = 0; i < 300; i++) {
+      prefixed[i] = script[i % script.length];
+    }
+    System.arraycopy(zipBytes, 0, prefixed, 300, zipBytes.length);
+    Path executable = dir.resolve("app.jar");
+    Files.write(executable, prefixed);
+
+    assertThat(LeakVerifier.isArchive(executable)).isFalse();
+    assertThatThrownBy(() -> verify(List.of(executable), null))
+        .isInstanceOf(java.io.UncheckedIOException.class);
+  }
+
+  @Test
   void aTopLevelFileNamedJarButNotAZipAtAllIsReportedAsNotChecked() throws IOException {
     Path garbage = dir.resolve("app.jar");
     Files.writeString(garbage, "not a zip at all");
@@ -453,6 +485,26 @@ class LeakVerifierTest {
 
   private List<Diagnostic> verify(List<Path> artifacts, Path main) {
     return LeakVerifier.verify(List.of(classes), transformed, artifacts, main, Policy.defaults());
+  }
+
+  /**
+   * A single-entry archive whose central directory opens fine but whose entry fails to read: a
+   * valid archive with one byte of its compressed data flipped after writing, so the local header,
+   * the central directory and its recorded CRC all still agree with each other, just not with the
+   * (now corrupted) bytes {@link java.util.zip.ZipFile}'s input stream reads back.
+   */
+  private Path corruptJar(String name, String entryName, byte[] data) throws IOException {
+    Path jar = jar(name, Map.of(entryName, data));
+    byte[] bytes = Files.readAllBytes(jar);
+    // The local file header of this (only) entry starts at offset 0: signature(4) version(2)
+    // flags(2) method(2) time(2) date(2) crc(4) compressedSize(4) uncompressedSize(4) nameLen(2)
+    // extraLen(2), then the name, the extra field and the compressed data.
+    int nameLen = (bytes[26] & 0xFF) | ((bytes[27] & 0xFF) << 8);
+    int extraLen = (bytes[28] & 0xFF) | ((bytes[29] & 0xFF) << 8);
+    int dataStart = 30 + nameLen + extraLen;
+    bytes[dataStart] ^= (byte) 0xFF;
+    Files.write(jar, bytes);
+    return jar;
   }
 
   private Path jar(String name, Map<String, byte[]> entries) throws IOException {

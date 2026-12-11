@@ -21,4 +21,19 @@ class GlassBoxWorkDirTest {
 
     assertThat(GlassBoxWorkDir.candidates(dir)).containsExactly(custom);
   }
+
+  @Test
+  void aGlassboxDirectoryWrittenInAnAlreadyExistingBuildDirectoryIsFoundWithoutWaiting(
+      @TempDir Path dir) throws Exception {
+    // "out" already exists (and was scanned, without a "glassbox" child of its own) when a build
+    // later writes "out/glassbox": that only changes "out"'s own modification time, not "dir"'s,
+    // so the scan of "dir"'s children must not be the thing standing in the way of noticing it.
+    Path out = Files.createDirectories(dir.resolve("out"));
+    assertThat(GlassBoxWorkDir.candidates(dir)).isEmpty();
+
+    Path custom = out.resolve("glassbox");
+    Files.createDirectories(custom);
+
+    assertThat(GlassBoxWorkDir.candidates(dir)).containsExactly(custom);
+  }
 }

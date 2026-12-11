@@ -285,7 +285,7 @@ function writeMarker(workDir, location, policy, sourceFile) {
   const hash = crypto.createHash('sha256').update(content).digest('hex');
   const marker = [
     location,
-    'format=3',
+    'format=4',
     'root=src/main/java',
     `policy=${policyDigest}`,
     `file=src/main/java/com/acme/Calc.java\t${content.length}\t${hash}`,

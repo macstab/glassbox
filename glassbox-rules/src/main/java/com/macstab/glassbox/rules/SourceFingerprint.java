@@ -4,6 +4,7 @@ package com.macstab.glassbox.rules;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -29,8 +30,38 @@ import org.jspecify.annotations.Nullable;
  */
 public final class SourceFingerprint {
 
-  private static final String FORMAT = "format=3";
+  private static final String FORMAT = "format=4";
   private static final List<String> GENERATED = List.of("build", "target");
+
+  /**
+   * Gradle's own default excludes (see {@code DirectoryScanner}'s defaults, shared with Ant), by
+   * simple file name, one path segment at a time: {@code glassboxClasses} never sees these as
+   * inputs, so fingerprinting them would flag a build stale that a rebuild can never clear.
+   */
+  private static final List<String> DEFAULT_EXCLUDES =
+      List.of(
+          "*~",
+          "#*#",
+          ".#*",
+          "%*%",
+          "._*",
+          "CVS",
+          ".cvsignore",
+          "SCCS",
+          "vssver.scc",
+          ".svn",
+          ".git",
+          ".gitattributes",
+          ".gitignore",
+          ".gitmodules",
+          ".hg",
+          ".hgignore",
+          ".hgsub",
+          ".hgsubstate",
+          ".hgtags",
+          ".bzr",
+          ".bzrignore",
+          ".DS_Store");
 
   private SourceFingerprint() {}
 
@@ -44,6 +75,15 @@ public final class SourceFingerprint {
   public record Entry(String path, long size, String hash) {}
 
   /**
+   * How much older than {@link CachedHash#hashedAt} a file's modification time must be for the
+   * cached hash to be trusted: the "racy git" rule. A file saved within this window of when it was
+   * hashed could be saved again, by a coarse-timestamp file system or a second save in the same
+   * tick, without its modification time changing again; only outside the window is "same size, same
+   * mtime" reliable evidence that the content is unchanged too.
+   */
+  private static final long HASH_CACHE_SAFETY_WINDOW_MILLIS = 2_000;
+
+  /**
    * A file's hash, from the last time {@link #of} computed it, with the size and modification time
    * it saw then: a cheap, usually reliable sign that a file an IDE process already hashed is
    * unchanged, so {@link #hash} can skip reading it again.
@@ -51,9 +91,11 @@ public final class SourceFingerprint {
    * @param size the file's size when {@code hash} was computed
    * @param modified the file's last-modified time when {@code hash} was computed, in epoch
    *     milliseconds
+   * @param hashedAt the wall-clock time {@code hash} was computed, in epoch milliseconds: see
+   *     {@link #HASH_CACHE_SAFETY_WINDOW_MILLIS}
    * @param hash the SHA-256 of the file's content, hex-encoded
    */
-  record CachedHash(long size, long modified, String hash) {}
+  record CachedHash(long size, long modified, long hashedAt, String hash) {}
 
   /**
    * The fingerprint of a build: its main source roots, every file below them, and the GlassBox
@@ -90,6 +132,23 @@ public final class SourceFingerprint {
   }
 
   /**
+   * The bytes a policy file's digest is computed from: its content if it exists, an empty array
+   * otherwise. The one rule a writer that may run before the policy is written (Maven's {@code
+   * transform} without {@code policy} bound) and a reader that finds it missing both apply, so they
+   * can never disagree about what a missing file digests to.
+   *
+   * @param policyFile the policy file, may not exist
+   * @return the bytes to digest
+   */
+  public static byte[] policyBytes(Path policyFile) {
+    try {
+      return Files.isRegularFile(policyFile) ? Files.readAllBytes(policyFile) : new byte[0];
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /**
    * The fingerprint of a build, computed now, reusing a hash {@code hashCache} already has for a
    * file whose size and modification time have not changed since. {@link OpenedCopies} is the one
    * caller that keeps its cache across calls, so a long-lived IDE process rehashes only the files
@@ -102,21 +161,29 @@ public final class SourceFingerprint {
    */
   static Fingerprint of(
       Path projectDir, List<Path> sourceRoots, byte[] policy, Map<Path, CachedHash> hashCache) {
-    List<Path> real = new ArrayList<>();
+    List<Path> configured = new ArrayList<>();
+    List<Path> existing = new ArrayList<>();
     for (Path root : sourceRoots) {
-      if (Files.isDirectory(root) && !generated(projectDir, root)) {
-        real.add(root);
+      if (!generated(projectDir, root)) {
+        configured.add(root);
+        if (Files.isDirectory(root)) {
+          existing.add(root);
+        }
       }
     }
-    List<String> roots = real.stream().map(root -> relative(projectDir, root)).sorted().toList();
+    // Every configured root is recorded, even one that does not exist yet (a language's source
+    // root before its first file): OpenedCopies recomputes "current" over exactly these roots, so
+    // a root missing here would never be checked once it is created. Only existing roots are
+    // walked; a root created later is walked the next time, with nothing recorded for it yet, so
+    // its new files show up as additions.
+    List<String> roots =
+        configured.stream().map(root -> relative(projectDir, root)).sorted().toList();
     List<Entry> entries = new ArrayList<>();
-    for (Path root : real) {
+    for (Path root : existing) {
       try (Stream<Path> files = Files.walk(root)) {
-        for (Path file : files.filter(Files::isRegularFile).toList()) {
-          long size = Files.size(file);
-          long modified = Files.getLastModifiedTime(file).toMillis();
-          entries.add(
-              new Entry(relative(projectDir, file), size, hash(file, size, modified, hashCache)));
+        for (Path file :
+            files.filter(Files::isRegularFile).filter(file -> !excluded(root, file)).toList()) {
+          fileEntry(projectDir, file, hashCache).ifPresent(entries::add);
         }
       } catch (IOException e) {
         throw new UncheckedIOException(e);
@@ -126,24 +193,66 @@ public final class SourceFingerprint {
     return new Fingerprint(roots, List.copyOf(entries), digest(policy));
   }
 
-  /** {@code file}'s content hash, from {@code cache} if its size and modification time match. */
-  private static String hash(Path file, long size, long modified, Map<Path, CachedHash> cache) {
-    Path key = file.toAbsolutePath();
-    CachedHash cached = cache.get(key);
-    if (cached != null && cached.size() == size && cached.modified() == modified) {
-      return cached.hash();
-    }
-    String fresh = digest(readBytes(file));
-    cache.put(key, new CachedHash(size, modified, fresh));
-    return fresh;
-  }
-
-  private static byte[] readBytes(Path file) {
+  /**
+   * One file's entry, or empty if it vanished between being listed by the walk and being processed
+   * here: an IDE's safe-write temp file ({@code *___jb_tmp___}), or a plain deletion mid-walk. The
+   * next fingerprint sees whatever the file settles on, so skipping it here (rather than failing
+   * the whole walk) costs nothing but a one-build delay in noticing its final state.
+   */
+  static Optional<Entry> fileEntry(Path projectDir, Path file, Map<Path, CachedHash> hashCache) {
     try {
-      return Files.readAllBytes(file);
+      long size = Files.size(file);
+      long modified = Files.getLastModifiedTime(file).toMillis();
+      return Optional.of(
+          new Entry(relative(projectDir, file), size, hash(file, size, modified, hashCache)));
+    } catch (NoSuchFileException e) {
+      return Optional.empty();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
+  }
+
+  /** Whether any path segment between {@code root} and {@code file} matches a default exclude. */
+  private static boolean excluded(Path root, Path file) {
+    for (Path segment : root.relativize(file)) {
+      String name = segment.toString();
+      if (DEFAULT_EXCLUDES.stream().anyMatch(pattern -> matchesExclude(pattern, name))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** A default exclude pattern against one path segment: at most one {@code *}, anywhere in it. */
+  private static boolean matchesExclude(String pattern, String name) {
+    int star = pattern.indexOf('*');
+    if (star < 0) {
+      return name.equals(pattern);
+    }
+    String prefix = pattern.substring(0, star);
+    String suffix = pattern.substring(star + 1);
+    return name.length() >= prefix.length() + suffix.length()
+        && name.startsWith(prefix)
+        && name.endsWith(suffix);
+  }
+
+  /**
+   * {@code file}'s content hash, from {@code cache} if its size and modification time match and the
+   * cached hash is outside the {@link #HASH_CACHE_SAFETY_WINDOW_MILLIS} racy window.
+   */
+  private static String hash(Path file, long size, long modified, Map<Path, CachedHash> cache)
+      throws IOException {
+    Path key = file.toAbsolutePath();
+    CachedHash cached = cache.get(key);
+    if (cached != null
+        && cached.size() == size
+        && cached.modified() == modified
+        && modified < cached.hashedAt() - HASH_CACHE_SAFETY_WINDOW_MILLIS) {
+      return cached.hash();
+    }
+    String fresh = digest(Files.readAllBytes(file));
+    cache.put(key, new CachedHash(size, modified, System.currentTimeMillis(), fresh));
+    return fresh;
   }
 
   /**
@@ -161,7 +270,7 @@ public final class SourceFingerprint {
     text.append("policy=").append(fingerprint.policyDigest()).append('\n');
     for (Entry entry : fingerprint.entries()) {
       text.append("file=")
-          .append(entry.path())
+          .append(escape(entry.path()))
           .append('\t')
           .append(entry.size())
           .append('\t')
@@ -169,6 +278,53 @@ public final class SourceFingerprint {
           .append('\n');
     }
     return text.toString();
+  }
+
+  /**
+   * Percent-encodes {@code %}, tab, CR and LF, so a path containing one of them (rare, but valid on
+   * most file systems) cannot be mistaken for the {@code file=} line's own field separator or line
+   * break; {@link #unescape} reverses it.
+   */
+  private static String escape(String path) {
+    if (path.indexOf('%') < 0
+        && path.indexOf('\t') < 0
+        && path.indexOf('\r') < 0
+        && path.indexOf('\n') < 0) {
+      return path;
+    }
+    StringBuilder out = new StringBuilder(path.length());
+    for (int i = 0; i < path.length(); i++) {
+      char c = path.charAt(i);
+      switch (c) {
+        case '%' -> out.append("%25");
+        case '\t' -> out.append("%09");
+        case '\r' -> out.append("%0D");
+        case '\n' -> out.append("%0A");
+        default -> out.append(c);
+      }
+    }
+    return out.toString();
+  }
+
+  private static String unescape(String text) {
+    if (text.indexOf('%') < 0) {
+      return text;
+    }
+    StringBuilder out = new StringBuilder(text.length());
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (c == '%' && i + 2 < text.length()) {
+        try {
+          out.append((char) Integer.parseInt(text.substring(i + 1, i + 3), 16));
+          i += 2;
+          continue;
+        } catch (NumberFormatException e) {
+          // not one of our escapes after all: keep the literal '%'.
+        }
+      }
+      out.append(c);
+    }
+    return out.toString();
   }
 
   /**
@@ -195,7 +351,8 @@ public final class SourceFingerprint {
       } else if (line.startsWith("file=")) {
         String[] fields = line.substring("file=".length()).split("\t");
         if (fields.length == 3) {
-          entries.add(new Entry(normalize(fields[0]), Long.parseLong(fields[1]), fields[2]));
+          entries.add(
+              new Entry(normalize(unescape(fields[0])), Long.parseLong(fields[1]), fields[2]));
         }
       }
     }

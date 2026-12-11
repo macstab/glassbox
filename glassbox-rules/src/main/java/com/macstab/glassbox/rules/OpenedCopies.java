@@ -69,9 +69,13 @@ public final class OpenedCopies {
 
   /**
    * How many files' hashes {@link #HASH_CACHE} keeps: an IDE session that keeps testing a large
-   * project must not grow it without bound; the least recently used entry is dropped first.
+   * project must not grow it without bound; the least recently used entry is dropped first. An
+   * entry (the absolute path, the size, two timestamps and a hex-encoded SHA-256) is a few hundred
+   * bytes, so even this many cost well under 100 MB, against an IDE process that keeps gigabytes
+   * for its own indexes; a smaller bound would rehash a large module's whole main source set on
+   * every launch, which is the cost this cache exists to avoid.
    */
-  private static final int MAX_HASHES = 20_000;
+  private static final int MAX_HASHES = 200_000;
 
   /**
    * A file's hash, by its absolute path, from the last time this process fingerprinted it: a test
@@ -194,12 +198,7 @@ public final class OpenedCopies {
   private static Optional<String> stale(Path projectDir, Opened opened) {
     Fingerprint recorded = opened.recorded();
     List<Path> roots = recorded.roots().stream().map(projectDir::resolve).toList();
-    byte[] policy;
-    try {
-      policy = Files.readAllBytes(opened.workDir().resolve("policy.json"));
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
+    byte[] policy = SourceFingerprint.policyBytes(opened.workDir().resolve("policy.json"));
     Fingerprint current = SourceFingerprint.of(projectDir, roots, policy, HASH_CACHE);
     return SourceFingerprint.staleReason(recorded, current);
   }

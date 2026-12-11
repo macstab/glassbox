@@ -7,7 +7,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -144,6 +147,73 @@ class SourceFingerprintTest {
   }
 
   @Test
+  void aCachedHashIsNotReusedWhenContentChangesWithTheSameSizeAndMtime() throws Exception {
+    // A hash cache keyed only by size and mtime (coarse-timestamp file system, two saves in one
+    // tick, a tool that sets a fixed mtime) would wrongly trust a stale hash here.
+    Path project = project();
+    Path source = project.resolve("src/main/java/a/Calc.java");
+    Map<Path, SourceFingerprint.CachedHash> cache = new HashMap<>();
+    FileTime same = Files.getLastModifiedTime(source);
+    SourceFingerprint.of(project, mainSources(project), POLICY, cache);
+
+    Files.writeString(source, "class Xalc {}");
+    Files.setLastModifiedTime(source, same);
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY, cache);
+    Fingerprint fresh =
+        SourceFingerprint.of(project, mainSources(project), POLICY, new HashMap<>());
+
+    assertThat(now).isEqualTo(fresh);
+  }
+
+  @Test
+  void aFileAddedToARootThatDidNotExistAtTheLastBuildIsDetected() throws Exception {
+    // OpenedCopies recomputes "current" using exactly the roots the marker recorded, so a root
+    // that did not exist yet when the marker was written (src/main/kotlin, before the first
+    // Kotlin class) must still be in built.roots(), or the new file below it is never checked.
+    Path project = project();
+    Path kotlin = project.resolve("src/main/kotlin");
+    List<Path> configuredRoots = List.of(project.resolve("src/main/java"), kotlin);
+    Fingerprint built = SourceFingerprint.of(project, configuredRoots, POLICY);
+
+    Files.createDirectories(kotlin);
+    Files.writeString(kotlin.resolve("Added.kt"), "class Added");
+    Fingerprint now =
+        SourceFingerprint.of(
+            project, built.roots().stream().map(project::resolve).toList(), POLICY);
+
+    assertThat(SourceFingerprint.staleReason(built, now))
+        .contains("src/main/kotlin/Added.kt was added since the last build");
+  }
+
+  @Test
+  void aDsStoreFileIsIgnoredLikeGlassboxClassesIgnoresIt() throws Exception {
+    // .DS_Store is one of Gradle's own default excludes, so it is never a glassboxClasses input;
+    // fingerprinting it anyway would flag a build as stale that a rebuild can never clear, since
+    // the task that would rewrite the marker never reruns for it either.
+    Path project = project();
+    Files.writeString(project.resolve("src/main/java/a/.DS_Store"), "junk");
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    Files.writeString(project.resolve("src/main/java/a/.DS_Store"), "more junk");
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(built.entries()).extracting(Entry::path).doesNotContain("src/main/java/a/.DS_Store");
+    assertThat(SourceFingerprint.staleReason(built, now)).isEmpty();
+  }
+
+  @Test
+  void aFileThatVanishesBetweenListingAndReadingIsSkippedNotFailed() throws Exception {
+    // Stands in for a file the walk already listed as a regular file but that is gone by the time
+    // it is processed: an IDE's safe-write temp file (*___jb_tmp___), or a plain deletion mid-walk.
+    Path project = project();
+    Path vanished = project.resolve("src/main/java/a/___jb_tmp___.java");
+
+    Optional<Entry> entry = SourceFingerprint.fileEntry(project, vanished, new HashMap<>());
+
+    assertThat(entry).isEmpty();
+  }
+
+  @Test
   void aGeneratedRootUnderTheBuildDirectoryIsIgnored() throws Exception {
     Path project = project();
     Path generated = project.resolve("build/generated/sources/annotationProcessor/java/main");
@@ -183,7 +253,7 @@ class SourceFingerprintTest {
   void windowsStyleSeparatorsAreNormalized() {
     String text =
         "build\\glassbox\\classes\\main\n"
-            + "format=3\n"
+            + "format=4\n"
             + "root=src\\main\\java\n"
             + "policy=abc\n"
             + "file=src\\main\\java\\a\\Calc.java\t10\tabc123\n";
@@ -193,6 +263,36 @@ class SourceFingerprintTest {
     assertThat(marker.fingerprint().roots()).containsExactly("src/main/java");
     assertThat(marker.fingerprint().entries())
         .containsExactly(new Entry("src/main/java/a/Calc.java", 10, "abc123"));
+  }
+
+  @Test
+  void anOldFormatThreeMarkerHasNoFingerprint() {
+    // format=3 did not escape the path field, so bumping to format=4 (which does) must make an old
+    // marker stale rather than misread: the usual "rebuild once" message, not a wrong entry.
+    String text =
+        "build\\glassbox\\classes\\main\n"
+            + "format=3\n"
+            + "root=src/main/java\n"
+            + "policy=abc\n"
+            + "file=src/main/java/a/Calc.java\t10\tabc123\n";
+
+    Marker marker = SourceFingerprint.read(text);
+
+    assertThat(marker.fingerprint()).isNull();
+  }
+
+  @Test
+  void aPathContainingATabRoundTripsThroughTheMarker() throws Exception {
+    // An unescaped tab in a file name would be mistaken for the field separator and break the
+    // round trip, dropping the entry and making the opened classes stale forever.
+    Path project = project();
+    Files.writeString(project.resolve("src/main/java/a/Ca\tlc2.java"), "class X {}");
+    Fingerprint fingerprint = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    String text = SourceFingerprint.write("build/glassbox/classes/main", fingerprint);
+    Marker marker = SourceFingerprint.read(text);
+
+    assertThat(marker.fingerprint()).isEqualTo(fingerprint);
   }
 
   private Path project() throws Exception {
