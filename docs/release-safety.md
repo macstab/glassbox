@@ -71,18 +71,30 @@ classes, not a crash.
 `verifyGlassBoxNoLeak` (Gradle) and `glassbox:verify` (Maven, phase `verify`) both call `LeakVerifier`. Both are
 also required to actually run, not only to pass:
 
-- Gradle: a dependency of `check`; a finalizer of every `AbstractArchiveTask` (`jar`, `war`, `bootJar`,
-  `shadowJar`, `distZip`, ...), so `assemble` or any single archive task alone still runs it; a dependency of
-  every task whose name starts with `publish` or whose group is `publishing` (`VerificationWiring`, by category
-  rather than the exact task name, so a plugin such as the Artifactory one is covered too, as long as it follows
-  that Gradle convention, read lazily when the task graph resolves that task's dependencies, so a task registered
-  after GlassBox, even in a later `afterEvaluate`, is covered too). A `whenReady` check fails the build if an
-  archive or publishing task is scheduled but `verifyGlassBoxNoLeak` was excluded (`-x`) or disabled (`enabled =
-  false`), unless `failOnLeak = false`, which then warns instead (`GB0602`). An `onlyIf` on the task is not
-  caught: its predicate can depend on state only correct once other tasks have run, so checking it this early,
-  before any task of the graph has executed, could answer wrongly either way; see `VerificationWiring` for why.
-  The same `whenReady` check does not run again when the configuration cache reuses a cached graph, so the
-  `GB0602` warning then only appears on the build that stores the cache entry, not on one that reuses it.
+- Gradle: every `AbstractArchiveTask` (`jar`, `war`, `bootJar`, `shadowJar`, `distZip`, a custom `Zip` or `Tar`,
+  ...) checks exactly the file it just wrote, right after writing it (`VerificationWiring.ArchiveSelfCheck`), so
+  producing an archive, alone (`assemble`, `bootJar`) or as part of any other task, is never possible without
+  checking it, and checking one archive never needs any other archive of the project to be built first. The
+  self-check compares only against this project's own classes (the compiler output and `glassboxClasses`), not
+  the per-suite `@GlassBoxFor` library directories, to avoid a cycle with a same-project test suite that depends
+  on this project's own jar (`implementation(project())`); `verifyGlassBoxNoLeak` itself, a separate graph node,
+  still checks every archive against those too, at `check`/publish time. An archive found `UP_TO_DATE` or restored
+  `FROM_CACHE` is not re-checked: its content did not change since the build that wrote it, which already ran this
+  same check; the opened and original classes are deliberately not inputs of archive tasks, so changing them
+  alone never forces every archive to be rebuilt just to be re-checked. `verifyGlassBoxNoLeak` is also a
+  dependency of `check` and of every task whose name starts with `publish` or whose group is `publishing`
+  (`VerificationWiring`, by category rather than the exact task name, so a plugin such as the Artifactory one is
+  covered too, as long as it follows that Gradle convention, read lazily when the task graph resolves that task's
+  dependencies, so a task registered after GlassBox, even in a later `afterEvaluate`, is covered too). A
+  `whenReady` check fails the build if something is published while `verifyGlassBoxNoLeak` was excluded (`-x`) or
+  disabled (`enabled = false`), unless `failOnLeak = false`, which then warns instead (`GB0602`); archives need no
+  such guard, since their own self-check runs whether or not `verifyGlassBoxNoLeak` is part of the graph. An
+  `onlyIf` on the task is not caught by that guard: its predicate can depend on state only correct once other
+  tasks have run, so checking it this early, before any task of the graph has executed, could answer wrongly
+  either way; see `VerificationWiring` for why. For archives this is not a gap: their self-check is not mediated by
+  `verifyGlassBoxNoLeak`'s `onlyIf` in the first place. The same `whenReady` check does not run again when the
+  configuration cache reuses a cached graph, so the `GB0602` warning then only appears on the build that stores
+  the cache entry, not on one that reuses it.
 - Maven: `GlassBoxExtension.afterProjectsRead` fails the build for a project that uses GlassBox and is not
   skipped if the requested goals reach a default-lifecycle phase at or after `package`, where an archive could
   first be produced, and no `verify` execution of the plugin is bound to a real phase, or every bound one is set
@@ -109,13 +121,15 @@ Entries below `BOOT-INF/classes/` and `WEB-INF/classes/` are compared by their p
 so Spring Boot jars and wars are covered by all three rules. A `META-INF/versions/<N>/` entry is compared with the
 compiler output at its own path when the compiler wrote one (multi-release projects); otherwise rules 1 and 2
 compare it with the base class, while rule 3 does not apply. Only files that start with a zip header (`PK\3\4` or
-`PK\5\6`) are read as archives. Another archive or compressed file (gzip, bzip2, xz, zstd, 7z, tar, rpm, deb) is
-reported as not checked (`GB0603`, a warning) instead of being skipped silently; files that cannot hold classes,
-such as the Maven 4 consumer POM, signatures or SBOMs, are skipped.
+`PK\5\6`) are read as archives: a `Zip` (`distZip`, a custom one) is read like any other archive, but a `Tar`
+(`distTar`), a plain (`ustar`) tar with no zip header, cannot be, and is reported as not checked (`GB0603`, a
+warning) instead of being skipped silently or treated as a leak; the same is true of any other archive or
+compressed file (gzip, bzip2, xz, zstd, 7z, rpm, deb). Files that cannot hold classes, such as the Maven 4
+consumer POM, signatures or SBOMs, are skipped.
 
 | | Archives checked | Main jar |
 |---|---|---|
-| Gradle | every `org.gradle.jvm.tasks.Jar` task of the project (`jar`, `war`, `bootJar`, `shadowJar`); not plain `Zip` tasks such as `distZip` | `jar` |
+| Gradle | every `AbstractArchiveTask` of the project, by its own self-check (`jar`, `war`, `bootJar`, `shadowJar`, `distZip`, a custom `Zip` or `Tar`); `verifyGlassBoxNoLeak` checks the same set again, plus `TestApiVerifier`, at `check`/publish time | `jar` |
 | Maven | main artifact, attached artifacts (`test-jar`, attached assemblies), `additionalArtifacts` | main artifact |
 
 The same task and goal run `TestApiVerifier`, which reports GlassBox's test API or engine on the main runtime
@@ -147,10 +161,13 @@ message; `missing-verify`, `skip-verify-execution` and `verify-phase-none` that 
 run fails the build, that `failOnLeak = false` still accepts it, that a goal before `package` is never affected,
 and that a `${...}`-expressed `skip` or `phase` is resolved rather than taken literally; `skip-in-pom` the warning
 for a globally skipped project; `LeakVerifierTest` the rules above. On Gradle, `GlassBoxPluginFunctionalTest`
-covers the same ground: `glassboxClasses` excluded or disabled, an archive task alone still runs the check,
-excluding or disabling `verifyGlassBoxNoLeak` fails the build unless `failOnLeak = false` (an `onlyIf` on it is
-not caught), and a task grouped `publishing` without the `publish` name prefix, even one registered in a later
-`afterEvaluate`, still runs the check first.
+covers the same ground: `glassboxClasses` excluded or disabled, a project dependency does not build the other
+project's publication artifacts or its `verifyGlassBoxNoLeak`, a custom `Zip` packing the opened classes fails
+the build at that `Zip` task, excluding or disabling `verifyGlassBoxNoLeak` or giving it a no-op `onlyIf` no
+longer lets a leaking archive escape (it still fails, at the archive task, with or without the aggregate task
+in the graph), `failOnLeak = false` turns that into a warning instead, the configuration cache stays reusable
+and an unchanged archive is not re-checked, and a task grouped `publishing` without the `publish` name prefix,
+even one registered in a later `afterEvaluate`, still runs the check first.
 
 ## Threat model
 
