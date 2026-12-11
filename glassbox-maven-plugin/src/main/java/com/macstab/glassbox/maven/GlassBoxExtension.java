@@ -197,7 +197,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
    */
   private void checkVerifyBinding(MavenSession session, MavenProject project, Plugin plugin)
       throws MavenExecutionException {
-    String problem = verifyBindingProblem(session, project, plugin);
+    String problem = verifyBindingProblem(plugin);
     if (problem == null) {
       return;
     }
@@ -222,8 +222,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
    * @return why no {@code verify} execution of this plugin would run, or {@code null} if at least
    *     one does
    */
-  private static String verifyBindingProblem(
-      MavenSession session, MavenProject project, Plugin plugin) {
+  private static String verifyBindingProblem(Plugin plugin) {
     List<PluginExecution> executions = plugin.getExecutions();
     boolean found = false;
     for (PluginExecution execution : executions) {
@@ -231,13 +230,12 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
         continue;
       }
       found = true;
-      if ("none".equals(resolveExpression(session, project, execution.getPhase()))) {
+      // Maven has already interpolated <phase> and <skip> by the time this hook runs, command
+      // line first, then the project's own properties, so <skip>${skipLeaks}</skip> counts too.
+      if ("none".equals(execution.getPhase())) {
         continue;
       }
-      if ("true"
-          .equals(
-              resolveExpression(
-                  session, project, configValue(execution.getConfiguration(), "skip")))) {
+      if ("true".equals(configValue(execution.getConfiguration(), "skip"))) {
         continue;
       }
       return null;
@@ -245,24 +243,5 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
     return found
         ? "its verify goal is bound to phase none or skipped on every execution"
         : "its verify goal is not bound to any phase";
-  }
-
-  /**
-   * Resolves a value that is a single {@code ${...}} expression, such as {@code <skip>} or {@code
-   * <phase>} of a {@code verify} execution, the way Maven would configure that mojo: the command
-   * line first, then the project's own properties. Anything else (a literal such as {@code true},
-   * {@code null}, or a value mixing text and an expression) is returned unchanged.
-   */
-  private static String resolveExpression(
-      MavenSession session, MavenProject project, String value) {
-    if (value == null
-        || !value.startsWith("${")
-        || !value.endsWith("}")
-        || value.indexOf("${", 2) >= 0) {
-      return value;
-    }
-    String property = value.substring(2, value.length() - 1);
-    String resolved = session.getUserProperties().getProperty(property);
-    return resolved != null ? resolved : project.getProperties().getProperty(property);
   }
 }

@@ -87,8 +87,9 @@ also required to actually run, not only to pass:
   skipped if the requested goals reach a default-lifecycle phase at or after `package`, where an archive could
   first be produced, and no `verify` execution of the plugin is bound to a real phase, or every bound one is set
   to phase `none` or skipped on that execution alone (a plugin-level `skip` is already caught by the loop above);
-  `<phase>` and `<skip>` are resolved as a single `${...}` expression against the command line, then the
-  project's own properties, so `<skip>${skipLeaks}</skip>` counts too. A goal that never reaches `package`
+  by the time this hook runs, Maven has already interpolated `<phase>` and `<skip>`, command line first,
+  then the project's own properties, so `<skip>${skipLeaks}</skip>` counts too. A goal that never reaches
+  `package`
   (`mvn clean`, `validate`, ...) is never affected. Again unless `glassbox.failOnLeak = false`, which warns
   instead. A project with `glassbox.skip = true` logs a warning that its leak check is off too.
 
