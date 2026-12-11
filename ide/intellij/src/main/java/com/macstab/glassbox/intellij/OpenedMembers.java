@@ -1,7 +1,6 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.intellij;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -11,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -18,9 +18,12 @@ import org.jetbrains.annotations.Nullable;
 
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleUtilCore;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.project.ProjectUtil;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.vfs.VirtualFileManager;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
@@ -503,13 +506,21 @@ final class OpenedMembers {
     return null;
   }
 
+  /** The policy of a content root backed by a local file, by content root, until the next build. */
+  private record VirtualPolicy(long modificationCount, @Nullable Policy policy) {}
+
+  private static final Map<VirtualFile, VirtualPolicy> VIRTUAL_POLICIES = new ConcurrentHashMap<>();
+
   /**
-   * The policy the build wrote, or the defaults before the first build. Walks up from each content
-   * root the way {@link PolicyFiles#near} walks up from a source file, since a Gradle import with
-   * one module per source set puts the test module's content root (e.g. {@code src/test}) below the
-   * project directory the build writes {@code build/glassbox/policy.json} to (a custom build
-   * directory too, see {@link GlassBoxWorkDir}). A policy file that is not on disk (in memory,
-   * remote) is read through the virtual file system.
+   * The policy the build wrote, or the defaults before the first build. A content root backed by a
+   * local file, such as a Gradle one-module-per-source-set import's nested {@code src/test} below
+   * the project directory the build writes {@code build/glassbox/policy.json} to (a custom build
+   * directory too, see {@link GlassBoxWorkDir}), asks {@link PolicyFiles#near}: the same cached
+   * lookup the javac plugin and the other IDEs use, walking up from the root itself. A content root
+   * the virtual file system only has (in memory, remote) walks up on the virtual file system
+   * instead, never above the project base directory or the first ancestor with a build file (before
+   * the first build, that walk would otherwise reach the home directory and pull it into the
+   * virtual file system), cached per content root until the virtual file system changes.
    */
   static Policy policy(PsiElement place) {
     Module module = ModuleUtilCore.findModuleForPsiElement(place);
@@ -517,20 +528,68 @@ final class OpenedMembers {
       return Policy.defaults();
     }
     for (VirtualFile root : ModuleRootManager.getInstance(module).getContentRoots()) {
-      for (VirtualFile dir = root; dir != null; dir = dir.getParent()) {
-        for (Path work : GlassBoxWorkDir.candidates(Path.of(dir.getPath()))) {
-          Path file = work.resolve("policy.json");
-          if (Files.isRegularFile(file)) {
-            return PolicyFiles.read(file);
-          }
+      Path onDisk = root.getFileSystem().getNioPath(root);
+      if (onDisk != null) {
+        // The trailing "." makes PolicyFiles.near, which starts from a file's own directory, start
+        // at onDisk itself: the virtual file system of a local root mirrors the disk below it, so
+        // there is nothing left for the virtual fallback to find that this did not already see.
+        Policy found = PolicyFiles.near(onDisk.resolve("."));
+        if (!Policy.defaults().equals(found)) {
+          return found;
         }
-        Policy virtual = virtualPolicy(dir);
-        if (virtual != null) {
-          return virtual;
-        }
+        continue;
+      }
+      Policy virtual = virtualPolicy(root, module.getProject());
+      if (virtual != null) {
+        return virtual;
       }
     }
     return Policy.defaults();
+  }
+
+  /**
+   * The policy a content root sees only on the virtual file system, cached by the virtual file
+   * system's modification count: cheap to compare, conservative to invalidate on (any change
+   * anywhere recomputes it, not only below the root).
+   */
+  private static @Nullable Policy virtualPolicy(VirtualFile root, Project project) {
+    long modificationCount = VirtualFileManager.getInstance().getModificationCount();
+    VirtualPolicy cached = VIRTUAL_POLICIES.get(root);
+    if (cached != null && cached.modificationCount() == modificationCount) {
+      return cached.policy();
+    }
+    Policy found = null;
+    for (VirtualFile dir : ancestorsWithinProject(root, project)) {
+      found = atVirtualDir(dir);
+      if (found != null) {
+        break;
+      }
+    }
+    VIRTUAL_POLICIES.put(root, new VirtualPolicy(modificationCount, found));
+    return found;
+  }
+
+  /**
+   * The ancestors of {@code root}, nearest first, up to and including the project base directory
+   * or the first one with a build file, whichever comes first: never further up, into directories
+   * outside the project. Visible for tests.
+   */
+  static List<VirtualFile> ancestorsWithinProject(VirtualFile root, Project project) {
+    List<VirtualFile> result = new ArrayList<>();
+    VirtualFile base = ProjectUtil.guessProjectDir(project);
+    for (VirtualFile dir = root; dir != null; dir = dir.getParent()) {
+      result.add(dir);
+      if (dir.equals(base) || hasBuildFile(dir)) {
+        break;
+      }
+    }
+    return result;
+  }
+
+  private static boolean hasBuildFile(VirtualFile dir) {
+    return dir.findChild("build.gradle.kts") != null
+        || dir.findChild("build.gradle") != null
+        || dir.findChild("pom.xml") != null;
   }
 
   /**
@@ -538,7 +597,7 @@ final class OpenedMembers {
    * there is none or it cannot be read, an invalid one gives the defaults. Tries the same work
    * directory candidates as {@link GlassBoxWorkDir#candidates}, on the virtual file system.
    */
-  private static @Nullable Policy virtualPolicy(VirtualFile dir) {
+  private static @Nullable Policy atVirtualDir(VirtualFile dir) {
     for (VirtualFile work : virtualWorkDirs(dir)) {
       VirtualFile file = work.findChild("policy.json");
       if (file == null || file.isDirectory()) {

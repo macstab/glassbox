@@ -55,6 +55,16 @@ public class PolicyLookupTest extends GlassBoxTestCase {
     assertEquals(java.util.List.of("state"), accessErrors());
   }
 
+  public void testTheVirtualFallbackNeverWalksAboveTheProjectBase() {
+    VirtualFile base = com.intellij.openapi.project.ProjectUtil.guessProjectDir(getProject());
+
+    java.util.List<VirtualFile> visited =
+        OpenedMembers.ancestorsWithinProject(nestedRoot, getProject());
+
+    assertEquals(base, visited.get(visited.size() - 1));
+    assertFalse("must never walk above the project base", visited.contains(base.getParent()));
+  }
+
   public void testAPolicyUnderACustomBuildDirectoryStillTakesEffect() {
     write("mod/out/glassbox/policy.json", "{\"access\": {\"denyTestClasses\": [\".*Test\"]}}");
     myFixture.addClass(
