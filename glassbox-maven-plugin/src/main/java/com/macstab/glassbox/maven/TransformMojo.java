@@ -89,14 +89,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
       Path access = accessDirectory().toPath().resolve("opened-main.json");
       Files.createDirectories(access.getParent());
       Files.writeString(access, result.opened().toJson(), StandardCharsets.UTF_8);
-      // policy.json itself, the way OpenedCopies reads it to decide staleness later: recomputing
-      // policy() here instead could disagree with the file on disk, since test source roots other
-      // plugins add between PolicyMojo's initialize and this phase would change its output. An
-      // empty array if transform runs without policy bound (for example a test isolating this
-      // goal): the one rule OpenedCopies applies to a missing file too.
-      byte[] policyBytes = SourceFingerprint.policyBytes(policyFile().toPath());
-      SourceFingerprint.Fingerprint fingerprint =
-          SourceFingerprint.of(basedir, sourceRoots, policyBytes);
+      SourceFingerprint.Fingerprint fingerprint = fingerprint(basedir, sourceRoots);
       Path location = workDirectory.toPath().resolve("opened-classes.location");
       Files.createDirectories(location.getParent());
       Files.writeString(
@@ -248,6 +241,29 @@ public class TransformMojo extends AbstractGlassBoxMojo {
 
   private static List<Path> paths(List<String> paths) {
     return paths.stream().map(Path::of).toList();
+  }
+
+  /**
+   * {@code fingerprint}'s snapshot, taken before {@code compile} read the sources, if that goal
+   * ran; else the fingerprint taken now, over whatever {@code compile} already read. The fallback
+   * keeps a build that binds only {@code transform} (for example a concurrent reactor without the
+   * project artifact's file yet) working, at the pre-existing limit docs/ide.md describes: a save
+   * landing between compilation and this goal is not detected until the next build.
+   */
+  private SourceFingerprint.Fingerprint fingerprint(Path basedir, List<Path> sourceRoots)
+      throws IOException {
+    Path snapshot = workDirectory.toPath().resolve("source-fingerprint");
+    if (Files.isRegularFile(snapshot)) {
+      return SourceFingerprint.read(Files.readString(snapshot, StandardCharsets.UTF_8))
+          .fingerprint();
+    }
+    // policy.json itself, the way OpenedCopies reads it to decide staleness later: recomputing
+    // policy() here instead could disagree with the file on disk, since test source roots other
+    // plugins add between PolicyMojo's initialize and this phase would change its output. An
+    // empty array if transform runs without policy bound (for example a test isolating this
+    // goal): the one rule OpenedCopies applies to a missing file too.
+    byte[] policyBytes = SourceFingerprint.policyBytes(policyFile().toPath());
+    return SourceFingerprint.of(basedir, sourceRoots, policyBytes);
   }
 
   /**

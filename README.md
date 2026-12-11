@@ -84,6 +84,7 @@ to Maven Central. A build that only reaches a company mirror adds `mavenCentral(
     <execution>
       <goals>
         <goal>policy</goal>
+        <goal>fingerprint</goal>
         <goal>transform</goal>
         <goal>verify</goal>
       </goals>

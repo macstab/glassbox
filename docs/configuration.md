@@ -56,7 +56,7 @@ glassbox {
     <severities><GB0301>warn</GB0301></severities>
   </configuration>
   <executions>
-    <execution><goals><goal>policy</goal><goal>transform</goal><goal>verify</goal></goals></execution>
+    <execution><goals><goal>policy</goal><goal>fingerprint</goal><goal>transform</goal><goal>verify</goal></goals></execution>
   </executions>
 </plugin>
 ```
@@ -66,6 +66,7 @@ glassbox {
 | Task | Runs | Output below `build/glassbox/` |
 |---|---|---|
 | `glassboxPolicy` | before compilation | `policy.json` |
+| `glassboxFingerprint` | before `compileJava` | `fingerprint/main.snapshot` |
 | `glassboxClasses` | after `compileJava` | `classes/main`, `reports/main.json`, `access/opened-main.json` |
 | `glassboxScan<Suite>` | before `compile<Suite>Java` | `@GlassBoxFor` declarations, `declarations/<suite>.json` |
 | `glassboxLibraries<Suite>` | before `compile<Suite>Java` | opened copies in `libraries/<suite>`, `reports/<suite>-libraries.json` |
@@ -83,6 +84,7 @@ JaCoCo report reads the main classes ([semantics](semantics.md#coverage)).
 | Goal | Default phase | Output |
 |---|---|---|
 | `glassbox:policy` | `initialize` | `target/glassbox/policy.json` |
+| `glassbox:fingerprint` | `process-sources` | `target/glassbox/source-fingerprint` |
 | `glassbox:transform` | `process-classes` | `target/glassbox-classes`, `target/glassbox/report.json`; `@GlassBoxFor` copies in `target/glassbox/libraries`, `libraries.json` |
 | `glassbox:verify` | `verify` | checks the main artifact and every attached archive |
 

@@ -22,7 +22,6 @@ import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
-import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
@@ -70,10 +69,10 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
   public abstract ConfigurableFileCollection getAnalysisClasspath();
 
   /**
-   * The source directories of the main classes: to name the file and line of findings, and the
-   * roots {@link #getLocationFile()}'s fingerprint is computed over. An input, relative paths only,
-   * so a comment-only edit (the compiled bytecode is unchanged) still reruns the transformation and
-   * keeps the fingerprint current, while the cache entry stays relocatable.
+   * The source directories of the main classes, to name the file and line of findings; the roots
+   * {@link #getFingerprintFile()}'s snapshot was taken over. An input, relative paths only, so a
+   * comment-only edit (the compiled bytecode is unchanged) still reruns the transformation, while
+   * the cache entry stays relocatable.
    *
    * @return the source directories
    */
@@ -136,14 +135,15 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
   public abstract Property<String> getLocation();
 
   /**
-   * The project directory, to make {@link #getSourceRoots()} and {@link #getPolicyFile()} relative
-   * in the fingerprint. Not an input: only the relative paths it produces are, so the cache entry
-   * stays relocatable.
+   * The snapshot {@link GlassBoxFingerprintTask} took of the main sources and the policy, before
+   * compilation read them: this task writes that fingerprint into the marker unchanged, rather than
+   * recomputing it now, after compilation, over whatever a save in between left on disk.
    *
-   * @return the project directory
+   * @return the snapshot file
    */
-  @Internal
-  public abstract DirectoryProperty getProjectDirectory();
+  @InputFile
+  @PathSensitive(PathSensitivity.NONE)
+  public abstract RegularFileProperty getFingerprintFile();
 
   /** Runs the transformation and fails on errors. */
   @TaskAction
@@ -164,9 +164,9 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
       Path access = getAccessFile().get().getAsFile().toPath();
       Files.createDirectories(access.getParent());
       Files.writeString(access, result.opened().toJson(), StandardCharsets.UTF_8);
-      Path projectDir = getProjectDirectory().get().getAsFile().toPath();
-      SourceFingerprint.Fingerprint fingerprint =
-          SourceFingerprint.of(projectDir, sourceRoots, policy);
+      String snapshot =
+          Files.readString(getFingerprintFile().get().getAsFile().toPath(), StandardCharsets.UTF_8);
+      SourceFingerprint.Fingerprint fingerprint = SourceFingerprint.read(snapshot).fingerprint();
       Path location = getLocationFile().get().getAsFile().toPath();
       Files.createDirectories(location.getParent());
       Files.writeString(
