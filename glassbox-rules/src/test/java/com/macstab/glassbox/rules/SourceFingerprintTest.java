@@ -341,13 +341,43 @@ class SourceFingerprintTest {
   }
 
   @Test
-  void aRootOutsideTheProjectIsRecordedByItsAbsolutePath() throws Exception {
+  void anAbsoluteRootOutsideTheProjectIsRecordedRelativeToIt() throws Exception {
+    Path project = project();
+    Path shared = Files.createDirectories(dir.resolve("shared/java"));
+    Files.writeString(shared.resolve("Shared.java"), "class Shared {}");
+
+    Fingerprint fingerprint = SourceFingerprint.of(project, List.of(shared), POLICY);
+
+    assertThat(fingerprint.roots()).containsExactly("../shared/java");
+    assertThat(fingerprint.entries())
+        .extracting(Entry::path)
+        .containsExactly("../shared/java/Shared.java");
+  }
+
+  @Test
+  void aRootOnAnotherRootOfTheFileSystemIsRecordedByItsAbsolutePath() throws Exception {
+    Path project = project();
+    Path other = null;
+    for (Path root : FileSystems.getDefault().getRootDirectories()) {
+      if (!root.equals(project.toAbsolutePath().getRoot())) {
+        other = root.resolve("glassbox-no-such-sources");
+      }
+    }
+    assumeTrue(other != null, "this file system has a single root (another drive is Windows only)");
+
+    Fingerprint fingerprint = SourceFingerprint.of(project, List.of(other), POLICY);
+
+    // Recorded with forward slashes on every platform, so the marker reads the same everywhere.
+    assertThat(fingerprint.roots()).containsExactly(other.toString().replace('\\', '/'));
+  }
+
+  @Test
+  void aRelativeRootIsRecordedByItsAbsolutePath() throws Exception {
     Path project = project();
     Path relativeRoot = Path.of("not-below-the-project");
 
     Fingerprint fingerprint = SourceFingerprint.of(project, List.of(relativeRoot), POLICY);
 
-    // Recorded with forward slashes on every platform, so the marker reads the same everywhere.
     assertThat(fingerprint.roots())
         .containsExactly(relativeRoot.toAbsolutePath().toString().replace('\\', '/'));
     assertThat(fingerprint.entries()).isEmpty();
