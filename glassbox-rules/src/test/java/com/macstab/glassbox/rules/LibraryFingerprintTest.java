@@ -10,6 +10,8 @@ import java.util.HashMap;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class LibraryFingerprintTest {
@@ -20,13 +22,22 @@ class LibraryFingerprintTest {
 
   @Test
   void theRecordSurvivesWritingAndReading() throws Exception {
-    Path jar = Files.writeString(dir.resolve("client\t1.jar"), "jar");
+    Path jar = Files.writeString(dir.resolve("client-1.jar"), "jar");
     Path classes = Files.createDirectories(dir.resolve("classes/a"));
     Files.writeString(classes.resolve("A.class"), "a");
     LibraryFingerprint record = record(jar, dir.resolve("classes"));
 
     assertThat(LibraryFingerprint.read(record.write())).isEqualTo(record);
     assertThat(record.artifacts()).hasSize(2);
+  }
+
+  @Test
+  @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows file names cannot contain a tab")
+  void anArtifactPathContainingATabSurvivesWritingAndReading() throws Exception {
+    Path jar = Files.writeString(dir.resolve("client\t1.jar"), "jar");
+    LibraryFingerprint record = record(jar);
+
+    assertThat(LibraryFingerprint.read(record.write())).isEqualTo(record);
   }
 
   @Test
