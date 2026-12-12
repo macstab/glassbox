@@ -7,11 +7,13 @@ import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.zip.ZipFile;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -113,7 +115,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       leaks.addAll(testApi);
     }
     // Files that are no zip archive (the Maven 4 consumer POM, signatures) were looked at, not verified.
-    long archives = artifacts.stream().filter(LeakVerifier::isArchive).count();
+    long archives = artifacts.stream().filter(VerifyMojo::isVerifiedArchive).count();
     getLog().info("GlassBox: verified " + archives + " archive(s)");
     // GB0603 (an artifact not checked) is not a leak: it gets its own header, so a result that
     // holds only GB0603 never reads as "opened classes leaked" when none did.
@@ -139,6 +141,22 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
         throw new MojoFailureException(message);
       }
       getLog().warn(message);
+    }
+  }
+
+  /**
+   * Whether {@link LeakVerifier} read this file as an archive: one that starts with a zip
+   * signature, or a fully executable jar, war or ear with a launch script before the zip data,
+   * which only opens as a zip.
+   */
+  static boolean isVerifiedArchive(Path file) {
+    if (LeakVerifier.isArchive(file)) {
+      return true;
+    }
+    try (ZipFile ignored = new ZipFile(file.toFile())) {
+      return true;
+    } catch (IOException e) {
+      return false;
     }
   }
 
