@@ -150,8 +150,9 @@ public class TransformMojo extends AbstractGlassBoxMojo {
    * copies were made from ({@link LibraryFingerprint}) next to them, for the IDE support to check.
    *
    * <p>The test sources are hashed first, before the scan reads them: a save in between shows up
-   * as stale, never as fresh. Everything runs inside this one goal, after {@code
-   * generate-test-sources}, so no test source root can be added later.
+   * as stale, never as fresh. Everything runs inside this one goal, in {@code process-classes} by
+   * default, which is before {@code generate-test-sources}: it sees the test source roots the
+   * project has at that point, and a root another plugin adds in a later phase is not scanned.
    */
   private void openLibraries(Path mainClasses) throws IOException, MojoExecutionException,
       MojoFailureException {

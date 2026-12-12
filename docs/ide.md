@@ -215,7 +215,8 @@ old one is gone or the classpath has none of the recorded ones.
 
 The test sources are hashed *before* the declarations are read from them: Gradle's `glassboxScanTest` snapshots them,
 and `glassboxLibrariesTest` takes that snapshot as an input; Maven's `transform` hashes them at the start of the
-library step, after `generate-test-sources`. A save between the snapshot and the scan shows up as stale, never as
+library step, in `process-classes` by default, which is before `generate-test-sources` (a test source root another
+plugin adds in a later phase is not scanned). A save between the snapshot and the scan shows up as stale, never as
 fresh. Only `.java` files below the roots count, as the scan reads only those.
 
 A custom Gradle build directory (`layout.buildDirectory`), Maven `project.build.directory` or `glassbox.openedClasses`
