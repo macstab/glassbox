@@ -70,7 +70,7 @@ public final class NotOpenedCompletion implements CompletionProvider {
               FileObject file = fileOf(document);
               if (file != null) {
                 String text = document.getText(0, document.getLength());
-                if (TestCode.isTestFile(file)) {
+                if (TestCode.isTestFile(file) && GlassBoxProject.uses(file)) {
                   for (Item item : items(file, text, caret, new StandaloneProject(file))) {
                     result.addItem(item);
                   }

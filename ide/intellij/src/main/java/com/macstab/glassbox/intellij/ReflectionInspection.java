@@ -23,7 +23,8 @@ public final class ReflectionInspection extends LocalInspectionTool {
 
   @Override
   public PsiElementVisitor buildVisitor(ProblemsHolder holder, boolean isOnTheFly) {
-    if (!GlassBoxErrorFilter.isTestCode(holder.getFile())) {
+    if (!GlassBoxErrorFilter.isTestCode(holder.getFile())
+        || !GlassBoxModules.uses(holder.getFile())) {
       return PsiElementVisitor.EMPTY_VISITOR;
     }
     return new JavaElementVisitor() {

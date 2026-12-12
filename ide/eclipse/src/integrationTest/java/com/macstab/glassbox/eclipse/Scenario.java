@@ -46,6 +46,7 @@ import org.eclipse.ltk.core.refactoring.Change;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.FrameworkUtil;
 
+import com.macstab.glassbox.jdt.fixes.GlassBoxProjects;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 import com.macstab.glassbox.rules.Policy;
 
@@ -532,6 +533,60 @@ public final class Scenario implements IApplication {
     check(
         !GlassBoxProjects.usesGlassBox(JavaCore.create(workspace.getRoot().getProject("ghost"))),
         "a project that does not exist does not");
+
+    // A project without GlassBox gets neither fixes nor reflection rewrites: they would only be
+    // noise there, and the annotation would not resolve.
+    IJavaProject plain = javaProject(workspace, "plain");
+    IPath plainRoot = plain.getProject().getFullPath();
+    IClasspathAttribute testAttribute =
+        JavaCore.newClasspathAttribute(IClasspathAttribute.TEST, "true");
+    plain.setRawClasspath(
+        new IClasspathEntry[] {
+          JavaCore.newSourceEntry(plainRoot.append("src/main/java")),
+          JavaCore.newSourceEntry(
+              plainRoot.append("src/test/java"),
+              new IPath[0],
+              new IPath[0],
+              plainRoot.append("bin-test"),
+              new IClasspathAttribute[] {testAttribute}),
+          JavaCore.newLibraryEntry(
+              IPath.fromOSString(System.getProperty("java.home") + "/lib/jrt-fs.jar"), null, null)
+        },
+        plainRoot.append("bin"),
+        MONITOR);
+    write(
+        plain.getProject(),
+        "src/main/java/com/acme/Calc.java",
+        "package com.acme;\npublic class Calc { private int state; }\n");
+    IFile plainTest =
+        write(
+            plain.getProject(),
+            "src/test/java/com/acme/PlainTest.java",
+            """
+            package com.acme;
+
+            import java.lang.reflect.Field;
+
+            class PlainTest {
+              int read(Calc calc) throws Exception {
+                int direct = calc.state;
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+            }
+            """);
+    build(plain.getProject());
+    ICompilationUnit plainUnit = JavaCore.createCompilationUnitFrom(plainTest);
+    check(
+        problems(plainTest).contains(IProblem.NotVisibleField),
+        "the private field is not visible: " + problems(plainTest));
+    check(
+        !new GlassBoxQuickFixProcessor().hasCorrections(plainUnit, IProblem.NotVisibleField),
+        "no fix for a project without GlassBox");
+    check(
+        assistsAt(plainTest, "getInt").length == 0,
+        "no reflection rewrite for a project without GlassBox: " + assists(plainTest, "getInt"));
 
     // The project's policy is the one the build wrote near the project directory; before the
     // first build it is the default.

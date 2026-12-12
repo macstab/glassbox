@@ -85,7 +85,7 @@ public final class ReflectionHint {
    * @return the fix, or {@code null} if nothing applies here
    */
   static HintResult compute(CompilationInfo info, TreePath path) {
-    if (!TestCode.isTestFile(info)) {
+    if (!GlassBoxProject.inTests(info)) {
       return null;
     }
     if (!(path.getLeaf() instanceof MethodInvocationTree call)) {

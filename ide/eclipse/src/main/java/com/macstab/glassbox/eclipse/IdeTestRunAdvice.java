@@ -13,6 +13,8 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.PlatformUI;
 import org.jspecify.annotations.Nullable;
 
+import com.macstab.glassbox.jdt.fixes.GlassBoxProjects;
+
 /**
  * Eclipse's JUnit launches ("Run As > JUnit Test") run on Eclipse's own compiler output, where
  * nothing is opened. Their classpath comes from the classpath provider of each launch

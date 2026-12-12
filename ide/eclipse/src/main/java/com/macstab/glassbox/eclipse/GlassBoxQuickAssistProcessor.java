@@ -13,6 +13,7 @@ import org.eclipse.jdt.ui.text.java.IQuickAssistProcessor;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.jdt.fixes.GlassBoxParticipant;
+import com.macstab.glassbox.jdt.fixes.GlassBoxProjects;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 
 /**
@@ -50,6 +51,7 @@ public final class GlassBoxQuickAssistProcessor implements IQuickAssistProcessor
       }
       // On a marker of GlassBox: Find Reflection Usages its resolution is the same rewrite.
       if (JavaModelProject.isTest(unit)
+          && GlassBoxProjects.usesGlassBox(unit.getJavaProject())
           && !ReflectionMarkers.covers(unit, context.getSelectionOffset())) {
         fixes.addAll(
             GlassBoxFixes.forReflection(

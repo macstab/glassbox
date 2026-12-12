@@ -116,11 +116,31 @@ public class ReflectionHintTest extends NbTestCase {
         .classpath(library)
         .input("src/test/java/com/acme/ClientTest.java", test)
         .input("src/test/java/org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", ANNOTATIONS)
         .run(ReflectionHint.class)
         .findWarning(
             Positions.span(test, "ReflectionTestUtils.setField(client, \"retries\", 3)")
                 + ":verifier:Replace reflection with direct access to 'Client.retries' (GlassBox)")
         .assertFixes("Replace reflection with direct access to 'Client.retries' (GlassBox)");
+  }
+
+  public void testOffersNothingInAProjectWithoutGlassBox() throws Exception {
+    String test =
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          void test(Calc calc) {
+            ReflectionTestUtils.setField(calc, "state", 3);
+          }
+        }
+        """;
+    HintTest.create()
+        .input("src/test/java/com/acme/CalcTest.java", test)
+        .input("src/test/java/org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+        .input("src/main/java/com/acme/Calc.java", CALC);
+
+    assertNull(compute(testFile("src/test/java/com/acme/CalcTest.java"), "setField(calc"));
   }
 
   public void testRewritesCommonsConstructorUtils() throws Exception {
