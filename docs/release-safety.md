@@ -141,6 +141,14 @@ also required to actually run, not only to pass:
   build without `-b concurrent` (`glassbox.failOnLeak = false` warns instead). Maven 3 and Maven 4's other builders
   are unchanged. The Maven version is read from `RuntimeInformation` (major version 4 or later, any qualifier).
 
+  Known limit: `after:package` runs before Failsafe's `integration-test`. If the JaCoCo execution data of the
+  integration tests cannot be translated to the original classes ([semantics](semantics.md#coverage)), that is
+  noticed only after `glassbox:verify` ran, which is where such a failure fails the build otherwise. Under the
+  concurrent builder it is therefore only a warning (*... The build does not fail on it because glassbox:verify
+  already ran: under Maven 4's concurrent builder the leak check runs before the integration tests ...*) and the
+  coverage of the integration tests is wrong while the build stays green. Unit tests (Surefire, before `package`)
+  and every other builder still fail the build.
+
 Once running, both call `LeakVerifier`. Originals are the compiler output plus the `original/` library classes;
 opened classes are those in the opened trees whose bytes differ from the original. For every `.class` entry of
 every checked archive, at any nesting depth inside a `.jar`, `.war`, `.ear` or `.zip` entry (for example

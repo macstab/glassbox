@@ -200,15 +200,23 @@ The library copies have a check of their own, independent of the opened main cla
 fingerprint above covers none of them. The library step (`glassboxLibrariesTest` for Gradle, the `transform` goal for
 Maven) records, in `libraries/test.fingerprint` next to the copies, the Java files below the scanned test source
 roots (path, size, SHA-256, no generated roots), every original library entry the copies were made from (path, size,
-SHA-256; a class directory by a digest over its files) and the policy digest, in the marker's format. Before the run
-swaps a copy in, the IDE recomputes that and compares. If a test source was added, removed or changed, an original
-changed or is gone, none of the recorded originals is on the run's classpath any more (a dependency version
-changed), or the policy changed, the original libraries stay on the classpath, the opened main classes stay in front,
+SHA-256; a class directory by a digest over its files), the test files that declare `@GlassBoxFor` (`declares=`
+lines, `library-format=2`) and the policy digest, in the marker's format. Before the run swaps a copy in, the IDE
+recomputes that and compares. Only a change that can alter the copies counts: a recorded declaring file that
+changed or is gone, a changed or new test file that now declares `@GlassBoxFor`, an original that changed or is
+gone, none of the recorded originals on the run's classpath any more (a dependency version changed), or a changed
+policy. Editing, adding or removing any other test file never warns: a project that declares no `@GlassBoxFor` and
+has no copies is never warned about. The new-declaration check reads the changed or new file and looks for the
+annotation (`@GlassBoxFor` or `@com.macstab.glassbox.api.GlassBoxFor`) outside comments and literals; that is a
+text search, not a parse, which is safe because a false positive (another annotation of that name) only adds a
+warning and keeps the originals, it never swaps a stale copy in. In those cases the
+original libraries stay on the classpath, the opened main classes stay in front,
 and the warning names the reason: *GlassBox: the library copies of `<project>` are older than your test code or
 dependencies (`src/test/java/...` changed since the last build), so they are not used. Rebuild them with Gradle
 (`./gradlew glassboxLibrariesTest`) or run the tests through Gradle.* (Maven: `mvn process-classes`). Copies built
-by an older GlassBox, without this record, are never used either, with a message to rebuild once. Without copies and
-without a record nothing is checked or warned about. The check is exact, not a timestamp comparison, and the run is
+by an older GlassBox, without this record (or with one from before the declaring files were recorded), are never
+used either, with a message to rebuild once. Without copies and without a record nothing is checked or warned
+about. The check is exact, not a timestamp comparison, and the run is
 never blocked. A library recorded in two forms (a project dependency as class directory and as jar) is satisfied by
 either on the classpath; a bumped version of one of several libraries is only noticed through its own jar when the
 old one is gone or the classpath has none of the recorded ones.

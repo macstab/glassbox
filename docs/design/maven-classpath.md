@@ -87,6 +87,18 @@ The same builder does not pass through the phase `verify` for `install` and `dep
 [release safety](../release-safety.md). The invoker tests `concurrent-install-leak`, `concurrent-install-clean`,
 `concurrent-explicit-verify-phase` and `maven4-default-builder-unchanged` cover it.
 
+A consequence, accepted as a known limit: `after:package` precedes Failsafe's `integration-test`. A JaCoCo
+translation failure of the Failsafe data (`CoverageTranslation`) is recorded in the project after `VerifyMojo`
+ran (it sets `GlassBoxExtension.VERIFIED`), so nobody is left to fail the build with it. `CoverageTranslation`
+then logs a warning that says so: the coverage of the integration tests is wrong, and the build stays green
+because the leak check already ran, before the integration tests. Failing the build from the listener is not an
+option (an exception there is an internal error that stops the whole reactor, see `OutputDirectorySwitch`).
+
+Maven 4.0.0-rc-7's concurrent builder also does not reliably order a module's `clean` before its first
+default-lifecycle step in a multi-module build with an aggregator parent. Any plugin that writes to `target` in
+`initialize`, `glassbox:policy` included, can then fail with a missing file; this is the builder's ordering, not
+GlassBox's.
+
 `glassbox:verify` (phase `verify`) runs `LeakVerifier` over the main and every attached artifact; see
 [release-safety.md](../release-safety.md).
 

@@ -221,7 +221,8 @@ public class TransformMojo extends AbstractGlassBoxMojo {
                 basedir,
                 testSources,
                 SourceFingerprint.policyBytes(policyFile().toPath()),
-                result.replacements().stream().map(LibraryReport.Replacement::original).toList())
+                result.replacements().stream().map(LibraryReport.Replacement::original).toList(),
+                declarations)
             .write(),
         StandardCharsets.UTF_8);
     project.setContextValue(GlassBoxExtension.REPLACED_ENTRIES, replaced);

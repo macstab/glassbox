@@ -217,13 +217,14 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
           result.replacements().stream()
               .map(r -> r.original().toAbsolutePath() + "\t" + r.copy().toAbsolutePath() + "\n")
               .collect(Collectors.joining()));
-      writeFingerprint(result);
+      writeFingerprint(result, declarations);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
   }
 
-  private void writeFingerprint(LibraryReport result) throws IOException {
+  private void writeFingerprint(LibraryReport result, List<Declaration> declarations)
+      throws IOException {
     Path projectDir = getProjectDirectory().get().getAsFile().toPath();
     SourceFingerprint.Fingerprint sources =
         SourceFingerprint.read(
@@ -238,7 +239,7 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
         result.replacements().stream().map(LibraryReport.Replacement::original).toList();
     write(
         getFingerprintFile(),
-        LibraryFingerprint.of(projectDir, sources, policy, originals).write());
+        LibraryFingerprint.of(projectDir, sources, policy, originals, declarations).write());
   }
 
   /**

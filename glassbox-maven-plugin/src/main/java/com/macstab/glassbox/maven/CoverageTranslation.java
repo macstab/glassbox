@@ -80,13 +80,34 @@ final class CoverageTranslation {
       }
     } catch (UncheckedIOException e) {
       String message = "GlassBox: " + e.getMessage();
-      LOG.warn(
-          "{} The coverage recorded for {} is wrong: classes opened by GlassBox are reported under"
-              + " other ids than the compiler output.",
-          message,
-          project.getArtifactId());
+      LOG.warn(warning(project.getArtifactId(), message, verifyRan(project)));
       recordFailure(project, message);
     }
+  }
+
+  private static boolean verifyRan(MavenProject project) {
+    return project.getContextValue(GlassBoxExtension.VERIFIED) != null;
+  }
+
+  /**
+   * The warning for a file that could not be translated. If {@code glassbox:verify} already ran for
+   * the project, it says why the build still passes: that is the case for Failsafe under Maven 4's
+   * concurrent builder, which runs the leak check at {@code after:package}, before the integration
+   * tests, so nothing is left to report the failure (a known limit).
+   */
+  static String warning(String artifactId, String message, boolean verifyRan) {
+    String wrong =
+        message
+            + " The coverage recorded for "
+            + artifactId
+            + " is wrong: classes opened by GlassBox are reported under other ids than the compiler"
+            + " output.";
+    return verifyRan
+        ? wrong
+            + " The build does not fail on it because glassbox:verify already ran: under Maven 4's"
+            + " concurrent builder the leak check runs before the integration tests (after:package),"
+            + " so the coverage of the integration tests is wrong although the build is green."
+        : wrong;
   }
 
   private static void recordFailure(MavenProject project, String message) {

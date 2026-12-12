@@ -31,21 +31,33 @@ import com.macstab.glassbox.rules.SourceFingerprint.Fingerprint;
  *
  * <p>The text is {@link SourceFingerprint}'s marker format (location line {@code library-copies},
  * {@code format=4}, roots, policy, one {@code file=} line per test source) followed by one {@code
- * artifact=} line per original (path, size, SHA-256, tab separated): the test sources reuse the
- * writer, the reader and the stale-reason logic of the main fingerprint, and the same hash cache
- * and racy-timestamp rule. A file in another format, or none, reads as {@code null}: never fresh.
+ * artifact=} line per original (path, size, SHA-256, tab separated) and one {@code declares=} line
+ * per test file that declares {@code @GlassBoxFor}: the test sources reuse the writer, the reader
+ * and the hash cache and racy-timestamp rule of the main fingerprint. A file in another format, one
+ * without the {@value #LIBRARY_FORMAT} line (written before the declaring files were recorded), or
+ * none, reads as {@code null}: never fresh.
+ *
+ * <p>Only a change that can alter what the copies hold makes them stale: a recorded declaring file
+ * that changed or is gone, a changed or new test file that now declares {@code @GlassBoxFor}
+ * ({@link GlassBoxForText}), the originals, the policy. Any other test edit leaves them fresh, so a
+ * project without any declaration is never warned.
  *
  * @param sources the test sources below the scanned roots, with the policy digest
  * @param artifacts the originals the copies were made from, a class directory by a digest over its
  *     files
+ * @param declaring the test files that declare {@code @GlassBoxFor}, relative to the project
+ *     directory as in {@code sources}, sorted
  */
-public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
+public record LibraryFingerprint(
+    Fingerprint sources, List<Entry> artifacts, List<String> declaring) {
 
   /** The file name of the record, in the directory that holds the library copies. */
   public static final String FILE_NAME = "test.fingerprint";
 
   private static final String LOCATION = "library-copies";
   private static final String ARTIFACT = "artifact=";
+  private static final String DECLARES = "declares=";
+  private static final String LIBRARY_FORMAT = "library-format=2";
 
   /**
    * The test sources the declarations were scanned from, hashed now. Call it before the scan reads
@@ -78,20 +90,43 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
    * @param testSources the snapshot {@link #testSources} took before the scan
    * @param policy the policy file content that decided what to open
    * @param originals the original library entries the copies were made from
+   * @param declarations the declarations the scan found, whose files are recorded as declaring
    * @return the record
    */
   public static LibraryFingerprint of(
-      Path projectDir, Fingerprint testSources, byte[] policy, List<Path> originals) {
+      Path projectDir,
+      Fingerprint testSources,
+      byte[] policy,
+      List<Path> originals,
+      List<Declaration> declarations) {
     Map<Path, CachedHash> cache = new HashMap<>();
     List<Entry> artifacts = new ArrayList<>();
     for (Path original : originals) {
       artifact(projectDir, original, cache).ifPresent(artifacts::add);
     }
     artifacts.sort(Comparator.comparing(Entry::path));
+    // A declaration names its file relative to a source root: the recorded files are the ones of
+    // the snapshot that this root and name resolve to (a name present in two roots counts for
+    // both, which can only warn more).
+    List<String> declaring =
+        testSources.entries().stream()
+            .map(Entry::path)
+            .filter(path ->
+                declarations.stream()
+                    .anyMatch(d ->
+                        testSources.roots().stream()
+                            .anyMatch(root -> path.equals(join(root, d.source())))))
+            .sorted()
+            .toList();
     return new LibraryFingerprint(
         new Fingerprint(
             testSources.roots(), testSources.entries(), SourceFingerprint.digest(policy)),
-        List.copyOf(artifacts));
+        List.copyOf(artifacts),
+        declaring);
+  }
+
+  private static String join(String root, String source) {
+    return root.isEmpty() ? source : root + "/" + source;
   }
 
   /**
@@ -101,6 +136,10 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
    */
   public String write() {
     StringBuilder text = new StringBuilder(SourceFingerprint.write(LOCATION, sources));
+    text.append(LIBRARY_FORMAT).append('\n');
+    for (String path : declaring) {
+      text.append(DECLARES).append(SourceFingerprint.escape(path)).append('\n');
+    }
     for (Entry artifact : artifacts) {
       text.append(ARTIFACT)
           .append(SourceFingerprint.escape(artifact.path()))
@@ -124,12 +163,17 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
       return null;
     }
     Fingerprint sources = SourceFingerprint.read(text).fingerprint();
-    if (sources == null) {
+    if (sources == null || text.lines().noneMatch(LIBRARY_FORMAT::equals)) {
       return null;
     }
     List<Entry> artifacts = new ArrayList<>();
+    List<String> declaring = new ArrayList<>();
     for (String line : text.lines().toList()) {
-      if (line.startsWith(ARTIFACT)) {
+      if (line.startsWith(DECLARES)) {
+        declaring.add(
+            SourceFingerprint.normalize(
+                SourceFingerprint.unescape(line.substring(DECLARES.length()))));
+      } else if (line.startsWith(ARTIFACT)) {
         String[] fields = line.substring(ARTIFACT.length()).split("\t");
         if (fields.length == 3) {
           long size;
@@ -149,7 +193,8 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
       }
     }
     artifacts.sort(Comparator.comparing(Entry::path));
-    return new LibraryFingerprint(sources, List.copyOf(artifacts));
+    declaring.sort(Comparator.naturalOrder());
+    return new LibraryFingerprint(sources, List.copyOf(artifacts), List.copyOf(declaring));
   }
 
   /**
@@ -170,9 +215,12 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
       Map<Path, CachedHash> cache) {
     List<Path> roots = sources.roots().stream().map(projectDir::resolve).toList();
     Fingerprint now = testSources(projectDir, buildDir, roots, cache);
-    Optional<String> changed =
-        SourceFingerprint.staleReason(
-            sources, new Fingerprint(now.roots(), now.entries(), SourceFingerprint.digest(policy)));
+    // Without declarations and copies the policy decides nothing: there is nothing to be stale.
+    if ((!declaring.isEmpty() || !artifacts.isEmpty())
+        && !sources.policyDigest().equals(SourceFingerprint.digest(policy))) {
+      return Optional.of("the GlassBox configuration changed since the last build");
+    }
+    Optional<String> changed = declarationReason(projectDir, now);
     if (changed.isPresent()) {
       return changed;
     }
@@ -232,6 +280,42 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
               + " is not on the classpath of this run, a dependency version may have changed");
     }
     return Optional.empty();
+  }
+
+  /**
+   * The first test file whose change can alter the copies: a recorded declaring file that changed
+   * or is gone, a changed or new file that declares {@code @GlassBoxFor} now.
+   */
+  private Optional<String> declarationReason(Path projectDir, Fingerprint now) {
+    Map<String, Entry> before = new HashMap<>();
+    sources.entries().forEach(entry -> before.put(entry.path(), entry));
+    Map<String, Entry> after = new HashMap<>();
+    now.entries().forEach(entry -> after.put(entry.path(), entry));
+    for (String path : declaring) {
+      if (!after.containsKey(path)) {
+        return Optional.of(path + " was removed since the last build");
+      }
+    }
+    for (Entry entry : now.entries()) {
+      Entry was = before.get(entry.path());
+      if (was != null && was.size() == entry.size() && was.hash().equals(entry.hash())) {
+        continue;
+      }
+      if (declaring.contains(entry.path()) || declares(projectDir.resolve(entry.path()))) {
+        return Optional.of(
+            entry.path() + (was == null ? " was added" : " changed") + " since the last build");
+      }
+    }
+    return Optional.empty();
+  }
+
+  /** Whether the file declares {@code @GlassBoxFor}; one that cannot be read may, so it does. */
+  private static boolean declares(Path file) {
+    try {
+      return GlassBoxForText.declares(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      return true;
+    }
   }
 
   private static boolean sameFileName(Path original, Path entry) {

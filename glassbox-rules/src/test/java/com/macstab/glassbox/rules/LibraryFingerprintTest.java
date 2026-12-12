@@ -30,6 +30,32 @@ class LibraryFingerprintTest {
   }
 
   @Test
+  void theDeclaringFilesAreRecordedWithTheirProjectPath() throws Exception {
+    Files.createDirectories(dir.resolve("src/test/java/a"));
+    Files.writeString(dir.resolve("src/test/java/a/CalcTest.java"), "x");
+    Files.writeString(dir.resolve("src/test/java/a/PlainTest.java"), "x");
+    LibraryFingerprint record =
+        LibraryFingerprint.of(
+            dir,
+            LibraryFingerprint.testSources(
+                dir, dir.resolve("build"), List.of(dir.resolve("src/test/java"))),
+            POLICY,
+            List.of(),
+            List.of(
+                new Declaration("a.CalcTest", "a.X", java.util.Map.of(), "a/CalcTest.java", 3)));
+
+    assertThat(record.declaring()).containsExactly("src/test/java/a/CalcTest.java");
+    assertThat(LibraryFingerprint.read(record.write())).isEqualTo(record);
+  }
+
+  @Test
+  void aRecordWithoutTheDeclaringFormatReadsAsNothing() throws Exception {
+    String old = record().write().replace("library-format=2\n", "");
+
+    assertThat(LibraryFingerprint.read(old)).isNull();
+  }
+
+  @Test
   void aTestSourceThatIsNoJavaFileIsNotRecorded() throws Exception {
     Files.createDirectories(dir.resolve("src/test/java"));
     Files.writeString(dir.resolve("src/test/java/NotesTest.txt"), "x");
@@ -127,7 +153,8 @@ class LibraryFingerprintTest {
         LibraryFingerprint.testSources(
             dir, dir.resolve("build"), List.of(dir.resolve("src/test/java"))),
         POLICY,
-        List.of(originals));
+        List.of(originals),
+        List.of());
   }
 
   private java.util.Optional<String> stale(LibraryFingerprint record, List<Path> classpath) {

@@ -102,6 +102,13 @@ the run to the original classes ([semantics](semantics.md#coverage)). It adds `g
 `maven-compiler-plugin` execution: to `annotationProcessorPaths` when configured, otherwise as a `provided`
 dependency, which stays out of the installed and deployed POM.
 
+Maven 4's concurrent builder (`-b concurrent`, 4.0.0-rc-7) does not reliably order a module's `clean` before its
+first default-lifecycle step in a multi-module build with an aggregator parent. A plugin that writes to `target`
+in `initialize`, `glassbox:policy` included, can then fail with a missing file. Run `clean` separately
+(`mvn clean`, then `mvn -b concurrent verify`) or build without `-b concurrent`. The leak check under that
+builder and the one limit it brings for integration-test coverage are described in
+[release safety](release-safety.md).
+
 ## Policy file
 
 Both plugins write the policy as JSON (`"format": 1`) with `testSourceRoots` (Gradle: source directories of the
