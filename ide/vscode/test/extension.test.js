@@ -520,6 +520,67 @@ test(
 );
 
 test(
+  'a suggestion that needs an import is inserted short, with the import as an additional edit',
+  withHome(async () => {
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd) => {
+        if (cmd !== 'glassbox.annotationCompletions') return [];
+        return {
+          start: { line: 2, character: 22 },
+          items: [
+            {
+              label: 'Conflict.FRAMEWORK',
+              text: 'com.macstab.glassbox.api.Conflict.FRAMEWORK',
+              shortText: 'Conflict.FRAMEWORK',
+              importEdit: {
+                start: { line: 1, character: 0 },
+                newText: 'import com.macstab.glassbox.api.Conflict;\n',
+              },
+            },
+            { label: '1.3.0', text: '1.3.0' },
+          ],
+        };
+      },
+    });
+    Object.assign(api, {
+      CompletionItem: class {
+        constructor(label, kind) {
+          this.label = label;
+          this.kind = kind;
+        }
+      },
+      CompletionItemKind: { EnumMember: 19 },
+      Position: class {
+        constructor(line, character) {
+          this.line = line;
+          this.character = character;
+        }
+      },
+      TextEdit: { insert: (position, newText) => ({ position, newText }) },
+    });
+    await load(api).activate(context());
+    const provider = handlers.completions[handlers.completions.length - 1];
+    const text = 'package a;\n\n@GlassBoxFor(accept = ) class A {}';
+    const document = {
+      uri: { toString: () => 'file:///A.java' },
+      getText: () => text,
+      offsetAt: () => 34,
+    };
+
+    const [short, plain] = await provider.provideCompletionItems(document, { line: 2, character: 22 });
+
+    assert.strictEqual(short.insertText, 'Conflict.FRAMEWORK');
+    assert.strictEqual(short.additionalTextEdits.length, 1);
+    const [edit] = short.additionalTextEdits;
+    assert.deepStrictEqual([edit.position.line, edit.position.character], [1, 0]);
+    assert.strictEqual(edit.newText, 'import com.macstab.glassbox.api.Conflict;\n');
+    assert.strictEqual(plain.insertText, '1.3.0');
+    assert.strictEqual(plain.additionalTextEdits, undefined);
+  }),
+);
+
+test(
   'inside GlassBox annotations the suggestions of the language server replace what is typed',
   withHome(async () => {
     const asked = [];

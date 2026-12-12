@@ -345,6 +345,14 @@ class GlassBoxAnnotationCompletions {
     return (answer.items || []).map((entry, index) => {
       const item = new vscode.CompletionItem(entry.label, vscode.CompletionItemKind.EnumMember);
       item.insertText = entry.text;
+      if (entry.shortText && entry.importEdit) {
+        // The short name, with the import it needs added where imports go.
+        const { start, newText } = entry.importEdit;
+        item.insertText = entry.shortText;
+        item.additionalTextEdits = [
+          vscode.TextEdit.insert(new vscode.Position(start.line, start.character), newText),
+        ];
+      }
       item.range = range;
       item.detail = 'GlassBox';
       // Above the language server's own guesses, in the order the server lists them.

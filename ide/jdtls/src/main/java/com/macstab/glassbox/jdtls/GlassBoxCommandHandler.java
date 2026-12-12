@@ -190,14 +190,32 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
         AnnotationCompletions.at(source, offset, GlassBoxParticipant.policy(unit));
     List<Object> items = new ArrayList<>();
     for (AnnotationCompletions.Item item : completions.items()) {
-      Map<String, Object> entry = new LinkedHashMap<>();
-      entry.put("label", item.label());
-      entry.put("text", item.text());
-      items.add(entry);
+      items.add(annotationCompletion(source, item));
     }
     result.put("start", LspEdits.position(source, completions.replaceStart()));
     result.put("items", items);
     return result;
+  }
+
+  /**
+   * One suggestion: {@code label}, {@code text}, and where it needs an import for its short form,
+   * {@code shortText} and the {@code importEdit} ({@code start} position and {@code newText}) that
+   * lets a client insert {@code shortText} instead of {@code text}.
+   */
+  static Map<String, Object> annotationCompletion(String source, AnnotationCompletions.Item item) {
+    Map<String, Object> entry = new LinkedHashMap<>();
+    entry.put("label", item.label());
+    entry.put("text", item.text());
+    if (item.importName() != null && item.shortText() != null) {
+      AnnotationCompletions.Insertion insertion =
+          AnnotationCompletions.importInsertion(source, item.importName());
+      Map<String, Object> importEdit = new LinkedHashMap<>();
+      importEdit.put("start", LspEdits.position(source, insertion.offset()));
+      importEdit.put("newText", insertion.text());
+      entry.put("shortText", item.shortText());
+      entry.put("importEdit", importEdit);
+    }
+    return entry;
   }
 
   /**
