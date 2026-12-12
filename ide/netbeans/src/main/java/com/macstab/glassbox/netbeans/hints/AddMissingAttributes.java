@@ -1,16 +1,12 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.netbeans.hints;
 
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
-import javax.lang.model.element.Element;
-import javax.lang.model.element.TypeElement;
 import javax.swing.text.Position;
 import javax.swing.text.StyledDocument;
 
+import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.jspecify.annotations.Nullable;
 import org.netbeans.api.java.source.CompilationInfo;
 import org.netbeans.spi.editor.hints.ChangeInfo;
@@ -20,13 +16,9 @@ import org.openide.filesystems.FileObject;
 import org.openide.loaders.DataObject;
 import org.openide.text.NbDocument;
 
-import com.macstab.glassbox.rules.OpeningSuggestions;
+import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.rules.Policy;
 import com.sun.source.tree.AnnotationTree;
-import com.sun.source.tree.AssignmentTree;
-import com.sun.source.tree.ExpressionTree;
-import com.sun.source.tree.IdentifierTree;
-import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 
 /**
@@ -40,8 +32,6 @@ import com.sun.source.util.TreePath;
 final class AddMissingAttributes implements Fix {
 
   static final String LABEL = "Add missing GlassBox attributes";
-
-  private static final String GLASSBOX_FOR = "com.macstab.glassbox.api.GlassBoxFor";
 
   /**
    * The text of the file with the attributes added.
@@ -62,7 +52,10 @@ final class AddMissingAttributes implements Fix {
   }
 
   /**
-   * The attributes an annotation lacks, added to the file's text.
+   * The attributes an annotation lacks, added to the file's text. The edit comes from {@code
+   * glassbox-jdt-fixes}, as in the other IDEs, on a parse of the current text: javac's attributed
+   * tree invents {@code value =} for a lone reason at a position that is wrong for an expression
+   * such as {@code "a" + "b"}.
    *
    * @param info the parsed file
    * @param path the {@code @GlassBox} or {@code @GlassBoxFor} annotation
@@ -73,69 +66,24 @@ final class AddMissingAttributes implements Fix {
     if (!(path.getLeaf() instanceof AnnotationTree annotation)) {
       return null;
     }
-    Element type = info.getTrees().getElement(new TreePath(path, annotation.getAnnotationType()));
-    boolean glassBoxFor =
-        type instanceof TypeElement element
-            && element.getQualifiedName().contentEquals(GLASSBOX_FOR);
-    SourcePositions positions = info.getTrees().getSourcePositions();
-    Set<String> declared = new HashSet<>();
-    ExpressionTree unnamed = null;
-    for (ExpressionTree argument : annotation.getArguments()) {
-      if (argument instanceof AssignmentTree assignment
-          && assignment.getVariable() instanceof IdentifierTree name
-          && !isSynthetic(positions, info, assignment)) {
-        declared.add(name.getName().toString());
-      } else {
-        unnamed =
-            argument instanceof AssignmentTree assignment ? assignment.getExpression() : argument;
-        declared.add("value");
-      }
-    }
-    List<String> missing = new ArrayList<>();
-    for (String attribute :
-        OpeningSuggestions.requiredAttributes(policy, declared.contains("accept"))) {
-      String name = !glassBoxFor ? attribute : "value".equals(attribute) ? "reason" : null;
-      if (name != null && !declared.contains(name)) {
-        missing.add(name + " = \"\"");
-      }
-    }
-    if (missing.isEmpty()) {
+    int offset =
+        (int)
+            info.getTrees()
+                .getSourcePositions()
+                .getStartPosition(info.getCompilationUnit(), annotation);
+    FileObject file = info.getFileObject();
+    String text = info.getText();
+    StandaloneProject project = new StandaloneProject(file);
+    CompilationUnit unit = project.parseAnchor(file, text);
+    List<GlassBoxFixes.Fix> fixes = GlassBoxFixes.forMissingAttributes(unit, offset, policy);
+    if (fixes.isEmpty()) {
       return null;
     }
-    String source = info.getText();
-    int end = (int) positions.getEndPosition(info.getCompilationUnit(), annotation);
-    String added = String.join(", ", missing);
-    int at;
-    String insertion;
-    if (!annotation.getArguments().isEmpty()) {
-      at = end - 1;
-      insertion = ", " + added;
-    } else if (source.charAt(end - 1) == ')') {
-      at = end - 1;
-      insertion = added;
-    } else {
-      at = end;
-      insertion = "(" + added + ")";
-    }
-    String text = source.substring(0, at) + insertion + source.substring(at);
-    int caret = at + insertion.indexOf("\"\"") + 1;
-    if (unnamed != null) {
-      int start = (int) positions.getStartPosition(info.getCompilationUnit(), unnamed);
-      text = text.substring(0, start) + "value = " + text.substring(start);
-      caret += "value = ".length();
-    }
-    return new Edit(text, caret);
-  }
-
-  /**
-   * Whether javac made up the {@code value =} of a lone reason: attribution turns
-   * {@code @GlassBox("why")} into an assignment whose name is not in the source.
-   */
-  private static boolean isSynthetic(
-      SourcePositions positions, CompilationInfo info, AssignmentTree assignment) {
-    long name = positions.getStartPosition(info.getCompilationUnit(), assignment.getVariable());
-    long value = positions.getStartPosition(info.getCompilationUnit(), assignment.getExpression());
-    return name < 0 || name == value;
+    String changed = project.apply(fixes.get(0)).get(file);
+    List<Integer> placeholders = fixes.get(0).placeholders();
+    return changed == null
+        ? null
+        : new Edit(changed, placeholders.isEmpty() ? offset : placeholders.get(0));
   }
 
   @Override

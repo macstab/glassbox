@@ -189,6 +189,27 @@ public class DeclarationHintTest extends NbTestCase {
     assertNull("nothing is required", compute(file, "@GlassBox(\"pricing", Policy.defaults()));
   }
 
+  public void testAReasonThatIsAConcatenationKeepsItsWholeText() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        class Calc {
+          @GlassBox("long reason " + "continued") int a;
+        }
+        """;
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", calc, false)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .run(DeclarationHint.class);
+    FileObject file = sourceFile("src/main/java/com/acme/Calc.java");
+    Policy expiry = Policy.builder().requiredAttributes(List.of("until")).build();
+
+    assertEquals(
+        "@GlassBox(value = \"long reason \" + \"continued\", until = \"\") int a;",
+        line(compute(file, "@GlassBox(\"long", expiry), "int a"));
+  }
+
   public void testTheCaretLandsInTheFirstPlaceholder() throws Exception {
     String calc =
         """
