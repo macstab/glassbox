@@ -109,6 +109,11 @@ That injected `provided` dependency is not used by any class of the project, so 
 configure `annotationProcessorPaths` on the compiler plugin, where GlassBox adds it to the processor paths
 instead and no dependency is injected.
 
+Every setting follows Maven's own precedence for a mojo parameter, in the extension as in the goals: a value the POM
+sets (the execution, then the plugin level) wins, and `-Dglassbox.<name>` (command line, then `MAVEN_OPTS`, then the
+project's properties) applies only to a parameter the POM leaves unset. `<skip>false</skip>` in the POM therefore
+keeps GlassBox on despite `-Dglassbox.skip=true`.
+
 Maven 4's concurrent builder (`-b concurrent`, 4.0.0-rc-7) does not reliably order a module's `clean` before its
 first default-lifecycle step in a multi-module build with an aggregator parent. A plugin that writes to `target`
 in `initialize`, `glassbox:policy` included, can then fail with a missing file. Run `clean` separately
