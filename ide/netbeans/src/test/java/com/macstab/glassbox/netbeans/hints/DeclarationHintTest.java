@@ -147,6 +147,28 @@ public class DeclarationHintTest extends NbTestCase {
         .assertFixes(AddMissingAttributes.LABEL);
   }
 
+  public void testAMissingExpiryTheProjectPolicyRequiresGetsTheFixToo() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        class Calc { @GlassBox("why") private int state; }
+        """;
+
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", calc)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .input("build/glassbox/policy.json", REQUIRE_REASON_AND_EXPIRY, false)
+        .run(DeclarationHint.class)
+        .assertWarnings(
+            Positions.span(calc, "@GlassBox(\"why\")")
+                + ":error:[GB0113] the project's GlassBox policy requires a version in until")
+        .findWarning(
+            Positions.span(calc, "@GlassBox(\"why\")")
+                + ":error:[GB0113] the project's GlassBox policy requires a version in until")
+        .assertFixes(AddMissingAttributes.LABEL);
+  }
+
   public void testAddsTheMissingAttributesAsPlaceholders() throws Exception {
     String calc =
         """

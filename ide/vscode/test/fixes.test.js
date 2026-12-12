@@ -31,6 +31,15 @@ test('asks about declarations that lack attributes their conflicts or the policy
   ]);
 });
 
+test('asks about a declaration that lacks only the attribute the policy requires', () => {
+  const diagnostics = [
+    { message: "[GB0113] the project's GlassBox policy requires a version in until", start: 50, end: 60 },
+  ];
+  assert.deepStrictEqual(requests(diagnostics, 12, 'int x;'), [
+    { kind: 'attributes', start: 50, length: 10 },
+  ]);
+});
+
 test('offers the optional audit in the header of an element that @GlassBox opens', () => {
   const audit = (text) => fixes.auditRequest(text.replace('|', ''), text.indexOf('|'));
   const request = (text) => ({ kind: 'audit', start: text.indexOf('|'), length: 0 });
