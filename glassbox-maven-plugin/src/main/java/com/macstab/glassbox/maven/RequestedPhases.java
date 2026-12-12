@@ -59,9 +59,13 @@ final class RequestedPhases {
           "install",
           "deploy");
 
-  /** Phases at or after {@code integration-test}, where Failsafe's tests run. */
+  /**
+   * Phases that run Failsafe's tests under Maven 4's concurrent builder, the only one that asks. Not
+   * {@code install} and {@code deploy}: there (4.0.0-rc-7) they are children of {@code
+   * after:package}, not of {@code verify}, so the default-bound Failsafe never runs.
+   */
   private static final Set<String> INTEGRATION_TEST_OR_LATER =
-      Set.of("all", "integration-test", "post-integration-test", "verify", "install", "deploy");
+      Set.of("all", "integration-test", "post-integration-test", "verify");
 
   /** Selectors Maven 4 puts before a phase name. */
   private static final List<String> SELECTORS = List.of("before:", "after:", "at:");
