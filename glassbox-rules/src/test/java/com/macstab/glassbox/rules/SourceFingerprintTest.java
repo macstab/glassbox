@@ -19,6 +19,8 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.macstab.glassbox.rules.SourceFingerprint.Entry;
@@ -288,6 +290,7 @@ class SourceFingerprintTest {
   }
 
   @Test
+  @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows file names cannot contain a tab")
   void aPathContainingATabRoundTripsThroughTheMarker() throws Exception {
     // An unescaped tab in a file name would be mistaken for the field separator and break the
     // round trip, dropping the entry and making the opened classes stale forever.
@@ -344,7 +347,9 @@ class SourceFingerprintTest {
 
     Fingerprint fingerprint = SourceFingerprint.of(project, List.of(relativeRoot), POLICY);
 
-    assertThat(fingerprint.roots()).containsExactly(relativeRoot.toAbsolutePath().toString());
+    // Recorded with forward slashes on every platform, so the marker reads the same everywhere.
+    assertThat(fingerprint.roots())
+        .containsExactly(relativeRoot.toAbsolutePath().toString().replace('\\', '/'));
     assertThat(fingerprint.entries()).isEmpty();
   }
 

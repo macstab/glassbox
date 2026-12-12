@@ -3,9 +3,11 @@ package com.macstab.glassbox.netbeans.hints;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.beans.PropertyChangeListener;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -93,6 +95,9 @@ class ReflectionUsageSearchTest {
     write("src/test/java/com/acme/HiddenTest.java", REFLECTION.formatted("HiddenTest"));
     write("src/test/java/com/acme/CalcTest.java", REFLECTION.formatted("CalcTest"));
     Path hidden = dir.resolve("src/test/java/com/acme/HiddenTest.java");
+    assumeTrue(
+        FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        "no POSIX permissions on this file system");
     Files.setPosixFilePermissions(hidden, PosixFilePermissions.fromString("---------"));
     try {
       assumeFalse(Files.isReadable(hidden), "running as a user that reads everything");
