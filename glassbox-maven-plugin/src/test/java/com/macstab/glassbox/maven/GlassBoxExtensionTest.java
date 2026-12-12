@@ -549,6 +549,53 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void aSkippedFailsafeIsNotRefused() throws Exception {
+    for (String property :
+        List.of("skipITs", "skipTests", "maven.test.skip", "maven.test.skip.exec")) {
+      MavenProject project = projectWithFailsafe(null, null);
+      MavenSession session = sessionOf(project, "concurrent", "verify");
+      session.getUserProperties().setProperty(property, "true");
+
+      maven("4.0.0-rc-7").afterProjectsRead(session);
+    }
+  }
+
+  @Test
+  void aFailsafeSkippedInThePomIsNotRefusedButASkipTheCommandLineOnlySetsIsOverriddenByThePom()
+      throws Exception {
+    for (String parameter : List.of("skipITs", "skipTests", "skip", "skipExec")) {
+      MavenProject project = projectWithFailsafe(null, null);
+      project
+          .getPlugin("org.apache.maven.plugins:maven-failsafe-plugin")
+          .setConfiguration(configuration(parameter, "true"));
+
+      maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "verify"));
+    }
+    // The POM's explicit false wins over -DskipITs=true, as for the mojo parameter.
+    MavenProject project = projectWithFailsafe(null, null);
+    project
+        .getPlugin("org.apache.maven.plugins:maven-failsafe-plugin")
+        .setConfiguration(configuration("skipITs", "false"));
+    MavenSession session = sessionOf(project, "concurrent", "verify");
+    session.getUserProperties().setProperty("skipITs", "true");
+
+    assertThrows(
+        MavenExecutionException.class, () -> maven("4.0.0-rc-7").afterProjectsRead(session));
+  }
+
+  @Test
+  void onlyTheSkippedFailsafeExecutionIsLeftAlone() {
+    MavenProject project = projectWithFailsafe(null, null);
+    Plugin failsafe = project.getPlugin("org.apache.maven.plugins:maven-failsafe-plugin");
+    failsafe.getExecutions().get(0).setConfiguration(configuration("skipITs", "true"));
+
+    // The second execution (verify goal, default phase) still is refused.
+    assertThrows(
+        MavenExecutionException.class,
+        () -> maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "verify")));
+  }
+
+  @Test
   void aSingleFailsafeGoalAtADefaultPhaseIsRefusedToo() {
     MavenProject project = projectWithFailsafe("after:test", "verify");
 

@@ -124,10 +124,11 @@ final class BindingGuard {
    * validate}, before the tests are compiled: Failsafe then finds no test, or none of the opened
    * classes. It is a correctness issue, so {@code failOnLeak} does not soften it. Accepted are the
    * phases the builder orders after the tests ({@code after:test}, {@code after:unit-test}) and
-   * {@code none}. Not {@code after:package}: there the builder runs Failsafe after the jar, but the
+   * {@code none}; an execution Failsafe skips ({@code skipITs}, {@code skipTests}, {@code skip},
+   * {@code skipExec}) is not checked. Not {@code after:package}: there the builder runs Failsafe after the jar, but the
    * tests were never compiled, so it finds none.
    */
-  static void checkFailsafeBinding(MavenProject project) throws MavenExecutionException {
+  static void checkFailsafeBinding(MavenSession session, MavenProject project) throws MavenExecutionException {
     Plugin failsafe = project.getPlugin(FAILSAFE_KEY);
     if (failsafe == null) {
       return;
@@ -137,7 +138,10 @@ final class BindingGuard {
           execution.getGoals().contains("integration-test")
               || execution.getGoals().contains("verify");
       String phase = execution.getPhase();
-      if (failsafeGoal && !"none".equals(phase) && !isAfterTests(phase)) {
+      if (failsafeGoal
+          && !"none".equals(phase)
+          && !isAfterTests(phase)
+          && !failsafeSkipped(session, project, failsafe, execution)) {
         throw new MavenExecutionException(
             "GlassBox: under Maven 4's concurrent builder (-b concurrent) Failsafe's integration"
                 + " tests run before compilation (Maven 4.0.0-rc-7 lifecycle), so they would find"
@@ -154,6 +158,33 @@ final class BindingGuard {
             project.getFile());
       }
     }
+  }
+
+  /**
+   * Whether Failsafe does nothing for this execution, however it is skipped: {@code skip}, {@code
+   * skipTests}, {@code skipExec} or {@code skipITs}, in the execution or the plugin configuration or
+   * through their user properties, read the way Maven reads the mojo parameter.
+   */
+  private static boolean failsafeSkipped(
+      MavenSession session, MavenProject project, Plugin failsafe, PluginExecution execution) {
+    for (String[] flag :
+        new String[][] {
+          {"skip", "maven.test.skip"},
+          {"skipTests", "skipTests"},
+          {"skipExec", "maven.test.skip.exec"},
+          {"skipITs", "skipITs"},
+        }) {
+      if (Settings.isTrue(
+          Settings.resolve(
+              session,
+              project,
+              flag[1],
+              Settings.configValue(execution.getConfiguration(), flag[0]),
+              Settings.configValue(failsafe.getConfiguration(), flag[0])))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean isAfterTests(String phase) {

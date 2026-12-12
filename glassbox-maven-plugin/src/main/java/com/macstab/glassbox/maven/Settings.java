@@ -159,7 +159,7 @@ final class Settings {
   }
 
   /** The value of {@code <name>} in a configuration, or {@code null}. */
-  private static String configValue(Object configuration, String name) {
+  static String configValue(Object configuration, String name) {
     if (configuration instanceof Xpp3Dom dom) {
       Xpp3Dom child = dom.getChild(name);
       return child == null ? null : child.getValue();
