@@ -59,7 +59,7 @@ public final class LeakVerifier {
   private static final List<String> CLASS_ROOTS = List.of("BOOT-INF/classes/", "WEB-INF/classes/");
   private static final Pattern MULTI_RELEASE_PREFIX = Pattern.compile("^META-INF/versions/\\d+/");
   private static final List<String> NESTED_ARCHIVE_SUFFIXES =
-      List.of(".jar", ".war", ".ear", ".zip");
+      List.of(".jar", ".war", ".ear", ".rar", ".jmod", ".zip");
   private static final int MAX_NESTING_DEPTH = 8;
 
   private LeakVerifier() {}
@@ -180,8 +180,7 @@ public final class LeakVerifier {
    * it.
    */
   private static boolean isExecutableArchiveCandidate(Path file) {
-    String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
-    if (name.endsWith(".jar") || name.endsWith(".war") || name.endsWith(".ear")) {
+    if (hasArchiveName(file)) {
       return true;
     }
     try (InputStream in = Files.newInputStream(file)) {
@@ -190,6 +189,20 @@ public final class LeakVerifier {
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read " + file, e);
     }
+  }
+
+  /**
+   * Whether a file is named like a zip-based archive that does not start with a zip signature: a
+   * {@code .jmod} starts with the four bytes {@code JM 1 0} before its zip data, and any of them
+   * may have a launch script before it.
+   */
+  private static boolean hasArchiveName(Path file) {
+    String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+    return name.endsWith(".jar")
+        || name.endsWith(".war")
+        || name.endsWith(".ear")
+        || name.endsWith(".rar")
+        || name.endsWith(".jmod");
   }
 
   /**
@@ -210,8 +223,11 @@ public final class LeakVerifier {
       diagnostics.report(
           RuleId.GB0603,
           artifact.getFileName().toString(),
-          "the file is an archive or compressed file GlassBox cannot read (only jar, war, ear"
-              + " and zip are); it was not checked for opened classes");
+          hasArchiveName(artifact)
+              ? "the file is an archive GlassBox cannot read as a zip (only zip-based jar, war,"
+                  + " ear, rar, jmod and zip are); it was not checked for opened classes"
+              : "the file is a script (it starts with #!) with no zip archive behind it; it was"
+                  + " not checked for opened classes");
       return;
     }
     try (ZipFile opened = zip) {
@@ -272,38 +288,46 @@ public final class LeakVerifier {
     Path temp;
     try {
       temp = Files.createTempFile("glassbox-nested-", ".zip");
-      Files.write(temp, bytes);
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot create a temporary file to read " + location, e);
     }
-    try (ZipFile zip = new ZipFile(temp.toFile())) {
-      Enumeration<? extends ZipEntry> entries = zip.entries();
-      while (entries.hasMoreElements()) {
-        ZipEntry entry = entries.nextElement();
-        if (entry.isDirectory()) {
-          continue;
-        }
-        String entryName = entry.getName();
-        String entryLocation = location + "!/" + entryName;
-        byte[] entryBytes;
-        try (InputStream in = zip.getInputStream(entry)) {
-          entryBytes = in.readAllBytes();
-        }
-        if (isNestedArchiveName(entryName)) {
-          verifyNestedArchive(entryBytes, entryLocation, catalog, diagnostics, depth + 1);
-        } else if (entryName.endsWith(".class")) {
-          checkClassEntry(
-              entryLocation, classPath(entryName), entryBytes, false, catalog, diagnostics);
-        }
+    // The write is inside the try that deletes the file, so a failed write (a full disk) does not
+    // leave it behind.
+    try {
+      try {
+        Files.write(temp, bytes);
+      } catch (IOException e) {
+        throw new UncheckedIOException("Cannot write a temporary file to read " + location, e);
       }
-    } catch (IOException e) {
-      diagnostics.report(
-          RuleId.GB0603,
-          location,
-          "the nested archive cannot be read ("
-              + e.getMessage()
-              + "); it was not checked for"
-              + " opened classes");
+      try (ZipFile zip = new ZipFile(temp.toFile())) {
+        Enumeration<? extends ZipEntry> entries = zip.entries();
+        while (entries.hasMoreElements()) {
+          ZipEntry entry = entries.nextElement();
+          if (entry.isDirectory()) {
+            continue;
+          }
+          String entryName = entry.getName();
+          String entryLocation = location + "!/" + entryName;
+          byte[] entryBytes;
+          try (InputStream in = zip.getInputStream(entry)) {
+            entryBytes = in.readAllBytes();
+          }
+          if (isNestedArchiveName(entryName)) {
+            verifyNestedArchive(entryBytes, entryLocation, catalog, diagnostics, depth + 1);
+          } else if (entryName.endsWith(".class")) {
+            checkClassEntry(
+                entryLocation, classPath(entryName), entryBytes, false, catalog, diagnostics);
+          }
+        }
+      } catch (IOException e) {
+        diagnostics.report(
+            RuleId.GB0603,
+            location,
+            "the nested archive cannot be read ("
+                + e.getMessage()
+                + "); it was not checked for"
+                + " opened classes");
+      }
     } finally {
       try {
         Files.deleteIfExists(temp);
