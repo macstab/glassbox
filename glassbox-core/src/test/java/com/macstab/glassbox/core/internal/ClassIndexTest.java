@@ -40,6 +40,16 @@ class ClassIndexTest {
   }
 
   @Test
+  void resolvesJdkClassesButNotTheClassesOfTheBuildToolsOwnClassPath() {
+    ClassIndex index = new ClassIndex(Map.of(), List.of());
+
+    assertThat(index.resolve("java/util/AbstractList")).isPresent();
+    assertThat(index.resolve("org/objectweb/asm/ClassReader"))
+        .as("on the class path of this JVM, but not on the classpath of the transformation")
+        .isEmpty();
+  }
+
+  @Test
   void cachesTheJarListingSoAFurtherMissNeverReopensTheJar(@TempDir Path dir) throws IOException {
     Path jar = jar(dir, "com/other/External");
     ClassIndex index = new ClassIndex(Map.of(), List.of(jar));

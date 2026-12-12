@@ -177,6 +177,30 @@ class DeclarationScannerTest {
     assertThat(found).isEmpty();
   }
 
+  @Test
+  void resolvesJdkTypesButNotTheClassesOfTheBuildTool() throws IOException {
+    List<Declaration> found =
+        scan(
+            "com/acme/ToolTest.java",
+            """
+            package com.acme;
+
+            import com.macstab.glassbox.api.GlassBoxFor;
+            import java.util.HashMap;
+            import org.assertj.core.api.Assertions;
+
+            class ToolTest {
+              @GlassBoxFor HashMap<String, String> jdk;
+              @GlassBoxFor Assertions buildTool;
+              @GlassBoxFor Thread.State nested;
+            }
+            """);
+
+    assertThat(found)
+        .extracting(Declaration::type)
+        .containsExactly("java.util.HashMap", "java.lang.Thread$State");
+  }
+
   private List<Declaration> scan(String path, String source) throws IOException {
     Path root = dir.resolve("src");
     Path file = root.resolve(path);
