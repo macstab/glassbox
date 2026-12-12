@@ -284,8 +284,16 @@ final class VerificationWiring {
    * includes: those are ordering only, never a reason a task could not run without another one
    * having run first, so they are not a cycle risk the way {@code dependsOn} is.
    *
+   * <p>The walk stops at the project boundary: a dependency that is a task of another project or of
+   * an included build is not followed, and counts as not reaching {@code target}. Following it
+   * would resolve that project's task dependencies without holding its lock. The limit: a task of
+   * another project that itself depends on this project's {@code build} could close a cycle through
+   * {@code verifyGlassBoxNoLeak} that is not seen here; Gradle then reports the cycle, and names
+   * it.
+   *
    * @param task the task whose dependencies are walked
-   * @param target the task being searched for, the same one for every task in {@code reachesVerify}
+   * @param target the task being searched for, the same one for every task in {@code
+   *     reachesVerify}; the walk never leaves its project
    * @param reachesVerify each task's already-computed answer, reused across archives that share
    *     part of the same dependency graph (correct for a diamond: {@code task} is committed here
    *     only once every one of its own dependencies has been fully walked); a task provisionally
@@ -303,7 +311,16 @@ final class VerificationWiring {
     reachesVerify.put(task, false);
     boolean reaches = false;
     for (Task dependency : task.getTaskDependencies().getDependencies(task)) {
-      if (dependency.equals(target) || dependsOnTransitively(dependency, target, reachesVerify)) {
+      if (dependency.equals(target)) {
+        reaches = true;
+        break;
+      }
+      // Never into another project or an included build: resolving their task dependencies from
+      // here, while this file collection or provider is resolved, would happen without holding that
+      // project's lock (a failure under --parallel and the configuration cache) or resolve
+      // configurations of an included build outside its own lock.
+      if (dependency.getProject() == target.getProject()
+          && dependsOnTransitively(dependency, target, reachesVerify)) {
         reaches = true;
         break;
       }
