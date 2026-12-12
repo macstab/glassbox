@@ -120,7 +120,8 @@ public final class TestApiVerifier {
           // Spring Boot and similar fat jars nest dependencies as jars.
           for (ZipEntry item : zip.stream().toList()) {
             if (item.getName()
-                .matches("(BOOT-INF|WEB-INF)/lib/" + library.name() + "-[0-9][^/]*\\.jar")) {
+                .matches(
+                    "(BOOT-INF|WEB-INF)/lib(-provided)?/" + library.name() + "-[0-9][^/]*\\.jar")) {
               return true;
             }
           }
