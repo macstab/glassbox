@@ -355,7 +355,7 @@ public final class LeakVerifier {
       byte[] relocatedOriginal =
           relocatedFrom == null ? null : catalog.originals().get(relocatedFrom);
       if (relocatedOriginal != null
-          && AccessSummary.of(bytes).widens(AccessSummary.of(relocatedOriginal))) {
+          && AccessSummary.of(bytes).widensRelocated(AccessSummary.of(relocatedOriginal))) {
         diagnostics.report(
             RuleId.GB0601,
             location,
