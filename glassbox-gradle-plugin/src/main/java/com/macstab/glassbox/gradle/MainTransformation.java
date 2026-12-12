@@ -8,6 +8,7 @@ import java.util.Set;
 
 import org.gradle.api.Project;
 import org.gradle.api.file.Directory;
+import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
@@ -80,7 +81,7 @@ final class MainTransformation {
                 GlassBoxFingerprintTask.class,
                 task -> {
                   task.setDescription("Snapshots the main sources before compileJava reads them.");
-                  task.getSourceRoots().from(project.provider(() -> sourceDirectories(main)));
+                  task.getSourceRoots().from(sourceDirectoryCollection(main));
                   task.getPolicyFile().set(policyFile);
                   task.getSnapshotFile()
                       .set(buildDir.map(dir -> dir.file("fingerprint/main.snapshot")));
@@ -118,7 +119,7 @@ final class MainTransformation {
                       "Copies the main classes and opens every @GlassBox element for the tests.");
                   task.getClassesDirs().from(main.getOutput().getClassesDirs());
                   task.getAnalysisClasspath().from(main.getCompileClasspath());
-                  task.getSourceRoots().from(project.provider(() -> sourceDirectories(main)));
+                  task.getSourceRoots().from(sourceDirectoryCollection(main));
                   task.getPolicyFile().set(policyFile);
                   task.getOutputDirectory().set(buildDir.map(dir -> dir.dir("classes/main")));
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/main.json")));
@@ -177,6 +178,18 @@ final class MainTransformation {
     return roots.stream()
         .map(root -> projectDir.toPath().relativize(root.toPath()).toString().replace('\\', '/'))
         .toList();
+  }
+
+  /**
+   * The source directories of a source set as a file collection that keeps the build dependencies
+   * of its source directory sets ({@code java.srcDir(generateTask)} stays produced by that task),
+   * which the plain {@code File}s of {@link #sourceDirectories} lose.
+   */
+  private static FileCollection sourceDirectoryCollection(SourceSet sourceSet) {
+    return sourceSet
+        .getAllSource()
+        .getSourceDirectories()
+        .minus(sourceSet.getResources().getSourceDirectories());
   }
 
   /** The source directories of a source set, every language: its sources minus its resources. */
