@@ -106,52 +106,6 @@ public record Policy(
   }
 
   /**
-   * Creates a policy that requires no audit data: binary compatibility for callers built before
-   * {@link #requiredAudit()} existed.
-   *
-   * @param denyTargets denied types
-   * @param denyMemberNames denied member names
-   * @param denyMemberTypes denied field types
-   * @param access global access rules
-   * @param severities severity overrides
-   * @param frameworkPackages framework package prefixes
-   * @param allowAccept whether conflicts may be accepted
-   * @param closeExpired whether expired declarations stop opening
-   * @param requiredAttributes the attributes every declaration must carry
-   * @param moduleName the module name
-   * @param projectVersion the project version
-   * @param testSourceRoots the build's test source directories
-   */
-  public Policy(
-      PatternList denyTargets,
-      PatternList denyMemberNames,
-      PatternList denyMemberTypes,
-      AccessRules access,
-      Map<RuleId, Severity> severities,
-      List<String> frameworkPackages,
-      boolean allowAccept,
-      boolean closeExpired,
-      List<String> requiredAttributes,
-      String moduleName,
-      String projectVersion,
-      List<String> testSourceRoots) {
-    this(
-        denyTargets,
-        denyMemberNames,
-        denyMemberTypes,
-        access,
-        severities,
-        frameworkPackages,
-        allowAccept,
-        closeExpired,
-        requiredAttributes,
-        List.of(),
-        moduleName,
-        projectVersion,
-        testSourceRoots);
-  }
-
-  /**
    * Creates a policy with no required attributes: binary compatibility for callers built before
    * {@link #requiredAttributes()} existed.
    *

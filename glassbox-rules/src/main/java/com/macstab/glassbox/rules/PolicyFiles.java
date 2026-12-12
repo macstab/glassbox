@@ -91,17 +91,34 @@ public final class PolicyFiles {
 
   private static @Nullable Path locate(Path start) {
     for (Path dir = start; dir != null; dir = dir.getParent()) {
+      // The newest policy wins, not the first candidate: after the build directory moves (say
+      // layout.buildDirectory to "out") the old build/ is still there with an outdated policy. On
+      // equal times the candidate order decides, so the defaults stay first.
+      Path newest = null;
+      long newestTime = Long.MIN_VALUE;
       for (Path work : GlassBoxWorkDir.candidates(dir)) {
         Path policy = work.resolve("policy.json");
-        if (Files.isRegularFile(policy)) {
-          return policy;
+        if (Files.isRegularFile(policy) && modified(policy) > newestTime) {
+          newest = policy;
+          newestTime = modified(policy);
         }
+      }
+      if (newest != null) {
+        return newest;
       }
       if (isProjectDir(dir)) {
         return null;
       }
     }
     return null;
+  }
+
+  private static long modified(Path file) {
+    try {
+      return Files.getLastModifiedTime(file).toMillis();
+    } catch (IOException e) {
+      return Long.MIN_VALUE + 1;
+    }
   }
 
   private static boolean isProjectDir(Path dir) {

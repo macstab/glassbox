@@ -191,7 +191,11 @@ final class TestCodeChecker {
       }
     }
 
-    /** A reason is always required; one that is not a literal is reported as GB0205 already. */
+    /**
+     * A reason is always required; one that is not a literal is reported as GB0205 already. An
+     * {@code accept} without a reason is reported as GB0110 only, even with {@code allowAccept =
+     * false}: javac does not check {@code allowAccept}, the build scan reports GB0104 and GB0110.
+     */
     private void checkReason(AnnotationTree annotation, String declaration) {
       ExpressionTree reason = null;
       boolean accepts = false;

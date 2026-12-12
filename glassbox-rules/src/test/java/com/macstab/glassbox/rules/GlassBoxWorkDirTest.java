@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Set;
@@ -38,6 +39,20 @@ class GlassBoxWorkDirTest {
 
     Path custom = out.resolve("glassbox");
     Files.createDirectories(custom);
+
+    assertThat(GlassBoxWorkDir.candidates(dir)).containsExactly(custom);
+  }
+
+  @Test
+  void aFolderCreatedInTheSameTimestampTickAsTheScanIsStillFound(@TempDir Path dir)
+      throws Exception {
+    // On a file system with 1-2 s timestamps the folder a build creates right after a scan leaves
+    // the directory's modification time unchanged; a scan of a time that recent is not trusted.
+    FileTime tick = Files.getLastModifiedTime(dir);
+    assertThat(GlassBoxWorkDir.candidates(dir)).isEmpty();
+
+    Path custom = Files.createDirectories(dir.resolve("out/glassbox"));
+    Files.setLastModifiedTime(dir, tick);
 
     assertThat(GlassBoxWorkDir.candidates(dir)).containsExactly(custom);
   }

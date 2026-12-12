@@ -570,20 +570,139 @@ class SourceLocationTest {
 
     assertThat(opening(locator, member(ElementKind.METHOD, "com.acme.Opening", "viaType", "()V")))
         .isEqualTo(5);
-    // The nested type has a @GlassBox that selects nothing: the enclosing type opens the method.
+    // A selection is not recursive: it opens the declared members and the direct nested types of
+    // its own type. The nested type here has a @GlassBox that selects nothing, so the method is
+    // not opened by Opening's selection and stays at its declaration.
     assertThat(
             opening(
                 locator, member(ElementKind.METHOD, "com.acme.Opening$Nested", "inNested", "()V")))
-        .isEqualTo(5);
+        .isEqualTo(22);
+    // A direct nested type is opened by the selection of its outer type.
     assertThat(opening(locator, type("com.acme.Opening$Plain"))).isEqualTo(5);
+    // Its member is not.
     assertThat(
             opening(locator, member(ElementKind.METHOD, "com.acme.Opening$Plain", "deeper", "()V")))
-        .isEqualTo(5);
-    // The selection of the nearest type covers a field, that of the outer type a method.
+        .isEqualTo(26);
+    // The selection of the nearest type covers a field; its methods are not selected, and the
+    // outer type's selection does not reach them.
     assertThat(opening(locator, member(ElementKind.FIELD, "com.acme.Opening$Fields", "f", "I")))
         .isEqualTo(29);
     assertThat(opening(locator, member(ElementKind.METHOD, "com.acme.Opening$Fields", "m", "()V")))
+        .isEqualTo(32);
+  }
+
+  @Test
+  void aTypeTwoLevelsBelowASelectingTypeIsNotOpenedByIt(@TempDir Path root) throws Exception {
+    SourceLocator locator =
+        writeAndLocator(
+            root,
+            "com/acme/Deep.java",
+            """
+            package com.acme;
+
+            import com.macstab.glassbox.GlassBox;
+
+            @GlassBox(value = "exercised by the test", all = true)
+            class Deep {
+              static class Mid {
+                static class Low {}
+              }
+            }
+            """);
+
+    assertThat(opening(locator, type("com.acme.Deep$Mid"))).isEqualTo(5);
+    assertThat(opening(locator, type("com.acme.Deep$Mid$Low"))).isEqualTo(8);
+  }
+
+  @Test
+  void anOverloadOfAGenericClassIsLocatedByItsExactDescriptorBeforeATypeVariable(@TempDir Path root)
+      throws Exception {
+    SourceLocator locator =
+        writeAndLocator(
+            root,
+            "com/acme/Box.java",
+            """
+            package com.acme;
+
+            class Box<T> {
+              void put(T item) {}
+              void put(String s) {}
+            }
+            """);
+
+    assertThat(
+            opening(
+                locator,
+                member(ElementKind.METHOD, "com.acme.Box", "put", "(Ljava/lang/String;)V")))
         .isEqualTo(5);
+    assertThat(
+            opening(
+                locator,
+                member(ElementKind.METHOD, "com.acme.Box", "put", "(Ljava/lang/Object;)V")))
+        .isEqualTo(4);
+  }
+
+  @Test
+  void aConstructorWithImplicitLeadingParametersIsMatchedOnlyWhereTheCompilerAddsThem(
+      @TempDir Path root) throws Exception {
+    SourceLocator locator =
+        writeAndLocator(
+            root,
+            "com/acme/Shapes.java",
+            """
+            package com.acme;
+
+            public class Shapes {
+              private record R(int x, int y) {
+                R(int y) { this(0, y); }
+              }
+              record C(int a) {
+                C {}
+              }
+              enum E {
+                A;
+                private E() {}
+              }
+              class In {
+                In(int v) {}
+              }
+            }
+            """);
+
+    // The implicit canonical constructor of a record is at the record, not at another constructor
+    // that happens to have a parameter list that is a suffix of it.
+    assertThat(
+            opening(
+                locator, member(ElementKind.CONSTRUCTOR, "com.acme.Shapes$R", "<init>", "(II)V")))
+        .isEqualTo(4);
+    assertThat(
+            opening(
+                locator, member(ElementKind.CONSTRUCTOR, "com.acme.Shapes$R", "<init>", "(I)V")))
+        .isEqualTo(5);
+    // A compact constructor is the canonical one.
+    assertThat(
+            opening(
+                locator, member(ElementKind.CONSTRUCTOR, "com.acme.Shapes$C", "<init>", "(I)V")))
+        .isEqualTo(8);
+    // An enum constructor gets the name and ordinal, an inner class its outer instance.
+    assertThat(
+            opening(
+                locator,
+                member(
+                    ElementKind.CONSTRUCTOR,
+                    "com.acme.Shapes$E",
+                    "<init>",
+                    "(Ljava/lang/String;I)V")))
+        .isEqualTo(12);
+    assertThat(
+            opening(
+                locator,
+                member(
+                    ElementKind.CONSTRUCTOR,
+                    "com.acme.Shapes$In",
+                    "<init>",
+                    "(Lcom/acme/Shapes;I)V")))
+        .isEqualTo(15);
   }
 
   @Test

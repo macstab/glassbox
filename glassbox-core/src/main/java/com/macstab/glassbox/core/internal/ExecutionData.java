@@ -229,15 +229,36 @@ public final class ExecutionData {
   }
 
   private static boolean[] readProbes(DataInputStream data) throws IOException {
-    boolean[] probes = new boolean[readVarInt(data)];
-    int buffer = 0;
+    int count = readVarInt(data);
+    if (count < 0) {
+      throw new IOException(
+          "probe count %s is negative as a 32-bit number: the data is corrupt"
+              .formatted(Integer.toUnsignedString(count)));
+    }
+    // The packed probes are read before anything of that size is allocated for the unpacked
+    // ones, so a corrupt count over a short file fails at the end of the data, not at an
+    // allocation of the announced size.
+    byte[] packed = readPacked(data, (count + 7L) / 8);
+    boolean[] probes = new boolean[count];
     for (int i = 0; i < probes.length; i++) {
-      if (i % 8 == 0) {
-        buffer = data.readUnsignedByte();
-      }
-      probes[i] = (buffer & (1 << (i % 8))) != 0;
+      probes[i] = (packed[i / 8] & (1 << (i % 8))) != 0;
     }
     return probes;
+  }
+
+  /** Reads {@code length} bytes in chunks, so the buffer never outgrows the data that exists. */
+  private static byte[] readPacked(DataInputStream data, long length) throws IOException {
+    ByteArrayOutputStream packed = new ByteArrayOutputStream((int) Math.min(length, 8192));
+    byte[] chunk = new byte[8192];
+    for (long left = length; left > 0; ) {
+      int read = data.read(chunk, 0, (int) Math.min(left, chunk.length));
+      if (read < 0) {
+        throw new EOFException();
+      }
+      packed.write(chunk, 0, read);
+      left -= read;
+    }
+    return packed.toByteArray();
   }
 
   private static void writeProbes(boolean[] probes, DataOutputStream data) throws IOException {

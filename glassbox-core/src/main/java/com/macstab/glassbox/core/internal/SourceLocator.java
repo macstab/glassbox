@@ -234,9 +234,11 @@ public final class SourceLocator {
       if (own != null) {
         return startLine(own);
       }
-      // The innermost type is the declaration itself when the element is a type.
-      for (int i = types.size() - (kind.isType() ? 2 : 1); i >= 0; i--) {
-        AnnotationTree selecting = glassBox(types.get(i).getModifiers());
+      // A selection is not recursive: it opens the declared members and the direct nested types of
+      // its own type only. The innermost type is the declaration itself when the element is a type.
+      int owner = types.size() - (kind.isType() ? 2 : 1);
+      if (owner >= 0) {
+        AnnotationTree selecting = glassBox(types.get(owner).getModifiers());
         if (selecting != null && selects(selecting, kind)) {
           return startLine(selecting);
         }
@@ -288,8 +290,7 @@ public final class SourceLocator {
               : ((VariableTree) declaration).getModifiers();
     }
 
-    private static @Nullable Tree member(
-        ClassTree type, List<ClassTree> types, ElementInfo element) {
+    private @Nullable Tree member(ClassTree type, List<ClassTree> types, ElementInfo element) {
       if (element.kind() == ElementKind.FIELD) {
         for (Tree tree : type.getMembers()) {
           if (tree instanceof VariableTree field && field.getName().contentEquals(element.name())) {
@@ -305,17 +306,27 @@ public final class SourceLocator {
         }
       }
       Type[] parameters = Type.getArgumentTypes(element.descriptor());
-      for (MethodTree method : named) {
-        if (matches(method, types, parameters, 0)) {
-          return method;
+      // The exact descriptor of every overload first: `put(T)` erases to `put(Object)` and must not
+      // take `put(String)` from the overload that names String.
+      for (boolean typeVariables : new boolean[] {false, true}) {
+        for (MethodTree method : named) {
+          if (matches(method, types, parameters, 0, typeVariables)) {
+            return method;
+          }
         }
       }
-      // A constructor's class file may have leading parameters the source does not declare: the
-      // outer instance of an inner class, the name and ordinal of an enum constant.
       if (element.kind() == ElementKind.CONSTRUCTOR) {
+        // A constructor's class file has leading parameters the source does not declare: the outer
+        // instance of an inner class, the name and ordinal of an enum constant. A record's
+        // canonical constructor has none; it is the compact one if there is one, else implicit.
+        int implicit = implicitParameters(types);
         for (MethodTree method : named) {
-          int extra = parameters.length - method.getParameters().size();
-          if (extra > 0 && matches(method, types, parameters, extra)) {
+          if (implicit > 0
+              && parameters.length - method.getParameters().size() == implicit
+              && matches(method, types, parameters, implicit, true)) {
+            return method;
+          }
+          if (type.getKind() == Tree.Kind.RECORD && isCompact(method)) {
             return method;
           }
         }
@@ -323,8 +334,52 @@ public final class SourceLocator {
       return null;
     }
 
+    /** How many leading parameters the compiler adds to a constructor of the innermost type. */
+    private static int implicitParameters(List<ClassTree> types) {
+      ClassTree type = types.get(types.size() - 1);
+      if (type.getKind() == Tree.Kind.ENUM) {
+        return 2;
+      }
+      if (type.getKind() != Tree.Kind.CLASS
+          || types.size() < 2
+          || type.getModifiers().getFlags().contains(javax.lang.model.element.Modifier.STATIC)) {
+        return 0;
+      }
+      // A class nested in an interface is implicitly static.
+      Tree.Kind outer = types.get(types.size() - 2).getKind();
+      return outer == Tree.Kind.INTERFACE || outer == Tree.Kind.ANNOTATION_TYPE ? 0 : 1;
+    }
+
+    /**
+     * Whether a record's constructor is the compact one: {@code Name { ... }}, no parameter list.
+     */
+    private boolean isCompact(MethodTree method) {
+      if (!method.getParameters().isEmpty()) {
+        return false;
+      }
+      int position =
+          (int)
+              Math.max(
+                  positions.getStartPosition(unit, method),
+                  positions.getEndPosition(unit, method.getModifiers()));
+      while (position < text.length() && Character.isWhitespace(text.charAt(position))) {
+        position++;
+      }
+      while (position < text.length() && Character.isJavaIdentifierPart(text.charAt(position))) {
+        position++;
+      }
+      while (position < text.length() && Character.isWhitespace(text.charAt(position))) {
+        position++;
+      }
+      return position < text.length() && text.charAt(position) == '{';
+    }
+
     private static boolean matches(
-        MethodTree method, List<ClassTree> types, Type[] parameters, int offset) {
+        MethodTree method,
+        List<ClassTree> types,
+        Type[] parameters,
+        int offset,
+        boolean typeVariablesMatchAnything) {
       List<? extends VariableTree> declared = method.getParameters();
       if (declared.size() != parameters.length - offset) {
         return false;
@@ -343,7 +398,8 @@ public final class SourceLocator {
             binary.substring(Math.max(binary.lastIndexOf('.'), binary.lastIndexOf('$')) + 1);
         // A type variable is erased to its bound, which the source does not name here.
         String base = source.replace("[]", "");
-        if (!source.equals(erased) && !typeVariables.contains(base)) {
+        if (!source.equals(erased)
+            && !(typeVariablesMatchAnything && typeVariables.contains(base))) {
           return false;
         }
       }

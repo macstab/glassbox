@@ -563,6 +563,90 @@ class LeakVerifierTest {
   }
 
   @Test
+  void theNotCheckedMessageOfAScriptSaysItIsAScriptNotAnArchive() throws IOException {
+    Path script = dir.resolve("launcher.sh");
+    Files.writeString(script, "#!/bin/sh\necho start\n");
+
+    assertThat(verify(List.of(script), null))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("script")
+        .doesNotContain("archive or compressed file");
+  }
+
+  @Test
+  void aTopLevelJmodWithItsHeaderContainingAnOpenedClassIsDetected() throws IOException {
+    Path jmod = jmod("mod.jmod", Map.of("classes/com/acme/Calc.class", openedCalc));
+
+    assertThat(LeakVerifier.isArchive(jmod)).isFalse();
+
+    assertThat(verify(List.of(jmod), null))
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0601, "mod.jmod!/classes/com/acme/Calc.class"));
+  }
+
+  @Test
+  void aTopLevelJmodThatIsNoZipAtAllIsReportedAsNotChecked() throws IOException {
+    Path jmod = dir.resolve("broken.jmod");
+    Files.write(jmod, new byte[] {'J', 'M', 1, 0, 'x', 'y'});
+
+    assertThat(verify(List.of(jmod), null))
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "broken.jmod"));
+  }
+
+  @Test
+  void aTopLevelRarThatIsNoZipAtAllIsReportedAsNotChecked() throws IOException {
+    Path rar = dir.resolve("broken.rar");
+    Files.writeString(rar, "not a zip");
+
+    assertThat(verify(List.of(rar), null))
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "broken.rar"));
+  }
+
+  @Test
+  void nestedRarAndJmodArchivesAreDescendedInto() throws IOException {
+    Path rar = jar("a.rar", Map.of("com/acme/Calc.class", openedCalc));
+    Path jmod = jmod("b.jmod", Map.of("classes/com/acme/Calc.class", openedCalc));
+    Path outer =
+        jar(
+            "outer.jar",
+            Map.of(
+                "lib/a.rar",
+                Files.readAllBytes(rar),
+                "lib/b.jmod",
+                Files.readAllBytes(jmod),
+                "lib/c.rar",
+                "not a zip".getBytes(StandardCharsets.UTF_8)));
+
+    assertThat(verify(List.of(outer), null))
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactlyInAnyOrder(
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0601, "outer.jar!/lib/a.rar!/com/acme/Calc.class"),
+            org.assertj.core.groups.Tuple.tuple(
+                RuleId.GB0601, "outer.jar!/lib/b.jmod!/classes/com/acme/Calc.class"),
+            org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "outer.jar!/lib/c.rar"));
+  }
+
+  /** A jmod: the zip data behind the four-byte header {@code JM 1 0}. */
+  private Path jmod(String name, Map<String, byte[]> entries) throws IOException {
+    byte[] zip = Files.readAllBytes(jar(name + ".zip", entries));
+    byte[] bytes = new byte[4 + zip.length];
+    bytes[0] = 'J';
+    bytes[1] = 'M';
+    bytes[2] = 1;
+    System.arraycopy(zip, 0, bytes, 4, zip.length);
+    Path jmod = dir.resolve(name);
+    Files.write(jmod, bytes);
+    return jmod;
+  }
+
+  @Test
   void aFileThatOnlyStartsWithAHashOrIsOneByteLongIsNoExecutableArchive() throws IOException {
     Path comment = dir.resolve("comment.txt");
     Files.writeString(comment, "# not a shebang");

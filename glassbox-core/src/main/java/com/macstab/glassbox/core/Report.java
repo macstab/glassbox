@@ -76,7 +76,8 @@ public record Report(
   }
 
   /**
-   * Writes the report as deterministic JSON.
+   * Writes the report as deterministic JSON. A finding with a source location carries {@code file}
+   * and {@code line}; a {@code line} of {@code 0} means no line is known, only the file.
    *
    * @return the JSON document
    */

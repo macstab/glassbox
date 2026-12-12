@@ -55,7 +55,14 @@ public final class GlassBoxWorkDir {
             }
           });
 
-  private record Scan(FileTime modified, List<Path> children) {}
+  /**
+   * How much older than the scan a directory's modification time must be for the listing to be
+   * trusted: the same racy window {@link SourceFingerprint} uses. On a file system with 1-2 second
+   * timestamps a folder created in the tick of the scan leaves the time unchanged.
+   */
+  private static final long RACY_WINDOW_MILLIS = 2_000;
+
+  private record Scan(FileTime modified, long scannedAt, List<Path> children) {}
 
   private GlassBoxWorkDir() {}
 
@@ -110,11 +117,14 @@ public final class GlassBoxWorkDir {
       return List.of();
     }
     Scan cached = SCANS.get(dir);
-    if (cached != null && cached.modified().equals(modified)) {
+    if (cached != null
+        && cached.modified().equals(modified)
+        && modified.toMillis() < cached.scannedAt() - RACY_WINDOW_MILLIS) {
       return cached.children();
     }
+    long scannedAt = System.currentTimeMillis();
     List<Path> children = list(dir);
-    SCANS.put(dir, new Scan(modified, children));
+    SCANS.put(dir, new Scan(modified, scannedAt, children));
     return children;
   }
 

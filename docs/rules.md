@@ -29,7 +29,7 @@ constructor) at its type. An `L` finding about a library class names the
 `@GlassBoxFor` annotation in the test sources (the line where it starts), a `GB0301` also the declaration of
 the conflicting subclass method. A source in
 another language than Java is named without line; without the source, a finding names the element only. The
-JSON reports carry the location as `file` and `line`. Leak findings (`V`) name the archive entry instead.
+JSON reports carry the location as `file` and `line`; `line` is `0` when only the file is known (no line), and both are absent when there is no source. Leak findings (`V`) name the archive entry instead.
 
 ## Declarations
 
@@ -89,4 +89,4 @@ JSON reports carry the location as `file` and `line`. Leak findings (`V`) name t
 |---|---|---|---|---|
 | <a id="gb0601"></a>GB0601 | error | V | A produced archive contains an opened class (anywhere in it, at any nesting depth), a class with the shape of an opened class and wider flags than the compiler output (even relocated to another package), or a main-jar class that differs from the compiler output (`module-info.class` excepted). Always `error`. | Find the task or plugin that packages the opened classes ([release safety](release-safety.md)). |
 | <a id="gb0602"></a>GB0602 | warn | V | `failOnLeak = false`: logged on every build; the severity setting does not apply. | Remove `failOnLeak = false`. |
-| <a id="gb0603"></a>GB0603 | warn | V | A checked artifact is an archive or compressed file GlassBox cannot read (gzip, bzip2, xz, zstd, 7z, tar, rpm, deb; only jar, war, ear and zip are read); it was not checked for leaks. Files that cannot hold classes (POMs, signatures, SBOMs) are skipped. | Verify the file by other means, or remove it from the artifacts to check. |
+| <a id="gb0603"></a>GB0603 | warn | V | A checked artifact is an archive or compressed file GlassBox cannot read (gzip, bzip2, xz, zstd, 7z, tar, rpm, deb, or a file named jar, war, ear, rar or jmod that is no zip; only zip-based jar, war, ear, rar, jmod and zip are read), or a script that starts with `#!` and has no archive behind it; it was not checked for leaks. Files that cannot hold classes (POMs, signatures, SBOMs) are skipped. | Verify the file by other means, or remove it from the artifacts to check. |

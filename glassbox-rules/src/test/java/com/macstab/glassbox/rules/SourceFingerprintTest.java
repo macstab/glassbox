@@ -341,13 +341,43 @@ class SourceFingerprintTest {
   }
 
   @Test
-  void aRootOutsideTheProjectIsRecordedByItsAbsolutePath() throws Exception {
+  void anAbsoluteRootOutsideTheProjectIsRecordedRelativeToIt() throws Exception {
+    Path project = project();
+    Path shared = Files.createDirectories(dir.resolve("shared/java"));
+    Files.writeString(shared.resolve("Shared.java"), "class Shared {}");
+
+    Fingerprint fingerprint = SourceFingerprint.of(project, List.of(shared), POLICY);
+
+    assertThat(fingerprint.roots()).containsExactly("../shared/java");
+    assertThat(fingerprint.entries())
+        .extracting(Entry::path)
+        .containsExactly("../shared/java/Shared.java");
+  }
+
+  @Test
+  void aRootOnAnotherRootOfTheFileSystemIsRecordedByItsAbsolutePath() throws Exception {
+    Path project = project();
+    Path other = null;
+    for (Path root : FileSystems.getDefault().getRootDirectories()) {
+      if (!root.equals(project.toAbsolutePath().getRoot())) {
+        other = root.resolve("glassbox-no-such-sources");
+      }
+    }
+    assumeTrue(other != null, "this file system has a single root (another drive is Windows only)");
+
+    Fingerprint fingerprint = SourceFingerprint.of(project, List.of(other), POLICY);
+
+    // Recorded with forward slashes on every platform, so the marker reads the same everywhere.
+    assertThat(fingerprint.roots()).containsExactly(other.toString().replace('\\', '/'));
+  }
+
+  @Test
+  void aRelativeRootIsRecordedByItsAbsolutePath() throws Exception {
     Path project = project();
     Path relativeRoot = Path.of("not-below-the-project");
 
     Fingerprint fingerprint = SourceFingerprint.of(project, List.of(relativeRoot), POLICY);
 
-    // Recorded with forward slashes on every platform, so the marker reads the same everywhere.
     assertThat(fingerprint.roots())
         .containsExactly(relativeRoot.toAbsolutePath().toString().replace('\\', '/'));
     assertThat(fingerprint.entries()).isEmpty();
@@ -415,6 +445,88 @@ class SourceFingerprintTest {
             assertThatThrownBy(() -> SourceFingerprint.fileEntry(project, file, new HashMap<>()))
                 .isInstanceOf(UncheckedIOException.class)
                 .hasCauseInstanceOf(java.nio.file.AccessDeniedException.class));
+  }
+
+  @Test
+  void aSymlinkedSourceRootIsFingerprintedThroughTheLink() throws Exception {
+    Path project = project();
+    Path shared = Files.createDirectories(dir.resolve("shared/java"));
+    Files.writeString(shared.resolve("Shared.java"), "class Shared {}");
+    Path link = project.resolve("src/linked");
+    symlink(link, shared);
+
+    Fingerprint fingerprint = SourceFingerprint.of(project, List.of(link), POLICY);
+
+    assertThat(fingerprint.entries())
+        .extracting(Entry::path)
+        .containsExactly("src/linked/Shared.java");
+  }
+
+  @Test
+  void aSymlinkedSubfolderOfARootIsFingerprintedThroughTheLink() throws Exception {
+    Path project = project();
+    Path shared = Files.createDirectories(dir.resolve("shared/pkg"));
+    Files.writeString(shared.resolve("Shared.java"), "class Shared {}");
+    symlink(project.resolve("src/main/java/linked"), shared);
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+    Files.writeString(shared.resolve("Shared.java"), "class Shared { int edited; }");
+
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(built.entries())
+        .extracting(Entry::path)
+        .contains("src/main/java/linked/Shared.java");
+    assertThat(SourceFingerprint.staleReason(built, now))
+        .contains("src/main/java/linked/Shared.java changed since the last build");
+  }
+
+  @Test
+  void aSymlinkLoopMakesTheFingerprintFailInsteadOfRecordingAPartialTree() throws Exception {
+    Path project = project();
+    Path root = project.resolve("src/main/java");
+    symlink(root.resolve("a/loop"), root);
+
+    assertThatThrownBy(() -> SourceFingerprint.of(project, List.of(root), POLICY))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasCauseInstanceOf(java.nio.file.FileSystemLoopException.class);
+  }
+
+  @Test
+  void aGeneratedRootBelowACustomBuildDirectoryIsNotFingerprinted() throws Exception {
+    Path project = project();
+    Path generated = project.resolve("out/generated-sources/annotations");
+    Files.createDirectories(generated);
+    Files.writeString(generated.resolve("Gen.java"), "class Gen {}");
+    List<Path> roots = List.of(project.resolve("src/main/java"), generated);
+
+    Fingerprint fingerprint = SourceFingerprint.of(project, project.resolve("out"), roots, POLICY);
+
+    assertThat(fingerprint.roots()).containsExactly("src/main/java");
+    assertThat(fingerprint.entries())
+        .extracting(Entry::path)
+        .containsExactly("src/main/java/a/Calc.java");
+  }
+
+  @Test
+  void theDefaultBuildDirectoriesStayGeneratedWhateverTheCustomOneIs() throws Exception {
+    Path project = project();
+    Path custom = project.resolve("out");
+
+    assertThat(SourceFingerprint.generated(project, custom, project.resolve("build/gen"))).isTrue();
+    assertThat(SourceFingerprint.generated(project, custom, project.resolve("target/gen")))
+        .isTrue();
+    assertThat(SourceFingerprint.generated(project, custom, project.resolve("out/gen"))).isTrue();
+    assertThat(SourceFingerprint.generated(project, custom, project.resolve("src/main/java")))
+        .isFalse();
+  }
+
+  private static void symlink(Path link, Path target) throws Exception {
+    try {
+      Files.createDirectories(link.getParent());
+      Files.createSymbolicLink(link, target);
+    } catch (UnsupportedOperationException | java.io.IOException | SecurityException e) {
+      assumeTrue(false, "symbolic links are not supported here: " + e);
+    }
   }
 
   /**

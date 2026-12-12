@@ -27,6 +27,11 @@ class OpeningSuggestionsTest {
   }
 
   @Test
+  void aGlassBoxForNeedsOnlyItsReasonBecauseItHasNoUntil() {
+    assertThat(OpeningSuggestions.requiredAttributesForGlassBoxFor()).containsExactly("value");
+  }
+
+  @Test
   void aNewGlassBoxAlwaysGetsAnEmptyReasonPlaceholderAndNeverAnInventedOne() {
     Policy strict = Policy.builder().requiredAttributes(List.of("value", "until")).build();
     Set<ConflictKind> none = Set.of();

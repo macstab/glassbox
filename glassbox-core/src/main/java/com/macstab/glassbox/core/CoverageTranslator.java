@@ -110,7 +110,10 @@ public final class CoverageTranslator {
    * @return the number of class entries whose id was replaced
    * @throws UncheckedIOException if the file cannot be read or written, is not execution data of
    *     format {@code 0x1007} (JaCoCo 0.7.5 and later), or holds a class under both ids with
-   *     different probes; the file is then left as it is
+   *     different probes; the file is left as it is if reading or translating fails. A failure
+   *     while writing the result back (a full disk, a process killed mid-write) can leave it partly
+   *     overwritten or truncated: it is rewritten in place under the file lock, never through a
+   *     temporary file, so there is no copy of the original to fall back to
    */
   public static int translate(Path executionData, Map<Long, Long> classIds) {
     if (classIds.isEmpty() || !Files.isRegularFile(executionData)) {

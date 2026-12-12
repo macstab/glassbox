@@ -28,6 +28,7 @@ class PolicySettingsTest {
             true,
             true,
             List.of("value", "until"),
+            List.of(),
             "acme.main",
             "2.0.0");
 
@@ -72,6 +73,7 @@ class PolicySettingsTest {
             false,
             false,
             List.of("value", "risk"),
+            List.of(),
             "",
             "");
 
@@ -140,29 +142,6 @@ class PolicySettingsTest {
   }
 
   @Test
-  void theConstructorWithoutRequiredAuditDefaultsToNone() {
-    PolicySettings settings =
-        new PolicySettings(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            Map.of(),
-            false,
-            false,
-            List.of("until"),
-            "",
-            "");
-
-    assertThat(settings.requiredAudit()).isEmpty();
-    assertThat(settings.toPolicy().requiredAudit()).isEmpty();
-  }
-
-  @Test
   void theConstructorWithoutRequiredAttributesDefaultsToNone() {
     PolicySettings settings =
         new PolicySettings(
@@ -186,6 +165,7 @@ class PolicySettingsTest {
         severities,
         false,
         false,
+        List.of(),
         List.of(),
         "",
         "");

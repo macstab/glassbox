@@ -31,10 +31,11 @@ public final class OpeningSuggestions {
   private OpeningSuggestions() {}
 
   /**
-   * The attributes a declaration must carry non-blank, in source order: always {@code value}, the
-   * reason (GB0112, or GB0110 if it accepts a conflict), and {@code until} if the policy requires
-   * it (GB0112). The IDEs insert the missing ones as empty placeholders for the author to fill;
-   * they never invent a reason. On {@code @GlassBoxFor}, {@code value} is its {@code reason}.
+   * The attributes a {@code @GlassBox} must carry non-blank, in source order: always {@code value},
+   * the reason (GB0112, or GB0110 if it accepts a conflict), and {@code until} if the policy
+   * requires it (GB0112). The IDEs insert the missing ones as empty placeholders for the author to
+   * fill; they never invent a reason. For {@code @GlassBoxFor}, which the policy's {@code
+   * requiredAttributes} do not apply to, see {@link #requiredAttributesForGlassBoxFor}.
    *
    * @param policy the project's policy
    * @param accepts whether the declaration accepts a conflict; no longer changes the result, since
@@ -47,6 +48,18 @@ public final class OpeningSuggestions {
       attributes.add("until");
     }
     return List.copyOf(attributes);
+  }
+
+  /**
+   * The attributes a {@code @GlassBoxFor} must carry non-blank: only its reason, named {@code
+   * value} here as in {@link #requiredAttributes}, whose placeholder is the attribute {@code
+   * reason}. The policy's {@code requiredAttributes} (and so {@code until}) apply to
+   * {@code @GlassBox} only: {@code @GlassBoxFor} has no {@code until} and is not checked for it.
+   *
+   * @return the attribute names
+   */
+  public static List<String> requiredAttributesForGlassBoxFor() {
+    return List.of("value");
   }
 
   /**
