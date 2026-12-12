@@ -107,21 +107,41 @@ class GlassBoxCodeActions {
       document.getText());
     const actions = [];
     for (const request of requests) {
-      let answer;
-      try {
-        answer = await vscode.commands.executeCommand(
-          'java.execute.workspaceCommand',
-          fixes.COMMAND,
-          ...fixes.commandArguments(document.uri.toString(), request));
-      } catch (e) {
-        // The language server is not ready, or an older one without the GlassBox bundle.
-        continue;
-      }
-      for (const fix of answer || []) {
+      for (const fix of await ask(document.uri.toString(), request)) {
         actions.push(toAction(fix, request.kind, context.diagnostics));
       }
     }
+    // Offered from the text alone; the edit is computed when the action is chosen (resolved).
+    const audit = fixes.auditRequest(document.getText(), document.offsetAt(range.start));
+    if (audit) {
+      const action = new vscode.CodeAction(fixes.AUDIT_TITLE, vscode.CodeActionKind.RefactorRewrite);
+      action.glassBox = { uri: document.uri.toString(), request: audit };
+      actions.push(action);
+    }
     return actions;
+  }
+
+  async resolveCodeAction(action) {
+    if (action.glassBox) {
+      const [fix] = await ask(action.glassBox.uri, action.glassBox.request);
+      if (fix) {
+        action.edit = toAction(fix, action.glassBox.request.kind, []).edit;
+      }
+    }
+    return action;
+  }
+}
+
+/** The fixes the language server offers for a request: none if it is not ready or too old. */
+async function ask(uri, request) {
+  try {
+    return (await vscode.commands.executeCommand(
+      'java.execute.workspaceCommand',
+      fixes.COMMAND,
+      ...fixes.commandArguments(uri, request))) || [];
+  } catch (e) {
+    // The language server is not ready, or an older one without the GlassBox bundle.
+    return [];
   }
 }
 

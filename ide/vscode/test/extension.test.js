@@ -418,8 +418,10 @@ test(
     const actions = await handlers.codeActions.provideCodeActions(
       document, range(0, 12, 0, 12), { diagnostics: [diagnostic] });
 
+    // Only the attributes are asked of the server; the optional audit waits for its resolve.
     assert.deepStrictEqual(requests, [['file:///A.java', 10, 9, 'attributes']]);
-    assert.strictEqual(actions.length, 1);
+    assert.strictEqual(actions.length, 2);
+    assert.strictEqual(actions[1].title, 'Add @GlassBoxAudit');
     assert.strictEqual(actions[0].kind, 'quickfix');
     assert.deepStrictEqual(actions[0].diagnostics, [diagnostic]);
     assert.strictEqual(actions[0].edit.entries[0].snippet.value, '(value = "$1")');
@@ -489,11 +491,19 @@ test(
     const actions = await handlers.codeActions.provideCodeActions(
       document, range(0, 12, 0, 12), { diagnostics: [] });
 
-    assert.deepStrictEqual(requests, [['file:///A.java', 12, 0, 'audit']]);
+    // Offered cheaply: the language server computes the edit only when the action is resolved.
+    assert.deepStrictEqual(requests, []);
     assert.strictEqual(actions.length, 1);
     assert.strictEqual(actions[0].title, 'Add @GlassBoxAudit');
     assert.strictEqual(actions[0].kind, 'refactor.rewrite');
-    assert.ok(actions[0].edit.entries[0].snippet.value.includes('ticket = "$1"'));
+    assert.strictEqual(actions[0].edit, undefined);
+
+    const resolved = await handlers.codeActions.resolveCodeAction(actions[0]);
+
+    assert.deepStrictEqual(requests, [['file:///A.java', 12, 0, 'audit']]);
+    assert.strictEqual(resolved, actions[0]);
+    assert.ok(resolved.edit.entries[0].snippet.value.includes('ticket = "$1"'));
+    assert.strictEqual(resolved.edit.entries[0].snippet.value, '@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "$1") ');
   }),
 );
 
@@ -789,8 +799,10 @@ test(
     const actions = await handlers.codeActions.provideCodeActions(
       document, range(0, 12, 0, 12), { diagnostics: [attributes, unrelated] });
 
-    assert.strictEqual(actions.length, 1);
+    // The second action is the optional audit, which claims no diagnostic.
+    assert.strictEqual(actions.length, 2);
     assert.deepStrictEqual(actions[0].diagnostics, [attributes]);
+    assert.strictEqual(actions[1].diagnostics, undefined);
   }),
 );
 
