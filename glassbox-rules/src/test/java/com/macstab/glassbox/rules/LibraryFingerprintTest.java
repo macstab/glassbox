@@ -105,6 +105,15 @@ class LibraryFingerprintTest {
     assertThat(LibraryFingerprint.read("library-copies")).isNull();
   }
 
+  @Test
+  void aDamagedArtifactLineReadsAsNothing() throws Exception {
+    Path jar = file("client.jar", "jar");
+    String damaged = record(jar).write().replaceAll("(artifact=client.jar\t)\\d+", "$1x7");
+
+    assertThat(damaged).contains("\tx7\t");
+    assertThat(LibraryFingerprint.read(damaged)).isNull();
+  }
+
   private Path file(String relative, String content) throws IOException {
     Path file = dir.resolve(relative);
     Files.createDirectories(file.getParent());

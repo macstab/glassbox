@@ -117,7 +117,7 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
    * Parses a stored record.
    *
    * @param text the file's content
-   * @return the record, {@code null} if it is blank or not in the current format
+   * @return the record, {@code null} if it is blank, not in the current format or damaged
    */
   public static @Nullable LibraryFingerprint read(String text) {
     if (text.isBlank()) {
@@ -132,10 +132,18 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
       if (line.startsWith(ARTIFACT)) {
         String[] fields = line.substring(ARTIFACT.length()).split("\t");
         if (fields.length == 3) {
+          long size;
+          try {
+            size = Long.parseLong(fields[1]);
+          } catch (NumberFormatException e) {
+            // A damaged record is a missing one: never fresh, and no failure to decide that
+            // would take the main opened classes' own check down with it.
+            return null;
+          }
           artifacts.add(
               new Entry(
                   SourceFingerprint.normalize(SourceFingerprint.unescape(fields[0])),
-                  Long.parseLong(fields[1]),
+                  size,
                   fields[2]));
         }
       }
