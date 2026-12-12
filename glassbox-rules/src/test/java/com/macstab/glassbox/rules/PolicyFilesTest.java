@@ -124,6 +124,26 @@ class PolicyFilesTest {
     Path customPolicy = dir.resolve("app/out/glassbox/policy.json");
     Files.createDirectories(customPolicy.getParent());
     Files.writeString(customPolicy, "{\"testSourceRoots\": [\"/app/src/it/java\"]}");
+    FileTime same = FileTime.fromMillis(System.currentTimeMillis() - 10_000);
+    Files.setLastModifiedTime(defaultPolicy, same);
+    Files.setLastModifiedTime(customPolicy, same);
+    Path source = dir.resolve("app/src/test/java/a/ATest.java");
+
+    assertThat(PolicyFiles.near(source).testSourceRoots())
+        .containsExactly(abs(dir, "/app/src/test/java"));
+  }
+
+  @Test
+  void aNewerPolicyOfACustomBuildDirectoryBeatsAnOldDefaultOneLeftOver(@TempDir Path dir)
+      throws Exception {
+    // layout.buildDirectory switched to "out"; the old build/ is still there.
+    Path oldPolicy = dir.resolve("app/build/glassbox/policy.json");
+    Files.createDirectories(oldPolicy.getParent());
+    Files.writeString(oldPolicy, "{\"testSourceRoots\": [\"/app/src/old/java\"]}");
+    Files.setLastModifiedTime(oldPolicy, FileTime.fromMillis(System.currentTimeMillis() - 60_000));
+    Path newPolicy = dir.resolve("app/out/glassbox/policy.json");
+    Files.createDirectories(newPolicy.getParent());
+    Files.writeString(newPolicy, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
     Path source = dir.resolve("app/src/test/java/a/ATest.java");
 
     assertThat(PolicyFiles.near(source).testSourceRoots())
