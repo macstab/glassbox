@@ -167,11 +167,15 @@ final class VerificationWiring {
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/leaks.json")));
                   // Disabling the check (failOnLeak = false) or allowing GB0212 in the main code
                   // only logs a warning; without this, the warning would only appear on the first
-                  // build, because every later build would find the task UP_TO_DATE.
+                  // build, because every later build would find the task UP_TO_DATE. Likewise an
+                  // archive an earlier run only checked for exact opened copies, as nothing built
+                  // it then, and that is built in this build now: the old verdict does not cover
+                  // the full check (widened classes) it gets now.
                   task.getOutputs()
                       .upToDateWhen(t ->
                           extension.getFailOnLeak().get()
-                              && !extension.getAllowGlassBoxInMain().get());
+                              && !extension.getAllowGlassBoxInMain().get()
+                              && !((GlassBoxVerifyNoLeakTask) t).exactCopyOnlyArchiveIsBuiltNow());
                 });
     project
         .getTasks()
