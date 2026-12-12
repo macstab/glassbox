@@ -91,9 +91,9 @@ also required to actually run, not only to pass:
   depends on an archive task to build it (that would force `check` to build every archive of the project,
   including ones no other task needs, and cycle for one that in turn depends on `build`); instead it only runs
   after whichever archive tasks are already in the graph (`mustRunAfter`), then checks the output file of every
-  one of them, main jar included, that already exists on disk, whether built in this build or left over, still
-  worth checking, from an earlier one (a task no longer registered at all is not considered, so old output of a
-  removed task is never mistaken for one still worth publishing). An archive whose own `dependsOn` closure already
+  one of them, main jar included, that already exists on disk, whether built in this build or left over from an
+  earlier one, though not with the same checks (a task no longer registered at all is not considered, so old
+  output of a removed task is never mistaken for one still worth publishing; the left-over rules follow below). An archive whose own `dependsOn` closure already
   reaches `verifyGlassBoxNoLeak` itself (for example a `Zip` that depends on `build`, which depends on `check`,
   which depends on `verifyGlassBoxNoLeak`) is excluded from both that ordering and the aggregate task's inputs
   instead: ordering `verifyGlassBoxNoLeak` after it, or taking it as an input, would both be a genuine cycle, not
@@ -117,6 +117,18 @@ also required to actually run, not only to pass:
   `verifyGlassBoxNoLeak`'s `onlyIf` in the first place. The same `whenReady` check does not run again when the
   configuration cache reuses a cached graph, so the `GB0602` warning then only appears on the build that stores
   the cache entry, not on one that reuses it.
+
+  Archives of an earlier build, left on disk, are checked less than the ones this build wrote. An archive that
+  no task of this build produced was written from other classes than the current compiler output: a class in it
+  that has been narrowed since looks exactly like a widened one, so the full check would report a leak that is
+  not one, and a left-over jar may hold anything, so it must not fail a build that never made it. The aggregate
+  task therefore checks such an archive only for an exact copy of an opened class (`GB0601`), and `GB0212` (the
+  test API and engine in the main code) only for the archives built in this build; the main jar always counts
+  as built. The task logs both lists at `info` level: `GlassBox: archives built in this build, checked in
+  full: ...` and `GlassBox: archives left over from earlier builds, checked for exact opened copies only: ...`
+  (run with `--info`). The report (`exactCopyOnly`) names the left-over ones. If a later build builds one of
+  them, `verifyGlassBoxNoLeak` runs again in that build, even where it would otherwise be `UP-TO-DATE`, since the
+  earlier verdict was only the exact-copy one, and checks the archive in full.
 - Maven: `GlassBoxExtension.afterProjectsRead` fails the build for a project that uses GlassBox and is not
   skipped if the requested goals name a default-lifecycle phase at or after `package`, where an archive could
   first be produced, and no `verify` execution of the plugin is bound to a real phase, or every bound one is set
