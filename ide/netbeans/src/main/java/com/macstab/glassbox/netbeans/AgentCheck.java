@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.netbeans;
 
+import java.awt.EventQueue;
 import java.awt.FlowLayout;
 import java.io.File;
 import java.io.IOException;
@@ -12,6 +13,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.prefs.Preferences;
 
 import javax.swing.JButton;
@@ -21,10 +23,12 @@ import javax.swing.JPanel;
 import javax.swing.UIManager;
 
 import org.jspecify.annotations.Nullable;
+import org.openide.awt.Notification;
 import org.openide.awt.NotificationDisplayer;
 import org.openide.modules.InstalledFileLocator;
 import org.openide.modules.OnStart;
 import org.openide.util.NbPreferences;
+import org.openide.util.RequestProcessor;
 
 import com.macstab.glassbox.rules.AgentJars;
 
@@ -58,13 +62,28 @@ public final class AgentCheck implements Runnable {
       return;
     }
     Offer offer = offer(action == AgentJars.Action.UPDATE);
-    NotificationDisplayer.getDefault()
-        .notify(
-            offer.title(),
-            UIManager.getIcon("OptionPane.informationIcon"),
-            details(offer, agentJar),
-            details(offer, agentJar),
-            NotificationDisplayer.Priority.NORMAL);
+    // Swing components belong to the event thread; @OnStart runs on another one.
+    EventQueue.invokeLater(() -> show(offer, agentJar));
+  }
+
+  private void show(Offer offer, File agentJar) {
+    AtomicReference<Notification> shown = new AtomicReference<>();
+    Runnable clear =
+        () -> {
+          Notification notification = shown.get();
+          if (notification != null) {
+            notification.clear();
+          }
+        };
+    JComponent details = details(offer, agentJar, clear);
+    shown.set(
+        NotificationDisplayer.getDefault()
+            .notify(
+                offer.title(),
+                UIManager.getIcon("OptionPane.informationIcon"),
+                details,
+                details,
+                NotificationDisplayer.Priority.NORMAL));
   }
 
   /**
@@ -82,28 +101,35 @@ public final class AgentCheck implements Runnable {
     return update
         ? new Offer(
             "GlassBox: the javac agent is older than the module",
-            "The GlassBox javac agent that runs is the one of an earlier version of the module."
+            "The GlassBox javac agent that is running comes from an older version of the module."
                 + " Update it in netbeans.conf.",
-            "Update netbeans.conf",
+            "Update",
             false)
         : new Offer(
             "GlassBox: the javac agent is not active",
             "Test code that opens members with @GlassBox or @GlassBoxFor needs the GlassBox javac"
                 + " agent, or the editor will keep flagging them as errors. Add it to"
                 + " netbeans.conf.",
-            "Add to netbeans.conf",
+            "Add",
             true);
   }
 
-  private JComponent details(Offer offer, File agentJar) {
+  private JComponent details(Offer offer, File agentJar, Runnable clear) {
     JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEADING));
     panel.add(new JLabel("<html>" + offer.text() + "</html>"));
     JButton add = new JButton(offer.button());
-    add.addActionListener(event -> applyAndSuggestRestart(agentJar));
+    add.addActionListener(event -> {
+      clear.run();
+      // Copying the jar and rewriting netbeans.conf are file work, not for the event thread.
+      RequestProcessor.getDefault().post(() -> applyAndSuggestRestart(agentJar));
+    });
     panel.add(add);
     if (offer.canDecline()) {
-      JButton never = new JButton("Don't ask again");
-      never.addActionListener(event -> decline());
+      JButton never = new JButton("Don't Ask Again");
+      never.addActionListener(event -> {
+        decline();
+        clear.run();
+      });
       panel.add(never);
     }
     return panel;
@@ -132,14 +158,19 @@ public final class AgentCheck implements Runnable {
   /** What the user is told after the button was pressed. */
   record Notice(String title, String text) {}
 
-  /** Adds the agent to the conf and says what happened, or what the user has to do instead. */
+  /**
+   * Puts the agent into the conf, from a stable copy of the agent jar, and says what happened, or
+   * what the user has to do instead. The copy is made first, so the line to add by hand names the
+   * jar that outlives the module, never the one inside it.
+   */
   static Notice applyAndDescribe(@Nullable File conf, File agentJar, File home) {
     try {
-      if (!apply(conf, agentJar, home)) {
+      File stable = stableAgentJar(agentJar, home);
+      if (conf == null || !addToConf(conf, stable)) {
         return new Notice(
             "GlassBox: could not update netbeans.conf",
             "Add -J-javaagent:"
-                + agentJar.getAbsolutePath()
+                + stable.getAbsolutePath()
                 + " to netbeans_default_options yourself.");
       }
       return new Notice(
@@ -148,20 +179,6 @@ public final class AgentCheck implements Runnable {
     } catch (IOException e) {
       return new Notice("GlassBox: could not update netbeans.conf", e.getMessage());
     }
-  }
-
-  /**
-   * Puts the agent into the {@code netbeans.conf}, from a stable copy of the agent jar.
-   *
-   * @param conf the file, {@code null} if there is none to edit
-   * @param agentJar the agent jar of the module
-   * @param home the directory the stable copy goes below
-   * @return {@code false} if the user has to add the agent by hand: there is no file, or it has no
-   *     {@code netbeans_default_options} line
-   * @throws IOException if a file cannot be read or written
-   */
-  static boolean apply(@Nullable File conf, File agentJar, File home) throws IOException {
-    return conf != null && addToConf(conf, stableAgentJar(agentJar, home));
   }
 
   /**

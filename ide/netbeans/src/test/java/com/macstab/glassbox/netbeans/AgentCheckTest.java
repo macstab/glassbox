@@ -105,12 +105,12 @@ class AgentCheckTest {
     AgentCheck.Offer outdated = AgentCheck.offer(true);
 
     assertThat(missing.title()).isEqualTo("GlassBox: the javac agent is not active");
-    assertThat(missing.button()).isEqualTo("Add to netbeans.conf");
+    assertThat(missing.button()).isEqualTo("Add");
     assertThat(missing.canDecline()).isTrue();
     assertThat(outdated.title()).isEqualTo("GlassBox: the javac agent is older than the module");
-    assertThat(outdated.button()).isEqualTo("Update netbeans.conf");
+    assertThat(outdated.button()).isEqualTo("Update");
     assertThat(outdated.canDecline()).isFalse();
-    assertThat(outdated.text()).contains("earlier version").contains("Update it");
+    assertThat(outdated.text()).contains("older version").contains("Update it");
   }
 
   @Test
@@ -119,21 +119,26 @@ class AgentCheckTest {
     Files.writeString(conf, "netbeans_default_options=\"-J-Xmx1g\"\n");
     Path home = Files.createDirectory(dir.resolve("home"));
 
-    boolean applied =
-        AgentCheck.apply(conf.toFile(), agent("the agent jar content").toFile(), home.toFile());
+    AgentCheck.applyAndDescribe(
+        conf.toFile(), agent("the agent jar content").toFile(), home.toFile());
 
-    assertThat(applied).isTrue();
     assertThat(Files.readString(conf))
         .contains("-J-javaagent:")
         .contains(home.resolve(".glassbox/agents").toString().replace('\\', '/'));
   }
 
   @Test
-  void withoutAnEditableConfTheUserHasToAddTheAgent() throws IOException {
+  void withoutAnEditableConfTheUserIsToldToAddTheStableCopyNotTheModulesJar() throws IOException {
     Path home = Files.createDirectory(dir.resolve("home"));
+    File agent = agent("the agent jar content").toFile();
 
-    assertThat(AgentCheck.apply(null, agent("the agent jar content").toFile(), home.toFile()))
-        .isFalse();
+    AgentCheck.Notice notice = AgentCheck.applyAndDescribe(null, agent, home.toFile());
+
+    File copy = AgentCheck.stableAgentJar(agent, home.toFile());
+    assertThat(copy).isFile();
+    assertThat(notice.text())
+        .contains("-J-javaagent:" + copy.getAbsolutePath())
+        .doesNotContain(agent.getAbsolutePath());
   }
 
   @Test
@@ -160,7 +165,8 @@ class AgentCheckTest {
 
     assertThat(notice.title()).isEqualTo("GlassBox: could not update netbeans.conf");
     assertThat(notice.text())
-        .contains("-J-javaagent:" + agent.getAbsolutePath())
+        .contains(
+            "-J-javaagent:" + AgentCheck.stableAgentJar(agent, home.toFile()).getAbsolutePath())
         .contains("netbeans_default_options yourself");
   }
 
