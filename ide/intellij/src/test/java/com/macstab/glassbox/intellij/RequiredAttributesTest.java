@@ -113,12 +113,8 @@ public class RequiredAttributesTest extends GlassBoxTestCase {
         editor.getCaretModel().getOffset());
   }
 
-  /**
-   * A blank reason is an error in the editor as in the build: the inspection shows what the rules
-   * report. The rules of this base report it only where a conflict or the policy requires a reason;
-   * once the build rejects every blank reason, this test checks it for the default policy as well.
-   */
-  public void testABlankReasonIsFlaggedWhereverTheRulesFlagIt() {
+  /** A blank reason is an error in the editor as in the build: GB0112 of the rules. */
+  public void testABlankReasonIsFlaggedAsAnError() {
     myFixture.enableInspections(new DeclarationInspection());
     myFixture.addFileToProject(
         "com/acme/Calc.java",
@@ -130,28 +126,11 @@ public class RequiredAttributesTest extends GlassBoxTestCase {
         }
         """);
     myFixture.configureFromTempProjectFile("com/acme/Calc.java");
-    com.intellij.psi.PsiAnnotation annotation =
-        com.intellij.psi.util.PsiTreeUtil.findChildOfType(
-            myFixture.getFile(), com.intellij.psi.PsiAnnotation.class);
-    com.intellij.psi.PsiMember member =
-        com.intellij.psi.util.PsiTreeUtil.getParentOfType(
-            annotation, com.intellij.psi.PsiMember.class);
-    com.macstab.glassbox.rules.Diagnostics diagnostics =
-        new com.macstab.glassbox.rules.Diagnostics(com.macstab.glassbox.rules.Policy.defaults());
-    com.macstab.glassbox.rules.ElementInfo element = OpenedMembers.describe(member);
-    com.macstab.glassbox.rules.DeclarationValidator.validate(
-        element,
-        com.macstab.glassbox.rules.GlassBoxSpec.parse(
-            OpenedMembers.values(annotation), element, diagnostics),
-        diagnostics);
-    boolean rulesFlagIt = diagnostics.all().stream().anyMatch(d -> d.message().contains("reason"));
-    if (!rulesFlagIt) {
-      return;
-    }
 
     var errors =
         myFixture.doHighlighting(com.intellij.lang.annotation.HighlightSeverity.ERROR).stream()
-            .filter(info -> info.getDescription() != null && info.getDescription().contains("[GB"))
+            .filter(
+                info -> info.getDescription() != null && info.getDescription().contains("[GB0112]"))
             .toList();
     assertFalse(errors.toString(), errors.isEmpty());
   }
