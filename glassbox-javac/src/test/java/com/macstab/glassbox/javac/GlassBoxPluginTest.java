@@ -510,4 +510,17 @@ class GlassBoxPluginTest {
     assertThat(GlassBoxPlugin.readPolicy()).isEqualTo(Policy.defaults());
     assertThat(GlassBoxPlugin.readPolicy("version=1.2.0").projectVersion()).isEqualTo("1.2.0");
   }
+
+  @Test
+  void theVersionIsPercentDecodedAndAPlusStaysAPlus() {
+    assertThat(GlassBoxPlugin.readPolicy("version=1.0.0+build.1").projectVersion())
+        .isEqualTo("1.0.0+build.1");
+    assertThat(GlassBoxPlugin.readPolicy("version=1.0.0%2Bbuild.1").projectVersion())
+        .isEqualTo("1.0.0+build.1");
+    assertThat(GlassBoxPlugin.readPolicy("version=1.0%20rc").projectVersion()).isEqualTo("1.0 rc");
+    assertThat(GlassBoxPlugin.readPolicy("version=1.0-%C3%A4").projectVersion())
+        .isEqualTo("1.0-\u00e4");
+    assertThat(GlassBoxPlugin.readPolicy("version=100%").projectVersion()).isEqualTo("100%");
+    assertThat(GlassBoxPlugin.readPolicy("version=1%zz").projectVersion()).isEqualTo("1%zz");
+  }
 }

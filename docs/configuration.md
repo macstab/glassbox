@@ -140,7 +140,8 @@ task, and a release bump must not invalidate their caches. It is written to its 
 `project.version` (`build/glassbox/project.version`, `target/glassbox/project.version`), which holds the
 version and a newline.
 
-- The javac plugin gets it as `version=<percent-encoded version>` only when `requiredAttributes` lists
+- The javac plugin gets it as `version=<percent-encoded version>` (only `%XX` escapes are decoded, a `+`
+  stays a plus, so `1.0.0+build.1` is a valid version) only when `requiredAttributes` lists
   `until`; then a version change recompiles (Gradle: the argument is an `@Input` of the compile task, empty
   otherwise) and `until` is checked against it during compilation (`GB0502`). Without `until` in
   `requiredAttributes` the compiler does not know the version, so an `until` that is used anyway is checked by
