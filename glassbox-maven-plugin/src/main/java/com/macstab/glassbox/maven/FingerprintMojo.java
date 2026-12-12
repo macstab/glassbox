@@ -1,11 +1,13 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.maven;
 
-import com.macstab.glassbox.rules.SourceFingerprint;
 import java.nio.file.Path;
 import java.util.List;
+
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
+
+import com.macstab.glassbox.rules.SourceFingerprint;
 
 /**
  * Snapshots the main source roots and the policy before {@code compile} reads them, so {@link
@@ -35,8 +37,7 @@ public class FingerprintMojo extends AbstractGlassBoxMojo {
       return;
     }
     Path basedir = project.getBasedir().toPath();
-    List<Path> sourceRoots =
-        project.getCompileSourceRoots().stream().map(Path::of).toList();
+    List<Path> sourceRoots = project.getCompileSourceRoots().stream().map(Path::of).toList();
     byte[] policy = SourceFingerprint.policyBytes(policyFile().toPath());
     SourceFingerprint.Fingerprint fingerprint =
         SourceFingerprint.of(

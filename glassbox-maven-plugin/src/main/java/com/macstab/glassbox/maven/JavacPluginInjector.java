@@ -2,6 +2,7 @@
 package com.macstab.glassbox.maven;
 
 import java.io.File;
+
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;

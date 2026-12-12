@@ -1,6 +1,28 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.maven;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import org.apache.maven.artifact.DependencyResolutionRequiredException;
+import org.apache.maven.execution.MavenExecutionRequest;
+import org.apache.maven.execution.MavenSession;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugins.annotations.LifecyclePhase;
+import org.apache.maven.plugins.annotations.Mojo;
+import org.apache.maven.plugins.annotations.Parameter;
+import org.apache.maven.plugins.annotations.ResolutionScope;
+
 import com.macstab.glassbox.core.GlassBoxTransformer;
 import com.macstab.glassbox.core.LibraryReport;
 import com.macstab.glassbox.core.LibraryTransformer;
@@ -14,32 +36,13 @@ import com.macstab.glassbox.rules.LibraryFingerprint;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.Severity;
 import com.macstab.glassbox.rules.SourceFingerprint;
-import java.io.File;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
-import org.apache.maven.artifact.DependencyResolutionRequiredException;
-import org.apache.maven.execution.MavenExecutionRequest;
-import org.apache.maven.execution.MavenSession;
-import org.apache.maven.plugin.MojoExecutionException;
-import org.apache.maven.plugin.MojoFailureException;
-import org.apache.maven.plugins.annotations.LifecyclePhase;
-import org.apache.maven.plugins.annotations.Mojo;
-import org.apache.maven.plugins.annotations.Parameter;
-import org.apache.maven.plugins.annotations.ResolutionScope;
 
 /**
- * Copies {@code target/classes} to {@code target/glassbox-classes} and opens every {@code @GlassBox}
- * element in the copy. Then collects the {@code @GlassBoxFor} declarations of the test sources and
- * opens the declared classes of dependencies in copies below {@code target/glassbox/libraries}.
- * The build extension shows the copies to test compilation and test execution only.
+ * Copies {@code target/classes} to {@code target/glassbox-classes} and opens every
+ * {@code @GlassBox} element in the copy. Then collects the {@code @GlassBoxFor} declarations of the
+ * test sources and opens the declared classes of dependencies in copies below {@code
+ * target/glassbox/libraries}. The build extension shows the copies to test compilation and test
+ * execution only.
  */
 @Mojo(
     name = "transform",
@@ -126,7 +129,8 @@ public class TransformMojo extends AbstractGlassBoxMojo {
     MavenExecutionRequest request = session.getRequest();
     int threads = Math.min(request.getDegreeOfConcurrency(), session.getProjects().size());
     File file = project.getArtifact() == null ? null : project.getArtifact().getFile();
-    if (!"concurrent".equals(request.getBuilderId()) || threads < 2
+    if (!"concurrent".equals(request.getBuilderId())
+        || threads < 2
         || (file != null && file.exists())) {
       return;
     }
@@ -149,12 +153,12 @@ public class TransformMojo extends AbstractGlassBoxMojo {
    * Opens the classes the test sources declare with {@code @GlassBoxFor}, and records what the
    * copies were made from ({@link LibraryFingerprint}) next to them, for the IDE support to check.
    *
-   * <p>The test sources are hashed first, before the scan reads them: a save in between shows up
-   * as stale, never as fresh. Everything runs inside this one goal, after {@code
+   * <p>The test sources are hashed first, before the scan reads them: a save in between shows up as
+   * stale, never as fresh. Everything runs inside this one goal, after {@code
    * generate-test-sources}, so no test source root can be added later.
    */
-  private void openLibraries(Path mainClasses) throws IOException, MojoExecutionException,
-      MojoFailureException {
+  private void openLibraries(Path mainClasses)
+      throws IOException, MojoExecutionException, MojoFailureException {
     Path basedir = project.getBasedir().toPath();
     SourceFingerprint.Fingerprint testSources =
         LibraryFingerprint.testSources(
@@ -271,19 +275,19 @@ public class TransformMojo extends AbstractGlassBoxMojo {
 
   /**
    * {@code fingerprint}'s snapshot, handed over through the project's context value if that goal
-   * ran in this very process; else the fingerprint taken now, over whatever {@code compile}
-   * already read. The context value is never read back from a different build, so a build that
-   * binds only {@code transform} (for example a concurrent reactor without the project artifact's
-   * file yet), or one that ran {@code fingerprint} earlier but not in this build, always falls
-   * back here instead of reusing another build's leftover state. The fallback keeps working at
-   * the pre-existing limit docs/ide.md describes: a save landing between compilation and this
-   * goal is not detected until the next build.
+   * ran in this very process; else the fingerprint taken now, over whatever {@code compile} already
+   * read. The context value is never read back from a different build, so a build that binds only
+   * {@code transform} (for example a concurrent reactor without the project artifact's file yet),
+   * or one that ran {@code fingerprint} earlier but not in this build, always falls back here
+   * instead of reusing another build's leftover state. The fallback keeps working at the
+   * pre-existing limit docs/ide.md describes: a save landing between compilation and this goal is
+   * not detected until the next build.
    *
    * <p>A root {@code sourceRoots} has that the handed-over snapshot does not — added after {@code
    * fingerprint} ran, for example by {@code build-helper-maven-plugin} bound to {@code compile} or
-   * to {@code process-sources} after it — falls back the same way, over every current root, so
-   * that root's files are fingerprinted at all; the roots {@code fingerprint} already covered keep
-   * their before-compile snapshot only when none is late.
+   * to {@code process-sources} after it — falls back the same way, over every current root, so that
+   * root's files are fingerprinted at all; the roots {@code fingerprint} already covered keep their
+   * before-compile snapshot only when none is late.
    */
   private SourceFingerprint.Fingerprint fingerprint(Path basedir, List<Path> sourceRoots) {
     Object handed = project.getContextValue(GlassBoxExtension.FINGERPRINT);
@@ -310,11 +314,10 @@ public class TransformMojo extends AbstractGlassBoxMojo {
   }
 
   /**
-   * The current, non-generated roots of {@code sourceRoots} that {@code recordedRoots} (relative
-   * to {@code basedir}, as {@link SourceFingerprint} records them) does not have.
+   * The current, non-generated roots of {@code sourceRoots} that {@code recordedRoots} (relative to
+   * {@code basedir}, as {@link SourceFingerprint} records them) does not have.
    */
-  private List<String> lateRoots(
-      Path basedir, List<Path> sourceRoots, List<String> recordedRoots) {
+  private List<String> lateRoots(Path basedir, List<Path> sourceRoots, List<String> recordedRoots) {
     Path buildDir = Path.of(project.getBuild().getDirectory());
     List<String> late = new ArrayList<>();
     for (Path root : sourceRoots) {

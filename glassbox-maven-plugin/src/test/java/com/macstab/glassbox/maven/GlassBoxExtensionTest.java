@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+
 import org.apache.maven.MavenExecutionException;
 import org.apache.maven.execution.DefaultMavenExecutionRequest;
 import org.apache.maven.execution.DefaultMavenExecutionResult;
@@ -142,8 +143,7 @@ class GlassBoxExtensionTest {
             .findFirst()
             .orElseThrow();
     assertEquals("after:package", moved.getPhase());
-    assertEquals(
-        "true", ((Xpp3Dom) moved.getConfiguration()).getChild("failOnLeak").getValue());
+    assertEquals("true", ((Xpp3Dom) moved.getConfiguration()).getChild("failOnLeak").getValue());
   }
 
   @Test
@@ -151,7 +151,10 @@ class GlassBoxExtensionTest {
     PluginExecution onMavenThree = execution("verify", null);
     maven("3.9.16")
         .afterProjectsRead(
-            sessionOf(project(plugin(execution("transform", null), onMavenThree)), "concurrent", "install"));
+            sessionOf(
+                project(plugin(execution("transform", null), onMavenThree)),
+                "concurrent",
+                "install"));
     PluginExecution defaultBuilder = execution("verify", null);
     maven("4.0.0-rc-7")
         .afterProjectsRead(
@@ -162,7 +165,8 @@ class GlassBoxExtensionTest {
     PluginExecution unknown = execution("verify", null);
     new GlassBoxExtension()
         .afterProjectsRead(
-            sessionOf(project(plugin(execution("transform", null), unknown)), "concurrent", "install"));
+            sessionOf(
+                project(plugin(execution("transform", null), unknown)), "concurrent", "install"));
 
     assertNull(onMavenThree.getPhase());
     assertNull(defaultBuilder.getPhase());
@@ -171,12 +175,14 @@ class GlassBoxExtensionTest {
 
   @Test
   void anExplicitPhaseThatDoesNotFollowThePackageFailsTheConcurrentBuild() {
-    MavenProject project = project(plugin(execution("transform", null), execution("verify", "verify")));
+    MavenProject project =
+        project(plugin(execution("transform", null), execution("verify", "verify")));
 
     MavenExecutionException e =
         assertThrows(
             MavenExecutionException.class,
-            () -> maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "install")));
+            () ->
+                maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "install")));
 
     assertTrue(e.getMessage().contains("bound to phase verify"), e.getMessage());
     assertTrue(e.getMessage().contains("concurrent builder"), e.getMessage());
@@ -186,7 +192,8 @@ class GlassBoxExtensionTest {
 
   @Test
   void anExplicitPhaseIsLeftAloneWhereItIsHarmless() throws Exception {
-    // after:package is what the rebinding itself uses; none is a deliberate off switch, caught by the binding check.
+    // after:package is what the rebinding itself uses; none is a deliberate off switch, caught by
+    // the binding check.
     maven("4.0.0")
         .afterProjectsRead(
             sessionOf(

@@ -1,16 +1,18 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.maven;
 
-import com.macstab.glassbox.rules.Policy;
-import com.macstab.glassbox.rules.PolicySettings;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.project.MavenProject;
+
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicySettings;
 
 /**
  * Configuration shared by all GlassBox goals. Configure it once at plugin level:
@@ -93,9 +95,9 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
   @Parameter protected List<String> requiredAttributes = List.of();
 
   /**
-   * Audit data every {@code @GlassBox} element must carry in its own {@code @GlassBoxAudit}:
-   * {@code risk} (a level above {@code UNRATED}) and {@code ticket} (non-blank). Checked by the
-   * javac plugin only. Empty requires none.
+   * Audit data every {@code @GlassBox} element must carry in its own {@code @GlassBoxAudit}: {@code
+   * risk} (a level above {@code UNRATED}) and {@code ticket} (non-blank). Checked by the javac
+   * plugin only. Empty requires none.
    */
   @Parameter protected List<String> requiredAudit = List.of();
 
@@ -133,7 +135,8 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
       // Relative to the project, like the Gradle plugin writes them: readers resolve them against
       // the project directory of the policy file.
       Path basedir = project.getBasedir().toPath();
-      return policy.withTestSourceRoots(project.getTestCompileSourceRoots().stream()
+      return policy.withTestSourceRoots(
+          project.getTestCompileSourceRoots().stream()
               .map(root -> basedir.relativize(Path.of(root)).toString().replace('\\', '/'))
               .toList());
     } catch (IllegalArgumentException e) {

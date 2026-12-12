@@ -5,6 +5,7 @@ import java.io.File;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
+
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.execution.ExecutionEvent;
 import org.apache.maven.execution.ExecutionListener;
@@ -24,17 +25,17 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  * classes. Every other mojo, every other project of the reactor and all packaging see the compiler
  * output, even if the build stops at any phase. State is kept per mojo execution, so parallel
  * builds ({@code -T}) are safe. Under Maven 4's concurrent builder other modules resolve this
- * project while its tests run; they get the project artifact's file, which {@code compile} sets
- * to the compiler output and this class never touches ({@code glassbox:transform} refuses a
- * concurrent build without that file). Running a compile or test goal alone, so that {@code
+ * project while its tests run; they get the project artifact's file, which {@code compile} sets to
+ * the compiler output and this class never touches ({@code glassbox:transform} refuses a concurrent
+ * build without that file). Running a compile or test goal alone, so that {@code
  * glassbox:transform} never ran in this process, fails that goal with a clear message instead of
  * silently testing the unopened classes.
  *
  * <p>After Surefire or Failsafe, the JaCoCo execution data of the run is translated to the original
  * classes ({@link CoverageTranslation}), so JaCoCo's report goals, its aggregation and every other
- * tool read the compiler output, never the opened classes. If a file cannot be translated, a
- * file cannot be translated, the reason is logged as a warning and recorded in the project, where
- * {@code glassbox:verify} of that project reports it as a failure.
+ * tool read the compiler output, never the opened classes. If a file cannot be translated, a file
+ * cannot be translated, the reason is logged as a warning and recorded in the project, where {@code
+ * glassbox:verify} of that project reports it as a failure.
  *
  * <p>The one failure raised from here is the missing {@code glassbox:transform}: a configuration
  * error that must stop before any test runs. A listener can only throw an internal error, which
@@ -271,8 +272,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
   /** The GlassBox javac plugin argument of the test compilation says scope=test (GB0212). */
   private static void markTestScope(MojoExecution execution) {
     Xpp3Dom configuration = execution.getConfiguration();
-    Xpp3Dom arguments =
-        configuration == null ? null : configuration.getChild("compilerArgs");
+    Xpp3Dom arguments = configuration == null ? null : configuration.getChild("compilerArgs");
     if (arguments == null) {
       return;
     }

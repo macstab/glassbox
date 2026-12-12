@@ -1,13 +1,14 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.maven;
 
-import com.macstab.glassbox.rules.RuleId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+
 import javax.inject.Inject;
 import javax.inject.Named;
 import javax.inject.Singleton;
+
 import org.apache.maven.AbstractMavenLifecycleParticipant;
 import org.apache.maven.MavenExecutionException;
 import org.apache.maven.execution.ExecutionListener;
@@ -19,6 +20,8 @@ import org.apache.maven.rtinfo.RuntimeInformation;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.macstab.glassbox.rules.RuleId;
 
 /**
  * The GlassBox build extension, active when the plugin is declared with {@code
@@ -37,22 +40,22 @@ import org.slf4j.LoggerFactory;
  *       describes is not missed just because a POM forgot to list the goal.
  *   <li>Once the requested goals name a default-lifecycle phase at or after {@code package}, where
  *       an archive could first be produced, it requires an execution of {@code glassbox:verify}
- *       that is neither bound to phase {@code none} nor skipped; {@code failOnLeak = false}
- *       accepts that risk and logs a warning instead (GB0602). It checks the binding only, not
- *       the phase: a build that stops before the phase {@code verify} runs in ({@code mvn
- *       package}, {@code mvn integration-test}), or a {@code verify} execution bound to an
- *       earlier phase, passes the check without ever being verified. A goal that names no such
- *       phase ({@code mvn clean}, {@code validate}, ...) is left alone.
+ *       that is neither bound to phase {@code none} nor skipped; {@code failOnLeak = false} accepts
+ *       that risk and logs a warning instead (GB0602). It checks the binding only, not the phase: a
+ *       build that stops before the phase {@code verify} runs in ({@code mvn package}, {@code mvn
+ *       integration-test}), or a {@code verify} execution bound to an earlier phase, passes the
+ *       check without ever being verified. A goal that names no such phase ({@code mvn clean},
+ *       {@code validate}, ...) is left alone.
  *   <li>On Maven 4 with the concurrent builder ({@code -b concurrent}, however it is selected) it
  *       binds every {@code verify} execution without an explicit phase to {@code after:package}.
  *       That builder runs {@code install} and {@code deploy} without passing through the phase
  *       {@code verify}, so the default phase would let a leaking archive be installed unchecked, or
  *       run the check before any archive exists. An explicit phase that does not run after the
  *       archive is built is refused. Maven 3 and Maven 4's other builders are left as they are.
- *   <li>Once the requested goals name a phase at or after {@code test-compile}, it requires
- *       {@code glassbox:transform} to be bound to a real phase on some execution, because test
- *       compilation, Surefire and Failsafe need the opened classes it builds; an execution that
- *       is skipped counts as bound, the skip is then the POM's own decision.
+ *   <li>Once the requested goals name a phase at or after {@code test-compile}, it requires {@code
+ *       glassbox:transform} to be bound to a real phase on some execution, because test
+ *       compilation, Surefire and Failsafe need the opened classes it builds; an execution that is
+ *       skipped counts as bound, the skip is then the POM's own decision.
  *   <li>A project with {@code skip} set ({@code glassbox.skip}) is left alone; that is logged as a
  *       warning, because it turns off the leak check too.
  * </ul>
@@ -108,12 +111,12 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   static final String COVERAGE_FAILURE = "glassbox.coverage.failure";
 
   /**
-   * Default-lifecycle phases at or after {@code package}, where an archive could first be
-   * produced; everything before it ({@code validate} .. {@code test}) never produces one. A direct
-   * plugin goal (for example {@code jar:jar}) is deliberately not treated the same way: matching
-   * that would need a maintained list of every packaging plugin's goals, for a path real builds
-   * rarely take alone, while these phases cover the way projects normally build, release and
-   * deploy. Naming one of them does not mean {@code verify} runs: {@code package} and {@code
+   * Default-lifecycle phases at or after {@code package}, where an archive could first be produced;
+   * everything before it ({@code validate} .. {@code test}) never produces one. A direct plugin
+   * goal (for example {@code jar:jar}) is deliberately not treated the same way: matching that
+   * would need a maintained list of every packaging plugin's goals, for a path real builds rarely
+   * take alone, while these phases cover the way projects normally build, release and deploy.
+   * Naming one of them does not mean {@code verify} runs: {@code package} and {@code
    * integration-test} stop before it.
    */
   private static final Set<String> PACKAGE_OR_LATER_PHASES =
@@ -216,7 +219,9 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
     }
   }
 
-  /** @return whether this is Maven 4 and its concurrent builder was selected */
+  /**
+   * @return whether this is Maven 4 and its concurrent builder was selected
+   */
   private boolean isMaven4ConcurrentBuild(MavenSession session) {
     // The concurrent builder is Maven 4's; Maven 3 only knows builders of the same id if an
     // extension adds one, which says nothing about where the phase verify runs.
@@ -225,7 +230,9 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
         && CONCURRENT_BUILDER.equals(session.getRequest().getBuilderId());
   }
 
-  /** @return whether {@code version}, such as {@code 4.0.0-rc-7}, belongs to Maven 4 or later */
+  /**
+   * @return whether {@code version}, such as {@code 4.0.0-rc-7}, belongs to Maven 4 or later
+   */
   static boolean isMaven4(String version) {
     if (version == null) {
       return false;
@@ -237,7 +244,9 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
     return end > 0 && Integer.parseInt(version.substring(0, end)) >= 4;
   }
 
-  /** @return whether the requested goals name one of {@code phases} */
+  /**
+   * @return whether the requested goals name one of {@code phases}
+   */
   private static boolean requestsAnyPhase(MavenSession session, Set<String> phases) {
     List<String> goals = session.getGoals();
     if (goals.isEmpty()) {
@@ -304,11 +313,11 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   }
 
   /**
-   * Fails the build if no {@code transform} execution of this plugin is bound to a real phase:
-   * none declared, or every one set to phase {@code none}. Without it test compilation would fail
-   * with a message about {@code transform} not having run in a build that never could run it, which
-   * reads as if the goal had been invoked alone. An execution skipped by its own {@code skip} counts
-   * as bound: {@link TransformMojo} then records the skip and tests run unopened, as the POM asked.
+   * Fails the build if no {@code transform} execution of this plugin is bound to a real phase: none
+   * declared, or every one set to phase {@code none}. Without it test compilation would fail with a
+   * message about {@code transform} not having run in a build that never could run it, which reads
+   * as if the goal had been invoked alone. An execution skipped by its own {@code skip} counts as
+   * bound: {@link TransformMojo} then records the skip and tests run unopened, as the POM asked.
    */
   private void checkTransformBinding(MavenProject project, Plugin plugin)
       throws MavenExecutionException {
@@ -382,8 +391,8 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
    * phase {@code verify}, and the phase {@code verify} itself before any archive exists. A goal
    * that shares its execution with other goals moves to an execution of its own, so those keep
    * their default phases. An execution with a phase of its own that does not run after the archive
-   * is built fails the build (or warns with {@code failOnLeak = false}, like a missing binding),
-   * if the requested goals could build an archive at all.
+   * is built fails the build (or warns with {@code failOnLeak = false}, like a missing binding), if
+   * the requested goals could build an archive at all.
    *
    * @return whether an execution was rebound
    */
@@ -404,9 +413,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
           plugin.addExecution(verifyExecution(execution));
         }
         rebound = true;
-      } else if (archiveMayBeBuilt
-          && !"none".equals(phase)
-          && !AFTER_PACKAGE.equals(phase)) {
+      } else if (archiveMayBeBuilt && !"none".equals(phase) && !AFTER_PACKAGE.equals(phase)) {
         String message =
             "GlassBox: the glassbox:verify execution "
                 + execution.getId()
@@ -429,7 +436,9 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
     return rebound;
   }
 
-  /** The {@code verify} goal of {@code source} as an execution of its own at {@link #AFTER_PACKAGE}. */
+  /**
+   * The {@code verify} goal of {@code source} as an execution of its own at {@link #AFTER_PACKAGE}.
+   */
   private static PluginExecution verifyExecution(PluginExecution source) {
     PluginExecution execution = new PluginExecution();
     execution.setId(source.getId() + "-verify");
@@ -473,15 +482,14 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
    * Adds a {@code fingerprint} execution at {@code process-sources} to {@code plugin}'s model,
    * unless one is bound already (to any phase, including {@code none}): a POM that binds or
    * disables {@code fingerprint} itself is left alone. Mutating the model here, like {@link
-   * JavacPluginInjector} does for the compiler plugin, is enough for Maven to run the goal; a
-   * build that reaches it only through a direct goal invocation (for example {@code mvn
-   * glassbox:transform} alone) never evaluates this binding, so {@link TransformMojo} keeps its
-   * own fallback for that case.
+   * JavacPluginInjector} does for the compiler plugin, is enough for Maven to run the goal; a build
+   * that reaches it only through a direct goal invocation (for example {@code mvn
+   * glassbox:transform} alone) never evaluates this binding, so {@link TransformMojo} keeps its own
+   * fallback for that case.
    *
-   * <p>Carries over the plugin-level {@code <configuration>}, the way Maven's model builder
-   * already merges it into every execution declared in the POM itself, before this hook ever
-   * runs: an execution added here afterwards would otherwise read only its own, empty
-   * configuration.
+   * <p>Carries over the plugin-level {@code <configuration>}, the way Maven's model builder already
+   * merges it into every execution declared in the POM itself, before this hook ever runs: an
+   * execution added here afterwards would otherwise read only its own, empty configuration.
    */
   private static void addFingerprintExecution(Plugin plugin) {
     for (PluginExecution execution : plugin.getExecutions()) {
