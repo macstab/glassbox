@@ -47,7 +47,7 @@ class FileSupportTest {
 
     assertThatThrownBy(() -> FileSupport.read(missing))
         .isInstanceOf(UncheckedIOException.class)
-        .hasMessageContaining("Cannot read " + missing);
+        .hasMessageContaining("GlassBox: cannot read " + missing);
   }
 
   @Test
@@ -57,6 +57,6 @@ class FileSupportTest {
 
     assertThatThrownBy(() -> FileSupport.write(file, "x"))
         .isInstanceOf(UncheckedIOException.class)
-        .hasMessageContaining("Cannot write " + file);
+        .hasMessageContaining("GlassBox: cannot write " + file);
   }
 }

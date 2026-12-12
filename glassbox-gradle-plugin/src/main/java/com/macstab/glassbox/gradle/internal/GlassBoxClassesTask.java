@@ -187,14 +187,14 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
     log(result, report);
     if (result.hasErrors()) {
       throw new GradleException(
-          "GlassBox found "
+          "GlassBox: found "
               + result.diagnostics(Severity.ERROR).size()
               + " error(s):\n  "
               + result.diagnostics(Severity.ERROR).stream()
                   .map(Diagnostic::format)
                   .collect(Collectors.joining("\n  "))
               + "\nReport: "
-              + report.toUri());
+              + report);
     }
   }
 

@@ -185,7 +185,7 @@ public final class SuiteWiring {
     task.doFirst(started -> {
       if (!transformed.get()) {
         throw new GradleException(
-            "GlassBox needs the opened classes for "
+            "GlassBox: the opened classes are needed for "
                 + task.getName()
                 + ", but "
                 + GlassBoxGradlePlugin.CLASSES_TASK

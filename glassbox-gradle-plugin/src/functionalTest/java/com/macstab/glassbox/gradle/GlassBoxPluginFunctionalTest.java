@@ -468,7 +468,7 @@ class GlassBoxPluginFunctionalTest {
         project.runner(CURRENT_GRADLE, "compileTestJava", "-x", "glassboxClasses").buildAndFail();
 
     assertThat(result.getOutput())
-        .contains("GlassBox needs the opened classes")
+        .contains("GlassBox: the opened classes are needed for")
         .contains("glassboxClasses")
         .doesNotContain("Configuration cache problems");
   }
@@ -482,7 +482,7 @@ class GlassBoxPluginFunctionalTest {
 
     BuildResult result = project.runner(CURRENT_GRADLE, "compileTestJava").buildAndFail();
 
-    assertThat(result.getOutput()).contains("GlassBox needs the opened classes");
+    assertThat(result.getOutput()).contains("GlassBox: the opened classes are needed for");
   }
 
   @Test
@@ -499,10 +499,10 @@ class GlassBoxPluginFunctionalTest {
             .buildAndFail();
 
     assertThat(first.getOutput())
-        .contains("GlassBox needs the opened classes")
+        .contains("GlassBox: the opened classes are needed for")
         .doesNotContain("Configuration cache problems");
     assertThat(second.getOutput())
-        .contains("GlassBox needs the opened classes")
+        .contains("GlassBox: the opened classes are needed for")
         .doesNotContain("Configuration cache problems");
   }
 
@@ -1188,7 +1188,12 @@ class GlassBoxPluginFunctionalTest {
     BuildResult result = project.runner(CURRENT_GRADLE, "glassboxClasses").buildAndFail();
 
     Path sources = dir.toRealPath().resolve("src/main/java/com/acme/shop");
+    // Worded like the Maven plugin, and the report is named by its plain path.
     assertThat(result.getOutput())
+        .contains("GlassBox: found ")
+        .contains(" error(s):")
+        .contains("Report: " + dir.toRealPath().resolve("build"))
+        .doesNotContain("Report: file:")
         .contains(
             sources.resolve("PriceCalculator.java")
                 + ":16: [GB0301] com.acme.shop.PriceCalculator.applyDiscount(java.math.BigDecimal)")

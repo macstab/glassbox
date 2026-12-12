@@ -43,7 +43,7 @@ public final class FileSupport {
     try {
       return Files.readString(file, StandardCharsets.UTF_8);
     } catch (IOException e) {
-      throw new UncheckedIOException("Cannot read " + file, e);
+      throw new UncheckedIOException("GlassBox: cannot read " + file, e);
     }
   }
 
@@ -52,7 +52,7 @@ public final class FileSupport {
     try {
       return Files.readAllBytes(file);
     } catch (IOException e) {
-      throw new UncheckedIOException("Cannot read " + file, e);
+      throw new UncheckedIOException("GlassBox: cannot read " + file, e);
     }
   }
 
@@ -61,7 +61,7 @@ public final class FileSupport {
     try {
       return Files.readAllLines(file, StandardCharsets.UTF_8);
     } catch (IOException e) {
-      throw new UncheckedIOException("Cannot read " + file, e);
+      throw new UncheckedIOException("GlassBox: cannot read " + file, e);
     }
   }
 
@@ -71,7 +71,7 @@ public final class FileSupport {
       Files.createDirectories(file.getParent());
       Files.writeString(file, content, StandardCharsets.UTF_8);
     } catch (IOException e) {
-      throw new UncheckedIOException("Cannot write " + file, e);
+      throw new UncheckedIOException("GlassBox: cannot write " + file, e);
     }
   }
 }
