@@ -83,6 +83,46 @@ class DeclarationChecksTest {
   }
 
   @Test
+  void anyUseOfTheTestApiInMainCodeIsReportedWithTheMessageOfTheBuild() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Shop.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.api.Conflict;
+                class Shop {
+                  Conflict conflict = Conflict.FRAMEWORK;
+                  Object qualified = com.macstab.glassbox.api.Conflict.OVERRIDE;
+                }
+                """)
+            .parse();
+    String message =
+        "ERROR [GB0212] com.macstab.glassbox.api.Conflict: is GlassBox's test API; use it in test"
+            + " code only, main code ships with the product";
+
+    assertThat(messages(workspace, "main/com/acme/Shop.java", false))
+        .containsExactly(message, message, message);
+  }
+
+  @Test
+  void theTestApiIsFreeToUseInTestCode() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main("com/acme/Shop.java", "package com.acme;\nclass Shop {}\n")
+            .test(
+                "com/acme/ShopTest.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.api.Conflict;
+                class ShopTest { Conflict conflict = Conflict.FRAMEWORK; }
+                """)
+            .parse();
+
+    assertThat(messages(workspace, "test/com/acme/ShopTest.java", true)).isEmpty();
+  }
+
+  @Test
   void glassBoxForInTestCodeIsCheckedAgainstTheTarget() {
     Workspace workspace =
         new Workspace(dir)
@@ -116,10 +156,20 @@ class DeclarationChecksTest {
             m ->
                 assertThat(m)
                     .isEqualTo(
-                        "ERROR [GB0203] methods pattern \"missing\" matches nothing in Client"),
-            m -> assertThat(m).startsWith("ERROR [GB0207] fields pattern \"inheritedOnly\""),
-            m -> assertThat(m).startsWith("ERROR [GB0204] java.lang.String is a JDK class"),
-            m -> assertThat(m).startsWith("ERROR [GB0204] @GlassBoxFor needs the declared type"));
+                        "ERROR [GB0203] @GlassBoxFor: methods pattern \"missing\" matches nothing in"
+                            + " Client"),
+            m ->
+                assertThat(m)
+                    .startsWith("ERROR [GB0207] @GlassBoxFor: fields pattern \"inheritedOnly\""),
+            m ->
+                assertThat(m)
+                    .isEqualTo(
+                        "ERROR [GB0204] com.acme.ClientTest.jdk: java.lang.String is a JDK class; JDK classes cannot"
+                            + " be opened"),
+            m ->
+                assertThat(m)
+                    .startsWith(
+                        "ERROR [GB0204] com.acme.ClientTest.client: @GlassBoxFor needs the declared type"));
   }
 
   @Test

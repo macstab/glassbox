@@ -28,6 +28,7 @@ import com.macstab.glassbox.rules.Names;
 import com.macstab.glassbox.rules.OpenedElement;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.SourceLocation;
+import com.macstab.glassbox.rules.TestCodeMessages;
 import com.macstab.glassbox.rules.Visibility;
 
 /**
@@ -246,39 +247,34 @@ public final class ForPlanner {
       if (matched) {
         continue;
       }
-      Optional<String> inSuperclass =
-          spec.inherited() ? Optional.empty() : inSuperclass(target, candidates, pattern);
-      if (inSuperclass.isPresent()) {
+      String targetName = type.ownerSimpleName();
+      if (!spec.inherited() && matchesInSuperclass(target, candidates, pattern)) {
         atDeclaration.report(
             RuleId.GB0207,
             type,
-            attribute
-                + " pattern \""
-                + pattern.pattern()
-                + "\" matches only members of the superclass "
-                + inSuperclass.get()
-                + "; add inherited = true"
+            TestCodeMessages.patternMatchesInheritedOnly(attribute, pattern.pattern(), targetName)
                 + where);
       } else {
         atDeclaration.report(
             RuleId.GB0203,
             type,
-            attribute + " pattern \"" + pattern.pattern() + "\" matches nothing" + where);
+            TestCodeMessages.patternMatchesNothing(attribute, pattern.pattern(), targetName)
+                + where);
       }
     }
   }
 
-  private Optional<String> inSuperclass(
+  private boolean matchesInSuperclass(
       ClassInfo target, Function<ClassInfo, List<Candidate>> candidates, Pattern pattern) {
     for (ClassInfo superclass : superclassesInLibrary(target)) {
       for (Candidate candidate : candidates.apply(superclass)) {
         if (DeclarationValidator.isSelectable(candidate.element())
             && pattern.matcher(candidate.matchName()).matches()) {
-          return Optional.of(Names.sourceName(Names.binaryName(superclass.name())));
+          return true;
         }
       }
     }
-    return Optional.empty();
+    return false;
   }
 
   private Candidate fieldCandidate(ClassInfo owner, ClassInfo.FieldInfo field) {

@@ -39,6 +39,7 @@ import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.TestCodeMessages;
 import com.macstab.glassbox.rules.Visibility;
 
 /**
@@ -92,10 +93,7 @@ final class AnnotationChecks {
     }
     for (Diagnostic diagnostic : diagnostics.all()) {
       problems.add(
-          DeclarationChecks.problem(
-              annotation,
-              diagnostic.severity(),
-              "[" + diagnostic.rule() + "] " + diagnostic.message()));
+          DeclarationChecks.problem(annotation, diagnostic.severity(), diagnostic.format()));
     }
   }
 
@@ -161,13 +159,16 @@ final class AnnotationChecks {
       Policy policy,
       List<DeclarationChecks.Problem> problems) {
     Map<String, Object> values = values(binding);
-    if (values == null || !literalSyntax(annotation)) {
+    String nonLiteral = nonLiteralAttribute(annotation);
+    if (values == null || nonLiteral != null) {
       problems.add(
           DeclarationChecks.problem(
               annotation,
               Severity.ERROR,
-              "[GB0205] @GlassBoxFor attribute values must be literals: GlassBox reads them before"
-                  + " the tests compile"));
+              TestCodeMessages.format(
+                  RuleId.GB0205,
+                  TestCodeMessages.ANNOTATION,
+                  TestCodeMessages.literal(nonLiteral == null ? "value" : nonLiteral))));
       return;
     }
     ITypeBinding target = target(annotation, values, types, problems);
@@ -178,10 +179,7 @@ final class AnnotationChecks {
     GlassBoxForSpec spec = GlassBoxForSpec.parse(values, "@GlassBoxFor", diagnostics);
     for (Diagnostic diagnostic : diagnostics.all()) {
       problems.add(
-          DeclarationChecks.problem(
-              annotation,
-              diagnostic.severity(),
-              "[" + diagnostic.rule() + "] " + diagnostic.message()));
+          DeclarationChecks.problem(annotation, diagnostic.severity(), diagnostic.format()));
     }
     patterns(
         annotation,
@@ -206,26 +204,28 @@ final class AnnotationChecks {
   }
 
   /**
-   * Whether every attribute of {@code @GlassBoxFor} is literal syntax, not merely a
-   * compile-time-constant value: GB0205 is about what the pre-compile declaration scan can read, so
-   * a reference to a {@code static final} field is rejected even though it resolves to a literal
-   * value, the same as the javac plugin's {@code TestCodeChecker}.
+   * The first attribute of {@code @GlassBoxFor} that is not literal syntax, {@code null} if all
+   * are; literal syntax, not merely a compile-time-constant value: GB0205 is about what the
+   * pre-compile declaration scan can read, so a reference to a {@code static final} field is
+   * rejected even though it resolves to a literal value, the same as the javac plugin's {@code
+   * TestCodeChecker}.
    */
-  private static boolean literalSyntax(Annotation annotation) {
+  private static String nonLiteralAttribute(Annotation annotation) {
     if (annotation instanceof org.eclipse.jdt.core.dom.NormalAnnotation normal) {
       for (Object item : normal.values()) {
         org.eclipse.jdt.core.dom.MemberValuePair pair =
             (org.eclipse.jdt.core.dom.MemberValuePair) item;
         if (!literalSyntax(pair.getName().getIdentifier(), pair.getValue())) {
-          return false;
+          return pair.getName().getIdentifier();
         }
       }
-      return true;
+      return null;
     }
-    if (annotation instanceof org.eclipse.jdt.core.dom.SingleMemberAnnotation single) {
-      return literalSyntax("value", single.getValue());
+    if (annotation instanceof org.eclipse.jdt.core.dom.SingleMemberAnnotation single
+        && !literalSyntax("value", single.getValue())) {
+      return "value";
     }
-    return true;
+    return null;
   }
 
   private static boolean literalSyntax(
@@ -252,6 +252,40 @@ final class AnnotationChecks {
         && variable.isEnumConstant();
   }
 
+  /** The element of a finding: the annotated variable, else the annotation itself. */
+  private static String elementName(Annotation annotation) {
+    org.eclipse.jdt.core.dom.ASTNode parent = annotation.getParent();
+    List<?> fragments =
+        parent instanceof FieldDeclaration field
+            ? field.fragments()
+            : parent instanceof VariableDeclarationStatement statement
+                ? statement.fragments()
+                : parent instanceof VariableDeclarationExpression expression
+                    ? expression.fragments()
+                    : List.of();
+    if (!fragments.isEmpty()
+        && fragments.get(0) instanceof org.eclipse.jdt.core.dom.VariableDeclarationFragment first) {
+      return qualified(parent, first.getName().getIdentifier());
+    }
+    return parent instanceof SingleVariableDeclaration variable
+        ? qualified(parent, variable.getName().getIdentifier())
+        : TestCodeMessages.ANNOTATION;
+  }
+
+  /** The variable qualified by its enclosing class, as the javac plugin names it. */
+  private static String qualified(org.eclipse.jdt.core.dom.ASTNode node, String variable) {
+    for (org.eclipse.jdt.core.dom.ASTNode current = node;
+        current != null;
+        current = current.getParent()) {
+      if (current instanceof org.eclipse.jdt.core.dom.AbstractTypeDeclaration declaration
+          && declaration.resolveBinding() != null
+          && !declaration.resolveBinding().getQualifiedName().isEmpty()) {
+        return declaration.resolveBinding().getQualifiedName() + "." + variable;
+      }
+    }
+    return variable;
+  }
+
   private static @Nullable ITypeBinding target(
       Annotation annotation,
       Map<String, Object> values,
@@ -264,7 +298,8 @@ final class AnnotationChecks {
             DeclarationChecks.problem(
                 annotation,
                 Severity.ERROR,
-                "[GB0204] @GlassBoxFor needs the declared type; write the type instead of var"));
+                TestCodeMessages.format(
+                    RuleId.GB0204, elementName(annotation), TestCodeMessages.declaredType())));
         return null;
       }
       ITypeBinding type = declared.resolveBinding();
@@ -274,7 +309,10 @@ final class AnnotationChecks {
             DeclarationChecks.problem(
                 annotation,
                 Severity.ERROR,
-                "[GB0204] @GlassBoxFor opens classes; " + declared + " is not a class type"));
+                TestCodeMessages.format(
+                    RuleId.GB0204,
+                    elementName(annotation),
+                    TestCodeMessages.notAClassType(declared.toString()))));
         return null;
       }
       return jdk(type.getErasure(), annotation, problems);
@@ -286,7 +324,10 @@ final class AnnotationChecks {
             DeclarationChecks.problem(
                 annotation,
                 Severity.ERROR,
-                "[GB0204] " + binary + " is not on the test classpath"));
+                TestCodeMessages.format(
+                    RuleId.GB0204,
+                    TestCodeMessages.ANNOTATION,
+                    TestCodeMessages.notOnClasspath(binary))));
         return null;
       }
       return jdk(found, annotation, problems);
@@ -299,7 +340,8 @@ final class AnnotationChecks {
         DeclarationChecks.problem(
             annotation,
             Severity.ERROR,
-            "[GB0103] @GlassBoxFor on a test class needs type = X.class or typeName = \"...\""));
+            TestCodeMessages.format(
+                RuleId.GB0103, TestCodeMessages.ANNOTATION, TestCodeMessages.needsTarget())));
     return null;
   }
 
@@ -321,7 +363,8 @@ final class AnnotationChecks {
           DeclarationChecks.problem(
               annotation,
               Severity.ERROR,
-              "[GB0204] " + name + " is a JDK class; JDK classes cannot be opened"));
+              TestCodeMessages.format(
+                  RuleId.GB0204, elementName(annotation), TestCodeMessages.jdkClass(name))));
       return null;
     }
     return type;
@@ -349,19 +392,16 @@ final class AnnotationChecks {
               annotation,
               Severity.ERROR,
               inSuperclass
-                  ? "[GB0207] "
-                      + attribute
-                      + " pattern \""
-                      + pattern.pattern()
-                      + "\" matches only members of a superclass of "
-                      + target.getName()
-                      + "; add inherited = true"
-                  : "[GB0203] "
-                      + attribute
-                      + " pattern \""
-                      + pattern.pattern()
-                      + "\" matches nothing in "
-                      + target.getName()));
+                  ? TestCodeMessages.format(
+                      RuleId.GB0207,
+                      TestCodeMessages.ANNOTATION,
+                      TestCodeMessages.patternMatchesInheritedOnly(
+                          attribute, pattern.pattern(), target.getName()))
+                  : TestCodeMessages.format(
+                      RuleId.GB0203,
+                      TestCodeMessages.ANNOTATION,
+                      TestCodeMessages.patternMatchesNothing(
+                          attribute, pattern.pattern(), target.getName()))));
     }
   }
 

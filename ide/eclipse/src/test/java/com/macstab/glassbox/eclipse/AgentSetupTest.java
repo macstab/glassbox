@@ -13,6 +13,41 @@ import org.junit.jupiter.api.io.TempDir;
 class AgentSetupTest {
 
   @Test
+  void theRunningAgentIsTheValueOfItsMarkerProperty() {
+    String key = "com.macstab.glassbox.jdt.hooks";
+    Object before = System.getProperties().get(key);
+    try {
+      System.getProperties().remove(key);
+      assertThat(AgentSetup.runningAgent()).isNull();
+      assertThat(AgentSetup.agentRuns()).isFalse();
+
+      System.setProperty(key, "2.0.0");
+      assertThat(AgentSetup.runningAgent()).isEqualTo("2.0.0");
+      assertThat(AgentSetup.agentRuns()).isTrue();
+    } finally {
+      if (before == null) {
+        System.getProperties().remove(key);
+      } else {
+        System.getProperties().put(key, before);
+      }
+    }
+  }
+
+  @Test
+  void installReplacesTheOlderAgentOfAnUpdatedPlugin(@TempDir Path tmp) throws Exception {
+    Path ini = tmp.resolve("eclipse.ini");
+    Files.writeString(
+        ini, "-vmargs\n-javaagent:/h/.glassbox/agents/glassbox-jdt-agent-1.1.0.jar\n-Xmx2G\n");
+
+    assertThat(AgentSetup.install(ini, Path.of("/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar")))
+        .isTrue();
+
+    assertThat(Files.readString(ini))
+        .isEqualTo(
+            "-vmargs\n-javaagent:/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar\n-Xmx2G\n");
+  }
+
+  @Test
   void copiesTheAgentUnderTheHomeDirectory(@TempDir Path tmp) throws Exception {
     Path home = tmp.resolve("home");
     Path bundled = Files.writeString(tmp.resolve("glassbox-jdt-agent.jar"), "agent bytes");

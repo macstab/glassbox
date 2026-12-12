@@ -24,7 +24,7 @@ import com.sun.source.util.TreePath;
 /** The declaration checks of the build as NetBeans hints, through the real hints engine. */
 public class DeclarationHintTest extends NbTestCase {
 
-  private static final String GLASSBOX =
+  static final String GLASSBOX =
       """
       package com.macstab.glassbox;
       public @interface GlassBox {
@@ -35,7 +35,7 @@ public class DeclarationHintTest extends NbTestCase {
       }
       """;
 
-  private static final String GLASSBOX_AUDIT =
+  static final String GLASSBOX_AUDIT =
       """
       package com.macstab.glassbox;
       public @interface GlassBoxAudit {
@@ -45,7 +45,7 @@ public class DeclarationHintTest extends NbTestCase {
       }
       """;
 
-  private static final String GLASSBOX_FOR =
+  static final String GLASSBOX_FOR =
       """
       package com.macstab.glassbox.api;
       public @interface GlassBoxFor {
@@ -58,7 +58,7 @@ public class DeclarationHintTest extends NbTestCase {
       }
       """;
 
-  private static final String CONFLICT =
+  static final String CONFLICT =
       """
       package com.macstab.glassbox.api;
       public enum Conflict { OVERRIDE, FRAMEWORK }
@@ -88,7 +88,7 @@ public class DeclarationHintTest extends NbTestCase {
         .run(DeclarationHint.class)
         .assertWarnings(
             Positions.span(color, "@GlassBox(\"why\")")
-                + ":error:[GB0101] enum constructors cannot be opened; the JVM forbids creating"
+                + ":error:[GB0101] com.acme.Color(): enum constructors cannot be opened; the JVM forbids creating"
                 + " enums");
   }
 
@@ -135,7 +135,7 @@ public class DeclarationHintTest extends NbTestCase {
         .run(DeclarationHint.class)
         .assertWarnings(
             Positions.span(test, "@GlassBoxFor(reason = \"why\", methods = \"missing\")")
-                + ":error:[GB0203] methods pattern \"missing\" matches nothing in Client");
+                + ":error:[GB0203] @GlassBoxFor: methods pattern \"missing\" matches nothing in Client");
   }
 
   public void testAttributesTheProjectPolicyRequiresAreCheckedWithAFix() throws Exception {
@@ -146,7 +146,7 @@ public class DeclarationHintTest extends NbTestCase {
         class Calc { @GlassBox private int state; }
         """;
     String reason =
-        ":error:[GB0112] a reason is required: write @GlassBox(\"why the test needs this\")";
+        ":error:[GB0112] com.acme.Calc.state: a reason is required: write @GlassBox(\"why the test needs this\")";
 
     HintTest.create()
         .input("src/main/java/com/acme/Calc.java", calc)
@@ -156,7 +156,7 @@ public class DeclarationHintTest extends NbTestCase {
         .assertWarnings(
             Positions.span(calc, "@GlassBox") + reason,
             Positions.span(calc, "@GlassBox")
-                + ":error:[GB0113] the project's GlassBox policy requires a version in until")
+                + ":error:[GB0113] com.acme.Calc.state: the project's GlassBox policy requires a version in until")
         .findWarning(Positions.span(calc, "@GlassBox") + reason)
         .assertFixes(AddMissingAttributes.LABEL);
   }
@@ -176,10 +176,10 @@ public class DeclarationHintTest extends NbTestCase {
         .run(DeclarationHint.class)
         .assertWarnings(
             Positions.span(calc, "@GlassBox(\"why\")")
-                + ":error:[GB0113] the project's GlassBox policy requires a version in until")
+                + ":error:[GB0113] com.acme.Calc.state: the project's GlassBox policy requires a version in until")
         .findWarning(
             Positions.span(calc, "@GlassBox(\"why\")")
-                + ":error:[GB0113] the project's GlassBox policy requires a version in until")
+                + ":error:[GB0113] com.acme.Calc.state: the project's GlassBox policy requires a version in until")
         .assertFixes(AddMissingAttributes.LABEL);
   }
 
@@ -197,11 +197,11 @@ public class DeclarationHintTest extends NbTestCase {
         """;
     String bare =
         Positions.span(calc, "@GlassBox(\"bare\")")
-            + ":error:[GB0108] the project's GlassBox policy requires audit data: risk, ticket;"
+            + ":error:[GB0108] com.acme.Calc.bare: the project's GlassBox policy requires audit data: risk, ticket;"
             + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"...\")";
     String unrated =
         Positions.span(calc, "@GlassBox(\"unrated\")")
-            + ":error:[GB0108] the project's GlassBox policy requires audit data: risk; add"
+            + ":error:[GB0108] com.acme.Calc.unrated: the project's GlassBox policy requires audit data: risk; add"
             + " @GlassBoxAudit(risk = GlassBoxAudit.LOW)";
 
     HintTest.create()
@@ -227,7 +227,7 @@ public class DeclarationHintTest extends NbTestCase {
         """;
     String unrated =
         Positions.span(calc, "@GlassBox(\"unrated\")")
-            + ":error:[GB0108] the project's GlassBox policy requires audit data: risk; add"
+            + ":error:[GB0108] com.acme.Calc.unrated: the project's GlassBox policy requires audit data: risk; add"
             + " @GlassBoxAudit(risk = GlassBoxAudit.LOW)";
 
     HintTest.create()

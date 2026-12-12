@@ -29,7 +29,11 @@ import com.macstab.glassbox.agent.HookLoader;
  */
 public final class JavacHook {
 
-  /** The system property, {@code "true"} while the agent is active; read by the NetBeans module. */
+  /**
+   * The system property that marks the agent as active, with the version of its jar as the value;
+   * read by the NetBeans module, which offers to update an agent older than its own. Agents of
+   * earlier releases published {@code "true"}.
+   */
   public static final String KEY = "com.macstab.glassbox.javac.hooks";
 
   /** The hooks, in the order of their handles. */
@@ -45,15 +49,19 @@ public final class JavacHook {
   /**
    * The method handles of the hooks, called by the woven classes of javac.
    *
-   * @return the handles, or {@code null} before {@link #publish()}
+   * @return the handles, or {@code null} before {@link #publish(String)}
    */
   public static MethodHandle @Nullable [] handles() {
     MethodHandle[] published = handles;
     return published == null ? null : published.clone();
   }
 
-  /** Creates the method handles of the hooks and sets {@link #KEY}; called by the agent. */
-  public static void publish() {
+  /**
+   * Creates the method handles of the hooks and sets {@link #KEY}; called by the agent.
+   *
+   * @param version the version of the agent jar
+   */
+  public static void publish(String version) {
     MethodType type =
         MethodType.methodType(boolean.class, boolean.class, Object.class, Object.class);
     MethodHandle[] created = new MethodHandle[HOOKS.size()];
@@ -65,7 +73,7 @@ public final class JavacHook {
       throw new IllegalStateException("GlassBox: the hooks are missing", e);
     }
     handles = created;
-    System.setProperty(KEY, "true");
+    System.setProperty(KEY, version);
   }
 
   /**

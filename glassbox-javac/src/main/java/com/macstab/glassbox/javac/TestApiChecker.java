@@ -6,9 +6,7 @@ import java.util.IdentityHashMap;
 import java.util.Set;
 
 import javax.lang.model.element.Element;
-import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic.Kind;
 
 import com.macstab.glassbox.rules.Diagnostic;
@@ -16,6 +14,7 @@ import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.TestApi;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.ImportTree;
@@ -33,17 +32,13 @@ import com.sun.source.util.Trees;
  */
 final class TestApiChecker {
 
-  private static final String API = "com.macstab.glassbox.api";
-
   private final Trees trees;
-  private final Elements elements;
   private final Policy policy;
   private final boolean allowMain;
   private final Set<Tree> checked = Collections.newSetFromMap(new IdentityHashMap<>());
 
   TestApiChecker(JavacTask task, Policy policy, boolean allowMain) {
     this.trees = Trees.instance(task);
-    this.elements = task.getElements();
     this.policy = policy;
     this.allowMain = allowMain;
   }
@@ -78,15 +73,12 @@ final class TestApiChecker {
         if (!(element instanceof TypeElement used) || !checked.add(tree)) {
           return false;
         }
-        PackageElement owner = elements.getPackageOf(used);
-        if (owner == null || !owner.getQualifiedName().contentEquals(API)) {
+        String qualifiedName = used.getQualifiedName().toString();
+        if (!TestApi.isTestApi(qualifiedName)) {
           return false;
         }
         Diagnostics diagnostics = new Diagnostics(policy);
-        diagnostics.report(
-            RuleId.GB0212,
-            used.getQualifiedName().toString(),
-            "is GlassBox's test API; use it in test code only, main code ships with the product");
+        diagnostics.report(RuleId.GB0212, qualifiedName, TestApi.MESSAGE);
         for (Diagnostic diagnostic : diagnostics.all()) {
           trees.printMessage(
               diagnostic.severity() == Severity.ERROR && !allowMain ? Kind.ERROR : Kind.WARNING,

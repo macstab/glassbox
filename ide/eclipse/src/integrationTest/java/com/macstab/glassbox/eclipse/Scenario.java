@@ -27,6 +27,7 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.OperationCanceledException;
+import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.eclipse.equinox.app.IApplication;
 import org.eclipse.equinox.app.IApplicationContext;
 import org.eclipse.jdt.core.IClasspathAttribute;
@@ -46,7 +47,9 @@ import org.eclipse.ltk.core.refactoring.Change;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.FrameworkUtil;
 
+import com.macstab.glassbox.jdt.fixes.GlassBoxProjects;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
+import com.macstab.glassbox.rules.AgentJars;
 import com.macstab.glassbox.rules.Policy;
 
 /**
@@ -104,6 +107,15 @@ public final class Scenario implements IApplication {
 
   private void run() throws Exception {
     check(AgentSetup.agentRuns(), "the agent runs");
+    check(
+        AgentSetup.runningAgent() != null
+            && !AgentSetup.runningAgent().equals("true")
+            && !AgentSetup.runningAgent().equals(AgentJars.UNKNOWN),
+        "the agent publishes the version of its jar: " + AgentSetup.runningAgent());
+    check(!AgentSetup.declined(), "the agent is not declined yet");
+    AgentSetup.decline();
+    check(AgentSetup.declined(), "the choice not to be asked again is kept");
+    InstanceScope.INSTANCE.getNode("com.macstab.glassbox.eclipse").remove("agentDeclined");
 
     IWorkspace workspace = ResourcesPlugin.getWorkspace();
     IWorkspaceDescription description = workspace.getDescription();
@@ -296,7 +308,8 @@ public final class Scenario implements IApplication {
             """);
     List<String> reconciled = reconcile(badDeclaration);
     check(
-        reconciled.stream().anyMatch(m -> m.startsWith("[GB0203] methods pattern \"missing\"")),
+        reconciled.stream()
+            .anyMatch(m -> m.startsWith("[GB0203] @GlassBoxFor: methods pattern \"missing\"")),
         "the declaration problem is reported while typing: " + reconciled);
     // Quick assists on a declaration: the attributes that lack, the optional audit, and no audit in
     // test code.
@@ -532,6 +545,60 @@ public final class Scenario implements IApplication {
     check(
         !GlassBoxProjects.usesGlassBox(JavaCore.create(workspace.getRoot().getProject("ghost"))),
         "a project that does not exist does not");
+
+    // A project without GlassBox gets neither fixes nor reflection rewrites: they would only be
+    // noise there, and the annotation would not resolve.
+    IJavaProject plain = javaProject(workspace, "plain");
+    IPath plainRoot = plain.getProject().getFullPath();
+    IClasspathAttribute testAttribute =
+        JavaCore.newClasspathAttribute(IClasspathAttribute.TEST, "true");
+    plain.setRawClasspath(
+        new IClasspathEntry[] {
+          JavaCore.newSourceEntry(plainRoot.append("src/main/java")),
+          JavaCore.newSourceEntry(
+              plainRoot.append("src/test/java"),
+              new IPath[0],
+              new IPath[0],
+              plainRoot.append("bin-test"),
+              new IClasspathAttribute[] {testAttribute}),
+          JavaCore.newLibraryEntry(
+              IPath.fromOSString(System.getProperty("java.home") + "/lib/jrt-fs.jar"), null, null)
+        },
+        plainRoot.append("bin"),
+        MONITOR);
+    write(
+        plain.getProject(),
+        "src/main/java/com/acme/Calc.java",
+        "package com.acme;\npublic class Calc { private int state; }\n");
+    IFile plainTest =
+        write(
+            plain.getProject(),
+            "src/test/java/com/acme/PlainTest.java",
+            """
+            package com.acme;
+
+            import java.lang.reflect.Field;
+
+            class PlainTest {
+              int read(Calc calc) throws Exception {
+                int direct = calc.state;
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+            }
+            """);
+    build(plain.getProject());
+    ICompilationUnit plainUnit = JavaCore.createCompilationUnitFrom(plainTest);
+    check(
+        problems(plainTest).contains(IProblem.NotVisibleField),
+        "the private field is not visible: " + problems(plainTest));
+    check(
+        !new GlassBoxQuickFixProcessor().hasCorrections(plainUnit, IProblem.NotVisibleField),
+        "no fix for a project without GlassBox");
+    check(
+        assistsAt(plainTest, "getInt").length == 0,
+        "no reflection rewrite for a project without GlassBox: " + assists(plainTest, "getInt"));
 
     // The project's policy is the one the build wrote near the project directory; before the
     // first build it is the default.

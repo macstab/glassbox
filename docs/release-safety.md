@@ -343,8 +343,8 @@ policy's test source roots (`TestSources.isTest`), and keep the compiler's answe
 (`ide/agent-core`): the woven static initializer calls `HookLoader`, which loads the hook class through the
 system class loader by reflection and stores its `MethodHandle[]` in the synthetic field `glassbox$hooks`; on
 failure the field stays `null` and the compiler runs unmodified. The system property
-(`com.macstab.glassbox.jdt.hooks`, `com.macstab.glassbox.javac.hooks`) is only a `"true"` marker for the IDE
-plugins.
+(`com.macstab.glassbox.jdt.hooks`, `com.macstab.glassbox.javac.hooks`) is only a marker, with the version of the agent jar as its value (`"true"` before 2.0), for the IDE
+plugins, which offer to update an agent older than their own.
 
 The agents run with the IDE's permissions. After consent (Eclipse dialog, NetBeans notification, VS Code prompt
 with workspace/global choice and a persisted "Never"), the plugins copy the agent to `~/.glassbox/agents/`

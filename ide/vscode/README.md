@@ -35,8 +35,8 @@ Hat* accept those accesses in tests; main code keeps every access check.
 ## Setup
 
 Add GlassBox to the build ([Gradle or Maven](https://github.com/macstab/glassbox#setup-in-30-seconds)) and install
-this extension. On first start it asks to add its agent to `java.jdt.ls.vmargs`, for all projects or this
-workspace, and to reload the window. *GlassBox: Remove the agent from the Java language server* undoes it.
+this extension. On first start it asks to add its agent to `java.jdt.ls.vmargs` in your user settings, and to reload the
+window. *GlassBox: Remove the agent from the Java language server* undoes it.
 
 ```java
 @GlassBox("discount rules are tested in isolation")
@@ -46,8 +46,8 @@ assertEquals(new BigDecimal("9.00"), calculator.applyDiscount(BigDecimal.TEN)); 
 ```
 
 Only the build plugins produce the opened classes. Tests run with Gradle or Maven use them; the Test Runner for Java
-uses those of the last build (`./gradlew glassboxClasses` or `mvn process-classes`) and refuses to start when they
-are missing or older than your code.
+uses those of the last build (`./gradlew glassboxClasses` or `mvn process-classes`); when they are missing or older
+than your code it warns and starts on the IDE's own classpath, where a test that uses an opened member fails.
 
 Requires VS Code 1.90+, [Language Support for Java by Red Hat](https://marketplace.visualstudio.com/items?itemName=redhat.java),
 and projects on Java 17+ built with Gradle 8.13+ or Maven 3.9+.

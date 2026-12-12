@@ -18,6 +18,7 @@ import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 
+import com.macstab.glassbox.jdt.fixes.GlassBoxProjects;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 import com.macstab.glassbox.jdt.fixes.ReflectionUsages;
 

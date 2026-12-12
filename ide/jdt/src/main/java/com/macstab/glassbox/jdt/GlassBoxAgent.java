@@ -11,6 +11,8 @@ import java.util.jar.JarFile;
 
 import org.jspecify.annotations.Nullable;
 
+import com.macstab.glassbox.rules.AgentJars;
+
 /**
  * The GlassBox agent for the Eclipse compiler (Eclipse IDE, the Eclipse JDT language server of VS
  * Code, and the batch compiler ECJ).
@@ -52,10 +54,13 @@ public final class GlassBoxAgent {
   }
 
   private static void install(Instrumentation instrumentation) {
+    String version = AgentJars.UNKNOWN;
     try {
       Path jar =
           Path.of(GlassBoxAgent.class.getProtectionDomain().getCodeSource().getLocation().toURI());
       instrumentation.appendToBootstrapClassLoaderSearch(new JarFile(jar.toFile()));
+      String published = AgentJars.version(jar);
+      version = published == null ? AgentJars.UNKNOWN : published;
     } catch (IOException e) {
       throw new UncheckedIOException("GlassBox: cannot read the agent jar", e);
     } catch (URISyntaxException e) {
@@ -65,8 +70,8 @@ public final class GlassBoxAgent {
       // The transformer, the weaver and ASM come from the bootstrap loader, like the hook: classes
       // of one package must share a loader.
       Class.forName("com.macstab.glassbox.jdt.JdtHook", true, null)
-          .getMethod("publish")
-          .invoke(null);
+          .getMethod("publish", String.class)
+          .invoke(null, version);
       Class<?> type = Class.forName("com.macstab.glassbox.jdt.WeavingTransformer", true, null);
       instrumentation.addTransformer(
           (ClassFileTransformer) type.getDeclaredConstructor().newInstance());

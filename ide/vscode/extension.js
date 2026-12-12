@@ -16,8 +16,8 @@ const SECTION = 'java.jdt.ls';
 const KEY = 'vmargs';
 const DECLINED = 'glassbox.agentDeclined';
 
-const ALL_PROJECTS = 'For All Projects';
-const THIS_WORKSPACE = 'This Workspace Only';
+const ADD = 'Add';
+const MOVE = 'Move';
 const NOT_NOW = 'Not Now';
 const NEVER = 'Never';
 
@@ -27,10 +27,23 @@ function target(scope) {
     : vscode.ConfigurationTarget.Global;
 }
 
-/** The vmargs of both scopes, as set by the user (undefined if not set there). */
+/**
+ * The vmargs of both scopes, as set by the user (undefined if not set there), and the default of
+ * the Java extension.
+ */
 function settings() {
   const inspected = vscode.workspace.getConfiguration(SECTION).inspect(KEY) || {};
-  return { global: inspected.globalValue, workspace: inspected.workspaceValue };
+  return {
+    global: inspected.globalValue,
+    workspace: inspected.workspaceValue,
+    default: inspected.defaultValue,
+  };
+}
+
+/** The vmargs in effect in the user settings: what the agent is added to, so nothing is lost. */
+function effective() {
+  const current = settings();
+  return (current.global !== undefined ? current.global : current.default) || '';
 }
 
 async function write(scope, vmargs) {
@@ -44,28 +57,24 @@ async function offerReload(message) {
   }
 }
 
-/** Asks where to add the agent; adds it there. */
+/** Asks whether to add the agent; adds it to the user settings, which apply to every project. */
 async function enable(agent, context, question) {
-  const choices = vscode.workspace.workspaceFolders
-    ? [ALL_PROJECTS, THIS_WORKSPACE, NOT_NOW, NEVER]
-    : [ALL_PROJECTS, NOT_NOW, NEVER];
-  const choice = await vscode.window.showInformationMessage(question, ...choices);
+  const choice = await vscode.window.showInformationMessage(question, ADD, NOT_NOW, NEVER);
   if (choice === NEVER) {
     await context.globalState.update(DECLINED, true);
     return;
   }
-  if (choice !== ALL_PROJECTS && choice !== THIS_WORKSPACE) {
+  if (choice !== ADD) {
     return;
   }
-  const scope = choice === THIS_WORKSPACE ? 'workspace' : 'global';
   await context.globalState.update(DECLINED, false);
-  await write(scope, withAgent(settings()[scope] || '', agent));
+  await write('global', withAgent(effective(), agent));
   await offerReload(
     'GlassBox: the agent was added to the Java language server. Reload the window to use it.');
 }
 
-/** Asks whether to update an already configured, older GlassBox agent, in the scope it is in. */
-async function updateAgent(agent, context, scope) {
+/** Asks whether to update an already configured, older GlassBox agent in the user settings. */
+async function updateAgent(agent) {
   const update = 'Update';
   const choice = await vscode.window.showInformationMessage(
     'GlassBox: the Java language server still points to an older GlassBox agent. Update it to'
@@ -74,9 +83,28 @@ async function updateAgent(agent, context, scope) {
   if (choice !== update) {
     return;
   }
-  await write(scope, withAgent(settings()[scope], agent));
+  await write('global', withAgent(effective(), agent));
   await offerReload(
     'GlassBox: the agent of the updated extension is in place. Reload the window to use it.');
+}
+
+/**
+ * Asks whether to move the agent from the workspace settings, where older versions added it, to the
+ * user settings: the other arguments of the workspace stay.
+ */
+async function moveAgent(agent) {
+  const choice = await vscode.window.showInformationMessage(
+    'GlassBox: the agent is configured in this workspace\'s settings, with a path of one machine.'
+      + ' Move it to your user settings?',
+    MOVE, NOT_NOW);
+  if (choice !== MOVE) {
+    return;
+  }
+  const rest = withoutAgent(settings().workspace);
+  await write('workspace', rest || undefined);
+  await write('global', withAgent(effective(), agent));
+  await offerReload(
+    'GlassBox: the agent is in your user settings now. Reload the window to use it.');
 }
 
 /** Removes the agent from both scopes. */
@@ -497,14 +525,28 @@ function toAction(fix, kind, diagnostics) {
   return action;
 }
 
-async function activate(context) {
+/** The stable location of the agent, or null (and a warning) if it cannot be put there. */
+function stableAgent(context) {
   const bundled = context.asAbsolutePath('agent/glassbox-jdt.jar');
-  // A stable, per-user location: unlike the extension's own install path, it does not change on
-  // every update, so the setting in .vscode/settings.json does not have to be rewritten for it.
-  const agent = setup.stableAgentPath(bundled, `glassbox-jdt-${version}.jar`, os.homedir());
+  // A per-user location under the home directory instead of the extension's own install path,
+  // which differs per machine and per update. The file name carries the version: a newer extension
+  // finds the setting pointing to an older one and offers to update it.
+  try {
+    return setup.stableAgentPath(bundled, `glassbox-jdt-${version}.jar`, os.homedir());
+  } catch (e) {
+    console.error('GlassBox:', e);
+    vscode.window.showWarningMessage(
+      `GlassBox: the agent could not be copied to ${os.homedir()}; the Java language server is`
+        + ' left as it is. The other GlassBox features work without it.');
+    return null;
+  }
+}
+
+async function activate(context) {
+  const agent = stableAgent(context);
   context.subscriptions.push(
-    vscode.commands.registerCommand('glassbox.enable', () =>
-      enable(agent, context, 'GlassBox: where should the agent be added to the Java language server?')),
+    vscode.commands.registerCommand('glassbox.enable', () => agent
+      && enable(agent, context, 'GlassBox: where should the agent be added to the Java language server?')),
     vscode.commands.registerCommand('glassbox.disable', disable),
     vscode.languages.registerCodeActionsProvider(
       { language: 'java', scheme: 'file' },
@@ -528,11 +570,15 @@ async function activate(context) {
         testClasspath.resolve(
           config, vscode.commands.executeCommand, (m) => vscode.window.showWarningMessage(m)),
     }));
-  const decision = setup.plan(settings(), agent, context.globalState.get(DECLINED, false));
+  const decision = agent
+    ? setup.plan(settings(), agent, context.globalState.get(DECLINED, false))
+    : { action: 'none' };
   if (decision.action === 'ask') {
     // Not awaited: activation must not stay pending until the user answers the prompt.
-    const prompt = decision.outdated
-      ? updateAgent(agent, context, decision.scope)
+    const prompt = decision.move
+      ? moveAgent(agent)
+      : decision.outdated
+      ? updateAgent(agent)
       : enable(
           agent,
           context,

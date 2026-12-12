@@ -1,3 +1,1 @@
-javac: GB0103@Main.java:7
-jdt: GB0103@Main.java:7
-intellij: GB0103@Main.java:7
+GB0103@Main.java:7 [GB0103] acme.gb0103.Main.value: visibility "bogus" is invalid; use GlassBox.PACKAGE, GlassBox.PROTECTED or GlassBox.PUBLIC

@@ -103,6 +103,22 @@ public class OpenForTestsTest extends NbTestCase {
             "Open 'Calc.state' only for CalcTest with @GlassBox");
   }
 
+  public void testOffersNothingInAProjectWithoutGlassBox() throws Exception {
+    HintTest.create()
+        .input(
+            "src/test/java/com/acme/other/CalcTest.java",
+            """
+            package com.acme.other;
+            class CalcTest {
+              int use(com.acme.Calc calc) { return calc.state; }
+            }
+            """,
+            false)
+        .input("src/main/java/com/acme/Calc.java", CALC)
+        .run(OpenForTests.class)
+        .assertWarnings();
+  }
+
   public void testOpensALibraryMemberOnTheFieldItIsReachedThrough() throws Exception {
     HintTest.create(); // bootstraps the NetBeans filesystem (masterfs) FileUtil.toFileObject needs
     URL library =

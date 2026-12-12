@@ -34,6 +34,38 @@ public abstract class GlassBoxTestCase extends LightJavaCodeInsightFixtureTestCa
   @Override
   protected void setUp() throws Exception {
     super.setUp();
+    if (usesGlassBox()) {
+      addGlassBoxClasses();
+    }
+    testRoot = myFixture.getTempDirFixture().findOrCreateDir("test");
+    PsiTestUtil.addSourceRoot(getModule(), testRoot, true);
+    if (usesLibrary()) {
+      Path jar = Path.of(System.getProperty("glassbox.testLibrary"));
+      PsiTestUtil.addLibrary(
+          getModule(), LIBRARY, jar.getParent().toString(), jar.getFileName().toString());
+    }
+  }
+
+  @Override
+  protected void tearDown() throws Exception {
+    try {
+      for (OrderEntry entry : ModuleRootManager.getInstance(getModule()).getOrderEntries()) {
+        if (entry instanceof LibraryOrderEntry library
+            && LIBRARY.equals(library.getLibraryName())
+            && library.getLibrary() != null) {
+          PsiTestUtil.removeLibrary(getModule(), library.getLibrary());
+        }
+      }
+      PsiTestUtil.removeSourceRoot(getModule(), testRoot);
+    } catch (Throwable e) {
+      addSuppressedException(e);
+    } finally {
+      super.tearDown();
+    }
+  }
+
+  /** GlassBox's annotations and enums, as the build's dependencies provide them. */
+  private void addGlassBoxClasses() {
     myFixture.addClass(
         """
         package com.macstab.glassbox;
@@ -83,31 +115,11 @@ public abstract class GlassBoxTestCase extends LightJavaCodeInsightFixtureTestCa
         "package com.macstab.glassbox.api; public enum Access { READ, WRITE, CALL, REFERENCE, NEW, EXTEND }");
     myFixture.addClass(
         "package com.macstab.glassbox.api; public enum Conflict { OVERRIDE, FRAMEWORK }");
-    testRoot = myFixture.getTempDirFixture().findOrCreateDir("test");
-    PsiTestUtil.addSourceRoot(getModule(), testRoot, true);
-    if (usesLibrary()) {
-      Path jar = Path.of(System.getProperty("glassbox.testLibrary"));
-      PsiTestUtil.addLibrary(
-          getModule(), LIBRARY, jar.getParent().toString(), jar.getFileName().toString());
-    }
   }
 
-  @Override
-  protected void tearDown() throws Exception {
-    try {
-      for (OrderEntry entry : ModuleRootManager.getInstance(getModule()).getOrderEntries()) {
-        if (entry instanceof LibraryOrderEntry library
-            && LIBRARY.equals(library.getLibraryName())
-            && library.getLibrary() != null) {
-          PsiTestUtil.removeLibrary(getModule(), library.getLibrary());
-        }
-      }
-      PsiTestUtil.removeSourceRoot(getModule(), testRoot);
-    } catch (Throwable e) {
-      addSuppressedException(e);
-    } finally {
-      super.tearDown();
-    }
+  /** Whether the project has GlassBox on its classpath; a project without it is left alone. */
+  protected boolean usesGlassBox() {
+    return true;
   }
 
   /** Whether the test module has the library jar (src/testLibrary: com.acme.sdk.Client). */

@@ -15,7 +15,8 @@ function range(l1, c1, l2, c2) {
   return { start: { line: l1, character: c1 }, end: { line: l2, character: c2 } };
 }
 
-function fakeVscode({ answers = [], global, workspace, folders = true, executeCommand } = {}) {
+function fakeVscode(
+  { answers = [], global, workspace, defaultValue, folders = true, executeCommand } = {}) {
   const state =
     { global, workspace, messages: [], errors: [], warnings: [], reloads: 0, diagnostics: new Map() };
   const handlers = {};
@@ -78,7 +79,9 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
         return { dispose() {} };
       },
       getConfiguration: () => ({
-        inspect: () => ({ globalValue: state.global, workspaceValue: state.workspace }),
+        inspect: () => ({
+          defaultValue, globalValue: state.global, workspaceValue: state.workspace,
+        }),
         update: async (key, value, target) => {
           if (target === 1) state.global = value;
           else state.workspace = value;
@@ -208,21 +211,96 @@ function stablePath(home) {
 }
 
 test(
-  'asks before adding the agent and adds it where the user chose',
+  'asks before adding the agent and adds it to the user settings only',
   withHome(async (home) => {
     const { api, state } = fakeVscode({
-      answers: ['This Workspace Only', 'Reload Window'],
+      answers: ['Add', 'Reload Window'],
       global: '-Xmx2G',
+      workspace: '-Xmx1G',
     });
     await load(api).activate(context());
     await delay(0); // the prompt is not awaited by activate(); let it run
 
-    assert.deepStrictEqual(state.messages[0].choices, [
-      'For All Projects', 'This Workspace Only', 'Not Now', 'Never',
-    ]);
-    assert.strictEqual(state.global, '-Xmx2G');
-    assert.strictEqual(state.workspace, `-javaagent:${stablePath(home)}`);
+    assert.deepStrictEqual(state.messages[0].choices, ['Add', 'Not Now', 'Never']);
+    assert.strictEqual(state.global, `-Xmx2G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.workspace, '-Xmx1G');
     assert.strictEqual(state.reloads, 1);
+  }),
+);
+
+test(
+  'adding the agent keeps the default arguments of the Java extension',
+  withHome(async (home) => {
+    const { api, state } = fakeVscode({
+      answers: ['Add', 'Reload Window'],
+      defaultValue: '-XX:+UseParallelGC -Xmx1G',
+    });
+    await load(api).activate(context());
+    await delay(0);
+
+    assert.strictEqual(state.global, `-XX:+UseParallelGC -Xmx1G -javaagent:${stablePath(home)}`);
+  }),
+);
+
+test(
+  'an agent in the workspace settings is moved to the user settings, other arguments stay',
+  withHome(async (home) => {
+    const { api, state } = fakeVscode({
+      answers: ['Move', 'Reload Window'],
+      global: '-Xmx4G',
+      workspace: '-Xmx2G -javaagent:/old/home/.glassbox/agents/glassbox-jdt-0.0.0-stale.jar',
+    });
+    await load(api).activate(context());
+    await delay(0);
+
+    assert.strictEqual(state.workspace, '-Xmx2G');
+    assert.strictEqual(state.global, `-Xmx4G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.reloads, 1);
+  }),
+);
+
+test(
+  'moving an agent that is alone in the workspace settings removes the workspace value',
+  withHome(async (home) => {
+    const { api, state } = fakeVscode({
+      answers: ['Move', 'Reload Window'],
+      defaultValue: '-Xmx1G',
+      workspace: `-javaagent:${stablePath(home)}`,
+    });
+    await load(api).activate(context());
+    await delay(0);
+
+    assert.strictEqual(state.workspace, undefined);
+    assert.strictEqual(state.global, `-Xmx1G -javaagent:${stablePath(home)}`);
+  }),
+);
+
+test(
+  'declining the move leaves both settings as they were',
+  withHome(async () => {
+    const workspace = '-javaagent:/old/home/.glassbox/agents/glassbox-jdt-0.0.0-stale.jar';
+    const { api, state } = fakeVscode({ answers: ['Not Now'], global: '-Xmx4G', workspace });
+    await load(api).activate(context());
+    await delay(0);
+
+    assert.strictEqual(state.workspace, workspace);
+    assert.strictEqual(state.global, '-Xmx4G');
+  }),
+);
+
+test(
+  'an agent that cannot be copied warns once and the other features are still registered',
+  withHome(async () => {
+    const ctx = context();
+    fs.rmSync(ctx.asAbsolutePath('agent/glassbox-jdt.jar'));
+    const { api, state, handlers } = fakeVscode({ answers: [] });
+    await load(api).activate(ctx);
+    await delay(0);
+
+    assert.strictEqual(state.warnings.length, 1);
+    assert.strictEqual(state.messages.length, 0);
+    assert.ok(handlers.codeActions && handlers.codeLens && handlers.debug);
+    assert.strictEqual(typeof handlers['glassbox.disable'], 'function');
   }),
 );
 
@@ -272,16 +350,6 @@ test(
     await delay(0);
 
     assert.strictEqual(state.global, old);
-  }),
-);
-
-test(
-  'without a workspace folder only the global choice is offered',
-  withHome(async () => {
-    const { api, state } = fakeVscode({ answers: [], global: undefined, folders: false });
-    await load(api).activate(context());
-    await delay(0);
-    assert.deepStrictEqual(state.messages[0].choices, ['For All Projects', 'Not Now', 'Never']);
   }),
 );
 

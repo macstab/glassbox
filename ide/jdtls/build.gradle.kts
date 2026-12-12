@@ -59,7 +59,7 @@ val bundle = tasks.register<Jar>("bundle") {
             "Bundle-ManifestVersion" to "2",
             "Bundle-SymbolicName" to "com.macstab.glassbox.jdtls;singleton:=true",
             "Bundle-Name" to "GlassBox for the Java language server",
-            "Bundle-Vendor" to "Macstab GmbH",
+            "Bundle-Vendor" to "Macstab GmbH / Christian Schnapka",
             "Bundle-Version" to project.version.toString().replace("-SNAPSHOT", ".qualifier"),
             "Bundle-RequiredExecutionEnvironment" to "JavaSE-21",
             "Bundle-ActivationPolicy" to "lazy",
@@ -201,7 +201,7 @@ tasks.register("runVsCode") {
                 settings.writeText("{\n" + (if (body.isEmpty()) "" else "  $body,\n") + entries.joinToString(",\n") + "\n}\n")
             }
         }
-        logger.lifecycle("VS Code profile ${userData.absolutePath}, extensions ${root.absolutePath}; answer the agent prompt with 'For this workspace', then reload.")
+        logger.lifecycle("VS Code profile ${userData.absolutePath}, extensions ${root.absolutePath}; answer the agent prompt with 'Add', then reload.")
         run(code.get(), *profile.toTypedArray(), "--new-window", example.absolutePath)
     }
 }

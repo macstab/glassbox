@@ -31,6 +31,7 @@ tasks.shadowJar {
             "Premain-Class" to "com.macstab.glassbox.jdt.GlassBoxAgent",
             "Agent-Class" to "com.macstab.glassbox.jdt.GlassBoxAgent",
             "Can-Retransform-Classes" to "true",
+            "Implementation-Version" to project.version.toString(),
         )
     }
 }

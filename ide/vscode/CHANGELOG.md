@@ -3,6 +3,22 @@
 The extension carries the GlassBox version; the full history is in the root
 [CHANGELOG.md](https://github.com/macstab/glassbox/blob/main/CHANGELOG.md).
 
+## 2.0.0
+
+- A reason is mandatory: a blank or missing one is an error (GB0112), and *Add missing GlassBox attributes* adds it
+  with the caret in the quotes, as well as `until` where the project requires it (GB0113). With a GlassBox 1.x
+  build these errors appear although the old build does not produce them; update the build to match.
+- GB0108 (missing `@GlassBoxAudit` where the policy requires it) shows as a diagnostic with the fix.
+- Optional *Add @GlassBoxAudit* on an opened element.
+- Completion of `accept` (`GlassBox.FRAMEWORK`, `GlassBox.OVERRIDE`), of `risk` and of `until` in GlassBox annotations.
+- *GlassBox: Find reflection usages* rewritten: lists the reflection in test code that GlassBox replaces, each with
+  the rewrite as quick fix.
+- Test runs of the Test Runner for Java get the opened classes of the last build and the `@GlassBoxFor` library
+  copies; a missing or stale copy (checked by a fingerprint of the sources) warns and starts on the IDE's own
+  classpath.
+- Adding the agent keeps the other JVM arguments of the Java language server, those of the Java extension's
+  default too.
+
 ## 1.0.0
 
 First release.

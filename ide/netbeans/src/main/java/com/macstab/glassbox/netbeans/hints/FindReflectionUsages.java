@@ -59,7 +59,7 @@ public final class FindReflectionUsages implements ActionListener {
       for (Project project : OpenProjects.getDefault().getOpenProjects()) {
         found.addAll(
             ReflectionUsageSearch.in(
-                ReflectionUsageSearch.sourceRoots(project),
+                ReflectionUsageSearch.glassBoxRoots(project),
                 StandaloneProject::new,
                 cancelled::get,
                 file -> progress.progress(file.getNameExt())));

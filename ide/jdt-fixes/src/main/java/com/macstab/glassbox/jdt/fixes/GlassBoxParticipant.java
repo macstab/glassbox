@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.jdt.fixes;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.core.runtime.IPath;
@@ -49,7 +50,7 @@ public final class GlassBoxParticipant extends CompilationParticipant {
       }
       boolean test = JavaModelProject.isTest(unit);
       List<DeclarationChecks.Problem> problems =
-          new java.util.ArrayList<>(
+          new ArrayList<>(
               DeclarationChecks.check(
                   ast, test, new JavaModelProject(unit.getJavaProject()), policy(unit)));
       if (!test) {

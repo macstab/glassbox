@@ -35,6 +35,7 @@ import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.Overriding;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.TestCodeMessages;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
@@ -184,10 +185,8 @@ final class TestCodeChecker {
             && !isLiteral(assignment.getVariable().toString(), assignment.getExpression())) {
           report(
               RuleId.GB0205,
-              "@GlassBoxFor",
-              assignment.getVariable()
-                  + " must be a literal: GlassBox reads the declarations before the tests"
-                  + " compile",
+              TestCodeMessages.ANNOTATION,
+              TestCodeMessages.literal(assignment.getVariable().toString()),
               assignment.getExpression());
         }
       }
@@ -286,11 +285,7 @@ final class TestCodeChecker {
     private void checkVariableType(
         VariableTree tree, String declaration, AnnotationTree annotation) {
       if (isImplicitlyTyped(tree)) {
-        report(
-            RuleId.GB0204,
-            declaration,
-            "@GlassBoxFor needs the declared type; write the type instead of var",
-            annotation);
+        report(RuleId.GB0204, declaration, TestCodeMessages.declaredType(), annotation);
         return;
       }
       TypeMirror type = trees.getTypeMirror(new TreePath(getCurrentPath(), tree.getType()));
@@ -298,7 +293,7 @@ final class TestCodeChecker {
         report(
             RuleId.GB0204,
             declaration,
-            "@GlassBoxFor opens classes; " + type + " is not a class type",
+            TestCodeMessages.notAClassType(String.valueOf(type)),
             annotation);
         return;
       }
@@ -330,11 +325,10 @@ final class TestCodeChecker {
       ModuleElement module = elements.getModuleOf(element);
       String moduleName = module == null ? "" : module.getQualifiedName().toString();
       if (moduleName.startsWith("java.") || moduleName.startsWith("jdk.")) {
-        return Optional.of(name + " is a JDK class; JDK classes cannot be opened");
+        return Optional.of(TestCodeMessages.jdkClass(name));
       }
       if (trees.getPath(element) != null) {
-        return Optional.of(
-            name + " is compiled together with the tests; @GlassBoxFor opens library classes");
+        return Optional.of(TestCodeMessages.compiledWithTests(name));
       }
       return Optional.empty();
     }

@@ -48,6 +48,7 @@ import com.macstab.glassbox.rules.OpenedElement;
 import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.SourceLocation;
+import com.macstab.glassbox.rules.TestCodeMessages;
 
 /**
  * Opens the classes that test code declares with {@code @GlassBoxFor}: classes of dependencies and
@@ -248,7 +249,7 @@ public final class LibraryTransformer {
       diagnostics.report(
           RuleId.GB0204,
           type,
-          (jdk ? "is a JDK class; JDK classes cannot be opened" : "is not on the test classpath")
+          (jdk ? TestCodeMessages.jdkClass(type) : TestCodeMessages.notOnClasspath(type))
               + where(declaration));
     }
     return found;

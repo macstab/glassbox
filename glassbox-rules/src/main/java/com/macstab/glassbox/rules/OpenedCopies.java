@@ -25,7 +25,8 @@ import com.macstab.glassbox.rules.SourceFingerprint.Marker;
  * The opened copies of the last Gradle or Maven build, for a test run an IDE starts with its own
  * runner: the opened main classes go in front of the classpath, the {@code @GlassBoxFor} copies of
  * libraries replace their originals. A run on copies older than the code would test old code, so a
- * missing or stale copy is refused with a message that says how to build it.
+ * missing or stale copy is not used: the message says how to build it, and the run starts without
+ * them.
  *
  * <p>Stale means: {@link SourceFingerprint#of} over the main source roots the build recorded in its
  * marker, and the policy that decided what to open, no longer matches the fingerprint recorded

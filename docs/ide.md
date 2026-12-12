@@ -47,6 +47,7 @@ every access error.
 | Fix: `@GlassBox` only for this test class | yes | yes | yes | yes |
 | Fix: `@GlassBoxFor` for a library member | yes | yes | yes | yes |
 | Fix: *Add missing GlassBox attributes* (GB0110, GB0112, GB0113) | Alt+Enter, template | Ctrl+1 assist, linked mode | Ctrl+., snippet | Alt+Enter, caret in first placeholder |
+| Fix: *Add inherited = true* for a pattern that matches only inherited members (GB0207) | Alt+Enter | no, the problem names the fix | no, the problem names the fix | no, the problem names the fix |
 | Optional *Add @GlassBoxAudit* on an opened element | intention, risk choices | Ctrl+1 assist, linked mode | refactoring, snippet | hint, caret in the ticket |
 | Completion of `accept`, `risk` and `until` in GlassBox annotations | contributor | content assist | completion | completion |
 | Reflection to plain Java | intention, inspection | quick assist | *Refactor...* | hint |
@@ -301,13 +302,15 @@ built against JDT Core 3.47.
 
 At startup `AgentSetup` looks for the system property `com.macstab.glassbox.jdt.hooks`. If absent, it copies the
 agent to `~/.glassbox/agents/glassbox-jdt-agent-<version>.jar` and offers to add it to a writable `eclipse.ini` and
-restart. By hand, below `-vmargs`:
+restart (*Add and Restart*, *Not Now*, or *Don't Ask Again*, which is kept). If the agent that runs is older than the
+one of the plugin (its version is the value of the property, `true` for agents of 1.x), it offers the same *Update and
+Restart*, whatever the choice of *Don't Ask Again*. By hand, below `-vmargs`:
 
 ```
 -javaagent:/path/to/glassbox-jdt-X.Y.Z.jar
 ```
 
-Active when *Help > About > Installation Details > Configuration* lists `com.macstab.glassbox.jdt.hooks=true`.
+Active when *Help > About > Installation Details > Configuration* lists `com.macstab.glassbox.jdt.hooks=<version>`.
 Uninstall the feature, remove the `-javaagent` line and the copy in `~/.glassbox/agents`. The code mining follows
 *Preferences > Java > Editor > Code Minings*. Run tests through Buildship (*Run As > Gradle Test*) or m2e (*Run As >
 Maven test*); *Run As > JUnit Test* runs Eclipse's own output, see
@@ -317,7 +320,7 @@ Maven test*); *Run As > JUnit Test* runs Eclipse's own output, see
 
 Installs the packaged extension and `redhat.java` into a separate profile (user data in
 `~/.glassbox/sandbox/vscode`) and opens `examples/gradle-basic`. Needs `code`
-and `npm` on the `PATH` (or `-Pglassbox.code=`, `-Pglassbox.npm=`); answer the prompt with *This Workspace Only*:
+and `npm` on the `PATH` (or `-Pglassbox.code=`, `-Pglassbox.npm=`); answer the prompt with *Add*:
 
 ```bash
 ./gradlew :glassbox-jdtls:runVsCode
@@ -328,15 +331,17 @@ Install from the VS Code Marketplace or Open VSX (`macstab.glassbox-java`) once 
 `npm run package` in `ide/vscode`. Requires VS Code 1.90 and `redhat.java`.
 
 On activation the extension copies its agent to `~/.glassbox/agents/glassbox-jdt-X.Y.Z.jar` and, unless
-`java.jdt.ls.vmargs` names it, asks *For All Projects*, *This Workspace Only*, *Not Now* or *Never*; for an older
-GlassBox agent in the setting it asks *Update* / *Not Now*. *GlassBox: Add the agent to the Java language server*
+`java.jdt.ls.vmargs` names it, asks *Add*, *Not Now* or *Never*; the agent always goes into the user settings, never into the
+workspace's (a path of one machine in a file that is often committed). For an older GlassBox agent in the user
+settings it asks *Update* / *Not Now*, and for one an older extension put into the workspace settings *Move* / *Not Now*:
+the agent leaves the workspace value, its other arguments stay, and it is set in the user settings. *GlassBox: Add the agent to the Java language server*
 and *GlassBox: Remove the agent from the Java language server* change it later. By hand, appended:
 
 ```json
 "java.jdt.ls.vmargs": "-XX:+UseParallelGC -Xmx2G -javaagent:/path/to/glassbox-jdt-X.Y.Z.jar"
 ```
 
-Active when the setting (user or workspace) names the agent and the window was reloaded since. Uninstall: the
+Active when the setting names the agent and the window was reloaded since. Uninstall: the
 remove command, *Java: Clean Java Language Server Workspace*, then the extension. The fixes, completion, CodeLens
 and diagnostics run inside jdt.ls (`server/com.macstab.glassbox.jdtls.jar`, `contributes.javaExtensions`). *Test
 Runner for Java* runs the output of jdt.ls; GlassBox resolves every Java launch
@@ -362,7 +367,9 @@ Install from the NetBeans Plugin Portal once listed, or `com-macstab-glassbox-ne
 At startup `AgentCheck` looks for `com.macstab.glassbox.javac.hooks`. If absent, the notification *GlassBox: the
 javac agent is not active* offers to copy the agent to `~/.glassbox/agents/glassbox-javac-agent-<hash>.jar` and add
 it to `netbeans_default_options` in `etc/netbeans.conf` (the installation's if writable, else the user directory's
-copy); restart. By hand:
+copy); restart. The notification of an agent older than the module's offers the update, and the one for a missing
+agent has *Don't ask again* (kept). A `netbeans.conf` without a `netbeans_default_options` line (the user directory's
+usually has none) is left alone, and the notification says to add the option yourself. By hand:
 
 ```
 netbeans_default_options="... -J-javaagent:/path/to/glassbox-javac-agent-X.Y.Z.jar"
@@ -372,6 +379,13 @@ Active when that notification stays away and the input arguments in `var/log/mes
 Uninstall in *Tools > Plugins > Installed*, then remove the `-J-javaagent` entry and the copy in
 `~/.glassbox/agents`. *Installed* groups plugins in the user directory as *User Installed Plugins*; tick **Show
 Details** to see GlassBox itself. The glyph's look: *Tools > Options > Fonts & Colors > Annotations*.
+
+### Agent jars in `~/.glassbox/agents`
+
+Each IDE keeps its own copy, named by its own scheme: Eclipse `glassbox-jdt-agent-<version>.jar`, VS Code
+`glassbox-jdt-<version>.jar`, NetBeans `glassbox-javac-agent-<hash>.jar`. GlassBox never deletes one: another
+installation (a second NetBeans, the user settings of VS Code) may still point at an older file. Once nothing
+points at a version any more, delete its jar by hand.
 
 ## Agent limits
 
@@ -390,7 +404,7 @@ OSGi bundles, NetBeans module class loaders and `jdk.compiler` do not see the ag
 initializer loads `JdtHook` or `JavacHook` reflectively from the system class loader and keeps its method handles
 in `glassbox$hooks`: no class loader delegation, no module readability. Handles never go into system properties,
 which tools copy as `String`s (NetBeans then fails to create its default Java platform); only the markers
-`com.macstab.glassbox.jdt.hooks=true` and `com.macstab.glassbox.javac.hooks=true` do. NetBeans hides
+`com.macstab.glassbox.jdt.hooks` and `com.macstab.glassbox.javac.hooks`, with the version of the agent jar as value, do. NetBeans hides
 `javax.lang.model`, `javax.tools` and `com.sun.source` from nb-javac and gives it its own copies, so
 `CompilerBridge` defines `JavacAccess` again in a class loader below the compiler's. The javac agent has no
 `agentmain`; it must be on the command line.

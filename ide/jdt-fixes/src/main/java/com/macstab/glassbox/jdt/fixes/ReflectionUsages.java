@@ -17,6 +17,7 @@ import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.IVariableBinding;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.SimpleName;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The reflective access of test code that {@link GlassBoxFixes#forReflection} turns into plain
@@ -41,7 +42,26 @@ public final class ReflectionUsages {
           "ReflectionTestUtils|FieldUtils|MethodUtils|ConstructorUtils|Whitebox"
               + "|getDeclared|getField|getMethod|getConstructor|forName");
 
+  private static final String MESSAGE_START = "Reflective access to ";
+  private static final String MESSAGE_END =
+      "; GlassBox turns it into plain Java that the compiler checks";
+
   private ReflectionUsages() {}
+
+  /**
+   * The label of the rewrite a usage's message stands for, without computing the rewrite: for a
+   * marker menu that must be cheap, and finds the rewrite only when it is chosen.
+   *
+   * @param message the message of a {@link Usage}
+   * @return the label {@link GlassBoxFixes#forReflection} gives the rewrite, {@code null} if the
+   *     message is none of a usage
+   */
+  public static @Nullable String label(String message) {
+    return message.startsWith(MESSAGE_START) && message.endsWith(MESSAGE_END)
+        ? GlassBoxFixes.reflectionLabel(
+            message.substring(MESSAGE_START.length(), message.length() - MESSAGE_END.length()))
+        : null;
+  }
 
   /**
    * Tells whether a source may hold reflective access the rewrite replaces.
@@ -83,9 +103,9 @@ public final class ReflectionUsages {
                   new Usage(
                       call.getStartPosition(),
                       call.getLength(),
-                      "Reflective access to "
+                      MESSAGE_START
                           + GlassBoxFixes.describe(rewrite.targets().get(0))
-                          + "; GlassBox turns it into plain Java that the compiler checks"));
+                          + MESSAGE_END));
             }
             return true;
           }

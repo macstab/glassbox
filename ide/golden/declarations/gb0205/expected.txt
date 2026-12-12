@@ -1,3 +1,1 @@
-javac: GB0205@Test.java:9
-jdt: GB0205@Test.java:9
-intellij: GB0205@Test.java:9
+GB0205@Test.java:9 [GB0205] @GlassBoxFor: methods must be a literal: GlassBox reads the declarations before the tests compile

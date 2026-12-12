@@ -25,6 +25,7 @@ import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
 import com.macstab.glassbox.jdt.fixes.GlassBoxCompletions;
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.jdt.fixes.GlassBoxParticipant;
+import com.macstab.glassbox.jdt.fixes.GlassBoxProjects;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 import com.macstab.glassbox.jdt.fixes.ReflectionUsages;
 import com.macstab.glassbox.jdt.fixes.TestUses;
@@ -121,6 +122,9 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     if (!ATTRIBUTES.equals(kind) && JavaModelProject.isTest(unit) == AUDIT.equals(kind)) {
       return List.of();
     }
+    if ((ACCESS.equals(kind) || REFLECTION.equals(kind)) && !usesGlassBox(unit)) {
+      return List.of();
+    }
     int offset = ((Number) arguments.get(1)).intValue();
     int length = ((Number) arguments.get(2)).intValue();
     String source = unit.getSource();
@@ -152,7 +156,7 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
   private static List<Object> completions(String uri, int dot, IProgressMonitor monitor)
       throws Exception {
     ICompilationUnit unit = unit(uri);
-    if (unit == null || !JavaModelProject.isTest(unit)) {
+    if (unit == null || !JavaModelProject.isTest(unit) || !usesGlassBox(unit)) {
       return List.of();
     }
     List<Object> result = new ArrayList<>();
@@ -262,13 +266,15 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     List<ICompilationUnit> units = new ArrayList<>();
     if (uri != null) {
       ICompilationUnit unit = unit(uri);
-      if (unit != null && JavaModelProject.isTest(unit)) {
+      if (unit != null && JavaModelProject.isTest(unit) && usesGlassBox(unit)) {
         units.add(unit);
       }
     } else {
       for (IJavaProject project :
           JavaCore.create(ResourcesPlugin.getWorkspace().getRoot()).getJavaProjects()) {
-        units.addAll(ReflectionUsages.testUnits(project));
+        if (GlassBoxProjects.usesGlassBox(project)) {
+          units.addAll(ReflectionUsages.testUnits(project));
+        }
       }
     }
     List<Object> result = new ArrayList<>();
@@ -410,6 +416,11 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     return "file".equals(location.getScheme())
         ? Path.of(location).toUri().toString()
         : location.toString();
+  }
+
+  /** Whether the project of a unit uses GlassBox: elsewhere the server offers nothing. */
+  private static boolean usesGlassBox(ICompilationUnit unit) {
+    return GlassBoxProjects.usesGlassBox(unit.getJavaProject());
   }
 
   private static @Nullable ICompilationUnit unit(String uri) {

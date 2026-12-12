@@ -58,6 +58,17 @@ final class ReflectionUsageSearch {
   }
 
   /**
+   * The Java source roots of a project that uses GlassBox; none for any other project.
+   *
+   * @param project the project
+   * @return its roots, test and main, or none
+   */
+  static List<FileObject> glassBoxRoots(Project project) {
+    List<FileObject> roots = sourceRoots(project);
+    return roots.stream().anyMatch(GlassBoxProject::uses) ? roots : List.of();
+  }
+
+  /**
    * The reflective access in the test roots among {@code roots}, in file and source order.
    *
    * @param roots source roots; the ones that do not hold test code are skipped

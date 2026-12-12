@@ -110,7 +110,7 @@ public final class OpenForTests {
    * GlassBoxFixes.describe}); {@code null} if there is no fix.
    */
   static String label(CompilationInfo info, TreePath path) {
-    if (!TestCode.isTestFile(info) || isInsideNewClassType(path)) {
+    if (!GlassBoxProject.inTests(info) || isInsideNewClassType(path)) {
       return null;
     }
     var positions = info.getTrees().getSourcePositions();
@@ -221,7 +221,7 @@ public final class OpenForTests {
    * #labels}.
    */
   static HintResult compute(CompilationInfo info, TreePath path, int index) {
-    if (!TestCode.isTestFile(info)) {
+    if (!GlassBoxProject.inTests(info)) {
       return null;
     }
     Tree leaf = path.getLeaf();

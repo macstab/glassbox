@@ -329,7 +329,7 @@ class LibraryTransformerTest {
 
     assertThat(without.diagnostics()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0207);
     assertThat(without.diagnostics().get(0).message())
-        .contains("matches only members of the superclass com.acme.sdk.Base; add inherited = true")
+        .contains("matches only members of a superclass of Client; add inherited = true")
         .contains("com.acme.ClientTest, com/acme/ClientTest.java:7");
     assertThat(without.replacements()).isEmpty();
     assertThat(with.hasErrors()).isFalse();
@@ -450,15 +450,17 @@ class LibraryTransformerTest {
         .containsExactlyInAnyOrder(
             Tuple.tuple(
                 RuleId.GB0204,
-                "is a JDK class; JDK classes cannot be opened (in com.acme.T, com/acme/T.java:3)"),
+                "java.util.HashMap is a JDK class; JDK classes cannot be opened (in com.acme.T,"
+                    + " com/acme/T.java:3)"),
             Tuple.tuple(
                 RuleId.GB0204,
                 "belongs to this project; open it with @GlassBox in the main code (in com.acme.T, com/acme/T.java:4)"),
             Tuple.tuple(
-                RuleId.GB0204, "is not on the test classpath (in com.acme.T, com/acme/T.java:5)"),
+                RuleId.GB0204,
+                "com.acme.Missing is not on the test classpath (in com.acme.T, com/acme/T.java:5)"),
             Tuple.tuple(
                 RuleId.GB0203,
-                "methods pattern \"nothing.*\" matches nothing (@GlassBoxFor in com.acme.T, com/acme/T.java:6)"));
+                "methods pattern \"nothing.*\" matches nothing in Client (@GlassBoxFor in com.acme.T, com/acme/T.java:6)"));
     assertThat(report.replacements()).isEmpty();
     try (Stream<Path> files = Files.list(dir.resolve("out"))) {
       assertThat(files).isEmpty();
