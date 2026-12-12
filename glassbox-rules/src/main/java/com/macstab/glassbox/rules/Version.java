@@ -54,6 +54,16 @@ public final class Version implements Comparable<Version> {
     return Optional.of(new Version(text.trim(), List.copyOf(numbers), preRelease));
   }
 
+  /** The numeric segments, at least one. */
+  List<Long> numbers() {
+    return numbers;
+  }
+
+  /** Whether this is a pre-release such as {@code 1.2.0-SNAPSHOT}. */
+  boolean isPreRelease() {
+    return !preRelease.isEmpty();
+  }
+
   @Override
   public int compareTo(Version other) {
     int length = Math.max(numbers.size(), other.numbers.size());
