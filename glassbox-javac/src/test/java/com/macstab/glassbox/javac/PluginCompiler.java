@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.javac;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -67,7 +69,7 @@ final class PluginCompiler {
       String processorPath = System.getProperty("java.class.path");
       String classpath =
           Stream.concat(extraClasspath.stream().map(Path::toString), Stream.of(processorPath))
-              .collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator));
+              .collect(Collectors.joining(File.pathSeparator));
       List<String> options =
           new ArrayList<>(
               List.of(

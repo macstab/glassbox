@@ -21,6 +21,12 @@ import java.util.Objects;
  * @param frameworkPackages package prefixes whose annotations cause a framework conflict
  * @param allowAccept whether declarations may accept conflicts
  * @param closeExpired whether expired declarations stop opening instead of only being reported
+ * @param requiredAttributes attributes every {@code @GlassBox} must carry non-blank, out of {@link
+ *     #REQUIRABLE_ATTRIBUTES}; the reason ({@code value}, or {@code reason} of
+ *     {@code @GlassBoxFor}) is always required, so listing {@code value} is redundant but accepted
+ * @param requiredAudit the {@code @GlassBoxAudit} data every {@code @GlassBox} element must carry,
+ *     out of {@link #REQUIRABLE_AUDIT}: {@code risk} (rated above {@code UNRATED}) and {@code
+ *     ticket} (non-blank); empty keeps the audit optional
  * @param moduleName value of the {@code {module}} placeholder
  * @param projectVersion the project version used for expiry checks, empty if unknown
  * @param testSourceRoots the build's test source directories with {@code /}, relative to the
@@ -36,9 +42,19 @@ public record Policy(
     List<String> frameworkPackages,
     boolean allowAccept,
     boolean closeExpired,
+    List<String> requiredAttributes,
+    List<String> requiredAudit,
     String moduleName,
     String projectVersion,
     List<String> testSourceRoots) {
+
+  /**
+   * The attributes a policy can name: the expiry version, and the reason, which is required anyway.
+   */
+  public static final List<String> REQUIRABLE_ATTRIBUTES = List.of("value", "until");
+
+  /** The audit data a policy can require of every opened element. */
+  public static final List<String> REQUIRABLE_AUDIT = List.of("risk", "ticket");
 
   /** Package prefixes of frameworks that treat public members differently from private ones. */
   public static final List<String> DEFAULT_FRAMEWORK_PACKAGES =
@@ -69,6 +85,8 @@ public record Policy(
    * @param frameworkPackages framework package prefixes
    * @param allowAccept whether conflicts may be accepted
    * @param closeExpired whether expired declarations stop opening
+   * @param requiredAttributes the attributes every declaration must carry
+   * @param requiredAudit the audit data every declaration must carry
    * @param moduleName the module name
    * @param projectVersion the project version
    * @param testSourceRoots the build's test source directories
@@ -80,6 +98,8 @@ public record Policy(
     Objects.requireNonNull(access, "access");
     severities = severities.isEmpty() ? Map.of() : Map.copyOf(new EnumMap<>(severities));
     frameworkPackages = List.copyOf(frameworkPackages);
+    requiredAttributes = List.copyOf(requiredAttributes);
+    requiredAudit = List.copyOf(requiredAudit);
     Objects.requireNonNull(moduleName, "moduleName");
     Objects.requireNonNull(projectVersion, "projectVersion");
     testSourceRoots = List.copyOf(testSourceRoots);
@@ -120,9 +140,56 @@ public record Policy(
         frameworkPackages,
         allowAccept,
         closeExpired,
+        requiredAttributes,
+        requiredAudit,
         moduleName,
         projectVersion,
         roots.stream().map(TestSources::normalize).toList());
+  }
+
+  /**
+   * Returns a copy with another project version, the one the build keeps beside the policy file
+   * (see {@link PolicyFiles#VERSION_FILE}).
+   *
+   * @param version the project version
+   * @return the policy
+   */
+  public Policy withProjectVersion(String version) {
+    return new Policy(
+        denyTargets,
+        denyMemberNames,
+        denyMemberTypes,
+        access,
+        severities,
+        frameworkPackages,
+        allowAccept,
+        closeExpired,
+        requiredAttributes,
+        requiredAudit,
+        moduleName,
+        version,
+        testSourceRoots);
+  }
+
+  /**
+   * Tells whether the policy lists an attribute as required. The reason is required whether or not
+   * {@code value} is listed.
+   *
+   * @param attribute an attribute of {@code @GlassBox}, for example {@code until}
+   * @return {@code true} if listed in {@link #requiredAttributes()}
+   */
+  public boolean requires(String attribute) {
+    return requiredAttributes.contains(attribute);
+  }
+
+  /**
+   * Tells whether the policy requires an item of the {@code @GlassBoxAudit} data.
+   *
+   * @param item {@code risk} or {@code ticket}
+   * @return {@code true} if listed in {@link #requiredAudit()}
+   */
+  public boolean requiresAudit(String item) {
+    return requiredAudit.contains(item);
   }
 
   /**
@@ -160,6 +227,8 @@ public record Policy(
     private List<String> frameworkPackages = DEFAULT_FRAMEWORK_PACKAGES;
     private boolean allowAccept = true;
     private boolean closeExpired;
+    private List<String> requiredAttributes = List.of();
+    private List<String> requiredAudit = List.of();
     private String moduleName = "";
     private String projectVersion = "";
     private List<String> testSourceRoots = List.of();
@@ -268,6 +337,28 @@ public record Policy(
     }
 
     /**
+     * Sets the attributes every declaration must carry non-blank.
+     *
+     * @param attributes names out of {@link Policy#REQUIRABLE_ATTRIBUTES}
+     * @return this builder
+     */
+    public Builder requiredAttributes(List<String> attributes) {
+      this.requiredAttributes = List.copyOf(attributes);
+      return this;
+    }
+
+    /**
+     * Sets the audit data every opened element must carry.
+     *
+     * @param items names out of {@link Policy#REQUIRABLE_AUDIT}
+     * @return this builder
+     */
+    public Builder requiredAudit(List<String> items) {
+      this.requiredAudit = List.copyOf(items);
+      return this;
+    }
+
+    /**
      * Sets the module name.
      *
      * @param name the Gradle project or Maven artifact name
@@ -304,6 +395,8 @@ public record Policy(
           frameworkPackages,
           allowAccept,
           closeExpired,
+          requiredAttributes,
+          requiredAudit,
           moduleName,
           projectVersion,
           testSourceRoots);

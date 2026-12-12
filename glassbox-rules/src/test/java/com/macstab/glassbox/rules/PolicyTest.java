@@ -3,6 +3,8 @@ package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 class PolicyTest {
@@ -27,9 +29,20 @@ class PolicyTest {
 
   @Test
   void customFrameworkPackagesReplaceTheDefaults() {
-    Policy policy = Policy.builder().frameworkPackages(java.util.List.of("com.acme.fw.")).build();
+    Policy policy = Policy.builder().frameworkPackages(List.of("com.acme.fw.")).build();
 
     assertThat(policy.isFrameworkAnnotation("com.acme.fw.Marker")).isTrue();
     assertThat(policy.isFrameworkAnnotation("jakarta.persistence.Entity")).isFalse();
+  }
+
+  @Test
+  void auditDataIsNotRequiredByDefault() {
+    Policy defaults = Policy.defaults();
+    Policy strict = Policy.builder().requiredAudit(List.of("risk")).build();
+
+    assertThat(defaults.requiredAudit()).isEmpty();
+    assertThat(defaults.requiresAudit("risk")).isFalse();
+    assertThat(strict.requiresAudit("risk")).isTrue();
+    assertThat(strict.requiresAudit("ticket")).isFalse();
   }
 }

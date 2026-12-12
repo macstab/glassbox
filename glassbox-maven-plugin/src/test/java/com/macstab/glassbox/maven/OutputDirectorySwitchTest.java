@@ -1,0 +1,363 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.maven;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
+
+import org.apache.maven.artifact.Artifact;
+import org.apache.maven.artifact.DefaultArtifact;
+import org.apache.maven.artifact.handler.DefaultArtifactHandler;
+import org.apache.maven.execution.ExecutionEvent;
+import org.apache.maven.execution.MavenSession;
+import org.apache.maven.plugin.MojoExecution;
+import org.apache.maven.plugin.descriptor.MojoDescriptor;
+import org.apache.maven.plugin.descriptor.PluginDescriptor;
+import org.apache.maven.project.MavenProject;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class OutputDirectorySwitchTest {
+
+  private final MavenProject project = new MavenProject();
+  private final MavenSession session = GlassBoxExtensionTest.session(project);
+  private final OutputDirectorySwitch listener = new OutputDirectorySwitch(null);
+
+  @TempDir Path directory;
+
+  private Path opened;
+  private String original;
+
+  @BeforeEach
+  void prepare() throws Exception {
+    opened = Files.createDirectory(directory.resolve("glassbox-classes"));
+    original = directory.resolve("classes").toString();
+    project.setFile(directory.resolve("pom.xml").toFile());
+    project.getBuild().setOutputDirectory(original);
+  }
+
+  @Test
+  void aSystemPropertySkipsLikeTheCommandLine() {
+    session.getSystemProperties().setProperty("skipTests", "true");
+
+    assertTrue(OutputDirectorySwitch.isTestExecutionSkipped(session, project, surefire()));
+  }
+
+  @Test
+  void theCommandLineBeatsASystemProperty() {
+    session.getUserProperties().setProperty("skipTests", "false");
+    session.getSystemProperties().setProperty("skipTests", "true");
+
+    assertFalse(OutputDirectorySwitch.isTestExecutionSkipped(session, project, surefire()));
+  }
+
+  @Test
+  void theProjectPropertiesComeLast() {
+    project.getProperties().setProperty("skipTests", "true");
+    assertTrue(OutputDirectorySwitch.isTestExecutionSkipped(session, project, surefire()));
+
+    session.getSystemProperties().setProperty("skipTests", "false");
+    assertFalse(OutputDirectorySwitch.isTestExecutionSkipped(session, project, surefire()));
+  }
+
+  @Test
+  void trueIsReadInAnyCase() {
+    session.getUserProperties().setProperty("skipTests", "TRUE");
+
+    assertTrue(OutputDirectorySwitch.isTestExecutionSkipped(session, project, surefire()));
+  }
+
+  @Test
+  void nothingSetSkipsNothing() {
+    assertFalse(OutputDirectorySwitch.isTestExecutionSkipped(session, project, surefire()));
+  }
+
+  @Test
+  void aValueTheTestPluginsPomSetsBeatsTheCommandLine() {
+    session.getUserProperties().setProperty("skipTests", "true");
+    session.getUserProperties().setProperty("maven.test.skip", "true");
+    MojoExecution execution = surefire();
+    set(execution.getConfiguration(), "skipTests", "false");
+    set(execution.getConfiguration(), "skip", "false");
+
+    // Surefire runs the tests here, so GlassBox must insist on the opened classes.
+    assertFalse(OutputDirectorySwitch.isTestExecutionSkipped(session, project, execution));
+  }
+
+  @Test
+  void aLiteralTrueInThePomSkips() {
+    MojoExecution execution = surefire();
+    set(execution.getConfiguration(), "skip", "true");
+
+    assertTrue(OutputDirectorySwitch.isTestExecutionSkipped(session, project, execution));
+  }
+
+  @Test
+  void theExpressionThePluginDescriptorLeavesInAnUnsetParameterFollowsTheProperty() {
+    MojoExecution execution = surefire();
+    set(execution.getConfiguration(), "skipTests", "${skipTests}");
+    session.getUserProperties().setProperty("skipTests", "true");
+
+    assertTrue(OutputDirectorySwitch.isTestExecutionSkipped(session, project, execution));
+  }
+
+  @Test
+  void onlyFailsafeHonoursSkipITs() {
+    session.getUserProperties().setProperty("skipITs", "true");
+
+    assertTrue(OutputDirectorySwitch.isTestExecutionSkipped(session, project, failsafe()));
+    assertFalse(OutputDirectorySwitch.isTestExecutionSkipped(session, project, surefire()));
+  }
+
+  @Test
+  void testCompileOnlyHonoursMavenTestSkip() {
+    session.getUserProperties().setProperty("skipTests", "true");
+    MojoExecution testCompile = testCompile();
+    assertFalse(OutputDirectorySwitch.isTestExecutionSkipped(session, project, testCompile));
+
+    session.getUserProperties().setProperty("maven.test.skip", "true");
+    assertTrue(OutputDirectorySwitch.isTestExecutionSkipped(session, project, testCompile));
+  }
+
+  @Test
+  void skipExecFollowsItsOwnProperty() {
+    session.getUserProperties().setProperty("maven.test.skip.exec", "true");
+
+    assertTrue(OutputDirectorySwitch.isTestExecutionSkipped(session, project, surefire()));
+  }
+
+  @Test
+  void theOutputDirectoryShowsTheOpenedClassesOnlyWhileTheTestCompileRuns() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution execution = testCompile();
+
+    listener.mojoStarted(event(execution));
+    assertEquals(opened.toString(), project.getBuild().getOutputDirectory());
+
+    listener.mojoSucceeded(event(execution));
+    assertEquals(original, project.getBuild().getOutputDirectory());
+  }
+
+  @Test
+  void aFailedOrSkippedMojoRestoresTheOutputDirectoryToo() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution failed = testCompile();
+    listener.mojoStarted(event(failed));
+    listener.mojoFailed(event(failed));
+    assertEquals(original, project.getBuild().getOutputDirectory());
+
+    MojoExecution skipped = testCompile();
+    listener.mojoStarted(event(skipped));
+    assertEquals(opened.toString(), project.getBuild().getOutputDirectory());
+    listener.mojoSkipped(event(skipped));
+    assertEquals(original, project.getBuild().getOutputDirectory());
+  }
+
+  @Test
+  void aFailedTestRunRestoresTheOutputDirectoryWithoutCoverageData() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution surefire = surefire();
+
+    listener.mojoStarted(event(surefire));
+    assertEquals(opened.toString(), project.getBuild().getOutputDirectory());
+    listener.mojoFailed(event(surefire));
+
+    assertEquals(original, project.getBuild().getOutputDirectory());
+    assertNull(project.getContextValue(ContextKeys.COVERAGE_FAILURE));
+  }
+
+  @Test
+  void otherMojosNeverSeeTheOpenedClasses() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution jar = execution("maven-jar-plugin", "jar");
+
+    listener.mojoStarted(event(jar));
+
+    assertEquals(original, project.getBuild().getOutputDirectory());
+  }
+
+  @Test
+  void theTestCompilationJavacArgumentSaysScopeTest() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution execution = testCompile();
+    Xpp3Dom arguments = new Xpp3Dom("compilerArgs");
+    set(arguments, "arg", "-Xlint:-options");
+    set(arguments, "arg", "-Xplugin:GlassBox policy=file:/p access=file:/a scope=main");
+    execution.getConfiguration().addChild(arguments);
+
+    listener.mojoStarted(event(execution));
+
+    assertEquals("-Xlint:-options", arguments.getChild(0).getValue());
+    assertEquals(
+        "-Xplugin:GlassBox policy=file:/p access=file:/a scope=test",
+        arguments.getChild(1).getValue());
+  }
+
+  @Test
+  void failsafeRunsAgainstTheOpenedClassesAndTheParameterIsRestored() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution execution = failsafe();
+
+    listener.mojoStarted(event(execution));
+    Xpp3Dom classes = execution.getConfiguration().getChild("classesDirectory");
+    assertEquals(opened.toString(), classes.getValue());
+
+    listener.mojoSucceeded(event(execution));
+    assertNull(classes.getValue());
+  }
+
+  @Test
+  void aClassesDirectoryThePomSetsForFailsafeIsKept() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution execution = failsafe();
+    set(execution.getConfiguration(), "classesDirectory", "/own/classes");
+
+    listener.mojoStarted(event(execution));
+    listener.mojoSucceeded(event(execution));
+
+    assertEquals(
+        "/own/classes", execution.getConfiguration().getChild("classesDirectory").getValue());
+  }
+
+  @Test
+  void aBlankClassesDirectoryIsFilledAndPutBack() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution execution = failsafe();
+    set(execution.getConfiguration(), "classesDirectory", "");
+
+    listener.mojoStarted(event(execution));
+    assertEquals(
+        opened.toString(), execution.getConfiguration().getChild("classesDirectory").getValue());
+    listener.mojoFailed(event(execution));
+
+    assertEquals("", execution.getConfiguration().getChild("classesDirectory").getValue());
+  }
+
+  @Test
+  void aReplacedDependencyShowsItsCopyOnlyWhileTheTestsCompile() {
+    Artifact dependency =
+        new DefaultArtifact(
+            "org.acme", "lib", "1.0", "compile", "jar", null, new DefaultArtifactHandler("jar"));
+    File originalFile = directory.resolve("lib.jar").toFile();
+    File copy = directory.resolve("lib-opened.jar").toFile();
+    dependency.setFile(originalFile);
+    project.setArtifacts(Set.of(dependency));
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    project.setContextValue(
+        ContextKeys.REPLACED_ENTRIES,
+        Map.of(originalFile.getAbsolutePath(), copy.getAbsolutePath()));
+    MojoExecution execution = testCompile();
+
+    listener.mojoStarted(event(execution));
+    assertEquals(copy, dependency.getFile());
+    listener.mojoSucceeded(event(execution));
+
+    assertEquals(originalFile, dependency.getFile());
+  }
+
+  @Test
+  void runningATestGoalWithoutTransformFailsWithAClearMessage() {
+    project.setContextValue(ContextKeys.ACTIVE, Boolean.TRUE);
+
+    IllegalStateException e =
+        assertThrows(IllegalStateException.class, () -> listener.mojoStarted(event(surefire())));
+
+    assertTrue(e.getMessage().contains("glassbox:transform did not run"), e.getMessage());
+    assertEquals(original, project.getBuild().getOutputDirectory());
+  }
+
+  @Test
+  void withoutTransformNothingFailsWhereGlassBoxIsInactiveSkippedOrTheTestsAreSkipped() {
+    // Not active: the project does not use GlassBox.
+    listener.mojoStarted(event(surefire()));
+
+    // transform ran but skipped itself.
+    project.setContextValue(ContextKeys.ACTIVE, Boolean.TRUE);
+    project.setContextValue(ContextKeys.TRANSFORM_SKIPPED, Boolean.TRUE);
+    listener.mojoStarted(event(surefire()));
+
+    // transform did not run, but the tests are skipped anyway.
+    project.setContextValue(ContextKeys.TRANSFORM_SKIPPED, null);
+    session.getUserProperties().setProperty("skipTests", "true");
+    listener.mojoStarted(event(surefire()));
+  }
+
+  @Test
+  void theOpenedDirectoryMustExistToBeShown() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, directory.resolve("gone").toString());
+    project.setContextValue(ContextKeys.TRANSFORM_SKIPPED, Boolean.TRUE);
+
+    listener.mojoStarted(event(testCompile()));
+
+    assertEquals(original, project.getBuild().getOutputDirectory());
+  }
+
+  static MojoExecution surefire() {
+    return execution("maven-surefire-plugin", "test");
+  }
+
+  static MojoExecution failsafe() {
+    return execution("maven-failsafe-plugin", "integration-test");
+  }
+
+  static MojoExecution testCompile() {
+    return execution("maven-compiler-plugin", "testCompile");
+  }
+
+  private static MojoExecution execution(String artifactId, String goal) {
+    MojoDescriptor descriptor = new MojoDescriptor();
+    descriptor.setGoal(goal);
+    PluginDescriptor plugin = new PluginDescriptor();
+    plugin.setGroupId("org.apache.maven.plugins");
+    plugin.setArtifactId(artifactId);
+    descriptor.setPluginDescriptor(plugin);
+    MojoExecution execution = new MojoExecution(descriptor);
+    execution.setConfiguration(new Xpp3Dom("configuration"));
+    return execution;
+  }
+
+  private ExecutionEvent event(MojoExecution execution) {
+    return new ExecutionEvent() {
+      @Override
+      public Type getType() {
+        return Type.MojoStarted;
+      }
+
+      @Override
+      public MavenSession getSession() {
+        return session;
+      }
+
+      @Override
+      public MavenProject getProject() {
+        return project;
+      }
+
+      @Override
+      public MojoExecution getMojoExecution() {
+        return execution;
+      }
+
+      @Override
+      public Exception getException() {
+        return null;
+      }
+    };
+  }
+
+  private static void set(Xpp3Dom parent, String name, String value) {
+    Xpp3Dom child = new Xpp3Dom(name);
+    child.setValue(value);
+    parent.addChild(child);
+  }
+}

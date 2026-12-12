@@ -5,6 +5,6 @@ import com.macstab.glassbox.GlassBox;
 enum Color {
   RED;
 
-  @GlassBox
+  @GlassBox("exercised by the test")
   Color() {}
 }

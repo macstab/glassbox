@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +24,7 @@ class GlassBoxSpecTest {
     assertThat(spec.reason()).isEmpty();
     assertThat(spec.selectsMembers()).isFalse();
     assertThat(spec.unseal()).isFalse();
-    assertThat(spec.access().isUnrestricted()).isTrue();
+    assertThat(spec.access()).isEqualTo(AccessRules.UNRESTRICTED);
     assertThat(spec.until()).isEmpty();
     assertThat(diagnostics.all()).isEmpty();
   }
@@ -86,5 +87,22 @@ class GlassBoxSpecTest {
         .containsExactlyInAnyOrder(
             RuleId.GB0103, RuleId.GB0105, RuleId.GB0103, RuleId.GB0103, RuleId.GB0103);
     assertThat(diagnostics.hasErrors()).isTrue();
+  }
+
+  @Test
+  void anOpeningRequestedFromOutsideSelectsNothingAndKeepsWhatTheAnalysesRead() {
+    GlassBoxSpec spec =
+        GlassBoxSpec.forOpening(
+            "why",
+            Visibility.PACKAGE,
+            Set.of(AccessKind.CALL),
+            Set.of(),
+            Set.of(ConflictKind.OVERRIDE));
+
+    assertThat(spec.selectsMembers()).isFalse();
+    assertThat(spec.visibility()).isEqualTo(Visibility.PACKAGE);
+    assertThat(spec.access()).isEqualTo(AccessRules.UNRESTRICTED);
+    assertThat(spec.allow()).containsExactly(AccessKind.CALL);
+    assertThat(spec.accepts(ConflictKind.OVERRIDE)).isTrue();
   }
 }

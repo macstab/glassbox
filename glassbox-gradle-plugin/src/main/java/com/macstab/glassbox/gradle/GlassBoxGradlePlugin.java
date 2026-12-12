@@ -14,6 +14,13 @@ import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.jvm.tasks.Jar;
 
+import com.macstab.glassbox.gradle.internal.CoverageWiring;
+import com.macstab.glassbox.gradle.internal.ExtensionDefaults;
+import com.macstab.glassbox.gradle.internal.LibrariesWiring;
+import com.macstab.glassbox.gradle.internal.MainTransformation;
+import com.macstab.glassbox.gradle.internal.SuiteWiring;
+import com.macstab.glassbox.gradle.internal.VerificationWiring;
+
 /**
  * The {@code com.macstab.glassbox} plugin.
  *
@@ -21,18 +28,21 @@ import org.gradle.jvm.tasks.Jar;
  *
  * <ul>
  *   <li>{@code glassboxPolicy}: writes the policy for the transformation and the javac plugin,
+ *   <li>{@code glassboxFingerprint}: snapshots the main sources before {@code compileJava} reads
+ *       them,
  *   <li>{@code glassboxClasses}: copies the main classes to {@code build/glassbox/classes/main} and
  *       opens every {@code @GlassBox} element there,
  *   <li>{@code glassboxScan<Suite>} and {@code glassboxLibraries<Suite>}: collect the
  *       {@code @GlassBoxFor} declarations of a test suite and open the declared classes of
  *       dependencies and other projects in copies of their jars and class directories,
  *   <li>{@code verifyGlassBoxNoLeak}: proves that no opened class reached a produced archive; part
- *       of {@code check} and run before every {@code publish*} task.
+ *       of {@code check} and run before every publishing task (every archive task also checks the
+ *       file it writes).
  * </ul>
  *
- * <p>With the {@code jacoco} plugin, {@code jacoco<Suite>Report} and {@code
- * jacoco<Suite>CoverageVerification} of the configured suites read the opened classes, because the
- * coverage data was recorded against them.
+ * <p>With the {@code jacoco} plugin, the execution data of the configured suites' test tasks is
+ * translated to the original classes after the tests ran, so every JaCoCo report reads the main
+ * classes.
  *
  * <p>Only the compile and test tasks of the configured suites are rewired: they see the opened
  * classes instead of the main class directories and the main jar, and the opened library copies
@@ -40,9 +50,10 @@ import org.gradle.jvm.tasks.Jar;
  * publications and every other consumer of the main source set are never touched.
  *
  * <p>The wiring is split by concern: {@link ExtensionDefaults} sets the extension's conventions,
- * {@link MainTransformation} registers {@code glassboxPolicy} and {@code glassboxClasses}, {@link
- * LibrariesWiring} registers {@code glassboxScan<Suite>} and {@code glassboxLibraries<Suite>},
- * {@link SuiteWiring} rewires the compile and test tasks of the configured suites, and {@link
+ * {@link MainTransformation} registers {@code glassboxPolicy}, {@code glassboxFingerprint} and
+ * {@code glassboxClasses}, {@link LibrariesWiring} registers {@code glassboxScan<Suite>} and {@code
+ * glassboxLibraries<Suite>}, {@link SuiteWiring} rewires the compile and test tasks of the
+ * configured suites, {@link CoverageWiring} translates their JaCoCo data, and {@link
  * VerificationWiring} registers {@code verifyGlassBoxNoLeak}. This class only composes them.
  */
 public final class GlassBoxGradlePlugin implements Plugin<Project> {
@@ -56,6 +67,9 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
   /** Name of the policy task. */
   public static final String POLICY_TASK = "glassboxPolicy";
 
+  /** Name of the task that snapshots the main sources before compilation reads them. */
+  public static final String FINGERPRINT_TASK = "glassboxFingerprint";
+
   /** Prefix of the tasks that collect the {@code @GlassBoxFor} declarations of a suite. */
   public static final String SCAN_TASK = "glassboxScan";
 
@@ -67,12 +81,6 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
 
   /** Creates the plugin; Gradle instantiates it. */
   public GlassBoxGradlePlugin() {}
-
-  /** Gradle property that allows GlassBox's test API and engine in the main code (GB0212). */
-  static final String ALLOW_IN_MAIN_PROPERTY = "glassbox.allowGlassBoxInMain";
-
-  /** Environment variable with the same effect as {@link #ALLOW_IN_MAIN_PROPERTY}. */
-  static final String ALLOW_IN_MAIN_VARIABLE = "GLASSBOX_ALLOW_GLASSBOX_IN_MAIN";
 
   @Override
   public void apply(Project project) {
@@ -93,6 +101,7 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
     Provider<RegularFile> policyFile = transformation.policyFile();
     Provider<Directory> opened = transformation.opened();
     Provider<RegularFile> mainAccess = transformation.mainAccess();
+    Provider<Boolean> transformed = transformation.transformed();
 
     TaskProvider<Jar> jar = project.getTasks().named(JavaPlugin.JAR_TASK_NAME, Jar.class);
     Provider<RegularFile> mainJar = jar.flatMap(Jar::getArchiveFile);
@@ -109,17 +118,12 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
       }
     });
 
-    SuiteWiring.wire(project, extension, sourceSets, policyFile, opened, mainAccess, mainOutputs);
-  }
-
-  /**
-   * Capitalizes a source-set name for use in a task name, for example {@code integrationTest} to
-   * {@code IntegrationTest}.
-   *
-   * @param value the name
-   * @return the capitalized name
-   */
-  static String capitalize(String value) {
-    return value.isEmpty() ? value : Character.toUpperCase(value.charAt(0)) + value.substring(1);
+    SuiteWiring.wire(
+        project, extension, sourceSets, policyFile, opened, mainAccess, mainOutputs, transformed);
+    project
+        .getPluginManager()
+        .withPlugin(
+            "jacoco",
+            plugin -> CoverageWiring.wire(project, extension, sourceSets, main, opened, buildDir));
   }
 }

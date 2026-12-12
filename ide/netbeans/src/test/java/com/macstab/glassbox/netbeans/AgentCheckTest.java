@@ -100,6 +100,89 @@ class AgentCheckTest {
   }
 
   @Test
+  void aMissingAgentCanBeDeclinedAnOutdatedOneCannot() {
+    AgentCheck.Offer missing = AgentCheck.offer(false);
+    AgentCheck.Offer outdated = AgentCheck.offer(true);
+
+    assertThat(missing.title()).isEqualTo("GlassBox: the javac agent is not active");
+    assertThat(missing.button()).isEqualTo("Add");
+    assertThat(missing.canDecline()).isTrue();
+    assertThat(outdated.title()).isEqualTo("GlassBox: the javac agent is older than the module");
+    assertThat(outdated.button()).isEqualTo("Update");
+    assertThat(outdated.canDecline()).isFalse();
+    assertThat(outdated.text()).contains("older version").contains("Update it");
+  }
+
+  @Test
+  void theAgentGoesIntoTheConfFromAStableCopy() throws IOException {
+    Path conf = dir.resolve("netbeans.conf");
+    Files.writeString(conf, "netbeans_default_options=\"-J-Xmx1g\"\n");
+    Path home = Files.createDirectory(dir.resolve("home"));
+
+    AgentCheck.applyAndDescribe(
+        conf.toFile(), agent("the agent jar content").toFile(), home.toFile());
+
+    assertThat(Files.readString(conf))
+        .contains("-J-javaagent:")
+        .contains(home.resolve(".glassbox/agents").toString().replace('\\', '/'));
+  }
+
+  @Test
+  void withoutAnEditableConfTheUserIsToldToAddTheStableCopyNotTheModulesJar() throws IOException {
+    Path home = Files.createDirectory(dir.resolve("home"));
+    File agent = agent("the agent jar content").toFile();
+
+    AgentCheck.Notice notice = AgentCheck.applyAndDescribe(null, agent, home.toFile());
+
+    File copy = AgentCheck.stableAgentJar(agent, home.toFile());
+    assertThat(copy).isFile();
+    assertThat(notice.text())
+        .contains("-J-javaagent:" + copy.getAbsolutePath())
+        .doesNotContain(agent.getAbsolutePath());
+  }
+
+  @Test
+  void theUserIsToldToRestartAfterTheConfWasUpdated() throws IOException {
+    Path conf = dir.resolve("netbeans.conf");
+    Files.writeString(conf, "netbeans_default_options=\"\"\n");
+    Path home = Files.createDirectory(dir.resolve("home"));
+
+    AgentCheck.Notice notice =
+        AgentCheck.applyAndDescribe(conf.toFile(), agent("agent").toFile(), home.toFile());
+
+    assertThat(notice.title()).isEqualTo("GlassBox: restart to activate the javac agent");
+    assertThat(notice.text()).startsWith(conf.toFile().getAbsolutePath());
+  }
+
+  @Test
+  void theUserIsToldWhatToAddWhenTheConfCannotTakeIt() throws IOException {
+    Path conf = dir.resolve("netbeans.conf");
+    Files.writeString(conf, "netbeans_jdkhome=\"/jdk\"\n");
+    Path home = Files.createDirectory(dir.resolve("home"));
+    File agent = agent("agent").toFile();
+
+    AgentCheck.Notice notice = AgentCheck.applyAndDescribe(conf.toFile(), agent, home.toFile());
+
+    assertThat(notice.title()).isEqualTo("GlassBox: could not update netbeans.conf");
+    assertThat(notice.text())
+        .contains(
+            "-J-javaagent:" + AgentCheck.stableAgentJar(agent, home.toFile()).getAbsolutePath())
+        .contains("netbeans_default_options yourself");
+  }
+
+  @Test
+  void aConfThatCannotBeReadIsReportedWithItsReason() throws IOException {
+    Path home = Files.createDirectory(dir.resolve("home"));
+
+    AgentCheck.Notice notice =
+        AgentCheck.applyAndDescribe(
+            dir.resolve("gone/netbeans.conf").toFile(), agent("agent").toFile(), home.toFile());
+
+    assertThat(notice.title()).isEqualTo("GlassBox: could not update netbeans.conf");
+    assertThat(notice.text()).contains("netbeans.conf");
+  }
+
+  @Test
   void netbeansConfIsReplacedAsAWhole() throws IOException {
     Path conf = dir.resolve("netbeans.conf");
     Files.writeString(conf, "netbeans_default_options=\"-J-Xmx1g\"\n");
@@ -110,6 +193,35 @@ class AgentCheckTest {
     try (var siblings = Files.list(dir)) {
       assertThat(siblings).containsExactly(conf);
     }
+  }
+
+  @Test
+  void aConfWithoutDefaultOptionsIsLeftAloneAndReported() throws IOException {
+    // The netbeans.conf of a user directory usually has no netbeans_default_options line.
+    Path conf = dir.resolve("netbeans.conf");
+    Files.writeString(conf, "# user overrides\nnetbeans_jdkhome=\"/jdk\"\n");
+
+    boolean added = AgentCheck.addToConf(conf.toFile(), new File("/a/glassbox-javac-agent-1.jar"));
+
+    assertThat(added).isFalse();
+    assertThat(Files.readString(conf)).isEqualTo("# user overrides\nnetbeans_jdkhome=\"/jdk\"\n");
+  }
+
+  @Test
+  void theAgentOfAnUpdatedModuleReplacesTheOlderOneInTheConf() throws IOException {
+    Path conf = dir.resolve("netbeans.conf");
+    Files.writeString(
+        conf,
+        "netbeans_default_options=\"-J-Xmx2g -J-javaagent:/h/.glassbox/agents/glassbox-javac-agent-aaaaaaaaaaaa.jar\"\n");
+
+    boolean added =
+        AgentCheck.addToConf(
+            conf.toFile(), new File("/h/.glassbox/agents/glassbox-javac-agent-bbbbbbbbbbbb.jar"));
+
+    assertThat(added).isTrue();
+    assertThat(Files.readString(conf))
+        .isEqualTo(
+            "netbeans_default_options=\"-J-Xmx2g -J-javaagent:/h/.glassbox/agents/glassbox-javac-agent-bbbbbbbbbbbb.jar\"\n");
   }
 
   private Path agent(String content) throws IOException {

@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.regex.Pattern;
@@ -40,11 +41,14 @@ import com.macstab.glassbox.core.internal.ModuleExports;
 import com.macstab.glassbox.core.internal.Plan;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostics;
+import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.Names;
 import com.macstab.glassbox.rules.OpenedElement;
 import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.SourceLocation;
+import com.macstab.glassbox.rules.TestCodeMessages;
 
 /**
  * Opens the classes that test code declares with {@code @GlassBoxFor}: classes of dependencies and
@@ -52,12 +56,16 @@ import com.macstab.glassbox.rules.RuleId;
  *
  * <p>Every classpath entry that contains a declared type is copied as a whole to {@code
  * <output>/entries/<position>/<file name>}: a jar to a jar, a class directory to a directory. In
- * the copy, only the access flags of the opened elements change; every other class and resource is
- * copied byte for byte. Jar signatures are removed from the copy ({@link RuleId#GB0304}), because a
- * changed class no longer matches them. The tests then use the copy instead of the original entry.
+ * the copy, only the access flags of the opened elements change (and an opened class gains the
+ * invisible marker annotation); every other class and resource is copied byte for byte. Jar
+ * signatures are removed from the copy ({@link RuleId#GB0304}), because a changed class no longer
+ * matches them. The tests then use the copy instead of the original entry.
  *
  * <p>For the leak verification, the opened class files and their originals are written to {@code
  * <output>/opened/} and {@code <output>/original/}.
+ *
+ * <p>The opened classes have no source: findings point at the {@code @GlassBoxFor} declaration in
+ * the test sources ({@link Options#sourceRoots()}) instead.
  */
 public final class LibraryTransformer {
 
@@ -79,7 +87,8 @@ public final class LibraryTransformer {
    * @param projectClasses the project's own compiled classes; they are analyzed for dispatch
    *     conflicts, but never opened here
    * @param outputDir the directory to write; it is emptied first
-   * @param options the policy; the classpath of the options is not used
+   * @param options the policy and the test source directories; the classpath of the options is not
+   *     used
    * @return the report; without output if it has errors
    */
   public static LibraryReport transform(
@@ -89,18 +98,21 @@ public final class LibraryTransformer {
       Path outputDir,
       Options options) {
     long start = System.nanoTime();
-    Diagnostics diagnostics = new Diagnostics(options.policy());
+    Diagnostics diagnostics =
+        new Diagnostics(options.policy(), locator(declarations, options.sourceRoots()));
     ClasspathEntries entries = new ClasspathEntries(classpath);
     Map<Integer, List<ForPlanner.Request>> byEntry = new TreeMap<>();
     for (Declaration declaration : declarations) {
+      SourceLocation location = location(declaration, options.sourceRoots());
+      Diagnostics atDeclaration = diagnostics.at(location);
       GlassBoxForSpec spec =
-          GlassBoxForSpec.parse(declaration.attributes(), display(declaration), diagnostics);
+          GlassBoxForSpec.parse(declaration.attributes(), display(declaration), atDeclaration);
       // Every entry with the type is opened: compile and runtime classpath may hold different
       // copies of the same library, for example a class directory and a jar of another project.
-      for (int entry : locate(declaration, entries, projectClasses, diagnostics)) {
+      for (int entry : locate(declaration, entries, projectClasses, atDeclaration)) {
         byEntry
             .computeIfAbsent(entry, k -> new ArrayList<>())
-            .add(new ForPlanner.Request(declaration, spec));
+            .add(new ForPlanner.Request(declaration, spec, location));
       }
     }
     Map<String, ClassInfo> project = scanDirectories(projectClasses);
@@ -114,15 +126,17 @@ public final class LibraryTransformer {
       Map<String, byte[]> files = entries.read(entry);
       Map<String, ClassInfo> library = new TreeMap<>();
       for (Map.Entry<String, byte[]> file : files.entrySet()) {
-        if (isAnalyzedClass(file.getKey())) {
+        if (isAnalyzedClass(file.getKey()) || ClassFiles.isVersionedClass(file.getKey())) {
           Optional<String> unsupported = ClassFiles.unsupportedVersion(file.getValue());
           if (unsupported.isPresent()) {
             diagnostics.report(
                 RuleId.GB0303, entry.getFileName() + "!/" + file.getKey(), unsupported.get());
             continue;
           }
-          ClassInfo info = ClassScanner.scan(file.getValue(), true);
-          library.put(info.name(), info);
+          if (isAnalyzedClass(file.getKey())) {
+            ClassInfo info = ClassScanner.scan(file.getValue(), true);
+            library.put(info.name(), info);
+          }
         }
       }
       Map<String, ClassInfo> analyzed = new TreeMap<>(project);
@@ -177,6 +191,41 @@ public final class LibraryTransformer {
       Map<String, ClassInfo> library,
       Plan plan) {}
 
+  /**
+   * Locates an element of an opened class at the first declaration of its type or of an enclosing
+   * type, for the findings of the analyses after planning; the elements of the project's own
+   * classes and of superclasses opened with {@code inherited} are not located.
+   */
+  private static Function<ElementInfo, Optional<SourceLocation>> locator(
+      List<Declaration> declarations, List<Path> sourceRoots) {
+    Map<String, SourceLocation> byType = new HashMap<>();
+    for (Declaration declaration : declarations) {
+      byType.computeIfAbsent(declaration.type(), type -> location(declaration, sourceRoots));
+    }
+    return element -> {
+      for (String type = element.ownerName(); ; type = type.substring(0, type.lastIndexOf('$'))) {
+        SourceLocation location = byType.get(type);
+        if (location != null || type.lastIndexOf('$') < 0) {
+          return Optional.ofNullable(location);
+        }
+      }
+    };
+  }
+
+  /**
+   * The file and line of a declaration: below the first source directory that has the file, else
+   * relative to its source directory, as the scan found it.
+   */
+  private static SourceLocation location(Declaration declaration, List<Path> sourceRoots) {
+    for (Path root : sourceRoots) {
+      Path file = root.resolve(declaration.source()).toAbsolutePath().normalize();
+      if (Files.isRegularFile(file)) {
+        return new SourceLocation(file.toString(), declaration.line());
+      }
+    }
+    return new SourceLocation(declaration.source(), declaration.line());
+  }
+
   private static List<Integer> locate(
       Declaration declaration,
       ClasspathEntries entries,
@@ -184,13 +233,11 @@ public final class LibraryTransformer {
       Diagnostics diagnostics) {
     String resource = declaration.type().replace('.', '/') + ".class";
     String type = Names.sourceName(declaration.type());
+    String element = Names.sourceName(declaration.testClass());
     for (Path dir : projectClasses) {
       if (Files.isRegularFile(dir.resolve(resource))) {
         diagnostics.report(
-            RuleId.GB0204,
-            type,
-            "belongs to this project; open it with @GlassBox in the main code"
-                + where(declaration));
+            RuleId.GB0204, element, TestCodeMessages.belongsToProject(type) + where(declaration));
         return List.of();
       }
     }
@@ -199,8 +246,8 @@ public final class LibraryTransformer {
       boolean jdk = ClassLoader.getPlatformClassLoader().getResource(resource) != null;
       diagnostics.report(
           RuleId.GB0204,
-          type,
-          (jdk ? "is a JDK class; JDK classes cannot be opened" : "is not on the test classpath")
+          element,
+          (jdk ? TestCodeMessages.jdkClass(type) : TestCodeMessages.notOnClasspath(type))
               + where(declaration));
     }
     return found;

@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,11 +22,15 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
+import org.assertj.core.api.Assertions;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.ClassNode;
 
+import com.macstab.glassbox.rules.AccessKind;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.OpenedElement;
@@ -33,6 +38,7 @@ import com.macstab.glassbox.rules.PatternList;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.Visibility;
 
 class LibraryTransformerTest {
 
@@ -83,7 +89,7 @@ class LibraryTransformerTest {
 
     assertThat(report.diagnostics())
         .extracting(Diagnostic::rule, Diagnostic::severity)
-        .containsExactly(org.assertj.core.groups.Tuple.tuple(RuleId.GB0304, Severity.WARN));
+        .containsExactly(Tuple.tuple(RuleId.GB0304, Severity.WARN));
     assertThat(report.replacements()).hasSize(1);
     Path copy = report.replacements().get(0).copy();
     assertThat(report.replacements().get(0).original()).isEqualTo(jar);
@@ -111,14 +117,17 @@ class LibraryTransformerTest {
     assertThat(report.opened().all())
         .extracting(e -> e.element().displayName(), OpenedElement::origin)
         .containsExactlyInAnyOrder(
-            org.assertj.core.groups.Tuple.tuple(
-                "com.acme.sdk.Client.reset()", OpenedElement.Origin.GLASSBOX_FOR),
-            org.assertj.core.groups.Tuple.tuple(
-                "com.acme.sdk.Client.retries", OpenedElement.Origin.GLASSBOX_FOR));
+            Tuple.tuple("com.acme.sdk.Client.reset()", OpenedElement.Origin.GLASSBOX_FOR),
+            Tuple.tuple("com.acme.sdk.Client.retries", OpenedElement.Origin.GLASSBOX_FOR));
     assertThat(Files.readAllBytes(dir.resolve("out/opened/com/acme/sdk/Client.class")))
         .isEqualTo(opened.get("com/acme/sdk/Client.class"));
     assertThat(Files.readAllBytes(dir.resolve("out/original/com/acme/sdk/Client.class")))
         .isEqualTo(original.get("com/acme/sdk/Client.class"));
+    org.objectweb.asm.tree.ClassNode marked = new org.objectweb.asm.tree.ClassNode();
+    new org.objectweb.asm.ClassReader(opened.get("com/acme/sdk/Client.class")).accept(marked, 0);
+    assertThat(marked.invisibleAnnotations)
+        .extracting(annotation -> annotation.desc)
+        .containsExactly("Lcom/macstab/glassbox/internal/GlassBoxOpened;");
 
     // javac accepts test code against the copy and rejects it against the original.
     Map<String, String> test =
@@ -133,6 +142,43 @@ class LibraryTransformerTest {
             """);
     assertThat(Fixtures.tryCompile(dir.resolve("with"), 17, test, copy).success()).isTrue();
     assertThat(Fixtures.tryCompile(dir.resolve("without"), 17, test, jar).success()).isFalse();
+  }
+
+  @Test
+  void aDeclarationWithoutAReasonFailsTheBuildUnlessTheSeverityIsLowered() throws IOException {
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
+    Declaration unexplained =
+        new Declaration(
+            "com.acme.ClientTest",
+            "com.acme.sdk.Client",
+            Map.of("methods", List.of("reset"), "reason", " "),
+            "com/acme/ClientTest.java",
+            7);
+    Options lenient =
+        Options.defaults()
+            .withPolicy(Policy.builder().severity(RuleId.GB0112, Severity.WARN).build());
+
+    LibraryReport strict =
+        LibraryTransformer.transform(
+            List.of(unexplained),
+            List.of(jar),
+            List.of(),
+            dir.resolve("strict"),
+            Options.defaults());
+    LibraryReport warned =
+        LibraryTransformer.transform(
+            List.of(unexplained), List.of(jar), List.of(), dir.resolve("warned"), lenient);
+
+    assertThat(strict.hasErrors()).isTrue();
+    assertThat(strict.diagnostics())
+        .extracting(Diagnostic::rule, Diagnostic::message)
+        .contains(
+            Tuple.tuple(
+                RuleId.GB0112, "a reason is required: add reason = \"why the test needs this\""));
+    assertThat(warned.hasErrors()).isFalse();
+    assertThat(warned.diagnostics())
+        .extracting(Diagnostic::rule, Diagnostic::severity)
+        .contains(Tuple.tuple(RuleId.GB0112, Severity.WARN));
   }
 
   @Test
@@ -182,12 +228,11 @@ class LibraryTransformerTest {
     OpenedElement retries = report.opened().field("com.acme.sdk.Client", "retries").orElseThrow();
     OpenedElement reset =
         report.opened().method("com.acme.sdk.Client", "reset", "()V").orElseThrow();
-    assertThat(retries.target()).isEqualTo(com.macstab.glassbox.rules.Visibility.PUBLIC);
+    assertThat(retries.target()).isEqualTo(Visibility.PUBLIC);
     assertThat(retries.grants())
         .extracting(OpenedElement.Grant::testClass, g -> g.allow().toString())
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple("com.acme.ATest", "[]"),
-            org.assertj.core.groups.Tuple.tuple("com.acme.BTest", "[READ]"));
+            Tuple.tuple("com.acme.ATest", "[]"), Tuple.tuple("com.acme.BTest", "[READ]"));
     assertThat(reset.grants())
         .extracting(OpenedElement.Grant::testClass)
         .containsExactly("com.acme.ATest");
@@ -204,6 +249,8 @@ class LibraryTransformerTest {
                     "com.acme.ATest",
                     "com.acme.sdk.Client",
                     Map.of(
+                        "reason",
+                        "exercised by the test",
                         "fields",
                         List.of("retries"),
                         "allow",
@@ -216,6 +263,8 @@ class LibraryTransformerTest {
                     "com.acme.ATest",
                     "com.acme.sdk.Client",
                     Map.of(
+                        "reason",
+                        "exercised by the test",
                         "fields",
                         List.of("retries"),
                         "allow",
@@ -232,12 +281,9 @@ class LibraryTransformerTest {
         .satisfies(grant -> {
           assertThat(grant.testClass()).isEqualTo("com.acme.ATest");
           // Neither allow list is empty, so the union of both is kept, not "allow everything".
-          assertThat(grant.allow())
-              .containsExactlyInAnyOrder(
-                  com.macstab.glassbox.rules.AccessKind.READ,
-                  com.macstab.glassbox.rules.AccessKind.WRITE);
+          assertThat(grant.allow()).containsExactlyInAnyOrder(AccessKind.READ, AccessKind.WRITE);
           // Only CALL is denied by both declarations; WRITE is denied by the first one only.
-          assertThat(grant.deny()).containsExactly(com.macstab.glassbox.rules.AccessKind.CALL);
+          assertThat(grant.deny()).containsExactly(AccessKind.CALL);
         });
   }
 
@@ -282,8 +328,9 @@ class LibraryTransformerTest {
             List.of(jar));
 
     assertThat(without.diagnostics()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0207);
+    assertThat(without.diagnostics().get(0).element()).isEqualTo("com.acme.ClientTest");
     assertThat(without.diagnostics().get(0).message())
-        .contains("matches only members of the superclass com.acme.sdk.Base; add inherited = true")
+        .contains("matches only members of Base, a superclass of Client; add inherited = true")
         .contains("com.acme.ClientTest, com/acme/ClientTest.java:7");
     assertThat(without.replacements()).isEmpty();
     assertThat(with.hasErrors()).isFalse();
@@ -347,7 +394,7 @@ class LibraryTransformerTest {
                 new Declaration(
                     "com.acme.T",
                     "com.acme.sdk.Secret$Session",
-                    Map.of("fields", List.of("id")),
+                    Map.of("reason", "exercised by the test", "fields", List.of("id")),
                     "com/acme/T.java",
                     3)),
             List.of(jar),
@@ -370,13 +417,28 @@ class LibraryTransformerTest {
     LibraryReport report =
         LibraryTransformer.transform(
             List.of(
-                new Declaration("com.acme.T", "java.util.HashMap", Map.of(), "com/acme/T.java", 3),
-                new Declaration("com.acme.T", "com.acme.Own", Map.of(), "com/acme/T.java", 4),
-                new Declaration("com.acme.T", "com.acme.Missing", Map.of(), "com/acme/T.java", 5),
+                new Declaration(
+                    "com.acme.T",
+                    "java.util.HashMap",
+                    Map.of("reason", "exercised by the test"),
+                    "com/acme/T.java",
+                    3),
+                new Declaration(
+                    "com.acme.T",
+                    "com.acme.Own",
+                    Map.of("reason", "exercised by the test"),
+                    "com/acme/T.java",
+                    4),
+                new Declaration(
+                    "com.acme.T",
+                    "com.acme.Missing",
+                    Map.of("reason", "exercised by the test"),
+                    "com/acme/T.java",
+                    5),
                 new Declaration(
                     "com.acme.T",
                     "com.acme.sdk.Client",
-                    Map.of("methods", List.of("nothing.*")),
+                    Map.of("reason", "exercised by the test", "methods", List.of("nothing.*")),
                     "com/acme/T.java",
                     6)),
             List.of(jar),
@@ -385,23 +447,90 @@ class LibraryTransformerTest {
             Options.defaults());
 
     assertThat(report.diagnostics())
-        .extracting(Diagnostic::rule, Diagnostic::message)
+        .extracting(Diagnostic::rule, Diagnostic::element, Diagnostic::message)
         .containsExactlyInAnyOrder(
-            org.assertj.core.groups.Tuple.tuple(
+            Tuple.tuple(
                 RuleId.GB0204,
-                "is a JDK class; JDK classes cannot be opened (in com.acme.T, com/acme/T.java:3)"),
-            org.assertj.core.groups.Tuple.tuple(
+                "com.acme.T",
+                "java.util.HashMap is a JDK class; JDK classes cannot be opened (in com.acme.T,"
+                    + " com/acme/T.java:3)"),
+            Tuple.tuple(
                 RuleId.GB0204,
-                "belongs to this project; open it with @GlassBox in the main code (in com.acme.T, com/acme/T.java:4)"),
-            org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0204, "is not on the test classpath (in com.acme.T, com/acme/T.java:5)"),
-            org.assertj.core.groups.Tuple.tuple(
+                "com.acme.T",
+                "com.acme.Own belongs to this project; open it with @GlassBox in the main code"
+                    + " (in com.acme.T, com/acme/T.java:4)"),
+            Tuple.tuple(
+                RuleId.GB0204,
+                "com.acme.T",
+                "com.acme.Missing is not on the test classpath (in com.acme.T, com/acme/T.java:5)"),
+            Tuple.tuple(
                 RuleId.GB0203,
-                "methods pattern \"nothing.*\" matches nothing (@GlassBoxFor in com.acme.T, com/acme/T.java:6)"));
+                "com.acme.T",
+                "methods pattern \"nothing.*\" matches nothing in Client (@GlassBoxFor in com.acme.T, com/acme/T.java:6)"));
     assertThat(report.replacements()).isEmpty();
     try (Stream<Path> files = Files.list(dir.resolve("out"))) {
       assertThat(files).isEmpty();
     }
+  }
+
+  @Test
+  void annotationTypesAndAnonymousClassesOfALibraryCannotBeOpened() throws IOException {
+    Path jar =
+        signedJar(
+            Fixtures.compile(
+                dir.resolve("lib"),
+                17,
+                Map.of(
+                    "com/acme/sdk/Marker.java",
+                    "package com.acme.sdk; public @interface Marker { int value(); }",
+                    "com/acme/sdk/Factory.java",
+                    """
+                    package com.acme.sdk;
+
+                    public class Factory {
+                      public Runnable make() {
+                        return new Runnable() {
+                          private int runs;
+                          public void run() { runs++; }
+                        };
+                      }
+                    }
+                    """)));
+
+    LibraryReport report =
+        LibraryTransformer.transform(
+            List.of(
+                new Declaration(
+                    "com.acme.T",
+                    "com.acme.sdk.Marker",
+                    Map.of("reason", "exercised by the test"),
+                    "com/acme/T.java",
+                    3),
+                new Declaration(
+                    "com.acme.T",
+                    "com.acme.sdk.Factory$1",
+                    Map.of("reason", "exercised by the test"),
+                    "com/acme/T.java",
+                    4)),
+            List.of(jar),
+            List.of(),
+            dir.resolve("out"),
+            Options.defaults());
+
+    assertThat(report.diagnostics())
+        .extracting(Diagnostic::rule, Diagnostic::element, Diagnostic::message)
+        .containsExactlyInAnyOrder(
+            Tuple.tuple(
+                RuleId.GB0204,
+                "com.acme.T",
+                "com.acme.sdk.Marker is an annotation type; annotation types cannot be opened"
+                    + " (@GlassBoxFor in com.acme.T, com/acme/T.java:3)"),
+            Tuple.tuple(
+                RuleId.GB0204,
+                "com.acme.T",
+                "com.acme.sdk.Factory.1 is a local or anonymous class; these cannot be opened"
+                    + " (@GlassBoxFor in com.acme.T, com/acme/T.java:4)"));
+    assertThat(report.replacements()).isEmpty();
   }
 
   @Test
@@ -434,7 +563,7 @@ class LibraryTransformerTest {
                 new Declaration(
                     "com.acme.T",
                     "com.acme.sdk.Engine",
-                    Map.of("methods", List.of("step")),
+                    Map.of("reason", "exercised by the test", "methods", List.of("step")),
                     "T.java",
                     1)),
             List.of(jar),
@@ -515,8 +644,10 @@ class LibraryTransformerTest {
   }
 
   private static Declaration declaration(String testClass, Map<String, Object> attributes) {
+    Map<String, Object> withReason = new HashMap<>(attributes);
+    withReason.putIfAbsent("reason", "exercised by the test");
     return new Declaration(
-        testClass, "com.acme.sdk.Client", attributes, testClass.replace('.', '/') + ".java", 7);
+        testClass, "com.acme.sdk.Client", withReason, testClass.replace('.', '/') + ".java", 7);
   }
 
   /** Packs classes into a jar with a manifest and the files of a jar signature. */
@@ -527,8 +658,7 @@ class LibraryTransformerTest {
     assertThat(LibraryTransformer.inside(out, "com/acme/sdk/Client.class"))
         .isEqualTo(out.toAbsolutePath().normalize().resolve("com/acme/sdk/Client.class"));
     for (String escaping : List.of("../escaped.class", "com/../../escaped.class")) {
-      org.assertj.core.api.Assertions.assertThatThrownBy(
-              () -> LibraryTransformer.inside(out, escaping))
+      Assertions.assertThatThrownBy(() -> LibraryTransformer.inside(out, escaping))
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("leaves its directory");
     }
@@ -574,19 +704,19 @@ class LibraryTransformerTest {
   }
 
   private static int fieldAccess(ClassReader reader, String name) {
-    org.objectweb.asm.tree.ClassNode node = new org.objectweb.asm.tree.ClassNode();
+    ClassNode node = new ClassNode();
     reader.accept(node, 0);
     return node.fields.stream().filter(f -> f.name.equals(name)).findFirst().orElseThrow().access;
   }
 
   private static int methodAccess(ClassReader reader, String name) {
-    org.objectweb.asm.tree.ClassNode node = new org.objectweb.asm.tree.ClassNode();
+    ClassNode node = new ClassNode();
     reader.accept(node, 0);
     return node.methods.stream().filter(m -> m.name.equals(name)).findFirst().orElseThrow().access;
   }
 
   private static int innerClassAccess(ClassReader reader, String name) {
-    org.objectweb.asm.tree.ClassNode node = new org.objectweb.asm.tree.ClassNode();
+    ClassNode node = new ClassNode();
     reader.accept(node, 0);
     return node.innerClasses.stream()
         .filter(c -> c.name.equals(name))

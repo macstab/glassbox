@@ -4,11 +4,13 @@ package com.macstab.glassbox.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
@@ -104,6 +106,49 @@ class TransformerContractTest {
   }
 
   @Test
+  void marksEveryOpenedClassInvisiblyAndNothingElse(@TempDir Path dir) throws Exception {
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/Calc.java",
+            """
+            package com.acme;
+            import com.macstab.glassbox.GlassBox;
+            public class Calc {
+              @GlassBox("discount rules") private int discount(int price) { return price - 1; }
+            }
+            """,
+            "com/acme/Plain.java",
+            "package com.acme; public class Plain { void run() {} }");
+    Path classes = Fixtures.compile(dir.resolve("main"), 17, sources);
+    Path out = dir.resolve("out");
+    Path again = dir.resolve("again");
+
+    GlassBoxTransformer.transform(classes, out, Options.defaults());
+    GlassBoxTransformer.transform(classes, again, Options.defaults());
+
+    assertThat(invisibleAnnotations(out.resolve("com/acme/Calc.class")))
+        .containsExactly("Lcom/macstab/glassbox/internal/GlassBoxOpened;");
+    assertThat(invisibleAnnotations(out.resolve("com/acme/Plain.class"))).isEmpty();
+    assertThat(Files.readAllBytes(out.resolve("com/acme/Calc.class")))
+        .as("deterministic")
+        .isEqualTo(Files.readAllBytes(again.resolve("com/acme/Calc.class")));
+    assertThat(Bytecode.verify(Files.readAllBytes(out.resolve("com/acme/Calc.class")))).isEmpty();
+  }
+
+  private static List<String> invisibleAnnotations(Path classFile) throws java.io.IOException {
+    org.objectweb.asm.tree.ClassNode node = new org.objectweb.asm.tree.ClassNode();
+    new ClassReader(Files.readAllBytes(classFile)).accept(node, 0);
+    List<String> result = new java.util.ArrayList<>();
+    if (node.invisibleAnnotations != null) {
+      node.invisibleAnnotations.forEach(annotation -> result.add(annotation.desc));
+    }
+    if (node.visibleAnnotations != null) {
+      node.visibleAnnotations.forEach(annotation -> result.add("visible " + annotation.desc));
+    }
+    return result;
+  }
+
+  @Test
   void removesStaleOutputFiles(@TempDir Path dir) throws Exception {
     Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
     Path out = Files.createDirectories(dir.resolve("out/com/acme"));
@@ -130,6 +175,23 @@ class TransformerContractTest {
   }
 
   @Test
+  void reportsTheAttributesThePolicyRequires(@TempDir Path dir) {
+    Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
+    Options strict =
+        Options.defaults()
+            .withPolicy(Policy.builder().requiredAttributes(List.of("value", "until")).build());
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), strict);
+
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.diagnostics())
+        .extracting(d -> d.rule(), d -> d.message())
+        .containsExactly(
+            Tuple.tuple(
+                RuleId.GB0113, "the project's GlassBox policy requires a version in until"));
+  }
+
+  @Test
   void appliesThePolicyDenyListToATypeLevelDeclaration(@TempDir Path dir) {
     Path classes =
         Fixtures.compile(
@@ -140,7 +202,7 @@ class TransformerContractTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox(all = true)
+                @GlassBox(value = "exercised by the test", all = true)
                 class Secret {
                   private int value;
                 }
@@ -161,7 +223,7 @@ class TransformerContractTest {
 
   @Test
   void typesTrueSkipsAnonymousInnerClassesEntriesWhileStillOpeningNamedOnes(@TempDir Path dir)
-      throws java.io.IOException {
+      throws IOException {
     Path classes =
         Fixtures.compile(
             dir.resolve("main"),
@@ -171,7 +233,7 @@ class TransformerContractTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox(types = true)
+                @GlassBox(value = "exercised by the test", types = true)
                 public class Outer {
                   private static class Hidden {}
                   Runnable r = new Runnable() { public void run() {} };
@@ -197,7 +259,7 @@ class TransformerContractTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox(types = true)
+                @GlassBox(value = "exercised by the test", types = true)
                 public class Outer {
                   private static class Hidden {}
                 }

@@ -335,7 +335,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
             "ClientTest");
 
     assertContains(result, "client.retries = 3;");
-    assertContains(result, "@GlassBoxFor(fields = \"retries\")");
+    assertContains(result, "@GlassBoxFor(fields = \"retries\", reason = \"\")");
     assertEquals(List.of(), accessErrors());
   }
 
@@ -363,6 +363,37 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
 
     assertEquals(1, warnings.size());
     assertTrue(warnings.get(0).getDescription().contains("'Calc.state'"));
+  }
+
+  public void testTheInspectionReportsALookupOnAClassVariable() {
+    myFixture.enableInspections(new ReflectionInspection());
+    myFixture.addFileToProject(
+        "test/com/acme/ClassVariableTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class ClassVariableTest {
+          void test(Calc calc) throws Exception {
+            Class<Calc> type = Calc.class;
+            var inferred = Calc.class;
+            Field first = type.getDeclaredField("state");
+            Field second = inferred.getDeclaredField("state");
+            first.setInt(calc, 1);
+            second.setInt(calc, 2);
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/ClassVariableTest.java");
+
+    var warnings =
+        myFixture.doHighlighting().stream()
+            .filter(info ->
+                info.getDescription() != null
+                    && info.getDescription().startsWith("Reflective access"))
+            .toList();
+
+    // The two lookups, not the use of the Field variable that belongs to the first.
+    assertEquals(2, warnings.size());
   }
 
   public void testMainCodeIsNotRewritten() {

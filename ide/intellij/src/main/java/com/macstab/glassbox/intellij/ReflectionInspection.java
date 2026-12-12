@@ -6,6 +6,8 @@ import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.codeInspection.ProblemHighlightType;
 import com.intellij.codeInspection.ProblemsHolder;
 import com.intellij.psi.JavaElementVisitor;
+import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiClassType;
 import com.intellij.psi.PsiElementVisitor;
 import com.intellij.psi.PsiLocalVariable;
 import com.intellij.psi.PsiMethodCallExpression;
@@ -21,7 +23,8 @@ public final class ReflectionInspection extends LocalInspectionTool {
 
   @Override
   public PsiElementVisitor buildVisitor(ProblemsHolder holder, boolean isOnTheFly) {
-    if (!GlassBoxErrorFilter.isTestCode(holder.getFile())) {
+    if (!GlassBoxErrorFilter.isTestCode(holder.getFile())
+        || !GlassBoxModules.uses(holder.getFile())) {
       return PsiElementVisitor.EMPTY_VISITOR;
     }
     return new JavaElementVisitor() {
@@ -32,7 +35,11 @@ public final class ReflectionInspection extends LocalInspectionTool {
         boolean use =
             call.getMethodExpression().getQualifierExpression()
                     instanceof com.intellij.psi.PsiReferenceExpression reference
-                && reference.resolve() instanceof PsiLocalVariable;
+                && reference.resolve() instanceof PsiLocalVariable variable
+                && variable.getType() instanceof PsiClassType type
+                && type.resolve() instanceof PsiClass owner
+                && owner.getQualifiedName() != null
+                && ReflectionRewriter.isHandle(owner.getQualifiedName());
         if (use) {
           return;
         }

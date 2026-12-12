@@ -28,15 +28,15 @@ class JavacProofTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          @GlassBox
+          @GlassBox("exercised by the test")
           class Service {
-            @GlassBox int hits;
-            @GlassBox private Service(String name) {}
-            @GlassBox private String greet(String who) { return "hi " + who; }
-            @GlassBox private static int twice(int x) { return 2 * x; }
-            @GlassBox(visibility = GlassBox.PACKAGE) private int packageOnly = 1;
+            @GlassBox("exercised by the test") int hits;
+            @GlassBox("exercised by the test") private Service(String name) {}
+            @GlassBox("exercised by the test") private String greet(String who) { return "hi " + who; }
+            @GlassBox("exercised by the test") private static int twice(int x) { return 2 * x; }
+            @GlassBox(value = "exercised by the test", visibility = GlassBox.PACKAGE) private int packageOnly = 1;
 
-            @GlassBox(all = true)
+            @GlassBox(value = "exercised by the test", all = true)
             private static class Key {
               private int id = 7;
               private Key() {}
@@ -49,8 +49,8 @@ class JavacProofTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          @GlassBox(constructors = true)
-          record Rate(@GlassBox String code) {}
+          @GlassBox(value = "exercised by the test", constructors = true)
+          record Rate(@GlassBox("exercised by the test") String code) {}
           """,
           "com/acme/Level.java",
           """
@@ -58,10 +58,10 @@ class JavacProofTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          @GlassBox
+          @GlassBox("exercised by the test")
           enum Level {
             LOW;
-            @GlassBox private int weight() { return 3; }
+            @GlassBox("exercised by the test") private int weight() { return 3; }
           }
           """);
 

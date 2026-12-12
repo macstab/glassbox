@@ -42,21 +42,25 @@ function stableAgentPath(agentJar, name, home) {
 }
 
 /**
- * What to do on activation.
+ * What to do on activation. The agent belongs in the user settings: a path in the workspace
+ * settings is one of a single machine, and the settings file is often committed.
  *
  * @param settings {global, workspace}: the vmargs of both scopes (undefined if not set there)
  * @param agent the stable path of the agent
- * @param declined whether the user chose "Never"
- * @returns {action: 'none'} | {action: 'ask', outdated: true, scope} | {action: 'ask'}
+ * @param declined whether the user chose "Don't Ask Again"
+ * @returns {action: 'none'} | {action: 'ask', move: true} | {action: 'ask', outdated: true}
+ *     | {action: 'ask'}
  */
 function plan(settings, agent, declined) {
   const current = agent.replace(/\\/g, '/');
-  for (const scope of ['workspace', 'global']) {
-    const found = agentIn(settings[scope]);
-    if (found !== null) {
-      // An older GlassBox agent is configured: ask before updating the setting to the new one.
-      return found === current ? { action: 'none' } : { action: 'ask', outdated: true, scope };
-    }
+  if (agentIn(settings.workspace) !== null) {
+    // Added there by an older version: offer to move it, whatever its path.
+    return { action: 'ask', move: true };
+  }
+  const found = agentIn(settings.global);
+  if (found !== null) {
+    // An older GlassBox agent is configured: ask before updating the setting to the new one.
+    return found === current ? { action: 'none' } : { action: 'ask', outdated: true };
   }
   return declined ? { action: 'none' } : { action: 'ask' };
 }

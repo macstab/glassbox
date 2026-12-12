@@ -1,0 +1,3 @@
+GB0108@Main.java:10 [GB0108] acme.gb0108.Main.unticketed(): the project's GlassBox policy requires audit data: ticket; add @GlassBoxAudit(ticket = "...")
+GB0108@Main.java:14 [GB0108] acme.gb0108.Main.unrated(): the project's GlassBox policy requires audit data: risk; add @GlassBoxAudit(risk = GlassBoxAudit.LOW)
+GB0108@Main.java:7 [GB0108] acme.gb0108.Main.bare(): the project's GlassBox policy requires audit data: risk, ticket; add @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "...")

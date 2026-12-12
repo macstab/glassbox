@@ -1,14 +1,19 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.maven;
 
+import javax.inject.Inject;
 import javax.inject.Named;
 import javax.inject.Singleton;
+
 import org.apache.maven.AbstractMavenLifecycleParticipant;
+import org.apache.maven.MavenExecutionException;
 import org.apache.maven.execution.ExecutionListener;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.project.MavenProject;
-import org.codehaus.plexus.util.xml.Xpp3Dom;
+import org.apache.maven.rtinfo.RuntimeInformation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The GlassBox build extension, active when the plugin is declared with {@code
@@ -16,53 +21,112 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  *
  * <ul>
  *   <li>It installs {@link OutputDirectorySwitch}, which shows the opened classes and the opened
- *       dependency copies to test compilation, Surefire, Failsafe and JaCoCo only, for the duration
- *       of each of those mojo executions.
+ *       dependency copies to test compilation, Surefire and Failsafe only, for the duration of each
+ *       of those mojo executions, and translates the JaCoCo execution data of those test runs to
+ *       the original classes.
  *   <li>It adds the GlassBox javac plugin to the compiler plugin of every project that uses
  *       GlassBox, unless {@code javacPlugin} is {@code false}; with {@code allowGlassBoxInMain} it
  *       reports test API uses in main code as warnings (GB0212).
- *   <li>A project with {@code skip} set ({@code glassbox.skip}) is left alone.
+ *   <li>It binds {@code glassbox:policy} to {@code initialize} and {@code glassbox:fingerprint} to
+ *       {@code process-sources} for every project that does not already bind them itself: the
+ *       compiler plugin reads the policy file, and the before-compile snapshot {@link
+ *       FingerprintMojo} describes is not missed just because a POM forgot to list a goal.
+ *   <li>Once the requested goals name a default-lifecycle phase at or after {@code package}, where
+ *       an archive could first be produced, it requires an execution of {@code glassbox:verify}
+ *       that is neither bound to phase {@code none} nor skipped; {@code failOnLeak = false} accepts
+ *       that risk and logs a warning instead (GB0602). It checks the binding only, not the phase: a
+ *       build that stops before the phase {@code verify} runs in ({@code mvn package}, {@code mvn
+ *       integration-test}), or a {@code verify} execution bound to an earlier phase, passes the
+ *       check without ever being verified. A goal that names no such phase ({@code mvn clean},
+ *       {@code validate}, ...) is left alone.
+ *   <li>On Maven 4 with the concurrent builder ({@code -b concurrent}, however it is selected) it
+ *       binds every {@code verify} execution without an explicit phase to {@code after:package}.
+ *       That builder runs {@code install} and {@code deploy} without passing through the phase
+ *       {@code verify}, so the default phase would let a leaking archive be installed unchecked, or
+ *       run the check before any archive exists. An explicit phase that does not run after the
+ *       archive is built is refused. Maven 3 and Maven 4's other builders are left as they are.
+ *   <li>Once the requested goals name a phase at or after {@code test-compile}, it requires {@code
+ *       glassbox:transform} to be bound to a real phase on some execution, because test
+ *       compilation, Surefire and Failsafe need the opened classes it builds; an execution that is
+ *       skipped counts as bound, the skip is then the POM's own decision.
+ *   <li>A project with {@code skip} set ({@code glassbox.skip}) is left alone; that is logged as a
+ *       warning, because it turns off the leak check too.
  * </ul>
  */
 @Named("glassbox")
 @Singleton
 public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
 
+  private static final Logger LOG = LoggerFactory.getLogger(GlassBoxExtension.class);
+
   /** Plugin key of the GlassBox Maven plugin. */
   static final String PLUGIN_KEY = "com.macstab.glassbox:glassbox-maven-plugin";
 
-  /** Project context key: the extension is active for this project. */
-  static final String ACTIVE = "glassbox.extension.active";
+  /** Id of Maven 4's concurrent builder ({@code -b concurrent}). */
+  private static final String CONCURRENT_BUILDER = "concurrent";
 
-  /** Project context key: absolute path of the opened classes, set by {@link TransformMojo}. */
-  static final String OPENED_CLASSES = "glassbox.openedClasses";
+  private final RuntimeInformation runtime;
 
   /**
-   * Project context key: the dependency files replaced by opened copies, original to copy, both
-   * absolute; set by {@link TransformMojo}.
+   * Creates the extension; Maven instantiates it.
+   *
+   * @param runtime tells the version of the running Maven
    */
-  static final String REPLACED_ENTRIES = "glassbox.replacedEntries";
-
-  /** Creates the extension; Maven instantiates it. */
-  public GlassBoxExtension() {}
+  @Inject
+  public GlassBoxExtension(RuntimeInformation runtime) {
+    this.runtime = runtime;
+  }
 
   @Override
-  public void afterProjectsRead(MavenSession session) {
+  public void afterProjectsRead(MavenSession session) throws MavenExecutionException {
     boolean used = false;
+    RequestedPhases requested = RequestedPhases.of(session);
+    boolean verifyMustBeBound = requested.mayBuildArchive(isMaven4());
+    boolean transformMustBeBound = requested.mayCompileTests();
+    boolean concurrent = isMaven4ConcurrentBuild(session);
+    boolean rebound = false;
     for (MavenProject project : session.getProjects()) {
       Plugin plugin = project.getPlugin(PLUGIN_KEY);
-      if (plugin == null || "true".equals(setting(session, project, plugin, "skip"))) {
+      if (plugin == null) {
+        continue;
+      }
+      if (Settings.skip(session, project, plugin)) {
+        LOG.warn(
+            "GlassBox: skipped for {} (glassbox.skip = true); its leak check does not run either.",
+            project.getArtifactId());
         continue;
       }
       used = true;
-      project.setContextValue(ACTIVE, Boolean.TRUE);
-      if (!"false".equals(setting(session, project, plugin, "javacPlugin"))) {
-        boolean allowMain =
-            "true".equals(setting(session, project, plugin, "allowGlassBoxInMain"))
-                || Boolean.parseBoolean(
-                    String.valueOf(System.getenv("GLASSBOX_ALLOW_GLASSBOX_IN_MAIN")).trim());
-        JavacPluginInjector.inject(project, plugin.getVersion(), allowMain);
+      project.setContextValue(ContextKeys.ACTIVE, Boolean.TRUE);
+      if (concurrent) {
+        project.setContextValue(ContextKeys.CONCURRENT_SESSION, Boolean.TRUE);
       }
+      BindingGuard.addExecutionIfUnbound(plugin, "policy", "initialize");
+      BindingGuard.addExecutionIfUnbound(plugin, "fingerprint", "process-sources");
+      if (concurrent) {
+        rebound |= BindingGuard.bindVerifyAfterPackage(session, project, plugin, verifyMustBeBound);
+      }
+      if (transformMustBeBound) {
+        BindingGuard.checkTransformBinding(project, plugin);
+      }
+      if (verifyMustBeBound) {
+        BindingGuard.checkVerifyBinding(session, project, plugin);
+      }
+      if (concurrent && requested.mayRunIntegrationTests()) {
+        BindingGuard.checkFailsafeBinding(session, project);
+      }
+      if (Settings.javacPlugin(session, project, plugin)) {
+        JavacPluginInjector.inject(
+            project,
+            plugin.getVersion(),
+            Settings.allowGlassBoxInMain(session, project, plugin),
+            Settings.requiresUntil(plugin) ? project.getVersion() : null);
+      }
+    }
+    if (rebound) {
+      LOG.info(
+          "GlassBox: Maven 4 concurrent builder: leak check bound to {}",
+          BindingGuard.AFTER_PACKAGE);
     }
     if (used) {
       ExecutionListener current = session.getRequest().getExecutionListener();
@@ -73,33 +137,29 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   }
 
   /**
-   * A setting of the plugin as its mojos see it: {@code -Dglassbox.<name>} on the command line, the
-   * project property {@code glassbox.<name>}, or {@code <name>} in the plugin's configuration, in
-   * this order of precedence.
-   *
-   * @return the value, or {@code null} if it is not set
+   * @return whether this is Maven 4 and its concurrent builder was selected
    */
-  static String setting(MavenSession session, MavenProject project, Plugin plugin, String name) {
-    String property = "glassbox." + name;
-    for (String value :
-        new String[] {
-          session.getUserProperties().getProperty(property),
-          session.getSystemProperties().getProperty(property),
-          project.getProperties().getProperty(property),
-          configValue(plugin, name),
-        }) {
-      if (value != null && !value.isBlank()) {
-        return value.trim();
-      }
-    }
-    return null;
+  private boolean isMaven4ConcurrentBuild(MavenSession session) {
+    // The concurrent builder is Maven 4's; Maven 3 only knows builders of the same id if an
+    // extension adds one, which says nothing about where the phase verify runs.
+    return isMaven4() && CONCURRENT_BUILDER.equals(session.getRequest().getBuilderId());
   }
 
-  static String configValue(Plugin plugin, String name) {
-    if (plugin.getConfiguration() instanceof Xpp3Dom configuration) {
-      Xpp3Dom child = configuration.getChild(name);
-      return child == null ? null : child.getValue();
+  private boolean isMaven4() {
+    return isMaven4(runtime.getMavenVersion());
+  }
+
+  /**
+   * @return whether {@code version}, such as {@code 4.0.0-rc-7}, belongs to Maven 4 or later
+   */
+  static boolean isMaven4(String version) {
+    if (version == null) {
+      return false;
     }
-    return null;
+    int end = 0;
+    while (end < version.length() && Character.isDigit(version.charAt(end))) {
+      end++;
+    }
+    return end > 0 && Integer.parseInt(version.substring(0, end)) >= 4;
   }
 }

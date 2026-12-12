@@ -3,6 +3,7 @@ package com.macstab.glassbox.jdtls;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.text.edits.InsertEdit;
@@ -28,6 +29,36 @@ class LspEditsTest {
                 "start", Map.of("line", 1, "character", 2),
                 "end", Map.of("line", 2, "character", 7)));
     assertThat(lsp.get("newText")).isEqualTo("@GlassBox int x;\n  int z");
+  }
+
+  @Test
+  void valuesToFillBecomeTabStopsOfASnippet() {
+    String source = "class A { @GlassBox(\"${x}\") int x; }";
+    MultiTextEdit edit = new MultiTextEdit();
+    int value = source.indexOf("\"${x}\"");
+    edit.addChild(new InsertEdit(value, "value = "));
+    edit.addChild(new InsertEdit(value + 6, ", until = \"\""));
+    String after = "class A { @GlassBox(value = \"${x}\", until = \"\") int x; }";
+
+    Map<String, Object> lsp =
+        LspEdits.withPlaceholders(source, edit, List.of(after.indexOf("until = \"") + 9));
+
+    assertThat(lsp.get("newText")).isEqualTo("value = \"${x}\", until = \"");
+    assertThat(lsp.get("snippet")).isEqualTo("value = \"\\${x\\}\", until = \"$1");
+  }
+
+  @Test
+  void aValueOutsideTheChangedTextGetsNoTabStop() {
+    String source = "class A { int x; }";
+    InsertEdit edit = new InsertEdit(source.indexOf("int x"), "@GlassBox ");
+    String after = "class A { @GlassBox int x; }";
+
+    // The first offset lies before the edit, the second after the end of the changed text: the
+    // snippet is the new text with no tab stop, rather than a cut at a wrong place.
+    Map<String, Object> lsp = LspEdits.withPlaceholders(source, edit, List.of(0, after.length()));
+
+    assertThat(lsp.get("newText")).isEqualTo("@GlassBox ");
+    assertThat(lsp.get("snippet")).isEqualTo("@GlassBox ");
   }
 
   @Test

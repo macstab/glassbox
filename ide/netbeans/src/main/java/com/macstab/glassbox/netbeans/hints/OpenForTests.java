@@ -110,7 +110,7 @@ public final class OpenForTests {
    * GlassBoxFixes.describe}); {@code null} if there is no fix.
    */
   static String label(CompilationInfo info, TreePath path) {
-    if (!TestCode.isTestFile(info) || isInsideNewClassType(path)) {
+    if (!GlassBoxProject.inTests(info) || isInsideNewClassType(path)) {
       return null;
     }
     var positions = info.getTrees().getSourcePositions();
@@ -221,7 +221,7 @@ public final class OpenForTests {
    * #labels}.
    */
   static HintResult compute(CompilationInfo info, TreePath path, int index) {
-    if (!TestCode.isTestFile(info)) {
+    if (!GlassBoxProject.inTests(info)) {
       return null;
     }
     Tree leaf = path.getLeaf();
@@ -259,7 +259,10 @@ public final class OpenForTests {
     }
     GlassBoxFixes.Fix fix = fixes.get(index);
     var newTexts = project.apply(fix);
-    return newTexts.isEmpty() ? null : new HintResult(fix.label(), newTexts);
+    return newTexts.isEmpty()
+        ? null
+        : new HintResult(
+            fix.label(), newTexts, fix.placeholders().isEmpty() ? -1 : fix.placeholders().get(0));
   }
 
   /** Whether this node is the type name of a {@code new X(...)}, already handled by NEW_CLASS. */

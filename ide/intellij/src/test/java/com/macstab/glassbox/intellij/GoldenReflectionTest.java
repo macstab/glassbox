@@ -11,7 +11,8 @@ import java.util.stream.Stream;
 /**
  * Runs every case of {@code ide/golden/reflection} through the "Replace reflection with direct
  * access" intention and compares the rewritten test source to the case's {@code Expected.java}, and
- * the opened declarations to its {@code expected-openings.txt}. One data format, shared with the
+ * the opened declarations to its {@code expected-openings.txt}. A case may bring the project's
+ * {@code policy.json} and a {@code Calc.java} of its own. One data format, shared with the
  * jdt-fixes golden test.
  */
 public class GoldenReflectionTest extends GlassBoxTestCase {
@@ -97,7 +98,12 @@ public class GoldenReflectionTest extends GlassBoxTestCase {
     String expectedTest = Files.readString(caseDir.resolve("Expected.java"));
     List<String> expectedOpenings = Files.readAllLines(caseDir.resolve("expected-openings.txt"));
 
-    myFixture.addFileToProject(pkg.replace('.', '/') + "/Calc.java", rename(CALC, pkg));
+    // Optional per case: the project's policy and a main class of its own.
+    Path policy = caseDir.resolve("policy.json");
+    policy(Files.exists(policy) ? rename(Files.readString(policy), pkg) : "{}");
+    Path calc = caseDir.resolve("Calc.java");
+    String main = Files.exists(calc) ? Files.readString(calc) : CALC;
+    myFixture.addFileToProject(pkg.replace('.', '/') + "/Calc.java", rename(main, pkg));
     String path = "test/" + pkg.replace('.', '/') + "/CalcTest.java";
     myFixture.addFileToProject(path, input);
     myFixture.configureFromTempProjectFile(path);
@@ -108,11 +114,12 @@ public class GoldenReflectionTest extends GlassBoxTestCase {
     String resultTest = myFixture.getFile().getText();
 
     assertEquals(id, normalize(expectedTest), normalize(resultTest));
-    String main = text(pkg.replace('.', '/') + "/Calc.java");
+    String opened = text(pkg.replace('.', '/') + "/Calc.java");
     for (String opening : expectedOpenings) {
       if (!opening.isBlank()) {
         assertTrue(
-            id + ": " + opening + " not in\n" + main, normalize(main).contains(normalize(opening)));
+            id + ": " + opening + " not in\n" + opened,
+            normalize(opened).contains(normalize(opening)));
       }
     }
   }

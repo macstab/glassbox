@@ -21,6 +21,8 @@ import org.eclipse.jdt.core.dom.IBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.jspecify.annotations.Nullable;
 
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyFiles;
 import com.macstab.glassbox.rules.TestSources;
 
 /**
@@ -113,6 +115,15 @@ public final class JavaModelProject implements GlassBoxFixes.Project {
     } catch (JavaModelException e) {
       return null;
     }
+  }
+
+  @Override
+  public Policy policy() {
+    IPath location = project.getProject().getLocation();
+    // The policy near the project directory: PolicyFiles.near looks from a file's directory up.
+    return location == null
+        ? Policy.defaults()
+        : PolicyFiles.near(location.toPath().resolve(".project"));
   }
 
   @Override

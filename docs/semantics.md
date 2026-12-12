@@ -5,8 +5,10 @@
 The main compilation is unchanged; the javac plugin only reports. `GlassBoxTransformer` then copies the
 compiled classes to `build/glassbox/classes/main` (Gradle) or `target/glassbox-classes` (Maven) and rewrites
 the visibility bits (`ACC_PUBLIC`, `ACC_PROTECTED`, `ACC_PRIVATE`) of every planned element in the copy. The
-`ClassWriter` is built from the `ClassReader` without `COMPUTE_FRAMES`/`COMPUTE_MAXS`: constant pool, code,
-`StackMapTable`, signatures and annotations stay byte for byte, and untouched class files are copied as files.
+`ClassWriter` is built from the `ClassReader` without `COMPUTE_FRAMES`/`COMPUTE_MAXS`: code, `StackMapTable`,
+signatures and the existing annotations stay byte for byte, and untouched class files are copied as files. The one
+addition is an invisible `GlassBoxOpened` annotation on every class the transformer opens, which the leak check
+([release safety](release-safety.md)) uses to recognise a copy.
 Only test compilation and test execution see the copy.
 
 ## Targets
@@ -33,7 +35,7 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
 
 ```java
 @GlassBox(
-    value = "why tests need it",        // reason, stored in the class file and the report
+    value = "why tests need it",        // reason, required and non-blank (GB0112), stored in the class file and the report
     visibility = GlassBox.PACKAGE,       // PACKAGE, PROTECTED, PUBLIC (default)
     all = true,                          // types only: fields, methods, constructors, direct nested types
     unseal = true,                       // sealed types only
@@ -41,6 +43,9 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
     accept = GlassBox.OVERRIDE)          // accepted conflict, needs a reason
 ```
 
+- Every `@GlassBox` needs a reason, `@GlassBox("why")` in the short form; none or only whitespace is `GB0112`. With
+  `accept` and no reason it is `GB0110`. The same holds for the `reason` of `@GlassBoxFor`. `severities` can
+  lower `GB0112` to a warning.
 - `visibility` only widens. `PACKAGE` limits use to same-package tests through javac's own check (JLS §6.6).
 - `all`, `fields`, `methods`, `constructors`, `types` select members of the annotated type, not recursively;
   on a member they are `GB0104`. A member's own `@GlassBox` wins. Selected members pass the `members` deny
@@ -49,10 +54,15 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
   javac plugin reports `GB0111`.
 - `unseal` on a member or non-sealed type is `GB0104`. Tests that `switch` over the type need a `default`.
 - `until` is compared with the project version by semantic versioning (`2.0.0-SNAPSHOT < 2.0.0`); reached, it
-  is `GB0502`, and with `closeExpired` the element is no longer opened.
+  is `GB0502`, and with `closeExpired` the element is no longer opened. The version comes from
+  `project.version` beside `policy.json`, not from the policy itself; the javac plugin receives it only when
+  `requiredAttributes` lists `until` ([configuration](configuration.md#the-project-version)).
 - `testPackages`, `testClasses`, `denyTestPackages`, `denyTestClasses`, `allow`, `deny`: see
   [test access](#test-access).
-- `@GlassBoxAudit(risk, ticket)` has `SOURCE` retention; GlassBox does not evaluate it.
+- `@GlassBoxAudit(risk, ticket)` has `SOURCE` retention, so no class file carries it. The javac plugin and the
+  IDEs read it from the source, only when the policy lists `requiredAudit`: then every `@GlassBox` element needs its own `@GlassBoxAudit` with
+  a `risk` above `UNRATED` and/or a non-blank `ticket`, else `GB0108`. Without `requiredAudit` the audit stays
+  optional and unevaluated.
 
 ## Nested types
 
@@ -87,11 +97,13 @@ Since Java 11 (class file 55, JEP 181) javac compiles calls to private instance 
 and `this::m`, to `invokevirtual` (`invokeinterface` in interfaces). JVMS §5.4.6 selects a private method
 without overriding; once `ACC_PRIVATE` is gone, overriding (JVMS §5.4.5) applies and a subclass method with the
 same name and descriptor takes over existing calls, in the test copy only. `DispatchAnalyzer` checks every
-opened non-static method that was `private` or package-private, over the copy and the classpath (`GB0301`):
+opened non-static method that was `private` or package-private, over the copy and the classpath (`GB0301`,
+`GB0305`):
 
 | Case | Before | After |
 |---|---|---|
-| `private m()` in `A`; subclass declares instance `m()`; virtual call sites exist | `A.m` | subclass `m` |
+| `private m()` in `A`; subclass declares instance `m()`; virtual call sites exist | `A.m` | subclass `m` (`GB0301`) |
+| `final m()` in `A`, `private`, or package-private with the subclass in another package; subclass declares instance `m()` it overrides once opened; with or without call sites | subclass loads | `IncompatibleClassChangeError`: the JVM refuses to load the subclass (`GB0305`) |
 | package-private `m()` in `A`; subclass in another package declares `m()` | no override | override |
 | subclass inherits `default m()` from an interface `A` does not implement | `I.m` | `A.m` |
 | private `m()` in interface `I`; implementer declares or inherits `m()` | `I.m` | implementer's `m` |
@@ -99,10 +111,14 @@ opened non-static method that was `private` or package-private, over the copy an
 
 Call sites are `invokevirtual`/`invokeinterface` instructions and `REF_invokeVirtual`/`REF_invokeInterface`
 handles in `invokedynamic` bootstrap arguments and `ldc`. Class files for Java 10 and older call private
-methods with `invokespecial`, so nothing is reported. Protected methods, static methods and constructors are
+methods with `invokespecial`, so nothing is reported, except an overridden `final` method (`GB0305`), which
+fails at class loading regardless of calls. Protected methods, static methods and constructors are
 not checked. The javac plugin also reports `GB0301` for a test class declaring a method with the signature of
-an opened method it could not override before. Accept with `accept = GlassBox.OVERRIDE` and a reason
-(`GB0110` without one, `GB0104` with `allowAccept = false`).
+an opened method it could not override before; for a `final` method, widening it makes the override visible to
+javac itself, which already rejects it with its own "overridden method is final" error. Accept a genuine
+dispatch change with `accept = GlassBox.OVERRIDE` and a reason (`GB0110` without one, `GB0104` with
+`allowAccept = false`); `GB0305` has no such escape, because accepting it cannot stop the JVM from refusing to
+load the subclass.
 
 ## Frameworks
 
@@ -116,10 +132,15 @@ with `accept = GlassBox.FRAMEWORK` and a reason.
 
 ## Mockito
 
-No integration. An opened method is public in the test copy, so tests can stub and verify it
-(`when(spy.formerlyPrivate())`). The class's own calls to it are `invokevirtual` and go through the mock too: a
-stub of a formerly private method also applies inside the class. Runtime-generated mock classes are outside
-`GB0301`.
+No integration. `GlassBox` only widens visibility; Mockito sees an ordinary public method. The default inline
+mock maker (Mockito 5) rewrites the mocked class's own method bodies, so a stub also applies to internal
+calls, regardless of class-file version. The subclass mock maker (`mockito-subclass`, used on Android)
+generates a real subclass instead: for class files of Java 11 and newer, where `this.m()` already compiles to
+`invokevirtual` (see [dispatch](#dispatch)), that subclass intercepts internal calls too; for class files of
+Java 10 and older, where self-calls stay `invokespecial`, a stub does not apply to them. A spy is a real
+instance: `when(spy.formerlyPrivate())` runs the real method before stubbing it, which throws a
+`NullPointerException` with argument matchers; stub it with `doReturn(...).when(spy).formerlyPrivate()`
+instead. Runtime-generated mock classes are outside `GB0301` and `GB0305`.
 
 ## Test access
 
@@ -149,7 +170,7 @@ class PaymentClientTest {
     PaymentClient client = new PaymentClient(config);
 }
 
-@GlassBoxFor(typeName = "com.acme.sdk.Client$Session")   // on a class, type or typeName is required (GB0103)
+@GlassBoxFor(typeName = "com.acme.sdk.Client$Session", reason = "sessions are created by the server")   // on a class, type or typeName is required (GB0103)
 class SessionTest { ... }
 ```
 
@@ -159,8 +180,7 @@ class SessionTest { ... }
   `"\\(java\\.lang\\.String\\)"`) are full-match regexes; none given opens all declared members and nested
   types. No match is `GB0203`, superclass-only match `GB0207`; `inherited = true` adds superclasses from the
   same classpath entry. The type and its enclosing types are opened as well.
-- `visibility`, `allow`/`deny`, `accept` (needs `reason`) as for `@GlassBox`, as enums. `mutable` and `until`
-  are `GB0103`; `unwrap`, `risk`, `ticket` have no effect.
+- `reason` is required, non-blank (`GB0112`). `visibility`, `allow`/`deny`, `accept` as for `@GlassBox`, as enums.
 - Not openable (`GB0204`): annotation types, local or anonymous classes, JDK classes, project or test classes,
   `var`, primitives, arrays.
 
@@ -170,14 +190,41 @@ Build steps:
    names like javac: same file, single-type imports, same package, on-demand imports, `java.lang`, qualified
    names. Hence values must be literals (`GB0205`); unreadable declarations are left to the javac plugin.
 2. `glassboxLibraries<Suite>` / `glassbox:transform` copies each classpath entry holding a declared type as a
-   whole (jar to jar, directory to directory), changing only access flags. Signature files and `*-Digest`
+   whole (jar to jar, directory to directory), changing only access flags (and marking every opened class with an invisible `GlassBoxOpened` annotation). Signature files and `*-Digest`
    manifest attributes are removed (`GB0304`), so code verifying its own signature fails in tests. The file
-   name stays; an automatic module keeps its name. `GB0301` and `GB0302` run over the copy plus the project's
-   classes.
+   name stays; an automatic module keeps its name. `GB0301`, `GB0302` and `GB0305` run over the copy plus the
+   project's classes.
 3. The suite's tasks use the copies. One copy serves the suite, so it holds the union of all declarations; a
    conflict is accepted only if every declaration accepts it. The javac plugin allows an element only to the
    declaring class, classes nested in it and subclasses (`GB0201`), with that declaration's access kinds
    (`GB0206`), under the project `access` rules (`GB0202`).
+
+## Coverage
+
+JaCoCo identifies a class by the CRC-64 checksum of its bytes, so the agent records the tests against the ids of
+the opened classes. Right after the tests ran, GlassBox replaces each opened id in the execution data by the id
+of the original class: opening changes no code, so JaCoCo inserts the same probes into both, and the translated
+data is the data the tests would have recorded on the original classes. Every consumer then reads the compiler
+output: `jacoco:report`, `report-aggregate`, `jacoco<Suite>Report`, `jacoco-report-aggregation`, custom
+`JacocoReport` tasks, Sonar and IDEs that import the file. Opened `@GlassBoxFor` classes are translated as well.
+
+- Maven: after `maven-surefire-plugin:test` and `maven-failsafe-plugin:integration-test`, the `destfile` of every
+  JaCoCo agent (a `-javaagent:` jar named `*jacoco*`) in the project and user properties and the execution's
+  `argLine`; `jacoco:prepare-agent` and `prepare-agent-integration` put it there under any `propertyName`. A
+  relative `destfile` is resolved against the project directory.
+- Gradle: the `destinationFile` of each configured suite's test task, as the task's last action; a test task
+  restored from the build cache holds translated data already.
+
+The file is rewritten only if it holds an opened id; translated data stays as it is, so appending agents and
+repeated runs are safe. Headers, sessions and dumps stay in place; within one dump, a class recorded under both ids
+is merged (a probe is executed if it is in either). GlassBox reads execution data format `0x1007`, the only format
+of JaCoCo 0.7.5 and later; another format version, an unknown block type or a class whose two ids carry different
+probe counts fails the build and leaves the file untouched.
+
+Limits: data that a JVM writes after the run ended (a process the tests started and left running, a `dump`
+over TCP, `output=tcpserver`) is not translated. On Gradle a failing test task stops before its last action, so
+a report built anyway (`--continue`) shows the classes opened in that run as not covered; Maven translates after
+failed tests too.
 
 ## Class-file versions
 

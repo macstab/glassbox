@@ -1,16 +1,18 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.maven;
 
-import com.macstab.glassbox.rules.Policy;
-import com.macstab.glassbox.rules.PolicySettings;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.project.MavenProject;
+
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicySettings;
 
 /**
  * Configuration shared by all GlassBox goals. Configure it once at plugin level:
@@ -86,6 +88,19 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
   @Parameter(defaultValue = "false")
   protected boolean closeExpired;
 
+  /**
+   * Attributes every {@code @GlassBox} must carry besides the reason, which is always required:
+   * {@code until}. {@code value} is accepted and changes nothing. Empty requires none.
+   */
+  @Parameter protected List<String> requiredAttributes = List.of();
+
+  /**
+   * Audit data every {@code @GlassBox} element must carry in its own {@code @GlassBoxAudit}: {@code
+   * risk} (a level above {@code UNRATED}) and {@code ticket} (non-blank). Checked by the javac
+   * plugin only. Empty requires none.
+   */
+  @Parameter protected List<String> requiredAudit = List.of();
+
   /** Creates the mojo; Maven instantiates it. */
   protected AbstractGlassBoxMojo() {}
 
@@ -112,14 +127,17 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
                   severities == null ? Map.of() : severities,
                   allowAccept,
                   closeExpired,
+                  nonNull(requiredAttributes),
+                  nonNull(requiredAudit),
                   project.getArtifactId(),
                   project.getVersion())
               .toPolicy();
       // Relative to the project, like the Gradle plugin writes them: readers resolve them against
       // the project directory of the policy file.
       Path basedir = project.getBasedir().toPath();
-      return policy.withTestSourceRoots(project.getTestCompileSourceRoots().stream()
-              .map(root -> basedir.relativize(Path.of(root)).toString().replace('\\', '/'))
+      return policy.withTestSourceRoots(
+          project.getTestCompileSourceRoots().stream()
+              .map(root -> location(basedir, Path.of(root)))
               .toList());
     } catch (IllegalArgumentException e) {
       throw new MojoExecutionException(e.getMessage(), e);
@@ -142,6 +160,20 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
    */
   protected File accessDirectory() {
     return new File(workDirectory, "access");
+  }
+
+  /**
+   * A path as {@code OpenedCopies} reads the location marker and the fingerprint's roots: relative
+   * to the project directory where that is possible, else absolute ({@code glassbox.openedClasses}
+   * set outside it, a source root outside the project, or one on another Windows drive), always
+   * with {@code /}.
+   */
+  static String location(Path basedir, Path path) {
+    try {
+      return basedir.relativize(path).toString().replace('\\', '/');
+    } catch (IllegalArgumentException e) {
+      return path.toAbsolutePath().toString().replace('\\', '/');
+    }
   }
 
   private static List<String> nonNull(List<String> values) {

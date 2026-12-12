@@ -1,24 +1,12 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.gradle;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
-
 import org.gradle.api.DefaultTask;
-import org.gradle.api.GradleException;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
+import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
@@ -28,30 +16,23 @@ import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
-import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
-
-import com.macstab.glassbox.core.LeakVerifier;
-import com.macstab.glassbox.core.TestApiVerifier;
-import com.macstab.glassbox.rules.Diagnostic;
-import com.macstab.glassbox.rules.Json;
-import com.macstab.glassbox.rules.PolicyJson;
-import com.macstab.glassbox.rules.RuleId;
-import com.macstab.glassbox.rules.Severity;
 
 /**
  * Proves that no opened class reached a jar, war or other archive the project produces.
  *
- * <p>Runs as part of {@code check} and before every {@code publish*} task. It can only be disabled
- * with {@code glassbox { failOnLeak = false }}, which logs a warning on every build.
+ * <p>Runs as part of {@code check} and before every publishing task (the {@code publishing} group,
+ * and any task named {@code publish*}); publishing fails if it was excluded or disabled. Every
+ * archive task also checks the file it writes, whether or not this task runs. {@code glassbox {
+ * failOnLeak = false }} turns the findings into warnings, logged on every build.
  */
 @DisableCachingByDefault(
     because =
         "A safety check of the produced archives; cheap, and its result must not come from a cache")
 public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
 
-  /** Creates the task; Gradle instantiates it. */
-  public GlassBoxVerifyNoLeakTask() {}
+  /** Creates the task; the plugin registers it as {@code verifyGlassBoxNoLeak}. */
+  protected GlassBoxVerifyNoLeakTask() {}
 
   /**
    * The compiler output of the main code.
@@ -88,11 +69,15 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
    *
    * @return the classpath
    */
-  @org.gradle.api.tasks.Classpath
+  @Classpath
   public abstract ConfigurableFileCollection getMainRuntimeClasspath();
 
   /**
-   * All archives the project produces.
+   * The output file of every archive task of the project, whether or not it exists yet; the task
+   * checks only the ones that exist on disk when it runs, built in this build or an earlier one.
+   * This task builds none of them itself, so it has no dependency on any of them, with one
+   * exception: {@link #getMainArtifact()}, the main {@code jar}, is wired as an input and so is
+   * built before this task runs.
    *
    * @return the archives
    */
@@ -143,89 +128,4 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
    */
   @OutputFile
   public abstract RegularFileProperty getReportFile();
-
-  /** Verifies all artifacts. */
-  @TaskAction
-  public void verify() {
-    try {
-      List<Path> originals = new ArrayList<>(paths(getOriginalClasses()));
-      List<Path> opened = new ArrayList<>(List.of(getOpenedClasses().get().getAsFile().toPath()));
-      for (Path libraries : paths(getLibraryClasses())) {
-        originals.add(libraries.resolve("original"));
-        opened.add(libraries.resolve("opened"));
-      }
-      List<Path> artifacts = paths(getArtifacts());
-      Path main =
-          getMainArtifact().isPresent() ? getMainArtifact().get().getAsFile().toPath() : null;
-      List<Diagnostic> leaks =
-          LeakVerifier.verify(
-              originals,
-              opened,
-              artifacts,
-              main,
-              PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())));
-      List<Diagnostic> testApi =
-          TestApiVerifier.verify(
-              paths(getMainRuntimeClasspath()),
-              artifacts,
-              PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())));
-      if (getAllowGlassBoxInMain().get()) {
-        getLogger()
-            .warn(
-                "GlassBox: [{}] the check that GlassBox's test API and engine stay out of the main"
-                    + " code is disabled (glassbox.allowGlassBoxInMain = true)",
-                RuleId.GB0212);
-        testApi = TestApiVerifier.asWarnings(testApi);
-      }
-      if (!testApi.isEmpty()) {
-        leaks = new ArrayList<>(leaks);
-        leaks.addAll(testApi);
-      }
-      writeReport(artifacts, leaks);
-      boolean fail = getFailOnLeak().get();
-      if (!fail) {
-        getLogger()
-            .warn(
-                "GlassBox: [{}] leak verification is disabled (glassbox.failOnLeak = false)",
-                RuleId.GB0602);
-      }
-      if (!leaks.isEmpty()) {
-        String message =
-            "GlassBox: opened classes leaked into produced artifacts:\n  "
-                + leaks.stream().map(Diagnostic::format).collect(Collectors.joining("\n  "));
-        boolean errors = leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR);
-        if (fail && errors) {
-          throw new GradleException(message);
-        }
-        getLogger().warn(message);
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-  }
-
-  private void writeReport(List<Path> artifacts, List<Diagnostic> leaks) throws IOException {
-    Map<String, Object> root = new LinkedHashMap<>();
-    root.put("format", 1);
-    root.put(
-        "artifacts",
-        artifacts.stream().map(path -> path.getFileName().toString()).sorted().toList());
-    List<Object> entries = new ArrayList<>();
-    for (Diagnostic leak : leaks) {
-      Map<String, Object> entry = new LinkedHashMap<>();
-      entry.put("rule", leak.rule().name());
-      entry.put("severity", leak.severity().name());
-      entry.put("entry", leak.element());
-      entry.put("message", leak.message());
-      entries.add(entry);
-    }
-    root.put("leaks", entries);
-    Path report = getReportFile().get().getAsFile().toPath();
-    Files.createDirectories(report.getParent());
-    Files.writeString(report, Json.write(root), StandardCharsets.UTF_8);
-  }
-
-  private static List<Path> paths(ConfigurableFileCollection files) {
-    return files.getFiles().stream().map(File::toPath).toList();
-  }
 }

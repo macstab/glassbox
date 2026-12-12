@@ -33,6 +33,8 @@ import org.openide.loaders.DataObjectNotFoundException;
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.jdt.fixes.Openers;
 import com.macstab.glassbox.jdt.fixes.Session;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyFiles;
 
 /**
  * Runs the Eclipse compiler ({@code glassbox-jdt-fixes}, the same engine as the Eclipse and VS Code
@@ -47,6 +49,7 @@ final class StandaloneProject implements GlassBoxFixes.Project {
   private final Map<String, Session> sessions = new HashMap<>();
   private final Map<CompilationUnit, FileObject> unitFiles = new IdentityHashMap<>();
   private final Map<CompilationUnit, String> unitSources = new IdentityHashMap<>();
+  private @Nullable Policy policy;
 
   /**
    * Builds the environment (classpath, sourcepath) from the classpath of a file in the project.
@@ -274,6 +277,28 @@ final class StandaloneProject implements GlassBoxFixes.Project {
           }
         });
     return found[0];
+  }
+
+  /**
+   * The GlassBox policy of the project, as the build wrote it above its source roots, or the
+   * defaults before the first build.
+   *
+   * @return the policy
+   */
+  @Override
+  public Policy policy() {
+    if (policy == null) {
+      policy = Policy.defaults();
+      for (FileObject root : sourcePath == null ? new FileObject[0] : sourcePath.getRoots()) {
+        File local = FileUtil.toFile(root);
+        if (local != null) {
+          // A file in the root, as TestCode.isTestFolder asks: the lookup starts at its folder.
+          policy = PolicyFiles.near(new File(local, "Probe.java").toPath());
+          break;
+        }
+      }
+    }
+    return policy;
   }
 
   /** The file that declares a type, by its expected location on the source path. */

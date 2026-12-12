@@ -11,7 +11,7 @@ class PriceCalculator {
     @GlassBox("discount rules are tested in isolation")
     private BigDecimal applyDiscount(BigDecimal price) { ... }
 
-    @GlassBox
+    @GlassBox("the cache is cleared between scenarios")
     private final Map<String, BigDecimal> cache = new HashMap<>();
 }
 
@@ -25,6 +25,7 @@ annotated elements in the copy; method code and stack map frames stay byte for b
 compilation and test execution see the copy; main code and the published jar keep `private`, unlike
 `@VisibleForTesting`. A javac plugin checks every test access at the source line, so a rename breaks the test at
 compile time, not at runtime as with `setAccessible`.
+Every `@GlassBox` and `@GlassBoxFor` carries a non-blank reason; without one the build fails with `GB0112`.
 
 | | |
 |---|---|
@@ -32,6 +33,7 @@ compile time, not at runtime as with `setAccessible`.
 | Frameworks | Spring, Jakarta, Jackson, Micronaut, Quarkus or CDI annotations on an opened element: `GB0302` |
 | IDEs | IntelliJ IDEA, Eclipse, VS Code, NetBeans: no false access errors, quick fixes, reflection rewrite |
 | Tested on | JDK 17, 21, 25, 27 and the newest early-access build; Gradle 8.13, 8.14.8, 9.9.3; Maven 3.9.16, 4.0.0-rc-7 |
+| Minimum | Gradle 8.13 and a JDK 17 or newer toolchain for the Gradle plugin; Maven 3.9 |
 | Speed | 10,000 classes in under 2 s (`TransformerPerformanceTest`); build cache and configuration cache compatible |
 
 ## Setup
@@ -43,12 +45,12 @@ Releases, the Gradle plugin included, are on Maven Central.
 ```kotlin
 plugins {
     java
-    id("com.macstab.glassbox") version "1.1.0"
+    id("com.macstab.glassbox") version "2.0.0"
 }
 
 dependencies {
-    compileOnly("com.macstab.glassbox:glassbox-annotation:1.1.0")
-    testImplementation("com.macstab.glassbox:glassbox-api:1.1.0")   // only for @GlassBoxFor
+    compileOnly("com.macstab.glassbox:glassbox-annotation:2.0.0")
+    testImplementation("com.macstab.glassbox:glassbox-api:2.0.0")   // only for @GlassBoxFor
 }
 ```
 
@@ -65,25 +67,26 @@ to Maven Central. A build that only reaches a company mirror adds `mavenCentral(
 <dependency>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-annotation</artifactId>
-  <version>1.1.0</version>
+  <version>2.0.0</version>
   <scope>provided</scope>
 </dependency>
 <dependency>  <!-- only for @GlassBoxFor -->
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-api</artifactId>
-  <version>1.1.0</version>
+  <version>2.0.0</version>
   <scope>test</scope>
 </dependency>
 
 <plugin>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-maven-plugin</artifactId>
-  <version>1.1.0</version>
+  <version>2.0.0</version>
   <extensions>true</extensions>
   <executions>
     <execution>
       <goals>
         <goal>policy</goal>
+        <goal>fingerprint</goal>
         <goal>transform</goal>
         <goal>verify</goal>
       </goals>
@@ -93,7 +96,8 @@ to Maven Central. A build that only reaches a company mirror adds `mavenCentral(
 ```
 
 `<extensions>true</extensions>` is required: the extension points the output directory at the opened copy only
-for `testCompile`, Surefire, Failsafe and the JaCoCo report goals.
+for `testCompile`, Surefire and Failsafe. `fingerprint` is listed above for clarity, but the extension adds it
+itself, at `process-sources`, whenever a project does not bind it already.
 
 Runnable projects in [`examples/`](examples): `gradle-basic`, `gradle-multimodule`, `gradle-jpms`,
 `gradle-glassboxfor`, `maven-basic`, `maven-jpms`.
@@ -138,10 +142,15 @@ subclasses may use an opened member; any other test class gets `GB0201`.
 
 ## Release safety
 
-The opened classes live in a directory that is never an output of the main source set. On every build,
-`verifyGlassBoxNoLeak` (Gradle) or `glassbox:verify` (Maven) compares the main jar byte for byte with the compiler
-output and scans every other produced archive (sources, javadoc, `test-jar`, Spring Boot jar, war, assemblies) for
-opened classes and widened access flags; `failOnLeak = false` disables it with a warning on every build. Mechanism
+The opened classes live in a directory that is never an output of the main source set. In Gradle,
+`verifyGlassBoxNoLeak` runs with `check` and before every publishing task (the tasks of the `publishing` group), and
+every archive task checks the file it writes; in Maven `glassbox:verify` does. They check that no class of the main
+jar grants more access
+than the compiler output (a relocating shade rewrite that widens nothing is fine) and scan every other produced
+archive (sources, javadoc, `test-jar`, Spring Boot jar, war, assemblies) for opened classes and widened copies of
+them. In Gradle a Shadow jar that replaces a disabled `jar` is not the main jar and gets the scan, not the main-jar
+rule;
+`failOnLeak = false` disables it with a warning on every build. Mechanism
 and threat model: [docs/release-safety.md](docs/release-safety.md).
 
 ## Configuration
@@ -159,7 +168,8 @@ Maven uses flat names in `<configuration>` (`<denyTargets>`, `<denyMemberNames>`
 expressions matched against the whole name. Options: [docs/configuration.md](docs/configuration.md); rule ids:
 [docs/rules.md](docs/rules.md).
 
-JaCoCo report and verification are pointed at the opened bytes. For JPMS blackbox test modules the test copy of
+JaCoCo data recorded on the opened classes is translated to the original classes after each test run, so every
+report, aggregation and tool reads the compiler output ([docs/semantics.md](docs/semantics.md#coverage)). For JPMS blackbox test modules the test copy of
 `module-info` exports every package with an opened element. IDE plugins: [GitHub
 releases](https://github.com/macstab/glassbox/releases), setup and limits in [docs/ide.md](docs/ide.md).
 
@@ -197,8 +207,9 @@ releases](https://github.com/macstab/glassbox/releases), setup and limits in [do
 |---|---|
 | 1.0 | `@GlassBox` with `until` and `accept`, `@GlassBoxAudit`, `@GlassBoxFor` for classes of dependencies and other modules, access checks at compile time, javac plugin, Gradle and Maven plugins, leak verification, dispatch and framework analysis, JaCoCo, plugins for IntelliJ IDEA, Eclipse, VS Code and NetBeans: no false access errors, quick fixes, reflection rewrite |
 | 1.0.x | marketplace publication of the IDE plugins |
-| 1.1 | Spring proxy unwrapping, `@GlassBoxFor` for generated classes of the project itself, `mutable` and `until` for `@GlassBoxFor`, risk level and audit enforcement, budgets with ratchet, PR diff report, SARIF, presets |
-| 1.2 | OpenRewrite migration from reflection, candidate report, company annotations |
+| 2.0 | the reason is mandatory (`GB0112`) and the policy can require `until` (`GB0113`) and the audit data of `@GlassBoxAudit` (`requiredAudit`, `GB0108`, checked by javac and in all four IDEs); Maven 4 with the concurrent builder (Failsafe bound to `after:test` there, see [release safety](docs/release-safety.md)); Failsafe and JaCoCo (coverage of the original classes); the IDEs warn and keep the original library instead of running a test against a stale library copy (fingerprint); the leak check verifies each archive by its content; findings carry file and line |
+| 2.1 | Spring proxy unwrapping (`unwrap`), `@GlassBoxFor` for generated classes of the project itself, `mutable`, `until`, `risk` and `ticket` for `@GlassBoxFor`, budgets with ratchet, PR diff report, SARIF, presets |
+| 2.2 | OpenRewrite migration from reflection, candidate report, company annotations |
 
 ## License
 

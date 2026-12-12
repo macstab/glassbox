@@ -97,7 +97,10 @@ public @interface GlassBox {
    *
    * <p>The text is stored in the published class files.
    *
-   * @return the reason, or an empty string
+   * <p>A reason is required: a missing or blank one fails the build (GB0112, GB0110 with {@code
+   * accept}); the default only keeps the annotation compilable without the GlassBox plugins.
+   *
+   * @return the reason
    */
   String value() default "";
 
@@ -171,8 +174,8 @@ public @interface GlassBox {
   /**
    * Regular expressions for the simple names of test classes that may use this element.
    *
-   * <p>Full match, same placeholders as {@link #testPackages()}. {@code "{class}Test"} allows only
-   * the class's own test.
+   * <p>Full match, same placeholders as {@link #testPackages()}. {@code "{outer}Test"} allows only
+   * the test of the outermost class (for a top-level class, {@code "{class}Test"} is the same).
    *
    * @return allowed test classes
    */

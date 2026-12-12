@@ -37,7 +37,7 @@ public final class ReplaceReflectionAction
   @Override
   protected @Nullable Presentation getPresentation(
       ActionContext context, PsiMethodCallExpression call) {
-    if (!GlassBoxErrorFilter.isTestCode(call.getContainingFile())) {
+    if (!GlassBoxErrorFilter.isTestCode(call.getContainingFile()) || !GlassBoxModules.uses(call)) {
       return null;
     }
     ReflectionRewriter.Rewrite rewrite = ReflectionRewriter.find(call);
@@ -76,7 +76,7 @@ public final class ReplaceReflectionAction
         case GLASSBOX -> {
           PsiMember copy = writable.get(target);
           if (copy != null) {
-            Openers.openWithGlassBox(copy);
+            Openers.openWithGlassBox(target, copy, null, false);
           }
         }
         case GLASSBOX_FOR -> {

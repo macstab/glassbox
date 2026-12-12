@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -88,12 +89,12 @@ public final class TestApiVerifier {
    */
   public static List<Diagnostic> asWarnings(List<Diagnostic> findings) {
     return findings.stream()
-        .map(d -> new Diagnostic(d.rule(), Severity.WARN, d.element(), d.message()))
+        .map(d -> new Diagnostic(d.rule(), Severity.WARN, d.element(), d.message(), d.location()))
         .toList();
   }
 
   private static List<Library> found(Path entry, boolean nested) {
-    List<Library> result = new java.util.ArrayList<>();
+    List<Library> result = new ArrayList<>();
     for (Library library : LIBRARIES) {
       if (contains(entry, library, nested)) {
         result.add(library);
@@ -120,7 +121,8 @@ public final class TestApiVerifier {
           // Spring Boot and similar fat jars nest dependencies as jars.
           for (ZipEntry item : zip.stream().toList()) {
             if (item.getName()
-                .matches("(BOOT-INF|WEB-INF)/lib/" + library.name() + "-[0-9][^/]*\\.jar")) {
+                .matches(
+                    "(BOOT-INF|WEB-INF)/lib(-provided)?/" + library.name() + "-[0-9][^/]*\\.jar")) {
               return true;
             }
           }

@@ -2,9 +2,6 @@
 package com.macstab.glassbox.netbeans.hints;
 
 import java.util.List;
-import java.util.Map;
-import java.util.WeakHashMap;
-import java.util.regex.Pattern;
 
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.netbeans.api.java.source.CompilationInfo;
@@ -17,6 +14,7 @@ import org.netbeans.spi.java.hints.TriggerTreeKind;
 import org.openide.filesystems.FileObject;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.jdt.fixes.ReflectionUsages;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.Tree;
@@ -34,32 +32,23 @@ import com.sun.source.util.TreePath;
     category = "glassbox")
 public final class ReflectionHint {
 
-  // The same markers the VS Code plugin tests the whole document against (ide/vscode/fixes.js,
-  // the REFLECTION regex): cheaper than a per-call name check, and lets a file with none of these
-  // skip the Eclipse compiler entirely.
-  private static final Pattern REFLECTION_MARKERS =
-      Pattern.compile(
-          "getDeclared(Field|Method|Constructor)|setAccessible|ReflectionTestUtils|Whitebox"
-              + "|FieldUtils|MethodUtils|getField\\(|invokeMethod|setInternalState"
-              + "|getInternalState");
-
   /**
-   * The project and parsed unit of the last text of a file, shared by every trigger of one hint
-   * pass over that file, so ECJ parses it at most once.
+   * The project and parsed unit of the last text of a few recent files, shared by every trigger of
+   * one hint pass over a file, so ECJ parses it at most once. Bounded, and it drops the entries of
+   * deleted files: the parse holds the whole compiler environment and, through the project, the
+   * file itself.
    */
-  private static final Map<FileObject, Parsed> PARSED = new WeakHashMap<>();
+  private static final FileCache<Parsed> PARSED = new FileCache<>(4);
 
   /** For tests: how many times {@link #parsed} actually reparsed (a cache miss). */
   static int parseCount;
 
   /** Not a record: the annotation processor of the hints SPI does not handle record components. */
   private static final class Parsed {
-    final String text;
     final StandaloneProject project;
     final CompilationUnit unit;
 
-    Parsed(String text, StandaloneProject project, CompilationUnit unit) {
-      this.text = text;
+    Parsed(StandaloneProject project, CompilationUnit unit) {
       this.project = project;
       this.unit = unit;
     }
@@ -96,7 +85,7 @@ public final class ReflectionHint {
    * @return the fix, or {@code null} if nothing applies here
    */
   static HintResult compute(CompilationInfo info, TreePath path) {
-    if (!TestCode.isTestFile(info)) {
+    if (!GlassBoxProject.inTests(info)) {
       return null;
     }
     if (!(path.getLeaf() instanceof MethodInvocationTree call)) {
@@ -107,7 +96,8 @@ public final class ReflectionHint {
       return null;
     }
     String source = info.getText();
-    if (!REFLECTION_MARKERS.matcher(source).find()) {
+    // A file that names none of the shapes the rewrite recognizes skips the Eclipse compiler.
+    if (!ReflectionUsages.mayContain(source)) {
       return null;
     }
     var positions = info.getTrees().getSourcePositions();
@@ -125,7 +115,10 @@ public final class ReflectionHint {
     }
     GlassBoxFixes.Fix fix = fixes.get(0);
     var newTexts = parsed.project.apply(fix);
-    return newTexts.isEmpty() ? null : new HintResult(fix.label(), newTexts);
+    return newTexts.isEmpty()
+        ? null
+        : new HintResult(
+            fix.label(), newTexts, fix.placeholders().isEmpty() ? -1 : fix.placeholders().get(0));
   }
 
   /**
@@ -133,16 +126,21 @@ public final class ReflectionHint {
    * change.
    */
   private static synchronized Parsed parsed(FileObject file, String source) {
-    Parsed cached = PARSED.get(file);
-    if (cached != null && cached.text.equals(source)) {
+    Parsed cached = PARSED.get(file, source);
+    if (cached != null) {
       return cached;
     }
     StandaloneProject project = new StandaloneProject(file);
     CompilationUnit unit = project.parseAnchor(file, source);
-    Parsed fresh = new Parsed(source, project, unit);
-    PARSED.put(file, fresh);
+    Parsed fresh = new Parsed(project, unit);
+    PARSED.put(file, source, fresh);
     parseCount++;
     return fresh;
+  }
+
+  /** For tests: whether the parse of a file is cached. */
+  static boolean cached(FileObject file) {
+    return PARSED.contains(file);
   }
 
   private static String methodName(MethodInvocationTree call) {

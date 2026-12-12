@@ -2,12 +2,16 @@
 package com.macstab.glassbox.javac.agent;
 
 import java.lang.instrument.Instrumentation;
+import java.net.URISyntaxException;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
+
+import com.macstab.glassbox.rules.AgentJars;
 
 /**
  * The GlassBox agent for javac in the editor: NetBeans (nb-javac) and every tool that runs javac in
@@ -49,8 +53,20 @@ public final class JavacAgent {
    */
   private static void install(Instrumentation instrumentation) {
     openCompiler(instrumentation, JavacAgent.class.getModule());
-    JavacHook.publish();
+    JavacHook.publish(version());
     instrumentation.addTransformer(new JavacTransformer());
+  }
+
+  /** The version of the agent jar, or {@link AgentJars#UNKNOWN} if it cannot be told. */
+  private static String version() {
+    try {
+      Path jar =
+          Path.of(JavacAgent.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+      String version = AgentJars.version(jar);
+      return version == null ? AgentJars.UNKNOWN : version;
+    } catch (URISyntaxException | RuntimeException e) {
+      return AgentJars.UNKNOWN;
+    }
   }
 
   /**

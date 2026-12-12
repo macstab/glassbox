@@ -15,7 +15,6 @@ import com.macstab.glassbox.rules.ElementKind;
  * What pass 1 knows about one class file.
  *
  * @param name internal name, for example {@code com/acme/Outer$Inner}
- * @param version class-file major version
  * @param access class access flags
  * @param superName internal name of the superclass, {@code null} for {@code java/lang/Object}
  * @param interfaces internal names of the directly implemented interfaces
@@ -31,7 +30,6 @@ import com.macstab.glassbox.rules.ElementKind;
  */
 public record ClassInfo(
     String name,
-    int version,
     int access,
     @Nullable String superName,
     List<String> interfaces,
@@ -114,12 +112,11 @@ public record ClassInfo(
   /**
    * A call site that dispatches virtually.
    *
-   * @param opcode {@code INVOKEVIRTUAL} or {@code INVOKEINTERFACE}
    * @param owner internal name of the referenced class
    * @param name the method name
    * @param descriptor the method descriptor
    */
-  public record CallSite(int opcode, String owner, String name, String descriptor) {}
+  public record CallSite(String owner, String name, String descriptor) {}
 
   /**
    * Returns the entry of the {@code InnerClasses} attribute that describes this class itself.

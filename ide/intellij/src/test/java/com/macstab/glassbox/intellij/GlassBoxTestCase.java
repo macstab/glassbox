@@ -34,39 +34,9 @@ public abstract class GlassBoxTestCase extends LightJavaCodeInsightFixtureTestCa
   @Override
   protected void setUp() throws Exception {
     super.setUp();
-    myFixture.addClass(
-        """
-        package com.macstab.glassbox;
-        public @interface GlassBox {
-          String PACKAGE = "package";
-          String value() default "";
-          String visibility() default "public";
-          boolean all() default false;
-          boolean fields() default false;
-          boolean methods() default false;
-          boolean constructors() default false;
-          String[] testClasses() default {};
-          String[] allow() default {};
-        }
-        """);
-    myFixture.addClass(
-        """
-        package com.macstab.glassbox.api;
-        public @interface GlassBoxFor {
-          Class<?> type() default void.class;
-          String typeName() default "";
-          String[] methods() default {};
-          String[] fields() default {};
-          String[] constructors() default {};
-          String[] types() default {};
-          boolean inherited() default false;
-          Access[] allow() default {};
-          String reason() default "";
-          @interface List { GlassBoxFor[] value(); }
-        }
-        """);
-    myFixture.addClass(
-        "package com.macstab.glassbox.api; public enum Access { READ, WRITE, CALL, REFERENCE, NEW, EXTEND }");
+    if (usesGlassBox()) {
+      addGlassBoxClasses();
+    }
     testRoot = myFixture.getTempDirFixture().findOrCreateDir("test");
     PsiTestUtil.addSourceRoot(getModule(), testRoot, true);
     if (usesLibrary()) {
@@ -94,9 +64,87 @@ public abstract class GlassBoxTestCase extends LightJavaCodeInsightFixtureTestCa
     }
   }
 
+  /** GlassBox's annotations and enums, as the build's dependencies provide them. */
+  private void addGlassBoxClasses() {
+    myFixture.addClass(
+        """
+        package com.macstab.glassbox;
+        public @interface GlassBox {
+          String PACKAGE = "package";
+          String OVERRIDE = "override";
+          String FRAMEWORK = "framework";
+          String value() default "";
+          String until() default "";
+          String[] accept() default {};
+          String visibility() default "public";
+          boolean all() default false;
+          boolean fields() default false;
+          boolean methods() default false;
+          boolean constructors() default false;
+          String[] testClasses() default {};
+          String[] allow() default {};
+        }
+        """);
+    myFixture.addClass(
+        """
+        package com.macstab.glassbox.api;
+        public @interface GlassBoxFor {
+          Class<?> type() default void.class;
+          String typeName() default "";
+          String[] methods() default {};
+          String[] fields() default {};
+          String[] constructors() default {};
+          String[] types() default {};
+          boolean inherited() default false;
+          Access[] allow() default {};
+          String reason() default "";
+          Conflict[] accept() default {};
+          @interface List { GlassBoxFor[] value(); }
+        }
+        """);
+    myFixture.addClass(
+        """
+        package com.macstab.glassbox;
+        public @interface GlassBoxAudit {
+          int UNRATED = 0; int LOW = 1; int MEDIUM = 2; int HIGH = 3; int CRITICAL = 4;
+          int risk() default UNRATED;
+          String ticket() default "";
+        }
+        """);
+    myFixture.addClass(
+        "package com.macstab.glassbox.api; public enum Access { READ, WRITE, CALL, REFERENCE, NEW, EXTEND }");
+    myFixture.addClass(
+        "package com.macstab.glassbox.api; public enum Conflict { OVERRIDE, FRAMEWORK }");
+  }
+
+  /** Whether the project has GlassBox on its classpath; a project without it is left alone. */
+  protected boolean usesGlassBox() {
+    return true;
+  }
+
   /** Whether the test module has the library jar (src/testLibrary: com.acme.sdk.Client). */
   protected boolean usesLibrary() {
     return false;
+  }
+
+  /** The project's policy, where the build writes it and the plugin reads it. */
+  protected void policy(String json) {
+    write("build/glassbox/policy.json", json);
+  }
+
+  /** Creates a file of the project, or replaces the text of an existing one. */
+  protected void write(String path, String text) {
+    VirtualFile existing = myFixture.findFileInTempDir(path);
+    if (existing == null) {
+      myFixture.addFileToProject(path, text);
+      return;
+    }
+    try {
+      com.intellij.openapi.application.WriteAction.runAndWait(
+          () -> com.intellij.openapi.vfs.VfsUtil.saveText(existing, text));
+    } catch (java.io.IOException e) {
+      throw new java.io.UncheckedIOException(e);
+    }
   }
 
   /** Opens a test source and returns the texts of its access errors, in source order. */

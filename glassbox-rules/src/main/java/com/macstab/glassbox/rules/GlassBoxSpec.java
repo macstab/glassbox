@@ -50,6 +50,40 @@ public record GlassBoxSpec(
   public static final String ANNOTATION_DESCRIPTOR = "Lcom/macstab/glassbox/GlassBox;";
 
   /**
+   * Creates the spec of an opening that was requested from outside the class, by
+   * {@code @GlassBoxFor}: it selects nothing itself and carries only what the dispatch and
+   * framework analyses read.
+   *
+   * @param reason the reason
+   * @param visibility the visibility the element is opened to
+   * @param allow the allowed access kinds
+   * @param deny the denied access kinds
+   * @param accept the accepted conflicts
+   * @return the spec
+   */
+  public static GlassBoxSpec forOpening(
+      String reason,
+      Visibility visibility,
+      Set<AccessKind> allow,
+      Set<AccessKind> deny,
+      Set<ConflictKind> accept) {
+    return new GlassBoxSpec(
+        reason,
+        visibility,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        AccessRules.UNRESTRICTED,
+        allow,
+        deny,
+        Optional.empty(),
+        accept);
+  }
+
+  /**
    * Creates a spec, copying the sets.
    *
    * @param reason the reason

@@ -11,6 +11,7 @@ import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Json;
 import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.SourceLocation;
 
 /**
  * The result of {@link LibraryTransformer}.
@@ -74,7 +75,8 @@ public record LibraryReport(
 
   /**
    * Writes the report as deterministic JSON. Replaced entries are named by file name only, so the
-   * report does not depend on where the build runs.
+   * report does not depend on where the build runs. A finding with a source location carries {@code
+   * file} and {@code line}; a {@code line} of {@code 0} means no line is known, only the file.
    *
    * @return the JSON document
    */
@@ -105,6 +107,11 @@ public record LibraryReport(
       entry.put("severity", diagnostic.severity().name());
       entry.put("element", diagnostic.element());
       entry.put("message", diagnostic.message());
+      SourceLocation location = diagnostic.location();
+      if (location != null) {
+        entry.put("file", location.file());
+        entry.put("line", location.line());
+      }
       findings.add(entry);
     }
     root.put("diagnostics", findings);

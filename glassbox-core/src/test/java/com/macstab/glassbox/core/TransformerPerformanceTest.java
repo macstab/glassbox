@@ -69,7 +69,10 @@ class TransformerPerformanceTest {
     for (int f = 0; f < 5; f++) {
       FieldVisitor field = writer.visitField(Opcodes.ACC_PRIVATE, "field" + f, "I", null, null);
       if (annotated && f == 0) {
-        field.visitAnnotation("Lcom/macstab/glassbox/GlassBox;", false).visitEnd();
+        AnnotationVisitor annotation =
+            field.visitAnnotation("Lcom/macstab/glassbox/GlassBox;", false);
+        annotation.visit("value", "generated");
+        annotation.visitEnd();
       }
       field.visitEnd();
     }

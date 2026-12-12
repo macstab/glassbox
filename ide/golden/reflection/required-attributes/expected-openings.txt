@@ -1,0 +1,1 @@
+@GlassBox(value = "", until = "") private int state;

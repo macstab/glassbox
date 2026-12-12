@@ -2,6 +2,7 @@
 package com.macstab.glassbox.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
@@ -68,7 +69,11 @@ class DispatchAnalysisTest {
         Fixtures.compile(
             dir.resolve("main"),
             release,
-            Map.of("com/acme/A.java", caller("@GlassBox"), "com/acme/B.java", SUBCLASS));
+            Map.of(
+                "com/acme/A.java",
+                caller("@GlassBox(\"exercised by the test\")"),
+                "com/acme/B.java",
+                SUBCLASS));
     Path out = dir.resolve("out");
 
     Report report = GlassBoxTransformer.transform(classes, out, Options.defaults());
@@ -112,7 +117,9 @@ class DispatchAnalysisTest {
   void callsKeepWorkingWithoutASubclass(int release, @TempDir Path dir) {
     Path classes =
         Fixtures.compile(
-            dir.resolve("main"), release, Map.of("com/acme/A.java", caller("@GlassBox")));
+            dir.resolve("main"),
+            release,
+            Map.of("com/acme/A.java", caller("@GlassBox(\"exercised by the test\")")));
     Path out = dir.resolve("out");
 
     Report report = GlassBoxTransformer.transform(classes, out, Options.defaults());
@@ -134,7 +141,7 @@ class DispatchAnalysisTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 public class P {
-                  @GlassBox String m() { return "P"; }
+                  @GlassBox("exercised by the test") String m() { return "P"; }
                   public String call() { return m(); }
                 }
                 """,
@@ -173,7 +180,7 @@ class DispatchAnalysisTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                public class Base { @GlassBox private String name() { return "base"; } }
+                public class Base { @GlassBox("exercised by the test") private String name() { return "base"; } }
                 """,
                 "com/acme/Child.java",
                 "package com.acme; public class Child extends Base implements Named {}"));
@@ -191,6 +198,36 @@ class DispatchAnalysisTest {
 
   @ParameterizedTest(name = "--release {0}")
   @MethodSource("releases")
+  void acceptedOverrideSilencesTheDefaultMethodConflictEvenForAFinalMethod(
+      int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/Named.java",
+                "package com.acme; public interface Named { default String name() { return \"default\"; } }",
+                "com/acme/Base.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public class Base {
+                  @GlassBox(value = "verified", accept = GlassBox.OVERRIDE)
+                  private final String name() { return "base"; }
+                }
+                """,
+                "com/acme/Child.java",
+                "package com.acme; public class Child extends Base implements Named {}"));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    // The final method is still a GB0305 candidate, but Child never declares name() itself, so
+    // the JVM load never fails; accept = OVERRIDE silences the GB0301 dispatch warning as usual.
+    assertThat(report.diagnostics()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
   void detectsDefaultMethodsOfJdkInterfaces(int release, @TempDir Path dir) {
     Path classes =
         Fixtures.compile(
@@ -203,7 +240,7 @@ class DispatchAnalysisTest {
                 import com.macstab.glassbox.GlassBox;
                 import java.util.Comparator;
                 public class Base {
-                  @GlassBox private Comparator<Object> reversed() { return null; }
+                  @GlassBox("exercised by the test") private Comparator<Object> reversed() { return null; }
                 }
                 """,
                 "com/acme/Child.java",
@@ -234,9 +271,9 @@ class DispatchAnalysisTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 public class Base {
-                  @GlassBox private String hidden() { return "b"; }
-                  @GlassBox private String uncalled() { return "u"; }
-                  @GlassBox private static String util() { return "s"; }
+                  @GlassBox("exercised by the test") private String hidden() { return "b"; }
+                  @GlassBox("exercised by the test") private String uncalled() { return "u"; }
+                  @GlassBox("exercised by the test") private static String util() { return "s"; }
                   public String call() { return hidden() + util(); }
                 }
                 """,
@@ -270,7 +307,7 @@ class DispatchAnalysisTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 public class A {
-                  @GlassBox private String m() { return "A"; }
+                  @GlassBox("exercised by the test") private String m() { return "A"; }
                   public String call() { return m(); }
                 }
                 """,
@@ -305,7 +342,7 @@ class DispatchAnalysisTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 public class A {
-                  @GlassBox private String m() { return "A"; }
+                  @GlassBox("exercised by the test") private String m() { return "A"; }
                   public String call() { return m(); }
                 }
                 """,
@@ -341,7 +378,7 @@ class DispatchAnalysisTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 public interface J {
-                  @GlassBox private String m() { return "j"; }
+                  @GlassBox("exercised by the test") private String m() { return "j"; }
                 }
                 """,
                 "com/acme/Base.java",
@@ -370,7 +407,7 @@ class DispatchAnalysisTest {
                 """
                 package com.acme;
                 public class A {
-                  @com.macstab.glassbox.GlassBox private String m() { return "A.m"; }
+                  @com.macstab.glassbox.GlassBox("exercised by the test") private String m() { return "A.m"; }
                   public String callSelf() { return m(); }
                 }
                 """,
@@ -391,7 +428,11 @@ class DispatchAnalysisTest {
         Fixtures.compile(
             dir.resolve("main"),
             release,
-            Map.of("com/acme/A.java", caller("@GlassBox"), "com/acme/B.java", SUBCLASS));
+            Map.of(
+                "com/acme/A.java",
+                caller("@GlassBox(\"exercised by the test\")"),
+                "com/acme/B.java",
+                SUBCLASS));
     Options warn =
         Options.defaults()
             .withPolicy(Policy.builder().severity(RuleId.GB0301, Severity.WARN).build());
@@ -402,6 +443,153 @@ class DispatchAnalysisTest {
     assertThat(report.diagnostics(Severity.WARN)).hasSize(1);
     assertThat(Fixtures.call("com.acme.B", "runB", dir.resolve("out")))
         .isEqualTo("B.m,B.m,B.m,B.m");
+  }
+
+  private static final String FINAL_OWNER =
+      """
+      package com.acme;
+
+      import com.macstab.glassbox.GlassBox;
+
+      public class A {
+        @GlassBox("exercised by the test") %s String m() { return "A.m"; }
+      }
+      """;
+
+  /** No call site of m() anywhere: the final check must not depend on calls. */
+  private static final String FINAL_OVERRIDER =
+      """
+      package %s;
+
+      public class B extends com.acme.A {
+        %s String m() { return "B.m"; }
+        public static String load() { return "loaded"; }
+      }
+      """;
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
+  void failsWhenASubclassWouldOverrideAnOpenedFinalMethodWithoutAnyCalls(
+      int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/A.java", FINAL_OWNER.formatted("private final"),
+                "com/acme/B.java", FINAL_OVERRIDER.formatted("com.acme", "public")));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertFinalOverrideReported(report, "com.acme.B");
+
+    // Why it is an error: lowered to a warning, the opened A makes B unloadable.
+    Options warn =
+        Options.defaults()
+            .withPolicy(Policy.builder().severity(RuleId.GB0305, Severity.WARN).build());
+    Path out = dir.resolve("warned");
+    GlassBoxTransformer.transform(classes, out, warn);
+    assertThatThrownBy(() -> Fixtures.call("com.acme.B", "load", out))
+        // HotSpot: IncompatibleClassChangeError "overrides final method"; OpenJ9: VerifyError
+        // "final method overridden".
+        .isInstanceOf(LinkageError.class)
+        .hasMessageContaining("final method");
+  }
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
+  void acceptOverrideDoesNotSilenceAnOpenedFinalMethodOverride(int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/A.java",
+                """
+                package com.acme;
+
+                import com.macstab.glassbox.GlassBox;
+
+                public class A {
+                  @GlassBox(value = "verified", accept = GlassBox.OVERRIDE)
+                  private final String m() { return "A.m"; }
+                }
+                """,
+                "com/acme/B.java",
+                FINAL_OVERRIDER.formatted("com.acme", "public")));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertFinalOverrideReported(report, "com.acme.B");
+  }
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
+  void failsWhenASubclassInAnotherPackageWouldOverrideAnOpenedPackagePrivateFinalMethod(
+      int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/A.java", FINAL_OWNER.formatted("final"),
+                "com/acme/sub/B.java", FINAL_OVERRIDER.formatted("com.acme.sub", "public")));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertFinalOverrideReported(report, "com.acme.sub.B");
+  }
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
+  void privateOrStaticSubclassMethodsCannotOverrideAnOpenedFinalMethod(
+      int release, @TempDir Path dir) {
+    for (String modifiers : new String[] {"private", "public static"}) {
+      Path base = dir.resolve(modifiers.replace(' ', '-'));
+      Path classes =
+          Fixtures.compile(
+              base.resolve("main"),
+              release,
+              Map.of(
+                  "com/acme/A.java", FINAL_OWNER.formatted("private final"),
+                  "com/acme/B.java", FINAL_OVERRIDER.formatted("com.acme", modifiers)));
+      Path out = base.resolve("out");
+
+      Report report = GlassBoxTransformer.transform(classes, out, Options.defaults());
+
+      assertThat(report.diagnostics()).as(modifiers).isEmpty();
+      assertThat(Fixtures.call("com.acme.B", "load", out)).as(modifiers).isEqualTo("loaded");
+    }
+  }
+
+  @Test
+  void classFilesBeforeJava11StillFailOnAnOverriddenFinalMethod(@TempDir Path dir) {
+    Fixtures.Result result =
+        Fixtures.tryCompile(
+            dir.resolve("main"),
+            8,
+            Map.of(
+                "com/acme/A.java", FINAL_OWNER.formatted("private final"),
+                "com/acme/B.java", FINAL_OVERRIDER.formatted("com.acme", "public")));
+    assumeTrue(result.success(), "javac of this JDK no longer supports --release 8");
+
+    Report report =
+        GlassBoxTransformer.transform(result.classes(), dir.resolve("out"), Options.defaults());
+
+    assertFinalOverrideReported(report, "com.acme.B");
+  }
+
+  private static void assertFinalOverrideReported(Report report, String subclass) {
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0305);
+          assertThat(d.element()).isEqualTo("com.acme.A.m()");
+          assertThat(d.message())
+              .contains(subclass, "override the opened final method")
+              .doesNotContain("accept");
+        });
   }
 
   private static String caller(String annotation) {

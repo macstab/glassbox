@@ -15,7 +15,6 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.AccessKind;
-import com.macstab.glassbox.rules.AccessRules;
 import com.macstab.glassbox.rules.ConflictKind;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.DeclarationValidator;
@@ -28,6 +27,8 @@ import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.Names;
 import com.macstab.glassbox.rules.OpenedElement;
 import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.SourceLocation;
+import com.macstab.glassbox.rules.TestCodeMessages;
 import com.macstab.glassbox.rules.Visibility;
 
 /**
@@ -52,8 +53,9 @@ public final class ForPlanner {
    *
    * @param declaration the declaration from the source scan
    * @param spec its parsed attributes
+   * @param location where the declaration is; the findings about it are reported there
    */
-  public record Request(Declaration declaration, GlassBoxForSpec spec) {}
+  public record Request(Declaration declaration, GlassBoxForSpec spec, SourceLocation location) {}
 
   private final ClassIndex index;
   private final Set<String> library;
@@ -102,16 +104,18 @@ public final class ForPlanner {
   private void plan(Request request) {
     Declaration declaration = request.declaration();
     GlassBoxForSpec spec = request.spec();
+    Diagnostics atDeclaration = diagnostics.at(request.location());
     String where = where(declaration);
+    String declaredIn = Names.sourceName(declaration.testClass());
     String internalName = declaration.type().replace('.', '/');
     ClassInfo target = index.local(internalName).orElseThrow();
     ElementInfo type = elements.type(target);
     Optional<String> unsupported = typeProblem(type);
     if (unsupported.isPresent()) {
-      diagnostics.report(RuleId.GB0204, type, unsupported.get() + where);
+      atDeclaration.report(RuleId.GB0204, declaredIn, unsupported.get() + where);
       return;
     }
-    if (!DeclarationValidator.checkTargetAllowed(type, diagnostics)) {
+    if (!DeclarationValidator.checkTargetAllowed(type, atDeclaration)) {
       return;
     }
     OpenedElement.Grant grant =
@@ -119,7 +123,7 @@ public final class ForPlanner {
     String origin = "@GlassBoxFor in " + Names.sourceName(declaration.testClass());
     for (ClassInfo enclosing = target; enclosing != null; enclosing = enclosingClass(enclosing)) {
       ElementInfo element = elements.type(enclosing);
-      if (DeclarationValidator.checkTargetAllowed(element, diagnostics)) {
+      if (DeclarationValidator.checkTargetAllowed(element, atDeclaration)) {
         open(enclosing.name(), element, spec, grant, origin);
       }
     }
@@ -128,7 +132,7 @@ public final class ForPlanner {
     if (spec.inherited()) {
       for (ClassInfo superclass : superclassesInLibrary(target)) {
         ElementInfo superType = elements.type(superclass);
-        if (!DeclarationValidator.checkTargetAllowed(superType, diagnostics)) {
+        if (!DeclarationValidator.checkTargetAllowed(superType, atDeclaration)) {
           continue;
         }
         owners.add(superclass);
@@ -148,7 +152,9 @@ public final class ForPlanner {
           owner -> owner.fields().stream().map(f -> fieldCandidate(owner, f)).toList(),
           grant,
           origin,
-          where);
+          where,
+          declaredIn,
+          atDeclaration);
     }
     if (all || !spec.methods().isEmpty()) {
       select(
@@ -165,7 +171,9 @@ public final class ForPlanner {
                   .toList(),
           grant,
           origin,
-          where);
+          where,
+          declaredIn,
+          atDeclaration);
     }
     if (all || !spec.constructors().isEmpty()) {
       // Constructors are not inherited.
@@ -185,7 +193,9 @@ public final class ForPlanner {
                   .toList(),
           grant,
           origin,
-          where);
+          where,
+          declaredIn,
+          atDeclaration);
     }
     if (all || !spec.types().isEmpty()) {
       select(
@@ -198,7 +208,9 @@ public final class ForPlanner {
           this::nestedCandidates,
           grant,
           origin,
-          where);
+          where,
+          declaredIn,
+          atDeclaration);
     }
   }
 
@@ -215,7 +227,9 @@ public final class ForPlanner {
       Function<ClassInfo, List<Candidate>> candidates,
       OpenedElement.Grant grant,
       String origin,
-      String where) {
+      String where,
+      String declaredIn,
+      Diagnostics atDeclaration) {
     List<Candidate> available = new ArrayList<>();
     for (ClassInfo owner : owners) {
       for (Candidate candidate : candidates.apply(owner)) {
@@ -229,7 +243,7 @@ public final class ForPlanner {
           all
               || patterns.stream()
                   .anyMatch(pattern -> pattern.matcher(candidate.matchName()).matches());
-      if (matches && DeclarationValidator.checkMemberAllowed(candidate.element(), diagnostics)) {
+      if (matches && DeclarationValidator.checkMemberAllowed(candidate.element(), atDeclaration)) {
         open(candidate.key(), candidate.element(), spec, grant, origin);
       }
     }
@@ -239,39 +253,40 @@ public final class ForPlanner {
       if (matched) {
         continue;
       }
-      Optional<String> inSuperclass =
-          spec.inherited() ? Optional.empty() : inSuperclass(target, candidates, pattern);
-      if (inSuperclass.isPresent()) {
-        diagnostics.report(
+      String targetName = type.ownerSimpleName();
+      ClassInfo inheritedFrom =
+          spec.inherited() ? null : matchingSuperclass(target, candidates, pattern);
+      if (inheritedFrom != null) {
+        atDeclaration.report(
             RuleId.GB0207,
-            type,
-            attribute
-                + " pattern \""
-                + pattern.pattern()
-                + "\" matches only members of the superclass "
-                + inSuperclass.get()
-                + "; add inherited = true"
+            declaredIn,
+            TestCodeMessages.patternMatchesInheritedOnly(
+                    attribute,
+                    pattern.pattern(),
+                    targetName,
+                    elements.type(inheritedFrom).ownerSimpleName())
                 + where);
       } else {
-        diagnostics.report(
+        atDeclaration.report(
             RuleId.GB0203,
-            type,
-            attribute + " pattern \"" + pattern.pattern() + "\" matches nothing" + where);
+            declaredIn,
+            TestCodeMessages.patternMatchesNothing(attribute, pattern.pattern(), targetName)
+                + where);
       }
     }
   }
 
-  private Optional<String> inSuperclass(
+  private @Nullable ClassInfo matchingSuperclass(
       ClassInfo target, Function<ClassInfo, List<Candidate>> candidates, Pattern pattern) {
     for (ClassInfo superclass : superclassesInLibrary(target)) {
       for (Candidate candidate : candidates.apply(superclass)) {
         if (DeclarationValidator.isSelectable(candidate.element())
             && pattern.matcher(candidate.matchName()).matches()) {
-          return Optional.of(Names.sourceName(Names.binaryName(superclass.name())));
+          return superclass;
         }
       }
     }
-    return Optional.empty();
+    return null;
   }
 
   private Candidate fieldCandidate(ClassInfo owner, ClassInfo.FieldInfo field) {
@@ -316,10 +331,10 @@ public final class ForPlanner {
 
   private static Optional<String> typeProblem(ElementInfo type) {
     if (type.kind() == ElementKind.ANNOTATION_TYPE) {
-      return Optional.of("annotation types cannot be opened");
+      return Optional.of(TestCodeMessages.annotationType(type.displayName()));
     }
     if (type.has(ElementInfo.Flag.LOCAL_OR_ANONYMOUS)) {
-      return Optional.of("local and anonymous classes cannot be opened");
+      return Optional.of(TestCodeMessages.localOrAnonymous(type.displayName()));
     }
     return Optional.empty();
   }
@@ -386,19 +401,11 @@ public final class ForPlanner {
     Plan.Change toChange() {
       // Access kinds are checked per grant, so the shared spec carries only what the analyses read.
       GlassBoxSpec spec =
-          new GlassBoxSpec(
+          GlassBoxSpec.forOpening(
               String.join("; ", reasons),
               target,
-              false,
-              false,
-              false,
-              false,
-              false,
-              false,
-              AccessRules.UNRESTRICTED,
               Set.of(),
               Set.of(),
-              Optional.empty(),
               accept == null ? Set.of() : accept);
       return new Plan.Change(element, target, spec, origin, List.copyOf(grants.values()));
     }

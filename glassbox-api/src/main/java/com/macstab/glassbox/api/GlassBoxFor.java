@@ -14,9 +14,11 @@ import java.lang.annotation.Target;
  *
  * <pre>{@code
  * class PaymentServiceTest {
- *     @Autowired
- *     @GlassBoxFor(methods = { "setEndpoint", "reset.*" }, fields = "retryCount")
- *     private PaymentClient client;
+ *     @GlassBoxFor(
+ *         methods = { "setEndpoint", "reset.*" },
+ *         fields = "retryCount",
+ *         reason = "the retry policy is only observable through the endpoint and the counter")
+ *     private PaymentClient client = new PaymentClient();
  *
  *     @Test void retriesOnTimeout() {
  *         client.setEndpoint(wireMock.baseUrl());   // private in the library
@@ -43,8 +45,9 @@ import java.lang.annotation.Target;
  * <h2>Rules</h2>
  *
  * <ul>
- *   <li>Only test classes that declare {@code @GlassBoxFor} for a type may use its opened members.
- *       The GlassBox javac plugin reports any other access as a compile error.
+ *   <li>Only test classes that declare {@code @GlassBoxFor} for a type, their nested classes and
+ *       their subclasses may use its opened members. The GlassBox javac plugin reports any other
+ *       access as a compile error.
  *   <li>Attribute values must be literals: declarations are collected by parsing the test sources
  *       before they are compiled.
  *   <li>Regular expressions always match the whole name.
@@ -115,14 +118,6 @@ public @interface GlassBoxFor {
   Visibility visibility() default Visibility.PUBLIC;
 
   /**
-   * Regular expressions on instance field names whose {@code final} modifier is removed in the test
-   * copy, so tests can assign them.
-   *
-   * @return mutable field patterns
-   */
-  String[] mutable() default {};
-
-  /**
    * Access kinds this test class may use. Empty means all.
    *
    * @return allowed access kinds
@@ -137,40 +132,12 @@ public @interface GlassBoxFor {
   Access[] deny() default {};
 
   /**
-   * Replace a dependency-injection proxy in the annotated field by its target before the test runs.
-   * A field that does not hold a proxy is left alone.
+   * Why the test needs access. Required: a missing or blank reason fails the build (GB0112, GB0110
+   * with {@code accept}).
    *
-   * @return whether proxies are unwrapped
-   */
-  boolean unwrap() default true;
-
-  /**
-   * Why the test needs access.
-   *
-   * @return the reason, or an empty string
+   * @return the reason
    */
   String reason() default "";
-
-  /**
-   * The risk level.
-   *
-   * @return the risk level
-   */
-  Risk risk() default Risk.UNRATED;
-
-  /**
-   * A ticket id for traceability.
-   *
-   * @return the ticket id, or an empty string
-   */
-  String ticket() default "";
-
-  /**
-   * The project version from which this declaration is no longer allowed.
-   *
-   * @return the expiry version, or an empty string
-   */
-  String until() default "";
 
   /**
    * Conflicts accepted for this declaration. Requires a {@link #reason()}.

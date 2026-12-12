@@ -8,6 +8,9 @@
          <command id="glassbox.opened"/>
          <command id="glassbox.uses"/>
          <command id="glassbox.completions"/>
+         <command id="glassbox.annotationCompletions"/>
+         <command id="glassbox.reflectionUsages"/>
+         <command id="glassbox.testClasspath"/>
       </delegateCommandHandler>
    </extension>
 </plugin>

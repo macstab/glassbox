@@ -3,23 +3,92 @@ package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+import java.util.Set;
+
 import org.junit.jupiter.api.Test;
 
 /** The wording and heuristics the IDE plugins share when they suggest opening an element. */
 class OpeningSuggestionsTest {
 
   @Test
-  void theReasonNamesTheTestClass() {
-    assertThat(OpeningSuggestions.usedDirectlyBy("CalcTest"))
-        .isEqualTo("used directly by CalcTest");
+  void aDeclarationNeedsTheAttributesItsConflictsAndThePolicyRequire() {
+    Policy expiry = Policy.builder().requiredAttributes(List.of("until")).build();
+    Policy strict = Policy.builder().requiredAttributes(List.of("until", "value")).build();
+
+    assertThat(OpeningSuggestions.requiredAttributes(Policy.defaults(), false))
+        .containsExactly("value");
+    assertThat(OpeningSuggestions.requiredAttributes(Policy.defaults(), true))
+        .containsExactly("value");
+    assertThat(OpeningSuggestions.requiredAttributes(expiry, false))
+        .containsExactly("value", "until");
+    assertThat(OpeningSuggestions.requiredAttributes(strict, false))
+        .containsExactly("value", "until");
   }
 
   @Test
-  void looksSecretMatchesNamesOfSecretsCaseInsensitively() {
-    assertThat(OpeningSuggestions.looksSecret("apiToken")).isTrue();
-    assertThat(OpeningSuggestions.looksSecret("PASSWORD")).isTrue();
-    assertThat(OpeningSuggestions.looksSecret("privateKey")).isTrue();
-    assertThat(OpeningSuggestions.looksSecret("size")).isFalse();
+  void aGlassBoxForNeedsOnlyItsReasonBecauseItHasNoUntil() {
+    assertThat(OpeningSuggestions.requiredAttributesForGlassBoxFor()).containsExactly("value");
+  }
+
+  @Test
+  void aNewGlassBoxAlwaysGetsAnEmptyReasonPlaceholderAndNeverAnInventedOne() {
+    Policy strict = Policy.builder().requiredAttributes(List.of("value", "until")).build();
+    Set<ConflictKind> none = Set.of();
+
+    assertThat(OpeningSuggestions.glassBox("GlassBox", null, Policy.defaults(), none))
+        .isEqualTo("@GlassBox(\"\")");
+    assertThat(OpeningSuggestions.glassBox("GlassBox", "CalcTest", Policy.defaults(), none))
+        .isEqualTo("@GlassBox(value = \"\", testClasses = \"CalcTest\")");
+    assertThat(OpeningSuggestions.glassBox("GlassBox", "CalcTest", strict, none))
+        .isEqualTo("@GlassBox(value = \"\", testClasses = \"CalcTest\", until = \"\")");
+    assertThat(
+            OpeningSuggestions.glassBox(
+                "com.macstab.glassbox.GlassBox",
+                null,
+                Policy.defaults(),
+                Set.of(ConflictKind.FRAMEWORK)))
+        .isEqualTo(
+            "@com.macstab.glassbox.GlassBox(value = \"\","
+                + " accept = com.macstab.glassbox.GlassBox.FRAMEWORK)");
+    assertThat(
+            OpeningSuggestions.glassBox(
+                "GlassBox",
+                null,
+                Policy.builder().requiredAttributes(List.of("value")).build(),
+                none))
+        .isEqualTo("@GlassBox(\"\")");
+  }
+
+  @Test
+  void theAuditAnnotationIsSuggestedWithTheLowestRiskAndAnEmptyTicket() {
+    assertThat(OpeningSuggestions.audit("GlassBoxAudit"))
+        .isEqualTo("@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"\")");
+    assertThat(OpeningSuggestions.RISKS)
+        .containsExactly("UNRATED", "LOW", "MEDIUM", "HIGH", "CRITICAL");
+  }
+
+  @Test
+  void untilIsSuggestedAsTheReleaseOfThePrereleaseTheNextMinorAndTheNextMajor() {
+    assertThat(OpeningSuggestions.untilVersions("1.2.0-SNAPSHOT"))
+        .containsExactly("1.2.0", "1.3.0", "2.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2.3-rc.1+build.7"))
+        .containsExactly("1.2.3", "1.3.0", "2.0.0");
+    // A release is expired against its own version: only the later two are useful.
+    assertThat(OpeningSuggestions.untilVersions("1.2.3")).containsExactly("1.3.0", "2.0.0");
+    assertThat(OpeningSuggestions.untilVersions("2")).containsExactly("2.1.0", "3.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2.0+build-5")).containsExactly("1.3.0", "2.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2.3.4-SNAPSHOT"))
+        .containsExactly("1.2.3.4", "1.3.0", "2.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2.0-rc-1"))
+        .containsExactly("1.2.0", "1.3.0", "2.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2")).containsExactly("1.3.0", "2.0.0");
+    assertThat(OpeningSuggestions.untilVersions("2-SNAPSHOT"))
+        .containsExactly("2.0.0", "2.1.0", "3.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2.0.Final")).isEmpty();
+    assertThat(OpeningSuggestions.untilVersions("1.2.0.RELEASE")).isEmpty();
+    assertThat(OpeningSuggestions.untilVersions("")).isEmpty();
+    assertThat(OpeningSuggestions.untilVersions("unspecified")).isEmpty();
   }
 
   @Test

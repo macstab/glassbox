@@ -46,9 +46,6 @@ public record GlassBoxForSpec(
   /** Binary name of the container annotation for repeated declarations. */
   public static final String CONTAINER_TYPE = "com.macstab.glassbox.api.GlassBoxFor$List";
 
-  /** Attributes that are declared, but have no effect in this release. */
-  private static final List<String> NOT_SUPPORTED = List.of("mutable", "until");
-
   /**
    * Creates a spec, copying the collections.
    *
@@ -83,29 +80,6 @@ public record GlassBoxForSpec(
   }
 
   /**
-   * Converts the declaration to a {@link GlassBoxSpec} for the shared analyses (dispatch and
-   * framework conflicts).
-   *
-   * @return the equivalent spec
-   */
-  public GlassBoxSpec asGlassBoxSpec() {
-    return new GlassBoxSpec(
-        reason,
-        visibility,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        AccessRules.UNRESTRICTED,
-        allow,
-        deny,
-        Optional.empty(),
-        accept);
-  }
-
-  /**
    * Parses raw attribute values. Invalid values are reported and replaced by the default.
    *
    * @param raw the attribute values by name
@@ -114,12 +88,6 @@ public record GlassBoxForSpec(
    * @return the parsed spec
    */
   public static GlassBoxForSpec parse(Map<String, ?> raw, String element, Diagnostics diagnostics) {
-    for (String name : NOT_SUPPORTED) {
-      if (!list(raw, name).isEmpty() && !list(raw, name).equals(List.of(""))) {
-        diagnostics.report(
-            RuleId.GB0103, element, name + " is not supported by @GlassBoxFor yet; remove it");
-      }
-    }
     Visibility visibility = Visibility.PUBLIC;
     if (raw.get("visibility") instanceof String value) {
       Optional<Visibility> parsed = Visibility.parseTarget(value);
@@ -144,12 +112,16 @@ public record GlassBoxForSpec(
             "accept value \"" + value + "\" is invalid; use OVERRIDE or FRAMEWORK");
       }
     }
-    if (!accept.isEmpty() && reason.isBlank()) {
-      diagnostics.report(RuleId.GB0110, element, "accept requires a reason; add reason = \"...\"");
-    }
-    if (!accept.isEmpty() && !diagnostics.policy().allowAccept()) {
+    boolean accepts = !accept.isEmpty();
+    if (accepts && !diagnostics.policy().allowAccept()) {
       diagnostics.report(RuleId.GB0104, element, "the project does not allow accepting conflicts");
       accept.clear();
+    }
+    if (accepts && reason.isBlank()) {
+      diagnostics.report(RuleId.GB0110, element, "accept requires a reason; add reason = \"...\"");
+    } else if (reason.isBlank()) {
+      diagnostics.report(
+          RuleId.GB0112, element, "a reason is required: add reason = \"why the test needs this\"");
     }
     return new GlassBoxForSpec(
         patterns(raw, "methods", element, diagnostics),

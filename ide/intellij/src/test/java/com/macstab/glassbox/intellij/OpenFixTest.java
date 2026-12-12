@@ -41,7 +41,7 @@ public class OpenFixTest extends GlassBoxTestCase {
 
     assertTrue(
         text("com/acme/Calc.java"),
-        text("com/acme/Calc.java").contains("@GlassBox(\"used directly by CalcTest\")"));
+        text("com/acme/Calc.java").contains("@GlassBox(\"\")\n  private int state;"));
     assertTrue(text("com/acme/Calc.java").contains("import com.macstab.glassbox.GlassBox;"));
     assertEquals(List.of(), accessErrors());
   }
@@ -62,29 +62,8 @@ public class OpenFixTest extends GlassBoxTestCase {
 
     assertTrue(
         text("com/acme/Calc.java"),
-        text("com/acme/Calc.java")
-            .contains(
-                "@GlassBox(value = \"used directly by CalcTest\", testClasses = \"CalcTest\")"));
+        text("com/acme/Calc.java").contains("@GlassBox(value = \"\", testClasses = \"CalcTest\")"));
     assertEquals(List.of(), accessErrors());
-  }
-
-  public void testSecretsAreRatedAHighRisk() {
-    myFixture.addClass(
-        """
-        package com.acme;
-        public class Vault {
-          private char[] pin;
-          private String apiToken;
-          private int count;
-        }
-        """);
-    var vault = myFixture.findClass("com.acme.Vault");
-    assertEquals(
-        "com.macstab.glassbox.api.Risk.HIGH", Openers.riskFor(vault.findFieldByName("pin", false)));
-    assertEquals(
-        "com.macstab.glassbox.api.Risk.HIGH",
-        Openers.riskFor(vault.findFieldByName("apiToken", false)));
-    assertNull(Openers.riskFor(vault.findFieldByName("count", false)));
   }
 
   public void testOpensALibraryMemberOnTheFieldItIsReachedThrough() {
@@ -109,8 +88,7 @@ public class OpenFixTest extends GlassBoxTestCase {
         myFixture
             .getFile()
             .getText()
-            .contains(
-                "@GlassBoxFor(methods = \"reset\", reason = \"used directly by ClientTest\")\n  Client client"));
+            .contains("@GlassBoxFor(methods = \"reset\", reason = \"\")\n  Client client"));
     assertEquals(List.of(), accessErrors());
   }
 
@@ -164,7 +142,7 @@ public class OpenFixTest extends GlassBoxTestCase {
             .getFile()
             .getText()
             .contains(
-                "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"used directly by SessionTest\")"));
+                "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"\")"));
     assertEquals(List.of(), accessErrors());
   }
 

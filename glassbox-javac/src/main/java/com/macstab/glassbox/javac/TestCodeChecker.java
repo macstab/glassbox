@@ -2,9 +2,12 @@
 package com.macstab.glassbox.javac;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -20,20 +23,19 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
-import javax.tools.Diagnostic.Kind;
 
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.ConflictKind;
-import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.Names;
 import com.macstab.glassbox.rules.OpenedElement;
 import com.macstab.glassbox.rules.OpenedElements;
+import com.macstab.glassbox.rules.Overriding;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
-import com.macstab.glassbox.rules.Visibility;
+import com.macstab.glassbox.rules.TestCodeMessages;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
@@ -62,6 +64,7 @@ import com.sun.source.util.Trees;
  *   <li>{@link RuleId#GB0204}: the declared type must be a class that can be opened: not {@code
  *       var}, a primitive, an array, a JDK class or a class of the test code itself.
  *   <li>{@link RuleId#GB0103}: on a test class, {@code type} or {@code typeName} is required.
+ *   <li>{@link RuleId#GB0112}: every declaration needs a non-blank {@code reason}.
  *   <li>{@link RuleId#GB0301}: a test class declares a method with the signature of an opened
  *       method that was private (or package-private in another package); once opened, the test
  *       method overrides it and calls in the opened class dispatch to the test.
@@ -105,7 +108,8 @@ final class TestCodeChecker {
     public Void visitClass(ClassTree tree, Void unused) {
       if (checked.add(tree) && trees.getElement(getCurrentPath()) instanceof TypeElement type) {
         for (AnnotationTree annotation : declarations(tree.getModifiers().getAnnotations())) {
-          checkLiterals(annotation);
+          checkLiterals(annotation, Names.sourceName(elements.getBinaryName(type).toString()));
+          checkReason(annotation, Names.sourceName(elements.getBinaryName(type).toString()));
           if (!hasTarget(annotation)) {
             report(
                 RuleId.GB0103,
@@ -122,8 +126,10 @@ final class TestCodeChecker {
     public Void visitVariable(VariableTree tree, Void unused) {
       if (checked.add(tree)) {
         for (AnnotationTree annotation : declarations(tree.getModifiers().getAnnotations())) {
-          checkLiterals(annotation);
-          checkVariableType(tree, annotation);
+          String declaration = declarationName(tree);
+          checkLiterals(annotation, declaration);
+          checkReason(annotation, declaration);
+          checkVariableType(tree, declaration, annotation);
         }
       }
       return super.visitVariable(tree, unused);
@@ -173,19 +179,57 @@ final class TestCodeChecker {
           : null;
     }
 
-    private void checkLiterals(AnnotationTree annotation) {
+    private void checkLiterals(AnnotationTree annotation, String declaration) {
       for (ExpressionTree argument : annotation.getArguments()) {
         if (argument instanceof AssignmentTree assignment
             && !isLiteral(assignment.getVariable().toString(), assignment.getExpression())) {
           report(
               RuleId.GB0205,
-              "@GlassBoxFor",
-              assignment.getVariable()
-                  + " must be a literal: GlassBox reads the declarations before the tests"
-                  + " compile",
+              declaration,
+              TestCodeMessages.literal(assignment.getVariable().toString()),
               assignment.getExpression());
         }
       }
+    }
+
+    /**
+     * A reason is always required; one that is not a literal is reported as GB0205 already. An
+     * {@code accept} without a reason is reported as GB0110 only, even with {@code allowAccept =
+     * false}: javac does not check {@code allowAccept}, the build scan reports GB0104 and GB0110.
+     */
+    private void checkReason(AnnotationTree annotation, String declaration) {
+      ExpressionTree reason = null;
+      boolean accepts = false;
+      for (ExpressionTree argument : annotation.getArguments()) {
+        if (argument instanceof AssignmentTree assignment) {
+          String name = assignment.getVariable().toString();
+          if (name.equals("reason")) {
+            reason = assignment.getExpression();
+          } else if (name.equals("accept")) {
+            accepts =
+                !(assignment.getExpression() instanceof NewArrayTree array)
+                    || !array.getInitializers().isEmpty();
+          }
+        }
+      }
+      if (reason != null
+          && (!(reason instanceof LiteralTree literal)
+              || !String.valueOf(literal.getValue()).isBlank())) {
+        return;
+      }
+      if (accepts) {
+        report(
+            RuleId.GB0110,
+            declaration,
+            "accept requires a reason; add reason = \"...\"",
+            annotation);
+        return;
+      }
+      report(
+          RuleId.GB0112,
+          declaration,
+          "a reason is required: add reason = \"why the test needs this\"",
+          annotation);
     }
 
     private boolean isLiteral(String attribute, ExpressionTree expression) {
@@ -222,14 +266,26 @@ final class TestCodeChecker {
       return false;
     }
 
-    private void checkVariableType(VariableTree tree, AnnotationTree annotation) {
-      String declaration = tree.getName().toString();
+    /**
+     * The binary name of the enclosing class and the variable, for example {@code
+     * com.acme.T.client}.
+     */
+    private String declarationName(VariableTree tree) {
+      for (TreePath current = getCurrentPath();
+          current != null;
+          current = current.getParentPath()) {
+        if (current.getLeaf() instanceof ClassTree
+            && trees.getElement(current) instanceof TypeElement type) {
+          return Names.sourceName(elements.getBinaryName(type).toString()) + "." + tree.getName();
+        }
+      }
+      return tree.getName().toString();
+    }
+
+    private void checkVariableType(
+        VariableTree tree, String declaration, AnnotationTree annotation) {
       if (isImplicitlyTyped(tree)) {
-        report(
-            RuleId.GB0204,
-            declaration,
-            "@GlassBoxFor needs the declared type; write the type instead of var",
-            annotation);
+        report(RuleId.GB0204, declaration, TestCodeMessages.declaredType(), annotation);
         return;
       }
       TypeMirror type = trees.getTypeMirror(new TreePath(getCurrentPath(), tree.getType()));
@@ -237,7 +293,7 @@ final class TestCodeChecker {
         report(
             RuleId.GB0204,
             declaration,
-            "@GlassBoxFor opens classes; " + type + " is not a class type",
+            TestCodeMessages.notAClassType(String.valueOf(type)),
             annotation);
         return;
       }
@@ -269,11 +325,10 @@ final class TestCodeChecker {
       ModuleElement module = elements.getModuleOf(element);
       String moduleName = module == null ? "" : module.getQualifiedName().toString();
       if (moduleName.startsWith("java.") || moduleName.startsWith("jdk.")) {
-        return Optional.of(name + " is a JDK class; JDK classes cannot be opened");
+        return Optional.of(TestCodeMessages.jdkClass(name));
       }
       if (trees.getPath(element) != null) {
-        return Optional.of(
-            name + " is compiled together with the tests; @GlassBoxFor opens library classes");
+        return Optional.of(TestCodeMessages.compiledWithTests(name));
       }
       return Optional.empty();
     }
@@ -287,23 +342,17 @@ final class TestCodeChecker {
       }
       TypeElement owner = (TypeElement) method.getEnclosingElement();
       String descriptor = model.descriptor(method);
-      for (TypeElement superclass = superclass(owner);
-          superclass != null;
-          superclass = superclass(superclass)) {
-        String ownerName = elements.getBinaryName(superclass).toString();
+      for (TypeElement supertype : supertypes(owner)) {
+        String ownerName = elements.getBinaryName(supertype).toString();
         Optional<OpenedElement> target =
             opened.method(ownerName, method.getSimpleName().toString(), descriptor);
         if (target.isEmpty()) {
           continue;
         }
-        Visibility original = target.get().element().visibility();
-        boolean samePackage =
-            elements.getPackageOf(superclass).equals(elements.getPackageOf(owner));
-        boolean overridableBefore =
-            original == Visibility.PUBLIC
-                || original == Visibility.PROTECTED
-                || (original == Visibility.PACKAGE && samePackage);
-        if (!overridableBefore && !target.get().accept().contains(ConflictKind.OVERRIDE)) {
+        boolean samePackage = elements.getPackageOf(supertype).equals(elements.getPackageOf(owner));
+        if (Overriding.createdByOpening(
+                target.get().element().visibility(), target.get().target(), samePackage)
+            && !target.get().accept().contains(ConflictKind.OVERRIDE)) {
           report(
               RuleId.GB0301,
               target.get().element().displayName(),
@@ -317,27 +366,33 @@ final class TestCodeChecker {
       }
     }
 
-    private @Nullable TypeElement superclass(TypeElement type) {
-      TypeMirror superclass = type.getSuperclass();
-      return superclass.getKind() == TypeKind.DECLARED
-          ? (TypeElement) ((DeclaredType) superclass).asElement()
-          : null;
+    /** All superclasses and superinterfaces of a type, nearest first, each once. */
+    private List<TypeElement> supertypes(TypeElement type) {
+      Set<TypeElement> seen = new LinkedHashSet<>();
+      Deque<TypeElement> queue = new ArrayDeque<>(directSupertypes(type));
+      while (!queue.isEmpty()) {
+        TypeElement next = queue.removeFirst();
+        if (seen.add(next)) {
+          queue.addAll(directSupertypes(next));
+        }
+      }
+      return List.copyOf(seen);
+    }
+
+    private List<TypeElement> directSupertypes(TypeElement type) {
+      List<TypeElement> direct = new ArrayList<>();
+      for (TypeMirror mirror : types.directSupertypes(type.asType())) {
+        if (mirror.getKind() == TypeKind.DECLARED) {
+          direct.add((TypeElement) ((DeclaredType) mirror).asElement());
+        }
+      }
+      return direct;
     }
 
     private void report(RuleId rule, String element, String message, Tree tree) {
       Diagnostics diagnostics = new Diagnostics(policy);
       diagnostics.report(rule, element, message);
-      for (Diagnostic diagnostic : diagnostics.all()) {
-        trees.printMessage(kind(diagnostic), diagnostic.format(), tree, unit);
-      }
+      DiagnosticReporter.print(trees, unit, tree, diagnostics);
     }
-  }
-
-  private static Kind kind(Diagnostic diagnostic) {
-    return switch (diagnostic.severity()) {
-      case ERROR -> Kind.ERROR;
-      case WARN -> Kind.WARNING;
-      default -> Kind.NOTE;
-    };
   }
 }

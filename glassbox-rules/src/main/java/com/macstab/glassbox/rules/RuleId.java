@@ -24,7 +24,7 @@ public enum RuleId {
   GB0106(Severity.ERROR, "target denied"),
   /** The member is denied by a name or type rule. */
   GB0107(Severity.ERROR, "member denied"),
-  /** Audit data required by the policy is missing. */
+  /** {@code @GlassBoxAudit} data required by the policy is missing. */
   GB0108(Severity.ERROR, "audit data missing"),
   /** The risk level is above the allowed maximum. */
   GB0109(Severity.ERROR, "risk too high"),
@@ -32,6 +32,10 @@ public enum RuleId {
   GB0110(Severity.ERROR, "accept without reason"),
   /** A type is opened, but its implicit constructor keeps the original visibility. */
   GB0111(Severity.INFO, "implicit constructor not opened"),
+  /** The reason of a declaration is missing or blank. */
+  GB0112(Severity.ERROR, "reason required"),
+  /** An attribute the policy requires ({@code requiredAttributes}, such as until) is missing. */
+  GB0113(Severity.ERROR, "required attribute missing"),
   /** An opened member is accessed from a test class without a declaration. */
   GB0201(Severity.ERROR, "undeclared access"),
   /** The test class or package is not allowed to access the element. */
@@ -48,11 +52,6 @@ public enum RuleId {
   GB0207(Severity.ERROR, "member in superclass"),
   /** A type name is ambiguous. */
   GB0208(Severity.ERROR, "ambiguous type name"),
-  /**
-   * Reserved for {@code mutable}, which is not supported yet; current misuse is reported as {@link
-   * #GB0103}.
-   */
-  GB0209(Severity.ERROR, "invalid mutable field"),
   /** The test API ({@code com.macstab.glassbox.api}) is used by main code or ships with it. */
   GB0212(Severity.ERROR, "test API outside test code"),
   /** Opening a method changes virtual dispatch. */
@@ -63,8 +62,8 @@ public enum RuleId {
   GB0303(Severity.ERROR, "unsupported class-file version"),
   /** A jar signature was removed from the test copy. */
   GB0304(Severity.WARN, "signature removed"),
-  /** A dependency-injection proxy was unwrapped. */
-  GB0401(Severity.WARN, "proxy unwrapped"),
+  /** A subclass would override an opened final method; the JVM refuses to load it. */
+  GB0305(Severity.ERROR, "final method override"),
   /** The element is not used by any test. */
   GB0501(Severity.NONE, "unused"),
   /** The element expired. */
@@ -76,7 +75,9 @@ public enum RuleId {
   /** An opened class leaked into a produced artifact. */
   GB0601(Severity.ERROR, "leak detected"),
   /** Leak verification is disabled. */
-  GB0602(Severity.WARN, "leak verification disabled");
+  GB0602(Severity.WARN, "leak verification disabled"),
+  /** An artifact is not a zip-based archive, so it was not checked for leaks. */
+  GB0603(Severity.WARN, "artifact not checked");
 
   private final Severity defaultSeverity;
   private final String title;

@@ -2,6 +2,7 @@
 package com.macstab.glassbox.eclipse;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.lang.reflect.Proxy;
@@ -10,7 +11,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
@@ -25,6 +28,8 @@ import org.eclipse.core.resources.IncrementalProjectBuilder;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
+import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.eclipse.equinox.app.IApplication;
 import org.eclipse.equinox.app.IApplicationContext;
 import org.eclipse.jdt.core.IClasspathAttribute;
@@ -44,7 +49,10 @@ import org.eclipse.ltk.core.refactoring.Change;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.FrameworkUtil;
 
+import com.macstab.glassbox.jdt.fixes.GlassBoxProjects;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
+import com.macstab.glassbox.rules.AgentJars;
+import com.macstab.glassbox.rules.Policy;
 
 /**
  * The plugin in a running Eclipse: a workspace with a Java project of main and test sources and a
@@ -101,6 +109,15 @@ public final class Scenario implements IApplication {
 
   private void run() throws Exception {
     check(AgentSetup.agentRuns(), "the agent runs");
+    check(
+        AgentSetup.runningAgent() != null
+            && !AgentSetup.runningAgent().equals("true")
+            && !AgentSetup.runningAgent().equals(AgentJars.UNKNOWN),
+        "the agent publishes the version of its jar: " + AgentSetup.runningAgent());
+    check(!AgentSetup.declined(), "the agent is not declined yet");
+    AgentSetup.decline();
+    check(AgentSetup.declined(), "the choice not to be asked again is kept");
+    InstanceScope.INSTANCE.getNode("com.macstab.glassbox.eclipse").remove("agentDeclined");
 
     IWorkspace workspace = ResourcesPlugin.getWorkspace();
     IWorkspaceDescription description = workspace.getDescription();
@@ -214,7 +231,7 @@ public final class Scenario implements IApplication {
     apply(fixFor(calcTest, IProblem.NotVisibleField), "Open 'Calc.state' for tests with @GlassBox");
     check(
         read(calc).contains("import com.macstab.glassbox.GlassBox;")
-            && read(calc).contains("@GlassBox(\"used directly by CalcTest\") private int state;"),
+            && read(calc).contains("@GlassBox(\"\") private int state;"),
         "Calc is annotated:\n" + read(calc));
 
     // Quick fix on a library: @GlassBoxFor on the field the member is reached through.
@@ -222,9 +239,7 @@ public final class Scenario implements IApplication {
         fixFor(clientTest, IProblem.NotVisibleMethod),
         "Open 'Client.reset()' for this test class with @GlassBoxFor");
     check(
-        read(clientTest)
-            .contains(
-                "@GlassBoxFor(methods = \"reset\", reason = \"used directly by ClientTest\") Client client"),
+        read(clientTest).contains("@GlassBoxFor(methods = \"reset\", reason = \"\") Client client"),
         "ClientTest declares the access:\n" + read(clientTest));
 
     // Quick assist: reflection becomes plain Java.
@@ -295,8 +310,67 @@ public final class Scenario implements IApplication {
             """);
     List<String> reconciled = reconcile(badDeclaration);
     check(
-        reconciled.stream().anyMatch(m -> m.startsWith("[GB0203] methods pattern \"missing\"")),
+        reconciled.stream()
+            .anyMatch(
+                m -> m.startsWith("[GB0203] com.acme.BadTest.client: methods pattern \"missing\"")),
         "the declaration problem is reported while typing: " + reconciled);
+    // Quick assists on a declaration: the attributes that lack, the optional audit, and no audit in
+    // test code.
+    IFile assisted =
+        write(
+            project,
+            "src/main/java/com/acme/assist/Attributes.java",
+            """
+            package com.acme.assist;
+
+            import com.macstab.glassbox.GlassBox;
+
+            class Attributes {
+              @GlassBox private int bare;
+              @GlassBox("why") private int plain;
+            }
+            """);
+    List<String> bareAssists = assists(assisted, "@GlassBox private");
+    check(
+        bareAssists.equals(List.of("Add missing GlassBox attributes", "Add @GlassBoxAudit")),
+        "the bare declaration offers the attributes and the audit: " + bareAssists);
+    apply(
+        assist(assisted, "@GlassBox private", "Add missing GlassBox attributes"),
+        "Add missing GlassBox attributes");
+    check(
+        read(assisted).contains("@GlassBox(\"\") private int bare;"),
+        "the missing reason is added:\n" + read(assisted));
+    List<String> plainAssists = assists(assisted, "@GlassBox(\"why\")");
+    check(
+        plainAssists.equals(List.of("Add @GlassBoxAudit")),
+        "a complete declaration offers only the audit: " + plainAssists);
+    apply(assist(assisted, "@GlassBox(\"why\")", "Add @GlassBoxAudit"), "Add @GlassBoxAudit");
+    check(
+        read(assisted).contains("import com.macstab.glassbox.GlassBoxAudit;")
+            && read(assisted)
+                .contains(
+                    "@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"\") @GlassBox(\"why\")"
+                        + " private int plain;"),
+        "the audit is added:\n" + read(assisted));
+    check(
+        assists(assisted, "@GlassBoxAudit(risk").isEmpty(),
+        "an element with an audit is offered none: " + assists(assisted, "@GlassBoxAudit(risk"));
+    IFile inTest =
+        write(
+            project,
+            "src/test/java/com/acme/assist/InTest.java",
+            """
+            package com.acme.assist;
+
+            import com.macstab.glassbox.GlassBox;
+
+            class InTest {
+              @GlassBox("why") private int state;
+            }
+            """);
+    check(
+        assists(inTest, "@GlassBox(\"why\")").isEmpty(),
+        "test code is offered no audit: " + assists(inTest, "@GlassBox(\"why\")"));
     // Find References from the opened field reaches its use in a test, as an exact match.
     List<String> references = references(calc, "state;");
     check(
@@ -305,9 +379,7 @@ public final class Scenario implements IApplication {
 
     // Like IntelliJ's gutter icon: an info mark on the opened field of the main code.
     List<String> marks = reconcile(calc);
-    check(
-        marks.contains("Opened for tests by @GlassBox: used directly by CalcTest"),
-        "the opened field is marked: " + marks);
+    check(marks.contains("Opened for tests by @GlassBox"), "the opened field is marked: " + marks);
 
     // Like JDT's "N references": the line above the opened field, with its uses in tests; the
     // same computation the code mining provider runs in the editor, on a plain document here.
@@ -318,13 +390,12 @@ public final class Scenario implements IApplication {
         OpenedCodeMinings.minings(calcUnit, calcDocument, MONITOR);
     List<String> labels = minings.stream().map(OpenedCodeMinings.Entry::label).toList();
     check(
-        labels.equals(
-            List.of("Opened for tests by @GlassBox: used directly by CalcTest · 2 uses in tests")),
+        labels.equals(List.of("Opened for tests by @GlassBox · 2 uses in tests")),
         "the code mining counts the uses in CalcTest and the rewritten ReflectionTest: " + labels);
     check(
         minings.get(0).line()
             == calcDocument.getLineOfOffset(
-                calcSource.indexOf("@GlassBox(\"used directly by CalcTest\") private int state")),
+                calcSource.indexOf("@GlassBox(\"\") private int state")),
         "the code mining sits above the field: " + minings.get(0).line());
     var provider =
         Arrays.stream(
@@ -338,7 +409,256 @@ public final class Scenario implements IApplication {
         provider.get().createExecutableExtension("class")
             instanceof org.eclipse.jface.text.codemining.ICodeMiningProvider,
         "the code mining provider is created by the platform");
+
+    // GlassBox: Find Reflection Usages: a marker on each reflective access in test code, whose
+    // resolution is the rewrite; the quick assist leaves the place to it.
+    IFile again =
+        write(
+            project,
+            "src/test/java/com/acme/AgainTest.java",
+            """
+            package com.acme;
+
+            import java.lang.reflect.Field;
+
+            class AgainTest {
+              int read(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+            }
+            """);
+    check(ReflectionMarkers.find(MONITOR) == 1, "one reflective access in the test code");
+    IMarker[] found = again.findMarkers(ReflectionMarkers.TYPE, false, IResource.DEPTH_ZERO);
+    String againSource = read(again);
+    check(
+        found.length == 1
+            && found[0].getAttribute(IMarker.CHAR_START, -1)
+                == againSource.indexOf("Calc.class.getDeclaredField")
+            && found[0].getAttribute(IMarker.LINE_NUMBER, -1) == 7
+            && found[0]
+                .getAttribute(IMarker.MESSAGE, "")
+                .equals(
+                    "Reflective access to 'Calc.state'; GlassBox turns it into plain Java that the"
+                        + " compiler checks"),
+        "the marker sits on the lookup: " + Arrays.toString(found));
+    ICompilationUnit againUnit = JavaCore.createCompilationUnitFrom(again);
+    check(
+        new GlassBoxQuickAssistProcessor()
+                .getAssists(
+                    context(againUnit, againSource.indexOf("getDeclaredField"), 0),
+                    new IProblemLocation[0])
+                .length
+            == 0,
+        "no second, identical proposal next to the marker's resolution");
+    var resolutions = new ReflectionResolutions().getResolutions(found[0]);
+    check(
+        resolutions.length == 1
+            && resolutions[0]
+                .getLabel()
+                .equals("Replace reflection with direct access to 'Calc.state' (GlassBox)"),
+        "the marker's resolution is the rewrite: " + Arrays.toString(resolutions));
+    resolutions[0].run(found[0]);
+    check(
+        read(again).contains("return calc.state;") && !read(again).contains("getDeclaredField"),
+        "the resolution rewrites the reflection:\n" + read(again));
+    check(!found[0].exists(), "the resolved marker is gone");
+    check(ReflectionMarkers.find(MONITOR) == 0, "no reflective access left");
+
+    // Resolving one of two usages of a file keeps the markers of the other true, though the file
+    // is not open: its offset moved with the rewrite, and its own resolution still finds it.
+    IFile twice =
+        write(
+            project,
+            "src/test/java/com/acme/TwiceTest.java",
+            """
+            package com.acme;
+
+            import java.lang.reflect.Field;
+
+            class TwiceTest {
+              int first(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+
+              int second(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+            }
+            """);
+    check(ReflectionMarkers.find(MONITOR) == 2, "two reflective accesses in one file");
+    IMarker[] pair = twice.findMarkers(ReflectionMarkers.TYPE, false, IResource.DEPTH_ZERO);
+    Arrays.sort(pair, Comparator.comparingInt(m -> m.getAttribute(IMarker.CHAR_START, -1)));
+    new ReflectionResolutions().getResolutions(pair[0])[0].run(pair[0]);
+    IMarker[] left = twice.findMarkers(ReflectionMarkers.TYPE, false, IResource.DEPTH_ZERO);
+    check(
+        left.length == 1
+            && left[0].getAttribute(IMarker.CHAR_START, -1)
+                == read(twice).indexOf("Calc.class.getDeclaredField"),
+        "the other marker follows the rewrite: " + Arrays.toString(left));
+    var next = new ReflectionResolutions().getResolutions(left[0]);
+    check(next.length == 1, "the other marker still offers its rewrite: " + next.length);
+    next[0].run(left[0]);
+    check(
+        read(twice).contains("return calc.state;")
+            && !read(twice).contains("getDeclaredField")
+            && twice.findMarkers(ReflectionMarkers.TYPE, false, IResource.DEPTH_ZERO).length == 0,
+        "both usages are rewritten:\n" + read(twice));
+
+    // A search that is cancelled stops with the platform's cancellation, not with a half result.
+    NullProgressMonitor cancelled = new NullProgressMonitor();
+    cancelled.setCanceled(true);
+    try {
+      ReflectionMarkers.find(cancelled);
+      throw new AssertionError("a cancelled search stops");
+    } catch (OperationCanceledException expected) {
+      // As intended.
+    }
+
+    // A marker covers a place only in a unit that is there; a marker on a file that is no Java
+    // unit has no rewrite to offer.
+    ICompilationUnit ghost =
+        JavaCore.createCompilationUnitFrom(project.getFile("src/test/java/com/acme/Ghost.java"));
+    check(!ReflectionMarkers.covers(ghost, 0), "a unit that does not exist is covered by nothing");
+    IFile notes = write(project, "notes.txt", "reflection");
+    IMarker onNotes = notes.createMarker(ReflectionMarkers.TYPE);
+    ReflectionResolutions generator = new ReflectionResolutions();
+    check(generator.hasResolutions(onNotes), "every marker of the search is offered resolutions");
+    check(
+        generator.getResolutions(onNotes).length == 0,
+        "a marker on a file that is no Java unit has no resolution");
+
+    // What the advice on JUnit runs asks of a project: GlassBox's annotations on its classpath.
+    check(GlassBoxProjects.usesGlassBox(java), "the demo project uses GlassBox");
+    IJavaProject bareJava = javaProject(workspace, "bare");
+    bareJava.setRawClasspath(
+        new IClasspathEntry[] {
+          JavaCore.newLibraryEntry(
+              IPath.fromOSString(System.getProperty("java.home") + "/lib/jrt-fs.jar"), null, null)
+        },
+        bareJava.getProject().getFullPath().append("bin"),
+        MONITOR);
+    check(!GlassBoxProjects.usesGlassBox(bareJava), "a project without the annotations does not");
+    // The documented setup for @GlassBoxFor has only glassbox-api; the jar's name does not matter.
+    IJavaProject apiOnly = javaProject(workspace, "apionly");
+    Path apiJar =
+        Stream.of(System.getProperty("glassbox.it.libraries").split(File.pathSeparator))
+            .filter(jar -> Path.of(jar).getFileName().toString().startsWith("glassbox-api"))
+            .map(Path::of)
+            .findFirst()
+            .orElseThrow();
+    Path renamedApi = Files.copy(apiJar, Files.createTempDirectory("api").resolve("shaded.jar"));
+    apiOnly.setRawClasspath(
+        new IClasspathEntry[] {
+          JavaCore.newLibraryEntry(IPath.fromOSString(renamedApi.toString()), null, null)
+        },
+        apiOnly.getProject().getFullPath().append("bin"),
+        MONITOR);
+    check(GlassBoxProjects.usesGlassBox(apiOnly), "a project with only the api jar uses GlassBox");
+    // A project that builds the annotation itself has it as source, not as an entry of a jar.
+    IJavaProject ownApi = javaProject(workspace, "ownapi");
+    ownApi.setRawClasspath(
+        new IClasspathEntry[] {
+          JavaCore.newSourceEntry(ownApi.getProject().getFullPath().append("src"))
+        },
+        ownApi.getProject().getFullPath().append("bin"),
+        MONITOR);
+    write(
+        ownApi.getProject(),
+        "src/com/macstab/glassbox/api/GlassBoxFor.java",
+        "package com.macstab.glassbox.api; public @interface GlassBoxFor {}");
+    check(GlassBoxProjects.usesGlassBox(ownApi), "a project with the api as source uses GlassBox");
+    check(!GlassBoxProjects.usesGlassBox(null), "a launch without a project does not");
+    check(
+        !GlassBoxProjects.usesGlassBox(JavaCore.create(workspace.getRoot().getProject("ghost"))),
+        "a project that does not exist does not");
+
+    // A project without GlassBox gets neither fixes nor reflection rewrites: they would only be
+    // noise there, and the annotation would not resolve.
+    IJavaProject plain = javaProject(workspace, "plain");
+    IPath plainRoot = plain.getProject().getFullPath();
+    IClasspathAttribute testAttribute =
+        JavaCore.newClasspathAttribute(IClasspathAttribute.TEST, "true");
+    plain.setRawClasspath(
+        new IClasspathEntry[] {
+          JavaCore.newSourceEntry(plainRoot.append("src/main/java")),
+          JavaCore.newSourceEntry(
+              plainRoot.append("src/test/java"),
+              new IPath[0],
+              new IPath[0],
+              plainRoot.append("bin-test"),
+              new IClasspathAttribute[] {testAttribute}),
+          JavaCore.newLibraryEntry(
+              IPath.fromOSString(System.getProperty("java.home") + "/lib/jrt-fs.jar"), null, null)
+        },
+        plainRoot.append("bin"),
+        MONITOR);
+    write(
+        plain.getProject(),
+        "src/main/java/com/acme/Calc.java",
+        "package com.acme;\npublic class Calc { private int state; }\n");
+    IFile plainTest =
+        write(
+            plain.getProject(),
+            "src/test/java/com/acme/PlainTest.java",
+            """
+            package com.acme;
+
+            import java.lang.reflect.Field;
+
+            class PlainTest {
+              int read(Calc calc) throws Exception {
+                int direct = calc.state;
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+            }
+            """);
+    build(plain.getProject());
+    ICompilationUnit plainUnit = JavaCore.createCompilationUnitFrom(plainTest);
+    check(
+        problems(plainTest).contains(IProblem.NotVisibleField),
+        "the private field is not visible: " + problems(plainTest));
+    check(
+        !new GlassBoxQuickFixProcessor().hasCorrections(plainUnit, IProblem.NotVisibleField),
+        "no fix for a project without GlassBox");
+    check(
+        assistsAt(plainTest, "getInt").length == 0,
+        "no reflection rewrite for a project without GlassBox: " + assists(plainTest, "getInt"));
+
+    // The project's policy is the one the build wrote near the project directory; before the
+    // first build it is the default.
+    check(
+        new JavaModelProject(bareJava).policy().equals(Policy.defaults()),
+        "a project without a build has the default policy");
+    IJavaProject policed = javaProject(workspace, "policed");
+    Path policedDir = Path.of(policed.getProject().getLocation().toOSString());
+    String testRoot = policedDir.resolve("src/test/java").toString().replace('\\', '/');
+    Path policyFile = policedDir.resolve("build/glassbox/policy.json");
+    Files.createDirectories(policyFile.getParent());
+    Files.writeString(policyFile, "{\"testSourceRoots\": [\"" + testRoot + "\"]}");
+    check(
+        new JavaModelProject(policed).policy().testSourceRoots().equals(List.of(testRoot)),
+        "the policy of the build is read: " + new JavaModelProject(policed).policy());
+
     workspace.save(true, MONITOR);
+  }
+
+  /** A Java project of the workspace, with the Java nature and no classpath of its own yet. */
+  private static IJavaProject javaProject(IWorkspace workspace, String name) throws Exception {
+    IProject project = workspace.getRoot().getProject(name);
+    project.create(MONITOR);
+    project.open(MONITOR);
+    IProjectDescription description = project.getDescription();
+    description.setNatureIds(new String[] {JavaCore.NATURE_ID});
+    project.setDescription(description, MONITOR);
+    return JavaCore.create(project);
   }
 
   /** The references to the element at a marker, as Find References lists them. */
@@ -525,6 +845,30 @@ public final class Scenario implements IApplication {
     change.initializeValidationData(MONITOR);
     check(change.isValid(MONITOR).isOK(), "the change is valid");
     change.perform(MONITOR);
+  }
+
+  /** The quick assists at the first place of {@code marker} in the file, as proposals. */
+  private static IJavaCompletionProposal[] assistsAt(IFile file, String marker) throws Exception {
+    ICompilationUnit unit = JavaCore.createCompilationUnitFrom(file);
+    int offset = read(file).indexOf(marker);
+    check(offset >= 0, "marker " + marker + " in " + file.getName());
+    return new GlassBoxQuickAssistProcessor()
+        .getAssists(context(unit, offset, 0), new IProblemLocation[0]);
+  }
+
+  /** The labels of the quick assists at {@code marker}. */
+  private static List<String> assists(IFile file, String marker) throws Exception {
+    return Arrays.stream(assistsAt(file, marker))
+        .map(proposal -> ((ChangeCorrectionProposal) proposal).getName())
+        .toList();
+  }
+
+  /** The quick assist labelled {@code label} at {@code marker}, alone, to apply. */
+  private static IJavaCompletionProposal[] assist(IFile file, String marker, String label)
+      throws Exception {
+    return Arrays.stream(assistsAt(file, marker))
+        .filter(proposal -> ((ChangeCorrectionProposal) proposal).getName().equals(label))
+        .toArray(IJavaCompletionProposal[]::new);
   }
 
   private static IInvocationContext context(ICompilationUnit unit, int offset, int length) {

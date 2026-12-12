@@ -1,2 +1,2 @@
-@GlassBox private static class Rate
-@GlassBox private Rate() {}
+@GlassBox("") private static class Rate
+@GlassBox("") private Rate() {}

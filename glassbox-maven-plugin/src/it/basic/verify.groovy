@@ -3,6 +3,7 @@ import java.util.zip.ZipFile
 def log = new File(basedir, 'build.log').text
 assert log.contains('Tests run: 5, Failures: 0, Errors: 0, Skipped: 0')
 assert log.contains('GlassBox: verified 2 archive(s)')
+assert !log.contains('leak check bound to after:package')
 
 def classes = new File(basedir, 'target/classes')
 def jar = new ZipFile(new File(basedir, 'target/shop-1.0.0.jar'))

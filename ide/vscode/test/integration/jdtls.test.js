@@ -5,12 +5,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { Client } = require('./lsp');
 const fixes = require('../../fixes');
+const testClasspath = require('../../testclasspath');
 
 const env = process.env;
 const ready = env.GLASSBOX_JDTLS_HOME && env.GLASSBOX_AGENT && env.GLASSBOX_BUNDLE;
@@ -26,6 +28,8 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       'package com.acme.other;\n\nimport com.acme.Calc;\n\nclass CalcTest {\n  int read(Calc calc) {\n    return calc.state;\n  }\n}\n',
     'src/test/java/com/acme/ClientTest.java':
       'package com.acme;\n\nimport com.acme.sdk.Client;\n\nclass ClientTest {\n  Client client = new Client();\n\n  void use() {\n    client.reset();\n  }\n}\n',
+    'src/test/java/com/acme/OpenedTest.java':
+      'package com.acme;\n\nclass OpenedTest {\n  @com.macstab.glassbox.GlassBox("why") int opened;\n}\n',
     'src/test/java/com/acme/ReflectionTest.java':
       'package com.acme;\n\nimport java.lang.reflect.Field;\n\nclass ReflectionTest {\n  int read(Calc calc) throws Exception {\n    Field field = Calc.class.getDeclaredField("state");\n    field.setAccessible(true);\n    return field.getInt(calc);\n  }\n}\n',
   };
@@ -85,13 +89,43 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     apply(server, project, texts, fix);
     const calc = texts[uri('src/main/java/com/acme/Calc.java')];
     assert.match(calc, /import com\.macstab\.glassbox\.GlassBox;/);
-    assert.match(calc, /@GlassBox\("used directly by CalcTest"\) private int state;/);
+    assert.match(calc, /@GlassBox\(""\) private int state;/);
+
+    // Optional @GlassBoxAudit on the element just opened: offered in its header, never applied on its
+    // own; its ticket is the first stop of the snippet.
+    const mainFile = uri('src/main/java/com/acme/Calc.java');
+    const audit = await command(server, mainFile, {
+      kind: 'audit', start: calc.indexOf('private int state'), length: 0 });
+    assert.strictEqual(audit.length, 1);
+    assert.strictEqual(audit[0].title, 'Add @GlassBoxAudit');
+    assert.match(audit[0].changes[0].newText, /@GlassBoxAudit\(risk = GlassBoxAudit\.LOW, ticket = ""\)/);
+    assert.match(audit[0].changes[0].snippet, /ticket = "\$1"/);
+    assert.deepStrictEqual(
+      await command(server, mainFile, { kind: 'audit', start: calc.indexOf('return state'), length: 0 }),
+      [], 'no audit inside the body');
+
+    // The audit is for main code only, as in the other IDEs: not on an element opened in test code.
+    const openedTest = uri('src/test/java/com/acme/OpenedTest.java');
+    assert.deepStrictEqual(
+      await command(server, openedTest, {
+        kind: 'audit', start: texts[openedTest].indexOf('int opened'), length: 0 }),
+      [], 'no audit in test code');
 
     // Quick fix on a library: @GlassBoxFor.
     fix = await accessFix(server, diagnostics, texts, clientTest, '67108965');
     assert.strictEqual(fix.title, "Open 'Client.reset()' for this test class with @GlassBoxFor");
     apply(server, project, texts, fix);
-    assert.match(texts[clientTest], /@GlassBoxFor\(methods = "reset", reason = "used directly by ClientTest"\) Client client/);
+    assert.match(texts[clientTest], /@GlassBoxFor\(methods = "reset", reason = ""\) Client client/);
+
+    // GlassBox: Find reflection usages, over the workspace: the lookup in ReflectionTest, nothing else.
+    const found = await server.request('workspace/executeCommand', {
+      command: fixes.REFLECTION_USAGES,
+      arguments: [],
+    });
+    assert.deepStrictEqual(
+      found.map((u) => [u.uri, u.range.start.line, u.range.start.character, u.message]),
+      [[reflectionTest, 6, 18,
+        "Reflective access to 'Calc.state'; GlassBox turns it into plain Java that the compiler checks"]]);
 
     // Rewrite of reflection.
     const text = texts[reflectionTest];
@@ -102,6 +136,11 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     apply(server, project, texts, answer[0]);
     assert.match(texts[reflectionTest], /return calc\.state;/);
     assert.doesNotMatch(texts[reflectionTest], /getDeclaredField/);
+    // Refreshed for the one document after the fix: nothing left there.
+    assert.deepStrictEqual(await server.request('workspace/executeCommand', {
+      command: fixes.REFLECTION_USAGES,
+      arguments: [reflectionTest],
+    }), []);
 
     // Completion offers the opened field in test code, as for any visible member.
     const completionFile = uri('src/test/java/com/acme/other/CompletionTest.java');
@@ -124,7 +163,7 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     const badFile = uri('src/test/java/com/acme/BadTest.java');
     const badText =
       'package com.acme;\n\nimport com.acme.sdk.Client;\nimport com.macstab.glassbox.api.GlassBoxFor;\n\n'
-      + 'class BadTest {\n  @GlassBoxFor(methods = "missing") Client client;\n}\n';
+      + 'class BadTest {\n  @GlassBoxFor(reason = "why", methods = "missing") Client client;\n}\n';
     fs.writeFileSync(new URL(badFile), badText);
     server.notify('textDocument/didOpen', {
       textDocument: { uri: badFile, languageId: 'java', version: 1, text: badText },
@@ -135,9 +174,41 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       arguments: [badFile],
     });
     assert.deepStrictEqual(
-      declared.map((d) => [d.severity, d.range.start.line, d.message.slice(0, 40)]),
-      [[1, 6, '[GB0203] methods pattern "missing" match']]);
+      declared.map((d) => [d.severity, d.range.start.line, d.message.slice(0, 59)]),
+      [[1, 6, '[GB0203] com.acme.BadTest.client: methods pattern "missing"']]);
     server.notify('textDocument/didClose', { textDocument: { uri: badFile } });
+
+    // Completion inside the arguments of GlassBox's annotations: the versions for until come from the
+    // project version the build writes beside its policy, the conflicts for accept from GlassBox itself.
+    fs.mkdirSync(path.join(project, 'build', 'glassbox'), { recursive: true });
+    fs.writeFileSync(path.join(project, 'build', 'glassbox', 'policy.json'), '{"format": 1}');
+    fs.writeFileSync(path.join(project, 'build', 'glassbox', 'project.version'), '1.2.0-SNAPSHOT\n');
+    // The policy of a directory is looked up at most every two seconds.
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    const probeFile = uri('src/test/java/com/acme/AnnotationProbe.java');
+    const probeText =
+      'package com.acme;\n\nclass AnnotationProbe {\n  @com.macstab.glassbox.GlassBox(until = "") int a;\n'
+      + '  @com.macstab.glassbox.GlassBox(accept = ) int b;\n}\n';
+    fs.writeFileSync(new URL(probeFile), probeText);
+    server.notify('textDocument/didOpen', {
+      textDocument: { uri: probeFile, languageId: 'java', version: 1, text: probeText },
+    });
+    const untilItems = await server.request('workspace/executeCommand', {
+      command: fixes.ANNOTATION_COMPLETIONS,
+      arguments: [probeFile, probeText.indexOf('until = "') + 'until = "'.length],
+    });
+    assert.deepStrictEqual(untilItems.items.map((i) => i.text), ['1.2.0', '1.3.0', '2.0.0']);
+    assert.deepStrictEqual(untilItems.start, { line: 3, character: 'until = "'.length + probeText.split('\n')[3].indexOf('until = "') });
+    const accepts = await server.request('workspace/executeCommand', {
+      command: fixes.ANNOTATION_COMPLETIONS,
+      arguments: [probeFile, probeText.indexOf('accept = ') + 'accept = '.length],
+    });
+    assert.deepStrictEqual(accepts.items.map((i) => i.text), [
+      'com.macstab.glassbox.GlassBox.OVERRIDE', 'com.macstab.glassbox.GlassBox.FRAMEWORK']);
+    // The file stays: one removed behind the server's back is still in its resource tree until the
+    // refresh notices, and an incremental build in that window stops with "source file could not be
+    // read" without compiling anything, so the tests below would keep their old errors.
+    server.notify('textDocument/didClose', { textDocument: { uri: probeFile } });
 
     // With the agent the opened members compile. Closed, the files get the diagnostics of the build
     // (markers); open, those of the editor buffer, which the server does not revalidate after a
@@ -165,8 +236,7 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       command: fixes.OPENED,
       arguments: [calcUri],
     });
-    assert.deepStrictEqual(
-      opened.map((o) => o.message), ['Opened for tests by @GlassBox: used directly by CalcTest']);
+    assert.deepStrictEqual(opened.map((o) => o.message), ['Opened for tests by @GlassBox']);
     // The uses, resolved separately (glassbox.uses), as the code lens resolves them on demand.
     const uses = await server.request('workspace/executeCommand', {
       command: fixes.USES,
@@ -182,6 +252,48 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     });
     assert.ok((references || []).some((r) => r.uri.endsWith('CalcTest.java')),
       `find references reaches CalcTest: ${JSON.stringify(references)}`);
+
+    // A test launch of the Test Runner for Java: the opened classes of the last Gradle build go in
+    // front, or the launch starts without them with a warning instead of being refused. A build
+    // file makes the folder a project of the build; written after the import, so the server keeps
+    // the Eclipse project.
+    fs.writeFileSync(path.join(project, 'build.gradle.kts'), '');
+    const annotations = env.GLASSBOX_LIBRARIES.split(path.delimiter)
+      .find((l) => path.basename(l).startsWith('glassbox-annotation'));
+    const output = (dir) => path.join(project, 'bin', dir);
+    const launch = (classPaths) => server.request('workspace/executeCommand', {
+      command: testClasspath.COMMAND,
+      arguments: ['demo', classPaths],
+    });
+    const testRun = [output('main'), output('test'), annotations];
+    const missing = await launch(testRun);
+    assert.match(missing.warning, /^GlassBox: the opened classes of .* are missing\./);
+    assert.deepStrictEqual(missing.classPaths, testRun);
+
+    const openedDir = path.join(project, 'build', 'glassbox', 'classes', 'main');
+    fs.mkdirSync(path.join(openedDir, 'com', 'acme'), { recursive: true });
+    const built = new Date(Date.now() + 10000);
+    fs.writeFileSync(path.join(openedDir, 'com', 'acme', 'Calc.class'), 'opened');
+    fs.utimesSync(path.join(openedDir, 'com', 'acme', 'Calc.class'), built, built);
+    // The marker testClasspath reads: not file timestamps, but a fingerprint of the main source
+    // roots and the policy that decided what to open.
+    const workDir = path.join(project, 'build', 'glassbox');
+    const policy = Buffer.from('{}');
+    fs.writeFileSync(path.join(workDir, 'policy.json'), policy);
+    const sourceFile = path.join(project, 'src/main/java/com/acme/Calc.java');
+    writeMarker(workDir, 'build/glassbox/classes/main', policy, sourceFile);
+    assert.deepStrictEqual((await launch(testRun)).classPaths, [openedDir, ...testRun]);
+    // A main class of main code: no test output on the class path, nothing to open.
+    const mainRun = [output('main'), annotations];
+    assert.deepStrictEqual((await launch(mainRun)).classPaths, mainRun);
+
+    // Content, not timestamps, decides staleness: the edit, not the touch, makes the copy stale.
+    const changed = new Date(Date.now() + 20000);
+    fs.appendFileSync(sourceFile, '\n// edited');
+    fs.utimesSync(sourceFile, changed, changed);
+    const stale = await launch(testRun);
+    assert.match(stale.warning, /are older than your code \(src.main.java.com.acme.Calc\.java/);
+    assert.deepStrictEqual(stale.classPaths, testRun);
 
   } catch (e) {
     if (env.GLASSBOX_IT_LOG) fs.writeFileSync(env.GLASSBOX_IT_LOG, server.log.join(''));
@@ -216,6 +328,23 @@ function start(dir) {
     '-configuration', config,
     '-data', path.join(dir, 'workspace'),
   ], { cwd: dir });
+}
+
+// The marker format testClasspath's OpenedCopies reads: the opened classes' location, then a
+// fingerprint over the given main source root and the policy, so it tells the opened copy is
+// fresh by content, not by file timestamps.
+function writeMarker(workDir, location, policy, sourceFile) {
+  const policyDigest = crypto.createHash('sha256').update(policy).digest('hex');
+  const content = fs.readFileSync(sourceFile);
+  const hash = crypto.createHash('sha256').update(content).digest('hex');
+  const marker = [
+    location,
+    'format=4',
+    'root=src/main/java',
+    `policy=${policyDigest}`,
+    `file=src/main/java/com/acme/Calc.java\t${content.length}\t${hash}`,
+  ].join('\n') + '\n';
+  fs.writeFileSync(path.join(workDir, 'opened-classes.location'), marker);
 }
 
 function writeProject(project, files, libraries) {

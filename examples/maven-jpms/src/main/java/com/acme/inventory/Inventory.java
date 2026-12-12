@@ -6,7 +6,8 @@ import com.macstab.glassbox.GlassBox;
 /** The public inventory API. */
 public final class Inventory {
 
-  @GlassBox private final Stock stock = new Stock();
+  @GlassBox("tests replace the stock")
+  private final Stock stock = new Stock();
 
   /** Creates an empty inventory. */
   public Inventory() {}

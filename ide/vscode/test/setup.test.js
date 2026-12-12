@@ -15,29 +15,33 @@ test('asks when no scope has the agent', () => {
   });
 });
 
-test('does not ask again after "Never"', () => {
+test('does not ask again after "Don\'t Ask Again"', () => {
   assert.deepStrictEqual(plan({ global: '', workspace: '' }, AGENT, true), { action: 'none' });
 });
 
-test('does nothing when the agent is there already, in either scope', () => {
+test('does nothing when the agent is in the user settings already', () => {
   assert.deepStrictEqual(plan({ global: `-javaagent:${AGENT}` }, AGENT, false), { action: 'none' });
-  assert.deepStrictEqual(plan({ workspace: `-Xmx1G -javaagent:${AGENT}` }, AGENT, true), {
+  assert.deepStrictEqual(plan({ global: `-Xmx1G -javaagent:${AGENT}` }, AGENT, true), {
     action: 'none',
   });
 });
 
-test('asks before updating an older GlassBox agent, in the scope it is already in', () => {
+test('asks before updating an older GlassBox agent in the user settings', () => {
   const old = '-Xmx2G -javaagent:/ext/glassbox-0.1.0/agent/glassbox-jdt.jar';
-  assert.deepStrictEqual(plan({ global: '-Xmx1G', workspace: old }, AGENT, false), {
-    action: 'ask',
-    outdated: true,
-    scope: 'workspace',
-  });
-  // "Never" only silences the initial offer, not an update of an agent already configured.
+  assert.deepStrictEqual(plan({ global: old }, AGENT, false), { action: 'ask', outdated: true });
+  // "Don't Ask Again" only silences the initial offer, not an update of an agent already configured.
+  assert.deepStrictEqual(plan({ global: old }, AGENT, true), { action: 'ask', outdated: true });
+});
+
+test('offers to move an agent from the workspace settings, whatever its path', () => {
+  const old = '-Xmx2G -javaagent:/ext/glassbox-0.1.0/agent/glassbox-jdt.jar';
   assert.deepStrictEqual(plan({ global: '-Xmx1G', workspace: old }, AGENT, true), {
     action: 'ask',
-    outdated: true,
-    scope: 'workspace',
+    move: true,
+  });
+  assert.deepStrictEqual(plan({ workspace: `-javaagent:${AGENT}` }, AGENT, false), {
+    action: 'ask',
+    move: true,
   });
 });
 

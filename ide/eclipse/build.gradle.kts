@@ -29,13 +29,16 @@ dependencies {
     eclipse(libs.jdt.core)
     for (module in listOf(
         "org.eclipse.jdt:org.eclipse.jdt.ui:3.39.0",
+        "org.eclipse.jdt:org.eclipse.jdt.junit.core:3.15.0",
         "org.eclipse.platform:org.eclipse.ltk.core.refactoring:3.16.0",
         "org.eclipse.platform:org.eclipse.jface.text:3.31.100",
         "org.eclipse.platform:org.eclipse.jface:3.40.0",
         "org.eclipse.platform:org.eclipse.text:3.14.800",
         "org.eclipse.platform:org.eclipse.ui.workbench:3.140.0",
+        "org.eclipse.platform:org.eclipse.ui.ide:3.23.200",
         "org.eclipse.platform:org.eclipse.ui.workbench.texteditor:3.20.200",
         "org.eclipse.platform:org.eclipse.core.runtime:3.35.0",
+        "org.eclipse.platform:org.eclipse.core.commands:3.13.0",
         "org.eclipse.platform:org.eclipse.equinox.common:3.21.0",
         "org.eclipse.platform:org.eclipse.core.resources:3.24.100",
         "org.eclipse.platform:org.eclipse.core.jobs:3.15.900",
@@ -95,17 +98,21 @@ val bundle = tasks.register<Jar>("bundle") {
             "Bundle-ActivationPolicy" to "lazy",
             "Bundle-ClassPath" to ".,lib/glassbox-jdt-fixes.jar,lib/glassbox-rules.jar",
             "Require-Bundle" to listOf(
-                "org.eclipse.core.runtime",
-                "org.eclipse.core.resources",
-                "org.eclipse.jdt.core",
-                "org.eclipse.jdt.ui",
-                "org.eclipse.jface",
-                "org.eclipse.jface.text",
-                "org.eclipse.ltk.core.refactoring",
-                "org.eclipse.text",
+                "org.eclipse.core.runtime;bundle-version=\"3.35.0\"",
+                "org.eclipse.core.resources;bundle-version=\"3.24.100\"",
+                "org.eclipse.jdt.core;bundle-version=\"3.47.0\"",
+                "org.eclipse.jdt.ui;bundle-version=\"3.39.0\"",
+                "org.eclipse.jface;bundle-version=\"3.40.0\"",
+                "org.eclipse.jface.text;bundle-version=\"3.31.100\"",
+                "org.eclipse.ltk.core.refactoring;bundle-version=\"3.16.0\"",
+                "org.eclipse.text;bundle-version=\"3.14.800\"",
                 "org.eclipse.ui",
-                "org.eclipse.ui.workbench",
-                "org.eclipse.ui.workbench.texteditor",
+                "org.eclipse.ui.ide;bundle-version=\"3.23.200\"",
+                "org.eclipse.ui.workbench;bundle-version=\"3.140.0\"",
+                "org.eclipse.ui.workbench.texteditor;bundle-version=\"3.20.200\"",
+                // Lower bounds: the versions the integration test runs on.
+                // JUnit only for the advice on JUnit runs; without it the rest still works.
+                "org.eclipse.jdt.junit.core;resolution:=optional",
             ).joinToString(","),
         )
     }

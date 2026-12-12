@@ -2,6 +2,7 @@
 package com.macstab.glassbox.core.internal;
 
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /** Facts about class files that are checked before ASM reads them. */
 public final class ClassFiles {
@@ -12,12 +13,24 @@ public final class ClassFiles {
    */
   public static final int MAX_SUPPORTED_MAJOR = 72;
 
-  /** Lowest major version that has nest-based access (Java 11). */
-  public static final int NESTMATES_MAJOR = 55;
+  private static final Pattern VERSIONED_CLASS_FILE =
+      Pattern.compile("META-INF/versions/\\d+/.+\\.class");
 
   private static final int MAGIC = 0xCAFEBABE;
 
   private ClassFiles() {}
+
+  /**
+   * Tells whether a path is a class file of a multi-release archive, {@code
+   * META-INF/versions/<N>/...}. Such a file is rewritten with the plan of its base class, so its
+   * version needs the same check as any analyzed class.
+   *
+   * @param path the path relative to the archive or directory root, with {@code /} separators
+   * @return {@code true} for a versioned class file
+   */
+  public static boolean isVersionedClass(String path) {
+    return VERSIONED_CLASS_FILE.matcher(path).matches();
+  }
 
   /**
    * Reads the major version of a class file.

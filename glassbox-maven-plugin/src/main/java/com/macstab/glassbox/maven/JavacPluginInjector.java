@@ -2,6 +2,9 @@
 package com.macstab.glassbox.maven;
 
 import java.io.File;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
@@ -28,7 +31,16 @@ final class JavacPluginInjector {
 
   private JavacPluginInjector() {}
 
-  static void inject(MavenProject project, String version, boolean allowMain) {
+  /**
+   * Adds the GlassBox javac plugin to the compiler plugin of a project.
+   *
+   * @param project the project
+   * @param version the version of the GlassBox plugin
+   * @param allowMain whether GlassBox may reach the main code
+   * @param untilVersion the project version to check {@code until} against, or {@code null}: it is
+   *     passed only when the policy requires {@code until}, as in the Gradle plugin
+   */
+  static void inject(MavenProject project, String version, boolean allowMain, String untilVersion) {
     Plugin compiler = project.getPlugin(COMPILER);
     if (compiler == null) {
       return;
@@ -42,19 +54,27 @@ final class JavacPluginInjector {
             + " access="
             + new File(work, "access/opened-test.json").toURI()
             + (allowMain ? " allowMain=true" : "")
+            + (untilVersion == null
+                ? ""
+                : " version="
+                    // The plug-in decodes only %XX, so a blank must not become "+".
+                    + URLEncoder.encode(untilVersion, StandardCharsets.UTF_8).replace("+", "%20"))
             // The build extension switches it to scope=test for testCompile; it stays last.
             + " scope=main";
     // Maven has already merged the plugin-level configuration into every execution while building
     // the model, so the executions are changed; the plugin level only if there are none. Changing
     // both would pass the argument twice.
-    boolean processorPaths = false;
+    // javac reads only the processor paths of an execution that has them and the class path of one
+    // that has none, so each execution is decided on its own: the dependency is needed as soon as
+    // one execution lacks paths.
+    boolean classPathNeeded = false;
     if (compiler.getExecutions().isEmpty()) {
-      processorPaths = addTo(configuration(compiler), argument, version);
+      classPathNeeded = !addTo(configuration(compiler), argument, version);
     }
     for (PluginExecution execution : compiler.getExecutions()) {
-      processorPaths |= addTo(configuration(execution), argument, version);
+      classPathNeeded |= !addTo(configuration(execution), argument, version);
     }
-    if (!processorPaths) {
+    if (classPathNeeded) {
       Dependency dependency = new Dependency();
       dependency.setGroupId(GROUP);
       dependency.setArtifactId(ARTIFACT);

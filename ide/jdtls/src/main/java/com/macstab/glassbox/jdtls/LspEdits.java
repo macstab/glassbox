@@ -2,6 +2,7 @@
 package com.macstab.glassbox.jdtls;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.jface.text.BadLocationException;
@@ -25,13 +26,61 @@ final class LspEdits {
    * @return {@code range} and {@code newText}; {@code null} if nothing changes
    */
   static Map<String, Object> of(String source, TextEdit edit) {
+    return between(source, applied(source, edit));
+  }
+
+  /**
+   * As {@link #of}, with the empty values the author has to fill as tab stops: {@code snippet} is
+   * {@code newText} in LSP snippet syntax, {@code $1} in the first value, {@code $2} in the next.
+   *
+   * @param source the text before
+   * @param edit the edit
+   * @param placeholders the offsets of the values in the text after
+   * @return {@code range}, {@code newText} and {@code snippet}
+   */
+  static Map<String, Object> withPlaceholders(
+      String source, TextEdit edit, List<Integer> placeholders) {
+    String after = applied(source, edit);
+    Map<String, Object> result = between(source, after);
+    int start = commonPrefix(source, after);
+    String newText = (String) result.get("newText");
+    StringBuilder snippet = new StringBuilder();
+    int from = 0;
+    int stop = 1;
+    for (int placeholder : placeholders) {
+      int at = placeholder - start;
+      if (at < from || at > newText.length()) {
+        continue;
+      }
+      snippet.append(escape(newText.substring(from, at))).append('$').append(stop++);
+      from = at;
+    }
+    result.put("snippet", snippet.append(escape(newText.substring(from))).toString());
+    return result;
+  }
+
+  /** Escapes {@code $}, {@code }} and {@code \}, syntax in a snippet. */
+  private static String escape(String text) {
+    return text.replaceAll("([\\\\$}])", "\\\\$1");
+  }
+
+  private static String applied(String source, TextEdit edit) {
     Document document = new Document(source);
     try {
       edit.copy().apply(document);
     } catch (MalformedTreeException | BadLocationException e) {
       throw new IllegalStateException("GlassBox: the edit does not fit the text", e);
     }
-    return between(source, document.get());
+    return document.get();
+  }
+
+  private static int commonPrefix(String before, String after) {
+    int start = 0;
+    int limit = Math.min(before.length(), after.length());
+    while (start < limit && before.charAt(start) == after.charAt(start)) {
+      start++;
+    }
+    return start;
   }
 
   /**
@@ -42,11 +91,7 @@ final class LspEdits {
    * @return {@code range} and {@code newText}
    */
   static Map<String, Object> between(String before, String after) {
-    int start = 0;
-    int limit = Math.min(before.length(), after.length());
-    while (start < limit && before.charAt(start) == after.charAt(start)) {
-      start++;
-    }
+    int start = commonPrefix(before, after);
     int endBefore = before.length();
     int endAfter = after.length();
     while (endBefore > start

@@ -4,6 +4,8 @@ package com.macstab.glassbox.rules;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -29,8 +31,9 @@ class PolicyJsonTest {
             .frameworkPackages(List.of("com.example.framework."))
             .allowAccept(false)
             .closeExpired(true)
+            .requiredAttributes(List.of("value", "until"))
+            .requiredAudit(List.of("risk", "ticket"))
             .moduleName("pricing \"core\"")
-            .projectVersion("1.2.3-SNAPSHOT")
             .build();
 
     String json = PolicyJson.write(policy);
@@ -38,6 +41,17 @@ class PolicyJsonTest {
 
     assertThat(read).isEqualTo(policy);
     assertThat(PolicyJson.write(read)).isEqualTo(json);
+  }
+
+  @Test
+  void theProjectVersionIsNotPartOfTheDocumentButAnOldOneIsStillRead() {
+    Policy versioned = Policy.builder().projectVersion("1.2.3-SNAPSHOT").build();
+
+    assertThat(PolicyJson.write(versioned))
+        .doesNotContain("projectVersion")
+        .isEqualTo(PolicyJson.write(Policy.defaults()));
+    assertThat(PolicyJson.read("{\"format\": 1, \"projectVersion\": \"1.2.3-SNAPSHOT\"}"))
+        .isEqualTo(versioned);
   }
 
   @Test
@@ -65,12 +79,45 @@ class PolicyJsonTest {
   void rejectsInvalidContent() {
     assertThatThrownBy(() -> PolicyJson.read("{\"format\": 2}"))
         .hasMessageContaining("Unsupported GlassBox policy format 2");
-    assertThatThrownBy(() -> PolicyJson.read("{\"severities\": {\"GB9999\": \"ERROR\"}}"))
-        .hasMessageContaining("Unknown rule \"GB9999\"");
+    assertThatThrownBy(() -> PolicyJson.read("{\"severities\": {\"GB0301\": \"loud\"}}"))
+        .hasMessageContaining("Unknown severity \"loud\"");
     assertThatThrownBy(() -> PolicyJson.read("{\"denyTargets\": [\"(x\"]}"))
         .hasMessageContaining("Invalid pattern \"(x\" in denyTargets");
     assertThatThrownBy(() -> PolicyJson.read("{\"denyTargets\": \"x\"}"))
         .hasMessageContaining("denyTargets must be an array of strings");
+  }
+
+  @Test
+  void unknownRulesAndRequiredItemsAreIgnoredWithOneWarningAndTheRestApplies() {
+    List<String> warnings = new ArrayList<>();
+
+    Policy policy =
+        PolicyJson.read(
+            """
+            {"severities": {"GB9999": "ERROR", "GB0301": "WARN", "GB8888": "NONE"},
+             "requiredAttributes": ["until", "owner"],
+             "requiredAudit": ["ticket", "team"],
+             "allowAccept": false}
+            """,
+            warnings::add);
+
+    assertThat(policy.severities()).containsOnly(Map.entry(RuleId.GB0301, Severity.WARN));
+    assertThat(policy.requiredAttributes()).containsExactly("until");
+    assertThat(policy.requiredAudit()).containsExactly("ticket");
+    assertThat(policy.allowAccept()).isFalse();
+    assertThat(warnings)
+        .singleElement()
+        .asString()
+        .contains("GB9999", "GB8888", "owner", "team", "ignores");
+  }
+
+  @Test
+  void aPolicyWithOnlyKnownEntriesWarnsAboutNothing() {
+    List<String> warnings = new ArrayList<>();
+
+    PolicyJson.read(PolicyJson.write(Policy.defaults()), warnings::add);
+
+    assertThat(warnings).isEmpty();
   }
 
   @Test
@@ -82,7 +129,7 @@ class PolicyJsonTest {
 
     assertThat(parsed)
         .isEqualTo(
-            new java.util.LinkedHashMap<>(
+            new LinkedHashMap<>(
                 Map.of(
                     "s",
                     "a\"bä\n",

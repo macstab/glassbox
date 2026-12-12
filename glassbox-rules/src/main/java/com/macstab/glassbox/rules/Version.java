@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.rules;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -54,6 +55,16 @@ public final class Version implements Comparable<Version> {
     return Optional.of(new Version(text.trim(), List.copyOf(numbers), preRelease));
   }
 
+  /** The numeric segments, at least one. */
+  List<Long> numbers() {
+    return numbers;
+  }
+
+  /** Whether this is a pre-release such as {@code 1.2.0-SNAPSHOT}. */
+  boolean isPreRelease() {
+    return !preRelease.isEmpty();
+  }
+
   @Override
   public int compareTo(Version other) {
     int length = Math.max(numbers.size(), other.numbers.size());
@@ -81,7 +92,7 @@ public final class Version implements Comparable<Version> {
     boolean aNumeric = a.chars().allMatch(Character::isDigit);
     boolean bNumeric = b.chars().allMatch(Character::isDigit);
     if (aNumeric && bNumeric) {
-      return new java.math.BigInteger(a).compareTo(new java.math.BigInteger(b));
+      return new BigInteger(a).compareTo(new BigInteger(b));
     }
     if (aNumeric != bNumeric) {
       return aNumeric ? -1 : 1;
@@ -111,7 +122,7 @@ public final class Version implements Comparable<Version> {
 
   private static int preReleasePartHashCode(String part) {
     return part.chars().allMatch(Character::isDigit)
-        ? new java.math.BigInteger(part).hashCode()
+        ? new BigInteger(part).hashCode()
         : part.hashCode();
   }
 

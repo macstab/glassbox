@@ -231,6 +231,14 @@ final class ReflectionRewriter {
         : new Rewrite(found.member(), call, () -> done(replace(use.node(), use.text())));
   }
 
+  /**
+   * Whether a type holds a looked-up member: the JDK handles, not {@code Class}, which looks one
+   * up.
+   */
+  static boolean isHandle(String owner) {
+    return !owner.equals("java.lang.Class") && isReflectionOwner(owner);
+  }
+
   private static boolean isReflectionOwner(String owner) {
     return owner.equals("java.lang.reflect.Field")
         || owner.equals("java.lang.reflect.Method")

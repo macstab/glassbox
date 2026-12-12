@@ -27,6 +27,8 @@ class PolicySettingsTest {
             Map.of("GB0102", "error"),
             true,
             true,
+            List.of("value", "until"),
+            List.of(),
             "acme.main",
             "2.0.0");
 
@@ -40,6 +42,7 @@ class PolicySettingsTest {
     assertThat(policy.frameworkPackages()).containsExactly("org.other.");
     assertThat(policy.allowAccept()).isTrue();
     assertThat(policy.closeExpired()).isTrue();
+    assertThat(policy.requiredAttributes()).containsExactly("value", "until");
     assertThat(policy.moduleName()).isEqualTo("acme.main");
     assertThat(policy.projectVersion()).isEqualTo("2.0.0");
     assertThat(policy.severityOf(RuleId.GB0102)).isEqualTo(Severity.ERROR);
@@ -69,6 +72,8 @@ class PolicySettingsTest {
             Map.of("GB9999", "error", "GB0301", "loud"),
             false,
             false,
+            List.of("value", "risk"),
+            List.of(),
             "",
             "");
 
@@ -76,7 +81,8 @@ class PolicySettingsTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("targets.deny")
         .hasMessageContaining("unknown rule id \"GB9999\"")
-        .hasMessageContaining("unknown severity \"loud\" for GB0301");
+        .hasMessageContaining("unknown severity \"loud\" for GB0301")
+        .hasMessageContaining("requiredAttributes: unknown attribute \"risk\"; use value or until");
   }
 
   @Test
@@ -92,6 +98,49 @@ class PolicySettingsTest {
         .isEqualTo(Severity.ERROR);
   }
 
+  @Test
+  void requiredAuditNamesAreValidatedAndPassedOn() {
+    PolicySettings valid =
+        new PolicySettings(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            Map.of(),
+            false,
+            false,
+            List.of(),
+            List.of("risk", "ticket"),
+            "",
+            "");
+    PolicySettings invalid =
+        new PolicySettings(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            Map.of(),
+            false,
+            false,
+            List.of(),
+            List.of("owner"),
+            "",
+            "");
+
+    assertThat(valid.toPolicy().requiredAudit()).containsExactly("risk", "ticket");
+    assertThatThrownBy(invalid::toPolicy)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("requiredAudit: unknown item \"owner\"; use risk or ticket");
+  }
+
   private static PolicySettings empty(Map<String, String> severities) {
     return new PolicySettings(
         List.of(),
@@ -105,6 +154,8 @@ class PolicySettingsTest {
         severities,
         false,
         false,
+        List.of(),
+        List.of(),
         "",
         "");
   }

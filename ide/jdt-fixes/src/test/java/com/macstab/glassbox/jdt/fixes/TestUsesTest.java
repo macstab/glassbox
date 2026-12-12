@@ -77,6 +77,8 @@ class TestUsesTest {
     assertThat(keys.values()).containsExactlyInAnyOrder("state", "step", "Calc", "unused");
     assertThat(byName)
         .containsOnly(Map.entry("state", 2), Map.entry("step", 2), Map.entry("Calc", 1));
+    assertThat(TestUses.countAll(workspace.unit("test/com/acme/other/CalcTest.java")))
+        .containsAllEntriesOf(uses);
   }
 
   @Test

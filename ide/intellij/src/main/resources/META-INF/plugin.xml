@@ -34,8 +34,13 @@ main code keeps every Java access check.</p>
           <code>testClasses</code></li>
       <li><i>Open 'Client.reset()' for this test class with @GlassBoxFor</i> &mdash; for library classes</li>
     </ul>
-    New declarations start with a reason to refine, and members that look like secrets are rated
-    <code>Risk.HIGH</code>.</li>
+    A new declaration starts with an empty reason, <code>@GlassBox("")</code>, the caret between the quotes.
+    <code>accept</code> is added only for a framework annotation; <code>until</code> where the policy requires it.</li>
+  <li><b>Completion inside GlassBox annotations</b> &mdash; the conflicts for <code>accept</code>, the risks of
+      <code>@GlassBoxAudit</code> and the versions for <code>until</code> (the project version's release, next minor
+      and next major); the optional <i>Add @GlassBoxAudit</i> intention on an opened element.</li>
+  <li><b>Add missing GlassBox attributes</b> (<kbd>Alt+Enter</kbd> on GB0110/GB0112/GB0113) &mdash; inserts the
+      attributes a declaration lacks as empty placeholders; the caret starts in the first, <kbd>Tab</kbd> moves on.</li>
   <li><b>Reflection to plain Java</b> &mdash; Spring <code>ReflectionTestUtils</code>, commons-lang3
       <code>FieldUtils</code>/<code>MethodUtils</code>, <code>Whitebox</code> and the JDK
       <code>getDeclared*</code>/<code>setAccessible</code> pattern become direct calls, and the targets are opened.</li>
@@ -90,6 +95,23 @@ the opened classes the tests run against.</p>
   ]]></description>
 
   <change-notes><![CDATA[
+<h3>2.0.0</h3>
+<ul>
+  <li>A reason is mandatory: a blank or missing one is an error (GB0112), and the fix <i>Add missing GlassBox
+      attributes</i> adds it, and <code>until</code> where the project requires it (GB0113). With a GlassBox 1.x
+      build these errors appear although the old build does not produce them; update the build to match.</li>
+  <li>GB0108 (missing <code>@GlassBoxAudit</code> where the policy requires it) is checked, with the fix.</li>
+  <li>Optional intention <i>Add @GlassBoxAudit</i> on an opened element.</li>
+  <li>Completion of <code>accept</code> (<code>FRAMEWORK</code>, <code>OVERRIDE</code>), of <code>risk</code> and of
+      <code>until</code> in GlassBox annotations.</li>
+  <li><i>Find Reflection Usages</i> rewritten: lists the reflection in test code that GlassBox replaces, with the
+      rewrite for one place or all.</li>
+  <li>Tests run by the IDE (JUnit and TestNG, Gradle or Maven delegated) get the opened classes of the last build and
+      the <code>@GlassBoxFor</code> library copies; a missing or stale copy (checked by a fingerprint of the
+      sources) warns and starts on the IDE's own classpath.</li>
+  <li>The fixes no longer suggest <code>Risk.HIGH</code>: <code>@GlassBoxFor</code> has no risk attribute any more;
+      the risk belongs to the optional <code>@GlassBoxAudit</code>.</li>
+</ul>
 <h3>1.0.0</h3>
 <ul>
   <li>Tests use members opened with <code>@GlassBox</code> and <code>@GlassBoxFor</code> without access errors.</li>
@@ -105,6 +127,15 @@ the opened classes the tests run against.</p>
   <depends>com.intellij.modules.platform</depends>
   <depends>com.intellij.java</depends>
 
+  <actions>
+    <action id="GlassBox.FindReflectionUsages"
+        class="com.macstab.glassbox.intellij.FindReflectionUsagesAction"
+        text="GlassBox: Find Reflection Usages"
+        description="Lists the reflection in test code that GlassBox replaces with plain Java">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+    </action>
+  </actions>
+
   <extensions defaultExtensionNs="com.intellij.lang.java">
     <javaErrorFilter implementation="com.macstab.glassbox.intellij.GlassBoxErrorFilter"/>
   </extensions>
@@ -114,6 +145,11 @@ the opened classes the tests run against.</p>
     <intentionAction>
       <language>JAVA</language>
       <className>com.macstab.glassbox.intellij.ReplaceReflectionAction</className>
+      <category>GlassBox</category>
+    </intentionAction>
+    <intentionAction>
+      <language>JAVA</language>
+      <className>com.macstab.glassbox.intellij.AddAuditAction</className>
       <category>GlassBox</category>
     </intentionAction>
     <localInspection language="JAVA" shortName="GlassBoxReflection"
@@ -130,8 +166,21 @@ the opened classes the tests run against.</p>
         implementationClass="com.macstab.glassbox.intellij.TestApiInMainInspection"/>
     <completion.contributor language="JAVA" order="first"
         implementationClass="com.macstab.glassbox.intellij.OpenedMemberCompletion"/>
+    <completion.contributor language="JAVA" order="first"
+        implementationClass="com.macstab.glassbox.intellij.AnnotationArgumentCompletion"/>
     <useScopeEnlarger implementation="com.macstab.glassbox.intellij.OpenedUseScope"/>
     <codeInsight.lineMarkerProvider language="JAVA"
         implementationClass="com.macstab.glassbox.intellij.GlassBoxLineMarkers"/>
+    <runConfigurationExtension
+        implementation="com.macstab.glassbox.intellij.OpenedClassesRunExtension"/>
+    <notificationGroup id="GlassBox" displayType="BALLOON"/>
+    <postStartupActivity implementation="com.macstab.glassbox.intellij.FingerprintWarmUp$Activity"/>
   </extensions>
+
+  <projectListeners>
+    <listener class="com.macstab.glassbox.intellij.NativeBuildNotice"
+        topic="com.intellij.openapi.compiler.CompilationStatusListener"/>
+    <listener class="com.macstab.glassbox.intellij.FingerprintWarmUp$RootsChanged"
+        topic="com.intellij.openapi.roots.ModuleRootListener"/>
+  </projectListeners>
 </idea-plugin>
