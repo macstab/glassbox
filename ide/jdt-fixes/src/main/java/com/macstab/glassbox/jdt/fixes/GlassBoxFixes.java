@@ -334,13 +334,18 @@ public final class GlassBoxFixes {
       Expression last = new ArrayList<>(declared.values()).get(declared.size() - 1);
       at = last.getStartPosition() + last.getLength();
     }
+    // The reason alone on a bare annotation is the short form, as IntelliJ writes it.
+    boolean shortForm = !glassBoxFor && declared.isEmpty() && missing.equals(List.of("value"));
     StringBuilder text = new StringBuilder(before);
     List<Integer> placeholders = new ArrayList<>();
     for (String name : missing) {
       if (text.length() > before.length()) {
         text.append(", ");
       }
-      text.append(name).append(" = \"");
+      if (!shortForm) {
+        text.append(name).append(" = ");
+      }
+      text.append('"');
       placeholders.add(at + shift + text.length());
       text.append('"');
     }
