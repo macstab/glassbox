@@ -111,6 +111,13 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   static final String COVERAGE_FAILURE = "glassbox.coverage.failure";
 
   /**
+   * Project context key: {@link VerifyMojo} has run for this project. A coverage translation
+   * failure that follows (Failsafe's {@code integration-test}, after the concurrent builder's
+   * {@code after:package} leak check) can no longer fail the build and is logged as such.
+   */
+  static final String VERIFIED = "glassbox.verify.ran";
+
+  /**
    * Default-lifecycle phases at or after {@code package}, where an archive could first be produced;
    * everything before it ({@code validate} .. {@code test}) never produces one. A direct plugin
    * goal (for example {@code jar:jar}) is deliberately not treated the same way: matching that
