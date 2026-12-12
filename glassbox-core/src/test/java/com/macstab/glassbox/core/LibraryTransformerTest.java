@@ -123,6 +123,11 @@ class LibraryTransformerTest {
         .isEqualTo(opened.get("com/acme/sdk/Client.class"));
     assertThat(Files.readAllBytes(dir.resolve("out/original/com/acme/sdk/Client.class")))
         .isEqualTo(original.get("com/acme/sdk/Client.class"));
+    org.objectweb.asm.tree.ClassNode marked = new org.objectweb.asm.tree.ClassNode();
+    new org.objectweb.asm.ClassReader(opened.get("com/acme/sdk/Client.class")).accept(marked, 0);
+    assertThat(marked.invisibleAnnotations)
+        .extracting(annotation -> annotation.desc)
+        .containsExactly("Lcom/macstab/glassbox/internal/GlassBoxOpened;");
 
     // javac accepts test code against the copy and rejects it against the original.
     Map<String, String> test =

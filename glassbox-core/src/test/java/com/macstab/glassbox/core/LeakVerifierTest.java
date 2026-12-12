@@ -105,8 +105,8 @@ class LeakVerifierTest {
   }
 
   @Test
-  void detectsWidenedFlagsInARepackagedCopy() throws IOException {
-    byte[] repackaged = withSourceAttribute(openedCalc);
+  void detectsWidenedFlagsInARepackagedCopyThatLostItsMarker() throws IOException {
+    byte[] repackaged = stripMarker(withSourceAttribute(openedCalc));
     Path shaded = jar("shaded.jar", Map.of("com/acme/Calc.class", repackaged));
 
     assertThat(verify(List.of(shaded), null))
@@ -292,7 +292,9 @@ class LeakVerifierTest {
     Path main =
         jar(
             "main.jar",
-            Map.of("META-INF/versions/11/com/acme/Calc.class", withSourceAttribute(openedCalc)));
+            Map.of(
+                "META-INF/versions/11/com/acme/Calc.class",
+                stripMarker(withSourceAttribute(openedCalc))));
 
     assertThat(verify(List.of(main), main))
         .singleElement()
@@ -511,8 +513,8 @@ class LeakVerifierTest {
   }
 
   @Test
-  void detectsARelocatedCopyWithWidenedAccess() throws IOException {
-    byte[] relocated = relocate(openedCalc, "shaded/com/acme/Calc");
+  void detectsARelocatedCopyWithWidenedAccessThatLostItsMarker() throws IOException {
+    byte[] relocated = stripMarker(relocate(openedCalc, "shaded/com/acme/Calc"));
     Path shaded = jar("shaded.jar", Map.of("shaded/com/acme/Calc.class", relocated));
 
     assertThat(verify(List.of(shaded), null))
@@ -820,18 +822,23 @@ class LeakVerifierTest {
   void exactCopiesOnlyIgnoresACopyWiderThanTheCompilerOutputThatIsNoOpenedClass()
       throws IOException {
     // An older, wider build of a class that has been narrowed since: not the opened class itself.
-    Path stale = jar("stale.jar", Map.of("com/acme/Calc.class", withSourceAttribute(openedCalc)));
+    Path stale =
+        jar(
+            "stale.jar",
+            Map.of("com/acme/Calc.class", stripMarker(withSourceAttribute(openedCalc))));
 
     assertThat(verify(List.of(stale), null)).hasSize(1);
     assertThat(verifyExactCopies(List.of(stale))).isEmpty();
   }
 
   @Test
-  void exactCopiesOnlyIgnoresARelocatedWiderCopy() throws IOException {
+  void exactCopiesOnlyIgnoresARelocatedWiderCopyWithoutTheMarker() throws IOException {
     Path shaded =
         jar(
             "shaded.jar",
-            Map.of("shaded/com/acme/Calc.class", relocate(openedCalc, "shaded/com/acme/Calc")));
+            Map.of(
+                "shaded/com/acme/Calc.class",
+                stripMarker(relocate(openedCalc, "shaded/com/acme/Calc"))));
 
     assertThat(verify(List.of(shaded), null)).hasSize(1);
     assertThat(verifyExactCopies(List.of(shaded))).isEmpty();
@@ -1028,6 +1035,144 @@ class LeakVerifierTest {
         .contains("access flags wider than the compiler output");
   }
 
+  @Test
+  void aRelocatedOpenedCopyNextToTheIntactOriginalIsReportedNamingBoth() throws IOException {
+    Path uber =
+        jar(
+            "uber.jar",
+            Map.of(
+                "com/acme/Calc.class",
+                originalCalc,
+                "shaded/com/acme/Calc.class",
+                relocate(openedCalc, "shaded/com/acme/Calc")));
+
+    assertThat(verify(List.of(uber), null))
+        .singleElement()
+        .satisfies(leak -> {
+          assertThat(leak.rule()).isEqualTo(RuleId.GB0601);
+          assertThat(leak.element()).isEqualTo("uber.jar!/shaded/com/acme/Calc.class");
+          assertThat(leak.message())
+              .contains("shaded/com/acme/Calc.class")
+              .contains("is an opened copy of com/acme/Calc.class");
+        });
+  }
+
+  @Test
+  void anOpenedCopyThatAToolChangedBeyondRecognitionIsFoundByItsMarker() throws IOException {
+    byte[] instrumented = addField(openedCalc);
+    Path boot =
+        jar(
+            "app.jar",
+            Map.of(
+                "BOOT-INF/classes/com/acme/Calc.class",
+                originalCalc,
+                "BOOT-INF/lib/instrumented.jar",
+                Files.readAllBytes(
+                    jar("instrumented.jar", Map.of("com/acme/Calc.class", instrumented)))));
+
+    assertThat(verify(List.of(boot), null))
+        .singleElement()
+        .satisfies(leak -> {
+          assertThat(leak.rule()).isEqualTo(RuleId.GB0601);
+          assertThat(leak.element())
+              .isEqualTo("app.jar!/BOOT-INF/lib/instrumented.jar!/com/acme/Calc.class");
+          assertThat(leak.message()).contains("is an opened copy of com/acme/Calc.class");
+        });
+  }
+
+  @Test
+  void aMarkedCopyWhoseOriginalIsNotInTheArchiveIsReportedWithoutNamingAnOriginal()
+      throws IOException {
+    Path jar = jar("lone.jar", Map.of("com/acme/Calc.class", addField(openedCalc)));
+
+    assertThat(verify(List.of(jar), null))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("com/acme/Calc.class")
+        .contains("GlassBoxOpened")
+        .doesNotContain("is an opened copy of");
+  }
+
+  @Test
+  void aMarkedCopyIsAlsoFoundWhenOnlyExactCopiesAreChecked() throws IOException {
+    Path stale = jar("stale.jar", Map.of("com/acme/Calc.class", addField(openedCalc)));
+
+    assertThat(verifyExactCopies(List.of(stale))).hasSize(1);
+  }
+
+  @Test
+  void aDependencyClassWithTheShapeOfAProjectClassIsNoCopyInASpringBootLayout() throws IOException {
+    byte[] dependency = relocate(stripMarker(openedCalc), "dep/Calc");
+    Path dependencyJar = jar("dep.jar", Map.of("dep/Calc.class", dependency));
+    Path boot =
+        jar(
+            "app.jar",
+            Map.of(
+                "BOOT-INF/classes/com/acme/Calc.class",
+                originalCalc,
+                "BOOT-INF/lib/dep.jar",
+                Files.readAllBytes(dependencyJar)));
+
+    assertThat(verify(List.of(boot), null)).isEmpty();
+  }
+
+  @Test
+  void aDependencyClassWithTheShapeOfAProjectClassIsNoCopyInAWarLayout() throws IOException {
+    byte[] dependency = relocate(stripMarker(openedCalc), "dep/Calc");
+    Path dependencyJar = jar("dep.jar", Map.of("dep/Calc.class", dependency));
+    Path war =
+        jar(
+            "app.war",
+            Map.of(
+                "WEB-INF/classes/com/acme/Calc.class",
+                originalCalc,
+                "WEB-INF/lib/dep.jar",
+                Files.readAllBytes(dependencyJar)));
+
+    assertThat(verify(List.of(war), null)).isEmpty();
+  }
+
+  @Test
+  void aMarkerlessRelocatedCopyIsStillFoundByItsShapeWhenTheOriginalIsNotInTheArchive()
+      throws IOException {
+    byte[] relocated = stripMarker(relocate(openedCalc, "shaded/com/acme/Calc"));
+    Path shaded = jar("shaded.jar", Map.of("shaded/com/acme/Calc.class", relocated));
+
+    assertThat(verify(List.of(shaded), null))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("access flags wider than the compiler output");
+  }
+
+  @Test
+  void aShrunkClassThatKeptTheOtherOverloadIsNotWiderThanTheCompilerOutput() throws IOException {
+    Path app =
+        Fixtures.compile(
+            dir.resolve("overloads"),
+            17,
+            Map.of(
+                "com/acme/Over.java",
+                """
+                package com.acme;
+                public class Over {
+                  private void m(java.util.List<String> list) {}
+                  public void m(java.awt.List list) {}
+                }
+                """));
+    byte[] original = Files.readAllBytes(app.resolve("com/acme/Over.class"));
+    Path main =
+        jar(
+            "main.jar",
+            Map.of("com/acme/Over.class", dropMethod(original, "m(Ljava/util/List;)V")));
+
+    assertThat(
+            LeakVerifier.verify(
+                List.of(app), List.of(transformed), List.of(main), main, Policy.defaults()))
+        .isEmpty();
+  }
+
   private Path openedDir(String name, byte[] svc) throws IOException {
     Path opened = Files.createDirectories(dir.resolve(name).resolve("com/acme"));
     Files.write(opened.resolve("Svc.class"), svc);
@@ -1130,6 +1275,59 @@ class LeakVerifierTest {
       }
     }
     return jar;
+  }
+
+  /** Removes the opened-class marker, as a tool that drops invisible annotations would. */
+  private static byte[] stripMarker(byte[] bytes) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(0);
+    reader.accept(
+        new ClassVisitor(Opcodes.ASM9, writer) {
+          @Override
+          public org.objectweb.asm.AnnotationVisitor visitAnnotation(
+              String descriptor, boolean visible) {
+            return descriptor.endsWith("/GlassBoxOpened;")
+                ? null
+                : super.visitAnnotation(descriptor, visible);
+          }
+        },
+        0);
+    return writer.toByteArray();
+  }
+
+  /** Adds a field, as a coverage or other instrumenting tool does. */
+  private static byte[] addField(byte[] bytes) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(0);
+    reader.accept(
+        new ClassVisitor(Opcodes.ASM9, writer) {
+          @Override
+          public void visitEnd() {
+            super.visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC, "$extra", "I", null, null)
+                .visitEnd();
+            super.visitEnd();
+          }
+        },
+        0);
+    return writer.toByteArray();
+  }
+
+  /** Removes the method with this name and descriptor, as a shrinker does. */
+  private static byte[] dropMethod(byte[] bytes, String nameAndDescriptor) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(0);
+    reader.accept(
+        new ClassVisitor(Opcodes.ASM9, writer) {
+          @Override
+          public MethodVisitor visitMethod(
+              int access, String name, String descriptor, String signature, String[] exceptions) {
+            return (name + descriptor).equals(nameAndDescriptor)
+                ? null
+                : super.visitMethod(access, name, descriptor, signature, exceptions);
+          }
+        },
+        0);
+    return writer.toByteArray();
   }
 
   /** Rewrites the class name, as a relocating shade plugin would, leaving members untouched. */

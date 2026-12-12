@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +30,7 @@ import java.util.zip.ZipInputStream;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.core.internal.AccessSummary;
+import com.macstab.glassbox.core.internal.OpenedMarker;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.Policy;
@@ -67,6 +69,8 @@ public final class LeakVerifier {
   private static final List<String> NESTED_ARCHIVE_SUFFIXES =
       List.of(".jar", ".war", ".ear", ".rar", ".jmod", ".zip");
   private static final int MAX_NESTING_DEPTH = 8;
+  private static final byte[] MARKER_NAME =
+      OpenedMarker.SIMPLE_NAME.getBytes(StandardCharsets.UTF_8);
   private static final String READABLE_ARCHIVES =
       "only zip-based jar, war, ear, rar, jmod and zip are read";
 
@@ -347,14 +351,21 @@ public final class LeakVerifier {
         try (InputStream in = zip.getInputStream(entry)) {
           bytes = in.readAllBytes();
         }
-        verifyNestedArchive(bytes, location, catalog, diagnostics, 1);
+        verifyNestedArchive(bytes, location, catalog, diagnostics, 1, archiveClasses);
       } else if (entryName.endsWith(".class")) {
         byte[] bytes;
         try (InputStream in = zip.getInputStream(entry)) {
           bytes = in.readAllBytes();
         }
         checkClassEntry(
-            location, classPath(entryName), bytes, main, archiveClasses, catalog, diagnostics);
+            location,
+            classPath(entryName),
+            bytes,
+            main,
+            archiveClasses,
+            Set.of(),
+            catalog,
+            diagnostics);
       }
     }
   }
@@ -370,7 +381,12 @@ public final class LeakVerifier {
    * of silently stopping.
    */
   private static void verifyNestedArchive(
-      byte[] bytes, String location, Catalog catalog, Diagnostics diagnostics, int depth) {
+      byte[] bytes,
+      String location,
+      Catalog catalog,
+      Diagnostics diagnostics,
+      int depth,
+      Set<String> ancestorClasses) {
     if (depth > MAX_NESTING_DEPTH) {
       diagnostics.report(
           RuleId.GB0603,
@@ -395,7 +411,11 @@ public final class LeakVerifier {
         throw new UncheckedIOException("Cannot write a temporary file to read " + location, e);
       }
       try (ZipFile zip = new ZipFile(temp.toFile())) {
+        // The classes the archive sees: its own and those of the archives around it, so a Spring
+        // Boot or WAR dependency is told apart from a project class in BOOT-INF/classes.
         Set<String> archiveClasses = classPaths(zip);
+        Set<String> aroundClasses = new HashSet<>(ancestorClasses);
+        aroundClasses.addAll(archiveClasses);
         Enumeration<? extends ZipEntry> entries = zip.entries();
         while (entries.hasMoreElements()) {
           ZipEntry entry = entries.nextElement();
@@ -409,7 +429,8 @@ public final class LeakVerifier {
             entryBytes = in.readAllBytes();
           }
           if (isNestedArchiveName(entryName)) {
-            verifyNestedArchive(entryBytes, entryLocation, catalog, diagnostics, depth + 1);
+            verifyNestedArchive(
+                entryBytes, entryLocation, catalog, diagnostics, depth + 1, aroundClasses);
           } else if (entryName.endsWith(".class")) {
             checkClassEntry(
                 entryLocation,
@@ -417,6 +438,7 @@ public final class LeakVerifier {
                 entryBytes,
                 false,
                 archiveClasses,
+                ancestorClasses,
                 catalog,
                 diagnostics);
           }
@@ -453,9 +475,11 @@ public final class LeakVerifier {
       byte[] bytes,
       boolean main,
       Set<String> archiveClasses,
+      Set<String> ancestorClasses,
       Catalog catalog,
       Diagnostics diagnostics) {
     String openedMatch = catalog.openedByHash().get(sha256(bytes));
+    AccessSummary marked = markedSummary(bytes);
     // A multi-release compiler output has its own META-INF/versions/<N>/ classes; only an entry the
     // compiler output does not have at its exact path is compared with the base class.
     boolean exact = catalog.originals().containsKey(entryPath);
@@ -468,6 +492,11 @@ public final class LeakVerifier {
           "the artifact contains the GlassBox-opened version of "
               + openedMatch
               + "; opened classes must only be used by tests");
+    } else if (marked != null) {
+      diagnostics.report(
+          RuleId.GB0601,
+          location,
+          describeOpenedCopy(entryPath, marked, catalog, archiveClasses, ancestorClasses));
     } else if (catalog.exactCopiesOnly()) {
       return;
     } else if (original != null) {
@@ -492,9 +521,11 @@ public final class LeakVerifier {
       if (!relocatedOpened && main) {
         relocatedFrom = catalog.originalIdentities().get(identity);
       }
-      // A class whose original is in the same archive at its own path is that original's
-      // neighbour, not a relocated copy of it: a dependency class can have the same shape.
-      if (relocatedFrom != null && archiveClasses.contains(relocatedFrom)) {
+      // A class whose original is in the same archive, or in one around it, at its own path is that
+      // original's neighbour, not a relocated copy of it: a dependency class can have the same
+      // shape. A copy that carries the marker never gets here.
+      if (relocatedFrom != null
+          && (archiveClasses.contains(relocatedFrom) || ancestorClasses.contains(relocatedFrom))) {
         return;
       }
       byte[] relocatedOriginal =
@@ -511,6 +542,65 @@ public final class LeakVerifier {
                 : MAIN_ARTIFACT_WIDENED + relocatedFrom);
       }
     }
+  }
+
+  /**
+   * The summary of a class that carries the {@link OpenedMarker}, or {@code null}. A class that
+   * does not mention the marker's name at all is not parsed.
+   */
+  private static @Nullable AccessSummary markedSummary(byte[] bytes) {
+    if (!contains(bytes, MARKER_NAME)) {
+      return null;
+    }
+    AccessSummary summary = AccessSummary.of(bytes);
+    return summary.isMarkedOpened() ? summary : null;
+  }
+
+  private static boolean contains(byte[] bytes, byte[] needle) {
+    outer:
+    for (int i = 0; i <= bytes.length - needle.length; i++) {
+      for (int j = 0; j < needle.length; j++) {
+        if (bytes[i + j] != needle[j]) {
+          continue outer;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Explains an opened copy. The original is named when it is in the archive or around it, found by
+   * the class's own name or, for a relocated copy, by its shape.
+   */
+  private static String describeOpenedCopy(
+      String entryPath,
+      AccessSummary summary,
+      Catalog catalog,
+      Set<String> archiveClasses,
+      Set<String> ancestorClasses) {
+    String own = summary.internalName() + ".class";
+    String original = catalog.originals().containsKey(own) ? own : null;
+    if (original == null) {
+      String identity = summary.relocationIdentity();
+      original = catalog.openedByIdentity().get(identity);
+      if (original == null) {
+        original = catalog.originalIdentities().get(identity);
+      }
+    }
+    // The entry's own path is not "another" class: a copy at the original's path replaced it.
+    if (original != null
+        && ((archiveClasses.contains(original) && !original.equals(entryPath))
+            || ancestorClasses.contains(original))) {
+      return entryPath
+          + " is an opened copy of "
+          + original
+          + "; opened classes must only be used by tests";
+    }
+    return entryPath
+        + " carries the "
+        + OpenedMarker.SIMPLE_NAME
+        + " marker: GlassBox opened it; opened classes must only be used by tests";
   }
 
   /**

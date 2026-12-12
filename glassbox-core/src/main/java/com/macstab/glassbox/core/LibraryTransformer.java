@@ -55,9 +55,10 @@ import com.macstab.glassbox.rules.SourceLocation;
  *
  * <p>Every classpath entry that contains a declared type is copied as a whole to {@code
  * <output>/entries/<position>/<file name>}: a jar to a jar, a class directory to a directory. In
- * the copy, only the access flags of the opened elements change; every other class and resource is
- * copied byte for byte. Jar signatures are removed from the copy ({@link RuleId#GB0304}), because a
- * changed class no longer matches them. The tests then use the copy instead of the original entry.
+ * the copy, only the access flags of the opened elements change (and an opened class gains the
+ * invisible marker annotation); every other class and resource is copied byte for byte. Jar
+ * signatures are removed from the copy ({@link RuleId#GB0304}), because a changed class no longer
+ * matches them. The tests then use the copy instead of the original entry.
  *
  * <p>For the leak verification, the opened class files and their originals are written to {@code
  * <output>/opened/} and {@code <output>/original/}.

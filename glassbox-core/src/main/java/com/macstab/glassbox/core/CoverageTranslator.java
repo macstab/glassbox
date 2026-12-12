@@ -34,11 +34,11 @@ import com.macstab.glassbox.core.internal.ExecutionData;
  *
  * <p>JaCoCo identifies a class by a checksum of its bytes, so the agent records the tests against
  * the ids of the opened classes, and every report built from the compiler output would match none
- * of them. Opening changes only access flags (and drops {@code PermittedSubclasses}), never code,
- * so JaCoCo places exactly the same probes into an opened class as into its original. Replacing
- * each opened id by the original id therefore yields exactly the data the tests would have recorded
- * on the original classes: every report, aggregation and tool then reads the compiler output
- * together with the translated data.
+ * of them. Opening changes only access flags (drops {@code PermittedSubclasses} and adds the
+ * invisible marker annotation), never code, so JaCoCo places exactly the same probes into an opened
+ * class as into its original. Replacing each opened id by the original id therefore yields exactly
+ * the data the tests would have recorded on the original classes: every report, aggregation and
+ * tool then reads the compiler output together with the translated data.
  *
  * <p>Translation is idempotent: data that holds no opened id is left untouched, byte for byte.
  */
