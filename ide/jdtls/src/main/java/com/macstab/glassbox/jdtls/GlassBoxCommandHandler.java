@@ -20,6 +20,7 @@ import org.eclipse.jdt.core.search.SearchMatch;
 import org.eclipse.jdt.ls.core.internal.IDelegateCommandHandler;
 import org.jspecify.annotations.Nullable;
 
+import com.macstab.glassbox.jdt.fixes.AnnotationCompletions;
 import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
 import com.macstab.glassbox.jdt.fixes.GlassBoxCompletions;
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
@@ -34,9 +35,15 @@ import com.macstab.glassbox.jdt.fixes.TestUses;
  *
  * <p>Arguments: the document URI, the offset, the length and the kind ({@value #ACCESS} for an
  * access error, {@value #REFLECTION} for reflective access, {@value #ATTRIBUTES} for a declaration
- * that lacks attributes). Result: a list of fixes, each with {@code title} and {@code changes}, a
- * list of {@code uri}, {@code range} and {@code newText}; a change with values to fill also has
- * {@code snippet}, its {@code newText} as a snippet with a tab stop in each empty value.
+ * that lacks attributes, {@value #AUDIT} to add {@code @GlassBoxAudit} to an opened element).
+ * Result: a list of fixes, each with {@code title} and {@code changes}, a list of {@code uri},
+ * {@code range} and {@code newText}; a change with values to fill also has {@code snippet}, its
+ * {@code newText} as a snippet with a tab stop in each empty value.
+ *
+ * <p>{@value #ANNOTATION_COMPLETIONS}: the suggestions inside the arguments of a GlassBox
+ * annotation (the {@code accept} conflicts, the {@code risk} of an audit, the versions for {@code
+ * until}). Arguments: the document URI and the cursor's offset. Result: {@code start}, the LSP
+ * position the suggestions replace from, and {@code items} with {@code label} and {@code text}.
  *
  * <p>{@value #USES}: the uses in test code of the member at a place, for the code lens of the VS
  * Code extension to resolve lazily instead of searching the whole project for every member {@value
@@ -61,11 +68,13 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
   static final String OPENED = "glassbox.opened";
   static final String USES = "glassbox.uses";
   static final String COMPLETIONS = "glassbox.completions";
+  static final String ANNOTATION_COMPLETIONS = "glassbox.annotationCompletions";
   static final String REFLECTION_USAGES = "glassbox.reflectionUsages";
   static final String TEST_CLASSPATH = "glassbox.testClasspath";
   static final String ACCESS = "access";
   static final String REFLECTION = "reflection";
   static final String ATTRIBUTES = "attributes";
+  static final String AUDIT = "audit";
 
   /** Creates the handler; the language server instantiates it. */
   public GlassBoxCommandHandler() {}
@@ -82,6 +91,10 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     if (COMPLETIONS.equals(commandId) && arguments.size() >= 2) {
       return completions(
           String.valueOf(arguments.get(0)), ((Number) arguments.get(1)).intValue(), monitor);
+    }
+    if (ANNOTATION_COMPLETIONS.equals(commandId) && arguments.size() >= 2) {
+      return annotationCompletions(
+          String.valueOf(arguments.get(0)), ((Number) arguments.get(1)).intValue());
     }
     if (REFLECTION_USAGES.equals(commandId)) {
       return reflectionUsages(
@@ -100,8 +113,10 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     }
     ICompilationUnit unit = unit(String.valueOf(arguments.get(0)));
     String kind = String.valueOf(arguments.get(3));
-    // Declarations lack attributes in main code (@GlassBox) and test code (@GlassBoxFor) alike.
-    if (unit == null || !ATTRIBUTES.equals(kind) && !JavaModelProject.isTest(unit)) {
+    // Declarations lack attributes, and get an audit, in main code (@GlassBox) and test code
+    // (@GlassBoxFor) alike.
+    if (unit == null
+        || !ATTRIBUTES.equals(kind) && !AUDIT.equals(kind) && !JavaModelProject.isTest(unit)) {
       return List.of();
     }
     int offset = ((Number) arguments.get(1)).intValue();
@@ -115,6 +130,7 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
           case REFLECTION -> GlassBoxFixes.forReflection(ast, source, offset, project);
           case ATTRIBUTES ->
               GlassBoxFixes.forMissingAttributes(ast, offset, GlassBoxParticipant.policy(unit));
+          case AUDIT -> GlassBoxFixes.forAudit(ast, source, offset);
           default -> List.of();
         };
     List<Object> result = new ArrayList<>();
@@ -151,6 +167,34 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
       converted.put("how", item.how());
       result.add(converted);
     }
+    return result;
+  }
+
+  /**
+   * What completion offers inside the arguments of a GlassBox annotation at {@code offset}: {@code
+   * start}, the LSP position the suggestions replace from (up to the cursor), and {@code items},
+   * each with {@code label} and {@code text}.
+   */
+  private static Map<String, Object> annotationCompletions(String uri, int offset)
+      throws Exception {
+    ICompilationUnit unit = unit(uri);
+    String source = unit == null ? null : unit.getSource();
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("items", List.of());
+    if (source == null || !source.contains("GlassBox")) {
+      return result;
+    }
+    AnnotationCompletions.Completions completions =
+        AnnotationCompletions.at(source, offset, GlassBoxParticipant.policy(unit));
+    List<Object> items = new ArrayList<>();
+    for (AnnotationCompletions.Item item : completions.items()) {
+      Map<String, Object> entry = new LinkedHashMap<>();
+      entry.put("label", item.label());
+      entry.put("text", item.text());
+      items.add(entry);
+    }
+    result.put("start", LspEdits.position(source, completions.replaceStart()));
+    result.put("items", items);
     return result;
   }
 

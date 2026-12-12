@@ -87,13 +87,26 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     apply(server, project, texts, fix);
     const calc = texts[uri('src/main/java/com/acme/Calc.java')];
     assert.match(calc, /import com\.macstab\.glassbox\.GlassBox;/);
-    assert.match(calc, /@GlassBox private int state;/);
+    assert.match(calc, /@GlassBox\(""\) private int state;/);
+
+    // Optional @GlassBoxAudit on the element just opened: offered in its header, never applied on its
+    // own; its ticket is the first stop of the snippet.
+    const mainFile = uri('src/main/java/com/acme/Calc.java');
+    const audit = await command(server, mainFile, {
+      kind: 'audit', start: calc.indexOf('private int state'), length: 0 });
+    assert.strictEqual(audit.length, 1);
+    assert.strictEqual(audit[0].title, 'Add @GlassBoxAudit');
+    assert.match(audit[0].changes[0].newText, /@GlassBoxAudit\(risk = GlassBoxAudit\.UNRATED, ticket = ""\)/);
+    assert.match(audit[0].changes[0].snippet, /ticket = "\$1"/);
+    assert.deepStrictEqual(
+      await command(server, mainFile, { kind: 'audit', start: calc.indexOf('return state'), length: 0 }),
+      [], 'no audit inside the body');
 
     // Quick fix on a library: @GlassBoxFor.
     fix = await accessFix(server, diagnostics, texts, clientTest, '67108965');
     assert.strictEqual(fix.title, "Open 'Client.reset()' for this test class with @GlassBoxFor");
     apply(server, project, texts, fix);
-    assert.match(texts[clientTest], /@GlassBoxFor\(methods = "reset"\) Client client/);
+    assert.match(texts[clientTest], /@GlassBoxFor\(methods = "reset", reason = ""\) Client client/);
 
     // GlassBox: Find reflection usages, over the workspace: the lookup in ReflectionTest, nothing else.
     const found = await server.request('workspace/executeCommand', {
@@ -155,6 +168,37 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       declared.map((d) => [d.severity, d.range.start.line, d.message.slice(0, 40)]),
       [[1, 6, '[GB0203] methods pattern "missing" match']]);
     server.notify('textDocument/didClose', { textDocument: { uri: badFile } });
+
+    // Completion inside the arguments of GlassBox's annotations: the versions for until come from the
+    // project version of the build's policy, the conflicts for accept from GlassBox itself.
+    fs.mkdirSync(path.join(project, 'build', 'glassbox'), { recursive: true });
+    fs.writeFileSync(
+      path.join(project, 'build', 'glassbox', 'policy.json'),
+      '{"format": 1, "projectVersion": "1.2.0-SNAPSHOT"}');
+    // The policy of a directory is looked up at most every two seconds.
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    const probeFile = uri('src/test/java/com/acme/AnnotationProbe.java');
+    const probeText =
+      'package com.acme;\n\nclass AnnotationProbe {\n  @com.macstab.glassbox.GlassBox(until = "") int a;\n'
+      + '  @com.macstab.glassbox.GlassBox(accept = ) int b;\n}\n';
+    fs.writeFileSync(new URL(probeFile), probeText);
+    server.notify('textDocument/didOpen', {
+      textDocument: { uri: probeFile, languageId: 'java', version: 1, text: probeText },
+    });
+    const untilItems = await server.request('workspace/executeCommand', {
+      command: fixes.ANNOTATION_COMPLETIONS,
+      arguments: [probeFile, probeText.indexOf('until = "') + 'until = "'.length],
+    });
+    assert.deepStrictEqual(untilItems.items.map((i) => i.text), ['1.2.0', '1.3.0', '2.0.0']);
+    assert.deepStrictEqual(untilItems.start, { line: 3, character: 'until = "'.length + probeText.split('\n')[3].indexOf('until = "') });
+    const accepts = await server.request('workspace/executeCommand', {
+      command: fixes.ANNOTATION_COMPLETIONS,
+      arguments: [probeFile, probeText.indexOf('accept = ') + 'accept = '.length],
+    });
+    assert.deepStrictEqual(accepts.items.map((i) => i.text), [
+      'com.macstab.glassbox.GlassBox.OVERRIDE', 'com.macstab.glassbox.GlassBox.FRAMEWORK']);
+    server.notify('textDocument/didClose', { textDocument: { uri: probeFile } });
+    fs.rmSync(new URL(probeFile));
 
     // With the agent the opened members compile. Closed, the files get the diagnostics of the build
     // (markers); open, those of the editor buffer, which the server does not revalidate after a

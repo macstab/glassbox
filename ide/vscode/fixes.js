@@ -19,7 +19,15 @@ const REFLECTION =
 // attributes: a reason for an accepted conflict, or what the project's policy requires.
 const MISSING_ATTRIBUTES = /^\[GB01(10|12)\]/;
 
+// An element that @GlassBox opens (not @GlassBoxFor or @GlassBoxAudit), near the cursor: it may get an
+// optional @GlassBoxAudit.
+const OPENED_ELEMENT = /@(?:[\w$]+\s*\.\s*)*GlassBox\b/;
+
+// The arguments of one of GlassBox's annotations, still open before the cursor.
+const GLASSBOX_ARGUMENTS = /@(?:[\w$]+\s*\.\s*)*GlassBox(?:For|Audit)?\s*\(/g;
+
 const COMMAND = 'glassbox.fixes';
+const ANNOTATION_COMPLETIONS = 'glassbox.annotationCompletions';
 const DECLARATIONS = 'glassbox.declarations';
 const OPENED = 'glassbox.opened';
 const USES = 'glassbox.uses';
@@ -51,8 +59,13 @@ function requests(diagnostics, offset, text) {
       result.push({ kind: 'attributes', ...place });
     }
   }
-  if (!result.some((r) => r.kind === 'reflection') && REFLECTION.test(around(text, offset, 3))) {
+  const near = around(text, offset, 3);
+  if (!result.some((r) => r.kind === 'reflection') && REFLECTION.test(near)) {
     result.push({ kind: 'reflection', start: offset, length: 0 });
+  }
+  if (OPENED_ELEMENT.test(near)) {
+    // Optional: the server answers only for an opened element, in its header, without an audit.
+    result.push({ kind: 'audit', start: offset, length: 0 });
   }
   return result;
 }
@@ -149,6 +162,39 @@ function dotBefore(text, offset) {
 }
 
 /**
+ * Whether the cursor may be inside the arguments of a GlassBox annotation: one of them opens within
+ * the last lines and is not closed. A cheap check that saves the request to the language server on
+ * every keystroke elsewhere; the server reads the exact place.
+ *
+ * @param text the text of the document
+ * @param offset the offset of the cursor
+ */
+function inGlassBoxArguments(text, offset) {
+  const before = text.slice(Math.max(0, offset - 4000), offset);
+  let open = -1;
+  GLASSBOX_ARGUMENTS.lastIndex = 0;
+  for (let m = GLASSBOX_ARGUMENTS.exec(before); m; m = GLASSBOX_ARGUMENTS.exec(before)) {
+    open = m.index + m[0].length;
+  }
+  if (open < 0) return false;
+  let depth = 1;
+  let inString = false;
+  for (let i = open; i < before.length; i++) {
+    const c = before[i];
+    if (inString) {
+      if (c === '"' && before[i - 1] !== '\\') inString = false;
+    } else if (c === '"') {
+      inString = true;
+    } else if (c === '(') {
+      depth++;
+    } else if (c === ')' && --depth === 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * How a member GlassBox can open is shown in completion: its name, the parameters of a method, and
  * what choosing it does.
  *
@@ -175,4 +221,4 @@ function lensTitle(message, uses) {
   return `${message} · ${uses === 1 ? '1 use' : `${uses} uses`} in tests`;
 }
 
-module.exports = { NOT_VISIBLE, MISSING_ATTRIBUTES, COMMAND, DECLARATIONS, OPENED, USES, COMPLETIONS, REFLECTION_USAGES, REFLECTION_USAGE, dotBefore, completion, lensTitle, requests, commandArguments, apply, offsetAt };
+module.exports = { NOT_VISIBLE, MISSING_ATTRIBUTES, COMMAND, ANNOTATION_COMPLETIONS, DECLARATIONS, OPENED, USES, COMPLETIONS, inGlassBoxArguments, REFLECTION_USAGES, REFLECTION_USAGE, dotBefore, completion, lensTitle, requests, commandArguments, apply, offsetAt };
