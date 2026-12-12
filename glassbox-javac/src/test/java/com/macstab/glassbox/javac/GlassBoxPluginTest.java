@@ -277,6 +277,49 @@ class GlassBoxPluginTest {
   }
 
   @Test
+  void theVersionArgumentDecidesWhetherAnUntilHasExpired(@TempDir Path dir) throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(
+        policyFile,
+        PolicyJson.write(Policy.builder().requiredAttributes(List.of("value", "until")).build()));
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/Calc.java",
+            """
+            package com.acme;
+            import com.macstab.glassbox.GlassBox;
+            class Calc {
+              @GlassBox(value = "pricing rules", until = "2.0.0") private int b;
+            }
+            """);
+
+    PluginCompiler.Result before =
+        PluginCompiler.compile(
+            dir.resolve("before"),
+            17,
+            sources,
+            true,
+            "policy=" + policyFile.toUri(),
+            "version=1.9.0");
+    PluginCompiler.Result after =
+        PluginCompiler.compile(
+            dir.resolve("after"),
+            17,
+            sources,
+            true,
+            "version=2.0.0%2Bbuild5",
+            "policy=" + policyFile.toUri());
+
+    assertThat(before.glassBox()).isEmpty();
+    assertThat(after.glassBox())
+        .extracting(PluginCompiler.Finding::message)
+        .singleElement()
+        .asString()
+        .startsWith(
+            "[GB0502] com.acme.Calc.b: expired: until = 2.0.0, project version is 2.0.0+build5");
+  }
+
+  @Test
   void aPolicyFileOfAnotherVersionIsAWarningOfTheCompilationNotAJulLine(@TempDir Path dir)
       throws Exception {
     Path policyFile = dir.resolve("policy.json");
@@ -465,5 +508,6 @@ class GlassBoxPluginTest {
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> GlassBoxPlugin.readPolicy("verbose"))
         .hasMessageContaining("unknown plugin argument \"verbose\"");
     assertThat(GlassBoxPlugin.readPolicy()).isEqualTo(Policy.defaults());
+    assertThat(GlassBoxPlugin.readPolicy("version=1.2.0").projectVersion()).isEqualTo("1.2.0");
   }
 }

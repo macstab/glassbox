@@ -34,7 +34,6 @@ class PolicyJsonTest {
             .requiredAttributes(List.of("value", "until"))
             .requiredAudit(List.of("risk", "ticket"))
             .moduleName("pricing \"core\"")
-            .projectVersion("1.2.3-SNAPSHOT")
             .build();
 
     String json = PolicyJson.write(policy);
@@ -42,6 +41,17 @@ class PolicyJsonTest {
 
     assertThat(read).isEqualTo(policy);
     assertThat(PolicyJson.write(read)).isEqualTo(json);
+  }
+
+  @Test
+  void theProjectVersionIsNotPartOfTheDocumentButAnOldOneIsStillRead() {
+    Policy versioned = Policy.builder().projectVersion("1.2.3-SNAPSHOT").build();
+
+    assertThat(PolicyJson.write(versioned))
+        .doesNotContain("projectVersion")
+        .isEqualTo(PolicyJson.write(Policy.defaults()));
+    assertThat(PolicyJson.read("{\"format\": 1, \"projectVersion\": \"1.2.3-SNAPSHOT\"}"))
+        .isEqualTo(versioned);
   }
 
   @Test

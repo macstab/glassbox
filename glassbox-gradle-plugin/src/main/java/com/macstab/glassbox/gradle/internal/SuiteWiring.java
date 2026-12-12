@@ -260,6 +260,15 @@ public final class SuiteWiring {
     arguments.getScope().set(scope);
     arguments.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
     arguments.getEnabled().set(enabled);
+    Provider<String> projectVersion = project.provider(() -> String.valueOf(project.getVersion()));
+    arguments
+        .getProjectVersion()
+        .set(
+            extension
+                .getRequiredAttributes()
+                .zip(
+                    projectVersion,
+                    (required, version) -> required.contains("until") ? version : ""));
     task.getOptions().getCompilerArgumentProviders().add(arguments);
     task.doFirst(new RequireJavacPlugin(javacPluginPath, enabled));
   }

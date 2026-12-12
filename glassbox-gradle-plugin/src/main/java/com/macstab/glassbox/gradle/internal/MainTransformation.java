@@ -19,6 +19,7 @@ import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 import com.macstab.glassbox.gradle.GlassBoxExtension;
 import com.macstab.glassbox.gradle.GlassBoxGradlePlugin;
+import com.macstab.glassbox.rules.PolicyFiles;
 
 /**
  * Registers {@code glassboxPolicy}, {@code glassboxFingerprint} and {@code glassboxClasses}: writes
@@ -74,6 +75,8 @@ public final class MainTransformation {
                               .getSuites()
                               .map(suites -> testSourceRoots(projectDir, sourceSets, suites)));
                   task.getPolicyFile().set(buildDir.map(dir -> dir.file("policy.json")));
+                  task.getVersionFile()
+                      .set(buildDir.map(dir -> dir.file(PolicyFiles.VERSION_FILE)));
                 });
     Provider<RegularFile> policyFile = policy.flatMap(GlassBoxPolicyTask::getPolicyFile);
 
@@ -131,6 +134,8 @@ public final class MainTransformation {
                   task.getAnalysisClasspath().from(main.getCompileClasspath());
                   task.getSourceRoots().from(sourceDirectoryCollection(main));
                   task.getPolicyFile().set(policyFile);
+                  task.getProjectVersion()
+                      .set(policy.flatMap(GlassBoxPolicyTask::getProjectVersion));
                   task.getOutputDirectory().set(buildDir.map(dir -> dir.dir("classes/main")));
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/main.json")));
                   task.getAccessFile()

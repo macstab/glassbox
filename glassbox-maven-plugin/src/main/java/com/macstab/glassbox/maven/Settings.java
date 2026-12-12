@@ -105,6 +105,25 @@ final class Settings {
         || allowedByEnvironment();
   }
 
+  /**
+   * Whether the policy requires {@code until}: {@code requiredAttributes} lists it at plugin level
+   * or in any execution. Only the POM sets that list (it has no command-line property), so there is
+   * nothing else to consult.
+   */
+  static boolean requiresUntil(Plugin plugin) {
+    return lists(plugin.getConfiguration(), "requiredAttributes", "until")
+        || plugin.getExecutions().stream()
+            .anyMatch(e -> lists(e.getConfiguration(), "requiredAttributes", "until"));
+  }
+
+  private static boolean lists(Object configuration, String name, String item) {
+    return configuration instanceof Xpp3Dom dom
+        && dom.getChild(name) != null
+        && java.util.Arrays.stream(dom.getChild(name).getChildren())
+            .anyMatch(
+                child -> item.equals(child.getValue() == null ? null : child.getValue().trim()));
+  }
+
   /** Whether {@value #ALLOW_IN_MAIN_ENVIRONMENT} allows GlassBox in the main code. */
   static boolean allowedByEnvironment() {
     return isTrue(String.valueOf(System.getenv(ALLOW_IN_MAIN_ENVIRONMENT)).trim());

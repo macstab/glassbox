@@ -29,7 +29,7 @@ class JavacPluginInjectorTest {
   void aProjectWithoutTheCompilerPluginIsLeftAlone() {
     MavenProject other = new MavenProject();
 
-    JavacPluginInjector.inject(other, "1.1.0", false);
+    JavacPluginInjector.inject(other, "1.1.0", false, null);
 
     assertTrue(other.getModel().getDependencies().isEmpty());
   }
@@ -39,7 +39,7 @@ class JavacPluginInjectorTest {
     PluginExecution compile = execution("default-compile", null);
     PluginExecution testCompile = execution("default-testCompile", null);
 
-    JavacPluginInjector.inject(project, "1.1.0", false);
+    JavacPluginInjector.inject(project, "1.1.0", false, null);
 
     for (PluginExecution execution : List.of(compile, testCompile)) {
       List<String> args = compilerArgs(execution);
@@ -59,7 +59,7 @@ class JavacPluginInjectorTest {
   void allowMainIsPassedToThePlugin() {
     PluginExecution compile = execution("default-compile", null);
 
-    JavacPluginInjector.inject(project, "1.1.0", true);
+    JavacPluginInjector.inject(project, "1.1.0", true, null);
 
     assertTrue(
         compilerArgs(compile).get(0).contains(" allowMain=true "),
@@ -67,8 +67,19 @@ class JavacPluginInjectorTest {
   }
 
   @Test
+  void theProjectVersionIsPassedOnlyWhenGivenAndEncoded() {
+    PluginExecution compile = execution("default-compile", null);
+
+    JavacPluginInjector.inject(project, "1.1.0", false, "2.0.0+b 5");
+
+    String argument = compilerArgs(compile).get(0);
+    assertTrue(argument.contains(" version=2.0.0%2Bb+5 "), argument);
+    assertTrue(argument.endsWith(" scope=main"), argument);
+  }
+
+  @Test
   void withoutExecutionsThePluginLevelConfigurationIsChanged() {
-    JavacPluginInjector.inject(project, "1.1.0", false);
+    JavacPluginInjector.inject(project, "1.1.0", false, null);
 
     assertEquals(1, compilerArgs(compiler.getConfiguration()).size());
     assertNotNull(onlyDependency());
@@ -79,7 +90,7 @@ class JavacPluginInjectorTest {
     PluginExecution compile = execution("default-compile", processorPaths());
     PluginExecution testCompile = execution("default-testCompile", processorPaths());
 
-    JavacPluginInjector.inject(project, "1.1.0", false);
+    JavacPluginInjector.inject(project, "1.1.0", false, null);
 
     assertEquals(List.of("glassbox-annotation", "glassbox-javac"), pathArtifacts(compile));
     assertEquals(List.of("glassbox-annotation", "glassbox-javac"), pathArtifacts(testCompile));
@@ -93,7 +104,7 @@ class JavacPluginInjectorTest {
     PluginExecution compile = execution("default-compile", processorPaths());
     PluginExecution testCompile = execution("default-testCompile", null);
 
-    JavacPluginInjector.inject(project, "1.1.0", false);
+    JavacPluginInjector.inject(project, "1.1.0", false, null);
 
     assertEquals(List.of("glassbox-annotation", "glassbox-javac"), pathArtifacts(compile));
     assertEquals(List.of(), pathArtifacts(testCompile));
@@ -106,7 +117,7 @@ class JavacPluginInjectorTest {
     execution("default-compile", null);
     PluginExecution testCompile = execution("default-testCompile", processorPaths());
 
-    JavacPluginInjector.inject(project, "1.1.0", false);
+    JavacPluginInjector.inject(project, "1.1.0", false, null);
 
     assertEquals(List.of("glassbox-annotation", "glassbox-javac"), pathArtifacts(testCompile));
     assertEquals("glassbox-javac", onlyDependency().getArtifactId());

@@ -17,7 +17,9 @@ import org.jspecify.annotations.Nullable;
  * Reads and writes a {@link Policy} as JSON.
  *
  * <p>Build plugins write the policy to a file that is a declared input of the compile tasks; the
- * javac plugin reads it. The format is versioned with {@code "format": 1}.
+ * javac plugin reads it. The format is versioned with {@code "format": 1}. The project version is
+ * not part of it: a version change must not invalidate a compilation. It lives in a file of its own
+ * ({@link PolicyFiles#VERSION_FILE}); an older document's {@code projectVersion} is still read.
  */
 public final class PolicyJson {
 
@@ -54,7 +56,6 @@ public final class PolicyJson {
     root.put("requiredAttributes", policy.requiredAttributes());
     root.put("requiredAudit", policy.requiredAudit());
     root.put("moduleName", policy.moduleName());
-    root.put("projectVersion", policy.projectVersion());
     root.put("testSourceRoots", policy.testSourceRoots());
     return Json.write(root);
   }
@@ -142,6 +143,7 @@ public final class PolicyJson {
     if (root.get("moduleName") instanceof String module) {
       builder.moduleName(module);
     }
+    // Written by builds up to 1.x; the version now lives in its own file, see PolicyFiles.
     if (root.get("projectVersion") instanceof String version) {
       builder.projectVersion(version);
     }

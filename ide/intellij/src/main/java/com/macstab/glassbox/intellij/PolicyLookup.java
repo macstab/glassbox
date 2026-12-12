@@ -109,7 +109,12 @@ final class PolicyLookup {
         files.add(file);
       }
     }
-    List<Long> stamps = files.stream().map(VirtualFile::getModificationStamp).toList();
+    // The version file beside each policy is part of what the cached policy was made from.
+    List<Long> stamps =
+        files.stream()
+            .flatMap(
+                file -> java.util.stream.Stream.of(file.getModificationStamp(), versionStamp(file)))
+            .toList();
     Map<VirtualFile, VirtualPolicy> policies = virtualPolicies(project);
     VirtualPolicy cached = policies.get(root);
     if (cached != null && cached.files().equals(files) && cached.stamps().equals(stamps)) {
@@ -177,10 +182,26 @@ final class PolicyLookup {
     }
   }
 
+  /** The project version file beside a policy file ({@link PolicyFiles#VERSION_FILE}), if any. */
+  private static @Nullable VirtualFile versionFileOf(VirtualFile policyFile) {
+    VirtualFile parent = policyFile.getParent();
+    VirtualFile version = parent == null ? null : parent.findChild(PolicyFiles.VERSION_FILE);
+    return version == null || version.isDirectory() ? null : version;
+  }
+
+  private static long versionStamp(VirtualFile policyFile) {
+    VirtualFile version = versionFileOf(policyFile);
+    return version == null ? -1L : version.getModificationStamp();
+  }
+
   /** {@code file}'s policy; {@code null} if it cannot be read, the defaults if it is invalid. */
   private static @Nullable Policy readPolicy(VirtualFile file) {
     try {
-      return PolicyJson.read(VfsUtilCore.loadText(file), warning -> warnOnce(file, warning));
+      Policy policy =
+          PolicyJson.read(VfsUtilCore.loadText(file), warning -> warnOnce(file, warning));
+      VirtualFile version = versionFileOf(file);
+      String text = version == null ? "" : VfsUtilCore.loadText(version).strip();
+      return text.isEmpty() ? policy : policy.withProjectVersion(text);
     } catch (IOException e) {
       return null;
     } catch (IllegalArgumentException e) {

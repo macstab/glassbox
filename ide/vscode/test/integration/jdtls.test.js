@@ -179,11 +179,10 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     server.notify('textDocument/didClose', { textDocument: { uri: badFile } });
 
     // Completion inside the arguments of GlassBox's annotations: the versions for until come from the
-    // project version of the build's policy, the conflicts for accept from GlassBox itself.
+    // project version the build writes beside its policy, the conflicts for accept from GlassBox itself.
     fs.mkdirSync(path.join(project, 'build', 'glassbox'), { recursive: true });
-    fs.writeFileSync(
-      path.join(project, 'build', 'glassbox', 'policy.json'),
-      '{"format": 1, "projectVersion": "1.2.0-SNAPSHOT"}');
+    fs.writeFileSync(path.join(project, 'build', 'glassbox', 'policy.json'), '{"format": 1}');
+    fs.writeFileSync(path.join(project, 'build', 'glassbox', 'project.version'), '1.2.0-SNAPSHOT\n');
     // The policy of a directory is looked up at most every two seconds.
     await new Promise((resolve) => setTimeout(resolve, 2100));
     const probeFile = uri('src/test/java/com/acme/AnnotationProbe.java');

@@ -2,6 +2,8 @@
 package com.macstab.glassbox.maven;
 
 import java.io.File;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Plugin;
@@ -29,7 +31,16 @@ final class JavacPluginInjector {
 
   private JavacPluginInjector() {}
 
-  static void inject(MavenProject project, String version, boolean allowMain) {
+  /**
+   * Adds the GlassBox javac plugin to the compiler plugin of a project.
+   *
+   * @param project the project
+   * @param version the version of the GlassBox plugin
+   * @param allowMain whether GlassBox may reach the main code
+   * @param untilVersion the project version to check {@code until} against, or {@code null}: it is
+   *     passed only when the policy requires {@code until}, as in the Gradle plugin
+   */
+  static void inject(MavenProject project, String version, boolean allowMain, String untilVersion) {
     Plugin compiler = project.getPlugin(COMPILER);
     if (compiler == null) {
       return;
@@ -43,6 +54,9 @@ final class JavacPluginInjector {
             + " access="
             + new File(work, "access/opened-test.json").toURI()
             + (allowMain ? " allowMain=true" : "")
+            + (untilVersion == null
+                ? ""
+                : " version=" + URLEncoder.encode(untilVersion, StandardCharsets.UTF_8))
             // The build extension switches it to scope=test for testCompile; it stays last.
             + " scope=main";
     // Maven has already merged the plugin-level configuration into every execution while building

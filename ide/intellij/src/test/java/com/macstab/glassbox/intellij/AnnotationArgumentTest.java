@@ -28,6 +28,23 @@ public class AnnotationArgumentTest extends GlassBoxTestCase {
     assertTrue(myFixture.getLookupElementStrings().containsAll(List.of("1.2.0", "1.3.0", "2.0.0")));
   }
 
+  public void testUntilTakesTheVersionFromTheFileBesideThePolicy() {
+    policy("{\"projectVersion\": \"1.2.0-SNAPSHOT\"}");
+    write("build/glassbox/project.version", "2.5.0-SNAPSHOT\n");
+    myFixture.configureByText(
+        "Calc.java",
+        """
+        import com.macstab.glassbox.GlassBox;
+        class Calc { @GlassBox(value = "why", until = "<caret>") int x; }
+        """);
+
+    myFixture.completeBasic();
+
+    List<String> strings = myFixture.getLookupElementStrings();
+    assertTrue(strings.toString(), strings.containsAll(List.of("2.5.0", "2.6.0", "3.0.0")));
+    assertFalse(strings.toString(), strings.contains("1.2.0"));
+  }
+
   public void testAcceptOffersTheConflictsAndImportsTheType() {
     myFixture.configureByText(
         "Calc.java",

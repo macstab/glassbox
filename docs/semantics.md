@@ -54,7 +54,9 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
   javac plugin reports `GB0111`.
 - `unseal` on a member or non-sealed type is `GB0104`. Tests that `switch` over the type need a `default`.
 - `until` is compared with the project version by semantic versioning (`2.0.0-SNAPSHOT < 2.0.0`); reached, it
-  is `GB0502`, and with `closeExpired` the element is no longer opened.
+  is `GB0502`, and with `closeExpired` the element is no longer opened. The version comes from
+  `project.version` beside `policy.json`, not from the policy itself; the javac plugin receives it only when
+  `requiredAttributes` lists `until` ([configuration](configuration.md#the-project-version)).
 - `testPackages`, `testClasses`, `denyTestPackages`, `denyTestClasses`, `allow`, `deny`: see
   [test access](#test-access).
 - `@GlassBoxAudit(risk, ticket)` has `SOURCE` retention, so no class file carries it. The javac plugin and the

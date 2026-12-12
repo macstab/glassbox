@@ -2,6 +2,8 @@
 package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import org.gradle.api.file.ConfigurableFileCollection;
@@ -15,7 +17,8 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.process.CommandLineArgumentProvider;
 
 /**
- * Adds {@code -Xplugin:GlassBox policy=<file URI> access=<file URI> ...} to a compile task.
+ * Adds {@code -Xplugin:GlassBox policy=<file URI> access=<file URI> ...} to a compile task, with
+ * {@code version=<project version>} when the policy requires {@code until}.
  *
  * <p>The policy and the access files are declared inputs with {@link PathSensitivity#NONE}, so the
  * absolute paths in the argument do not end up in the build-cache key and builds stay relocatable.
@@ -71,6 +74,15 @@ public abstract class JavacPluginArguments implements CommandLineArgumentProvide
   @Input
   public abstract Property<Boolean> getEnabled();
 
+  /**
+   * The project version {@code until} is checked against, empty unless the policy requires {@code
+   * until}: a build that never looks at the version must not see it as an input of the compilation.
+   *
+   * @return the version, or empty
+   */
+  @Input
+  public abstract Property<String> getProjectVersion();
+
   @Override
   public Iterable<String> asArguments() {
     if (!getEnabled().get()) {
@@ -85,6 +97,11 @@ public abstract class JavacPluginArguments implements CommandLineArgumentProvide
     }
     if (getAllowGlassBoxInMain().get()) {
       argument.append(" allowMain=true");
+    }
+    if (!getProjectVersion().getOrElse("").isBlank()) {
+      argument
+          .append(" version=")
+          .append(URLEncoder.encode(getProjectVersion().get(), StandardCharsets.UTF_8));
     }
     return List.of(argument.toString());
   }

@@ -11,6 +11,8 @@ import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyFiles;
 import com.macstab.glassbox.rules.PolicyJson;
 
 /**
@@ -32,7 +34,13 @@ public class PolicyMojo extends AbstractGlassBoxMojo {
     Path file = policyFile().toPath();
     try {
       Files.createDirectories(file.getParent());
-      Files.writeString(file, PolicyJson.write(policy()), StandardCharsets.UTF_8);
+      Policy policy = policy();
+      Files.writeString(file, PolicyJson.write(policy), StandardCharsets.UTF_8);
+      // Beside the policy, not in it: the policy is an input of the compilations.
+      Files.writeString(
+          file.resolveSibling(PolicyFiles.VERSION_FILE),
+          policy.projectVersion() + "\n",
+          StandardCharsets.UTF_8);
       // Opened elements of an earlier build must not reach this build's compilations.
       for (String name : List.of("opened-main.json", "opened-test.json")) {
         Files.deleteIfExists(accessDirectory().toPath().resolve(name));

@@ -41,6 +41,26 @@ class PolicyFilesTest {
   }
 
   @Test
+  void theProjectVersionComesFromTheFileBesideThePolicyAndFallsBackToTheOldField(@TempDir Path dir)
+      throws Exception {
+    Path file = dir.resolve("policy.json");
+    Files.writeString(file, "{\"format\": 1, \"projectVersion\": \"1.0.0\"}");
+    assertThat(PolicyFiles.read(file).projectVersion()).isEqualTo("1.0.0");
+
+    Path version = dir.resolve(PolicyFiles.VERSION_FILE);
+    Files.writeString(version, "2.0.0-SNAPSHOT\n");
+    assertThat(PolicyFiles.read(file).projectVersion()).isEqualTo("2.0.0-SNAPSHOT");
+
+    Files.writeString(version, "2.0.0\n");
+    Files.setLastModifiedTime(version, FileTime.fromMillis(System.currentTimeMillis() + 2000));
+    assertThat(PolicyFiles.read(file).projectVersion()).isEqualTo("2.0.0");
+
+    Files.writeString(version, "\n");
+    Files.setLastModifiedTime(version, FileTime.fromMillis(System.currentTimeMillis() + 4000));
+    assertThat(PolicyFiles.read(file).projectVersion()).isEqualTo("1.0.0");
+  }
+
+  @Test
   void aPolicyFromAnotherVersionAppliesItsKnownEntriesAndWarnsOncePerVersionOfTheFile(
       @TempDir Path dir) throws Exception {
     Path file = dir.resolve("policy.json");
@@ -72,6 +92,18 @@ class PolicyFilesTest {
     }
 
     assertThat(warnings).singleElement().asString().contains("GB9999", file.toString());
+  }
+
+  @Test
+  void theNearestPolicyCarriesTheVersionOfTheFileBesideIt(@TempDir Path dir) throws Exception {
+    Path work = dir.resolve("app/build/glassbox");
+    Files.createDirectories(work);
+    Files.writeString(work.resolve("policy.json"), "{\"format\": 1}");
+    Files.writeString(work.resolve(PolicyFiles.VERSION_FILE), "3.1.0-SNAPSHOT\n");
+    Files.writeString(dir.resolve("app/build.gradle.kts"), "");
+    Path source = dir.resolve("app/src/test/java/com/acme/CalcTest.java");
+
+    assertThat(PolicyFiles.near(source).projectVersion()).isEqualTo("3.1.0-SNAPSHOT");
   }
 
   @Test

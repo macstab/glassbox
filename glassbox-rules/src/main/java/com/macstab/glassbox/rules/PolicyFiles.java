@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,6 +23,14 @@ public final class PolicyFiles {
   /** Where the Gradle and the Maven plugin write the policy, relative to the project directory. */
   public static final List<String> LOCATIONS =
       GlassBoxWorkDir.DEFAULTS.stream().map(dir -> dir + "/policy.json").toList();
+
+  /**
+   * The file the build writes the project version to, beside {@code policy.json}: separate, so a
+   * version change does not touch the policy that every compilation takes as input. Its content is
+   * the version, nothing else. A project built before this file existed has the version in the
+   * policy's {@code projectVersion} instead, which is the fallback.
+   */
+  public static final String VERSION_FILE = "project.version";
 
   /**
    * The files that mark a directory as a project's own, the walk up to find its policy stops at:
@@ -48,7 +55,19 @@ public final class PolicyFiles {
   private static final Map<Path, Cached> CACHE = bounded();
   private static final Map<Path, Lookup> LOOKUPS = bounded();
 
-  private record Cached(FileTime modified, long size, Policy policy) {}
+  /** The identity of a file's content for the cache: its time and size, or -1 if it is absent. */
+  private record Stamp(long modified, long size) {
+
+    static Stamp of(Path file) {
+      try {
+        return new Stamp(Files.getLastModifiedTime(file).toMillis(), Files.size(file));
+      } catch (IOException e) {
+        return new Stamp(-1, -1);
+      }
+    }
+  }
+
+  private record Cached(Stamp policyStamp, Stamp versionStamp, Policy policy) {}
 
   private record Lookup(@Nullable Path file, Policy policy, long at) {}
 
@@ -152,6 +171,16 @@ public final class PolicyFiles {
     return policy.withTestSourceRoots(roots);
   }
 
+  /** The policy with the version of the version file, if it holds one, else as it is. */
+  private static Policy withVersionOf(Policy policy, Path versionFile) {
+    try {
+      String version = Files.readString(versionFile, StandardCharsets.UTF_8).strip();
+      return version.isEmpty() ? policy : policy.withProjectVersion(version);
+    } catch (IOException e) {
+      return policy;
+    }
+  }
+
   /**
    * A policy file, parsed once per version (time and size). An unreadable or invalid file gives the
    * defaults and is not cached, so the next build's policy is picked up.
@@ -161,10 +190,13 @@ public final class PolicyFiles {
    */
   public static Policy read(Path file) {
     try {
-      FileTime modified = Files.getLastModifiedTime(file);
-      long size = Files.size(file);
+      Stamp policyStamp = Stamp.of(file);
+      Path versionFile = file.resolveSibling(VERSION_FILE);
+      Stamp versionStamp = Stamp.of(versionFile);
       Cached cached = CACHE.get(file);
-      if (cached != null && cached.modified().equals(modified) && cached.size() == size) {
+      if (cached != null
+          && cached.policyStamp().equals(policyStamp)
+          && cached.versionStamp().equals(versionStamp)) {
         return cached.policy();
       }
       // Parsed once per version of the file, so a warning about unknown entries comes once too.
@@ -175,8 +207,9 @@ public final class PolicyFiles {
                   warning ->
                       Logger.getLogger(PolicyJson.class.getName()).warning(file + ": " + warning)),
               file);
-      CACHE.put(file, new Cached(modified, size, policy));
-      return policy;
+      Policy versioned = withVersionOf(policy, versionFile);
+      CACHE.put(file, new Cached(policyStamp, versionStamp, versioned));
+      return versioned;
     } catch (IOException | IllegalArgumentException e) {
       return Policy.defaults();
     }

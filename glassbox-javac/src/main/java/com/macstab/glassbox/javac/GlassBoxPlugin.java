@@ -4,6 +4,7 @@ package com.macstab.glassbox.javac;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,7 +38,11 @@ import com.sun.source.util.Trees;
  *   <li>{@code scope=main} or {@code scope=test} tells which code is compiled; main code must not
  *       use the test API (GB0212),
  *   <li>{@code allowMain=true} downgrades GB0212 to a warning for {@code scope=main}; the opt-out
- *       applies to every use of the test API in main code, including {@code @GlassBoxFor}.
+ *       applies to every use of the test API in main code, including {@code @GlassBoxFor},
+ *   <li>{@code version=<percent-encoded project version>} is the version {@code until} is checked
+ *       against (GB0502); without it nothing expires. The build passes it only when the policy
+ *       requires {@code until}, so that a version change does not recompile a project that does not
+ *       use it.
  * </ul>
  *
  * <p>Build plugins pass {@code file:} URIs so that paths with spaces survive javac's argument
@@ -128,6 +133,7 @@ public final class GlassBoxPlugin implements Plugin {
       List<OpenedElements> opened = new ArrayList<>();
       Scope scope = Scope.UNKNOWN;
       boolean allowMain = false;
+      String version = null;
       List<String> warnings = new ArrayList<>();
       for (String arg : args) {
         if (arg.startsWith("policy=")) {
@@ -143,13 +149,19 @@ public final class GlassBoxPlugin implements Plugin {
           scope = Scope.valueOf(arg.substring("scope=".length()).toUpperCase(Locale.ROOT));
         } else if (arg.startsWith("allowMain=")) {
           allowMain = Boolean.parseBoolean(arg.substring("allowMain=".length()));
+        } else if (arg.startsWith("version=")) {
+          // Percent-encoded, like a file URI: javac splits the plugin arguments at blanks.
+          version = URLDecoder.decode(arg.substring("version=".length()), StandardCharsets.UTF_8);
         } else if (!arg.isBlank()) {
           throw new IllegalArgumentException(
               "GlassBox: unknown plugin argument \""
                   + arg
                   + "\"; supported: policy=<path>, access=<path>, scope=main|test,"
-                  + " allowMain=true|false");
+                  + " allowMain=true|false, version=<project version>");
         }
+      }
+      if (version != null) {
+        policy = policy.withProjectVersion(version);
       }
       return new Arguments(policy, OpenedElements.merge(opened), scope, allowMain, warnings);
     }

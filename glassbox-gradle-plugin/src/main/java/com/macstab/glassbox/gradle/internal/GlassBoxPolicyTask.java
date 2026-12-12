@@ -13,6 +13,7 @@ import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
 import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyFiles;
 import com.macstab.glassbox.rules.PolicyJson;
 import com.macstab.glassbox.rules.PolicySettings;
 
@@ -139,7 +140,8 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
   public abstract Property<String> getModuleName();
 
   /**
-   * The project version for expiry checks.
+   * The project version for expiry checks; written to {@link #getVersionFile()}, not to the policy,
+   * so that a version change leaves the policy file, an input of every compilation, as it is.
    *
    * @return the version
    */
@@ -163,7 +165,16 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
   @OutputFile
   public abstract RegularFileProperty getPolicyFile();
 
-  /** Validates the configuration and writes the policy. */
+  /**
+   * The file the project version is written to, beside the policy (see {@link
+   * PolicyFiles#VERSION_FILE}).
+   *
+   * @return the file
+   */
+  @OutputFile
+  public abstract RegularFileProperty getVersionFile();
+
+  /** Validates the configuration and writes the policy and the project version. */
   @TaskAction
   public void write() {
     Policy policy;
@@ -191,5 +202,6 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
     }
     policy = policy.withTestSourceRoots(getTestSourceRoots().get());
     FileSupport.write(getPolicyFile().get().getAsFile().toPath(), PolicyJson.write(policy));
+    FileSupport.write(getVersionFile().get().getAsFile().toPath(), policy.projectVersion() + "\n");
   }
 }

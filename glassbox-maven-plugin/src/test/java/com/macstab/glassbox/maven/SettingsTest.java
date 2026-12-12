@@ -86,6 +86,35 @@ class SettingsTest {
         Settings.allowedByEnvironment(), Settings.allowGlassBoxInMain(session, project, plugin));
   }
 
+  @Test
+  void untilIsRequiredWhenRequiredAttributesListItAtPluginLevelOrInAnExecution() {
+    assertFalse(Settings.requiresUntil(plugin));
+
+    plugin.setConfiguration(requiredAttributes("value"));
+    assertFalse(Settings.requiresUntil(plugin));
+
+    plugin.setConfiguration(requiredAttributes("value", " until "));
+    assertTrue(Settings.requiresUntil(plugin));
+
+    plugin.setConfiguration(null);
+    PluginExecution execution = new PluginExecution();
+    execution.setConfiguration(requiredAttributes("until"));
+    plugin.addExecution(execution);
+    assertTrue(Settings.requiresUntil(plugin));
+  }
+
+  private static Xpp3Dom requiredAttributes(String... items) {
+    Xpp3Dom configuration = new Xpp3Dom("configuration");
+    Xpp3Dom list = new Xpp3Dom("requiredAttributes");
+    for (String item : items) {
+      Xpp3Dom child = new Xpp3Dom("requiredAttribute");
+      child.setValue(item);
+      list.addChild(child);
+    }
+    configuration.addChild(list);
+    return configuration;
+  }
+
   private static Xpp3Dom configuration(String name, String value) {
     Xpp3Dom configuration = new Xpp3Dom("configuration");
     Xpp3Dom child = new Xpp3Dom(name);

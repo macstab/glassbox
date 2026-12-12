@@ -87,6 +87,15 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
   public abstract RegularFileProperty getPolicyFile();
 
   /**
+   * The project version, which decides whether a declaration's {@code until} has expired. An input
+   * of this task, not of the compilation: a new version re-checks the declarations here.
+   *
+   * @return the version
+   */
+  @Input
+  public abstract Property<String> getProjectVersion();
+
+  /**
    * The directory with the opened classes.
    *
    * @return the output directory
@@ -160,8 +169,9 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
     Options options =
         new Options(
             PolicyJson.read(
-                FileSupport.read(getPolicyFile().get().getAsFile().toPath()),
-                warning -> getLogger().warn("{}", warning)),
+                    FileSupport.read(getPolicyFile().get().getAsFile().toPath()),
+                    warning -> getLogger().warn("{}", warning))
+                .withProjectVersion(getProjectVersion().get()),
             classpath,
             sourceRoots);
     Path output = getOutputDirectory().get().getAsFile().toPath();

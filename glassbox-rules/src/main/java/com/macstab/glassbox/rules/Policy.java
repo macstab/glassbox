@@ -148,6 +148,30 @@ public record Policy(
   }
 
   /**
+   * Returns a copy with another project version, the one the build keeps beside the policy file
+   * (see {@link PolicyFiles#VERSION_FILE}).
+   *
+   * @param version the project version
+   * @return the policy
+   */
+  public Policy withProjectVersion(String version) {
+    return new Policy(
+        denyTargets,
+        denyMemberNames,
+        denyMemberTypes,
+        access,
+        severities,
+        frameworkPackages,
+        allowAccept,
+        closeExpired,
+        requiredAttributes,
+        requiredAudit,
+        moduleName,
+        version,
+        testSourceRoots);
+  }
+
+  /**
    * Tells whether the policy lists an attribute as required. The reason is required whether or not
    * {@code value} is listed.
    *

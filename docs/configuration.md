@@ -74,7 +74,7 @@ glassbox {
 
 | Task | Runs | Output below `build/glassbox/` |
 |---|---|---|
-| `glassboxPolicy` | before compilation | `policy.json` |
+| `glassboxPolicy` | before compilation | `policy.json`, `project.version` |
 | `glassboxFingerprint` | before `compileJava` | `fingerprint/main.snapshot` |
 | `glassboxClasses` | after `compileJava` | `classes/main`, `reports/main.json`, `access/opened-main.json` |
 | `glassboxScan<Suite>` | before `compile<Suite>Java` | `@GlassBoxFor` declarations, `declarations/<suite>.json` |
@@ -92,7 +92,7 @@ JaCoCo report reads the main classes ([semantics](semantics.md#coverage)).
 
 | Goal | Default phase | Output |
 |---|---|---|
-| `glassbox:policy` | `initialize` | `target/glassbox/policy.json` |
+| `glassbox:policy` | `initialize` | `target/glassbox/policy.json`, `target/glassbox/project.version` |
 | `glassbox:fingerprint` | `process-sources` | hands its fingerprint to `glassbox:transform` in memory, nothing on disk |
 | `glassbox:transform` | `process-classes` | `target/glassbox-classes`, `target/glassbox/report.json`; `@GlassBoxFor` copies in `target/glassbox/libraries`, `libraries.json` |
 | `glassbox:verify` | `verify` | checks the main artifact and every attached archive |
@@ -132,3 +132,20 @@ Both plugins write the policy as JSON (`"format": 1`) with `testSourceRoots` (Gr
 configured suites, all languages; Maven: `getTestCompileSourceRoots()`), the single rule GlassBox uses to tell
 test code from main code. The javac plugin gets `-Xplugin:GlassBox policy=<file URI>`, `scope=main|test` and,
 for test compilation, one `access=<file URI>` per file of opened elements.
+
+### The project version
+
+The project version is not part of `policy.json`: the policy is an input of every compilation and archive
+task, and a release bump must not invalidate their caches. It is written to its own file next to the policy,
+`project.version` (`build/glassbox/project.version`, `target/glassbox/project.version`), which holds the
+version and a newline.
+
+- The javac plugin gets it as `version=<percent-encoded version>` only when `requiredAttributes` lists
+  `until`; then a version change recompiles (Gradle: the argument is an `@Input` of the compile task, empty
+  otherwise) and `until` is checked against it during compilation (`GB0502`). Without `until` in
+  `requiredAttributes` the compiler does not know the version, so an `until` that is used anyway is checked by
+  `glassboxClasses` / `glassbox:transform` only, which take the version as an input of their own.
+- The IDEs read `project.version` for the `until` suggestions and the `until` check. A `policy.json` written
+  by GlassBox 1.x still carries a `projectVersion`; it is used when no `project.version` is beside it (or
+  that file is empty), so a project built with 1.x keeps working until its next build. `"format"` stays `1`:
+  the field is optional and nothing else changed.

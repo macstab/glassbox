@@ -117,7 +117,10 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       }
       if (Settings.javacPlugin(session, project, plugin)) {
         JavacPluginInjector.inject(
-            project, plugin.getVersion(), Settings.allowGlassBoxInMain(session, project, plugin));
+            project,
+            plugin.getVersion(),
+            Settings.allowGlassBoxInMain(session, project, plugin),
+            Settings.requiresUntil(plugin) ? project.getVersion() : null);
       }
     }
     if (rebound) {
