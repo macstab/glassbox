@@ -63,14 +63,13 @@ class ApplyFileEditsFixTest {
     FileObject file = FileUtil.toFileObject(FileUtil.normalizeFile(path.toFile()));
     Throwable[] failure = new Throwable[1];
     Thread worker =
-        new Thread(
-            () -> {
-              try {
-                ApplyFileEditsFix.placeCaret(file, 3);
-              } catch (Throwable t) {
-                failure[0] = t;
-              }
-            });
+        new Thread(() -> {
+          try {
+            ApplyFileEditsFix.placeCaret(file, 3);
+          } catch (Throwable t) {
+            failure[0] = t;
+          }
+        });
 
     worker.start();
     worker.join();
@@ -80,7 +79,7 @@ class ApplyFileEditsFixTest {
   }
 
   @Test
-  void aFileThatIsNotOpenIsWrittenInItsEncoding()throws Exception {
+  void aFileThatIsNotOpenIsWrittenInItsEncoding() throws Exception {
     HintTest.create(); // sets up the NetBeans file system mapping of local files
     Path path = dir.resolve("Calc.java");
     Files.writeString(path, "class Calc {}\n");

@@ -37,8 +37,8 @@ final class ReflectionMarkers {
   private record Found(IResource resource, Map<String, Object> attributes) {}
 
   /**
-   * Replaces the markers of the workspace with those of its test code now. The parsing of the
-   * test code holds no workspace lock; only the replacing of the markers does, briefly.
+   * Replaces the markers of the workspace with those of its test code now. The parsing of the test
+   * code holds no workspace lock; only the replacing of the markers does, briefly.
    *
    * @param monitor reports progress and cancellation
    * @return how many markers there are

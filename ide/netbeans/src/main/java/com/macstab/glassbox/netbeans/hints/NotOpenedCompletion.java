@@ -48,6 +48,7 @@ import com.macstab.glassbox.rules.Policy;
 public final class NotOpenedCompletion implements CompletionProvider {
 
   private static final RequestProcessor OPENER = new RequestProcessor(NotOpenedCompletion.class);
+
   /** How far back from the caret the start of an annotation's arguments is looked for. */
   private static final int ARGUMENT_WINDOW = 4000;
 

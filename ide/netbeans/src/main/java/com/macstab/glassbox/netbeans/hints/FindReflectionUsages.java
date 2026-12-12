@@ -51,7 +51,8 @@ public final class FindReflectionUsages implements ActionListener {
   private static void run() {
     List<ReflectionUsageSearch.Found> found = new ArrayList<>();
     AtomicBoolean cancelled = new AtomicBoolean();
-    ProgressHandle progress = ProgressHandle.createHandle(TITLE, () -> cancelled.compareAndSet(false, true));
+    ProgressHandle progress =
+        ProgressHandle.createHandle(TITLE, () -> cancelled.compareAndSet(false, true));
     progress.start();
     progress.switchToIndeterminate();
     try {
