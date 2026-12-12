@@ -67,6 +67,8 @@ public final class LeakVerifier {
   private static final List<String> NESTED_ARCHIVE_SUFFIXES =
       List.of(".jar", ".war", ".ear", ".rar", ".jmod", ".zip");
   private static final int MAX_NESTING_DEPTH = 8;
+  private static final String READABLE_ARCHIVES =
+      "only zip-based jar, war, ear, rar, jmod and zip are read";
 
   /**
    * Starts the message of a main artifact class that grants more access than the compiler output.
@@ -211,8 +213,9 @@ public final class LeakVerifier {
         diagnostics.report(
             RuleId.GB0603,
             artifact.getFileName().toString(),
-            "the file is an archive or compressed file GlassBox cannot read (only jar, war, ear"
-                + " and zip are); it was not checked for opened classes");
+            "the file is an archive or compressed file GlassBox cannot read ("
+                + READABLE_ARCHIVES
+                + "); it was not checked for opened classes");
       }
     }
     return diagnostics.all().stream().sorted(Diagnostic.ORDER).toList();
@@ -313,8 +316,9 @@ public final class LeakVerifier {
           RuleId.GB0603,
           artifact.getFileName().toString(),
           hasArchiveName(artifact)
-              ? "the file is an archive GlassBox cannot read as a zip (only zip-based jar, war,"
-                  + " ear, rar, jmod and zip are); it was not checked for opened classes"
+              ? "the file is an archive GlassBox cannot read as a zip ("
+                  + READABLE_ARCHIVES
+                  + "); it was not checked for opened classes"
               : "the file is a script (it starts with #!) with no zip archive behind it; it was"
                   + " not checked for opened classes");
       return;
@@ -522,8 +526,8 @@ public final class LeakVerifier {
   }
 
   /**
-   * Tells whether a file is a zip-based archive (jar, war, ear, zip). Other attached files, such as
-   * the consumer POM of Maven 4, are not checked.
+   * Tells whether a file is a zip-based archive (jar, war, ear, rar, jmod, zip). Other attached
+   * files, such as the consumer POM of Maven 4, are not checked.
    *
    * @param file the file
    * @return {@code true} if the file starts with a zip local-file or end-of-directory header
@@ -592,9 +596,11 @@ public final class LeakVerifier {
   }
 
   /**
-   * Packaging tools legitimately rewrite module descriptors (for example {@code maven-jar-plugin}
-   * adds the {@code ModulePackages} attribute). GlassBox never changes them, so they are excluded
-   * from the widening check of the main artifact.
+   * Module descriptors are excluded from the widening check of the main artifact. Packaging tools
+   * rewrite them (for example {@code maven-jar-plugin} adds the {@code ModulePackages} attribute),
+   * and the test copy's descriptor differs from the compiler output as well: {@code
+   * ModuleExports.export} adds exports for the opened packages, so a descriptor comparison could
+   * not tell a packaging change from the test copy.
    */
   private static boolean isModuleDescriptor(String classPath) {
     return classPath.equals("module-info.class") || classPath.endsWith("/module-info.class");

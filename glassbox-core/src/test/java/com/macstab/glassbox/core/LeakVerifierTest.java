@@ -229,6 +229,11 @@ class LeakVerifierTest {
         .singleElement()
         .extracting(Diagnostic::rule, Diagnostic::element)
         .containsExactly(RuleId.GB0603, "app.tar.gz");
+    assertThat(verify(List.of(tarGz), null))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("(only zip-based jar, war, ear, rar, jmod and zip are read)");
   }
 
   @Test
@@ -455,6 +460,8 @@ class LeakVerifierTest {
     assertThat(leaks)
         .extracting(Diagnostic::rule, Diagnostic::element)
         .containsExactly(Tuple.tuple(RuleId.GB0603, "app.jar"));
+    assertThat(leaks.get(0).message())
+        .contains("(only zip-based jar, war, ear, rar, jmod and zip are read)");
   }
 
   @Test
