@@ -395,14 +395,18 @@ function watchReflectionUsages(context) {
     diagnostic.code = fixes.REFLECTION_USAGE;
     return diagnostic;
   };
-  const find = async () => {
+  const list = async (token) => {
     let found;
     try {
-      found = (await usages()) || [];
+      const cancelled = new Promise((resolve) => token.onCancellationRequested(() => resolve(null)));
+      found = await Promise.race([usages(), cancelled]);
     } catch (e) {
-      vscode.window.showInformationMessage('GlassBox: the Java language server is not ready yet.');
+      vscode.window.showInformationMessage(
+        'GlassBox: the reflection usages could not be listed; the Java language server did not answer the command.');
       return;
     }
+    if (found === null || token.isCancellationRequested) return;
+    found = found || [];
     const byUri = new Map();
     for (const usage of found) {
       if (!byUri.has(usage.uri)) byUri.set(usage.uri, []);
@@ -419,6 +423,13 @@ function watchReflectionUsages(context) {
       `GlassBox: ${found.length === 1 ? '1 reflection usage' : `${found.length} reflection usages`}`
         + ' in test code can be plain Java; see the Problems view.');
   };
+  const find = () => vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: 'GlassBox: finding reflection usages',
+      cancellable: true,
+    },
+    (progress, token) => list(token));
   const refresh = async (document) => {
     let found;
     try {
@@ -455,9 +466,11 @@ function toAction(fix, kind, diagnostics) {
     const range = new vscode.Range(start.line, start.character, end.line, end.character);
     if (change.snippet !== undefined && vscode.SnippetTextEdit) {
       // Values the author has to fill: the caret goes into the first, Tab to the next.
-      edit.set(vscode.Uri.parse(change.uri), [
-        new vscode.SnippetTextEdit(range, new vscode.SnippetString(change.snippet)),
-      ]);
+      // keepWhitespace: VS Code otherwise adds the indentation of the line the edit starts on to
+      // every later line of a multi-line snippet, which already carries its own.
+      const snippet = new vscode.SnippetTextEdit(range, new vscode.SnippetString(change.snippet));
+      snippet.keepWhitespace = true;
+      edit.set(vscode.Uri.parse(change.uri), [snippet]);
     } else {
       edit.replace(vscode.Uri.parse(change.uri), range, change.newText);
     }
