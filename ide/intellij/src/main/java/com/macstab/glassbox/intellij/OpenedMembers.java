@@ -650,8 +650,7 @@ final class OpenedMembers {
   /** {@code file}'s policy; {@code null} if it cannot be read, the defaults if it is invalid. */
   private static @Nullable Policy readPolicy(VirtualFile file) {
     try {
-      return PolicyJson.read(
-          VfsUtilCore.loadText(file), warning -> warnOnce(file, warning));
+      return PolicyJson.read(VfsUtilCore.loadText(file), warning -> warnOnce(file, warning));
     } catch (java.io.IOException e) {
       return null;
     } catch (IllegalArgumentException e) {
