@@ -97,9 +97,10 @@ JaCoCo report reads the main classes ([semantics](semantics.md#coverage)).
 | `glassbox:transform` | `process-classes` | `target/glassbox-classes`, `target/glassbox/report.json`; `@GlassBoxFor` copies in `target/glassbox/libraries`, `libraries.json` |
 | `glassbox:verify` | `verify` | checks the main artifact and every attached archive |
 
-The extension (`<extensions>true</extensions>`) adds `fingerprint` to the model of every project that does not
-bind it already, at `process-sources`, so a POM that forgot to list the goal still gets the before-compile
-snapshot [ide.md](ide.md#troubleshooting) describes, not only the after-compile fallback. It switches
+The extension (`<extensions>true</extensions>`) adds `policy` (at `initialize`, the compiler reads its file) and
+`fingerprint` (at `process-sources`) to the model of every project that does not bind them already, so a POM that
+forgot to list a goal still compiles and still gets the before-compile snapshot [ide.md](ide.md#troubleshooting)
+describes, not only the after-compile fallback. It switches
 `project.build.outputDirectory` to the opened classes and replaced dependency files to their copies only for the
 duration of `maven-compiler-plugin:testCompile`, `maven-surefire-plugin:test` and
 `maven-failsafe-plugin:integration-test`. After Surefire and Failsafe it translates the JaCoCo execution data of
@@ -112,6 +113,11 @@ That injected `provided` dependency is not used by any class of the project, so 
 `com.macstab.glassbox:glassbox-javac` to `ignoredUnusedDeclaredDependencies` of the analyze configuration, or
 configure `annotationProcessorPaths` on the compiler plugin, where GlassBox adds it to the processor paths
 instead and no dependency is injected.
+
+Every setting follows Maven's own precedence for a mojo parameter, in the extension as in the goals: a value the POM
+sets (the execution, then the plugin level) wins, and `-Dglassbox.<name>` (command line, then `MAVEN_OPTS`, then the
+project's properties) applies only to a parameter the POM leaves unset. `<skip>false</skip>` in the POM therefore
+keeps GlassBox on despite `-Dglassbox.skip=true`.
 
 Maven 4's concurrent builder (`-b concurrent`, 4.0.0-rc-7) does not reliably order a module's `clean` before its
 first default-lifecycle step in a multi-module build with an aggregator parent. A plugin that writes to `target`

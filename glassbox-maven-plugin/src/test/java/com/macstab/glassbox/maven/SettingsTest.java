@@ -1,0 +1,96 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.maven;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.apache.maven.execution.MavenSession;
+import org.apache.maven.model.Plugin;
+import org.apache.maven.model.PluginExecution;
+import org.apache.maven.project.MavenProject;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
+import org.junit.jupiter.api.Test;
+
+class SettingsTest {
+
+  private final MavenProject project = new MavenProject();
+  private final MavenSession session = GlassBoxExtensionTest.session(project);
+  private final Plugin plugin = new Plugin();
+
+  @Test
+  void anUnsetSettingIsNull() {
+    assertNull(Settings.value(session, project, plugin, null, "skip"));
+  }
+
+  @Test
+  void theCommandLineThenSystemThenProjectPropertiesApplyToAnUnsetParameter() {
+    project.getProperties().setProperty("glassbox.skip", "project");
+    assertEquals("project", Settings.value(session, project, plugin, null, "skip"));
+    session.getSystemProperties().setProperty("glassbox.skip", "system");
+    assertEquals("system", Settings.value(session, project, plugin, null, "skip"));
+    session.getUserProperties().setProperty("glassbox.skip", "user");
+    assertEquals("user", Settings.value(session, project, plugin, null, "skip"));
+  }
+
+  @Test
+  void aBlankPomValueAndAnUnresolvedExpressionCountAsUnset() {
+    session.getUserProperties().setProperty("glassbox.skip", "true");
+    plugin.setConfiguration(configuration("skip", " "));
+    assertEquals("true", Settings.value(session, project, plugin, null, "skip"));
+    plugin.setConfiguration(configuration("skip", "${glassbox.skip}"));
+    assertEquals("true", Settings.value(session, project, plugin, null, "skip"));
+  }
+
+  @Test
+  void aPomValueBeatsEveryPropertyAndTheExecutionBeatsThePluginLevel() {
+    session.getUserProperties().setProperty("glassbox.failOnLeak", "true");
+    plugin.setConfiguration(configuration("failOnLeak", "false"));
+    PluginExecution execution = new PluginExecution();
+    assertEquals("false", Settings.value(session, project, plugin, execution, "failOnLeak"));
+
+    execution.setConfiguration(configuration("failOnLeak", "true"));
+    plugin.setConfiguration(configuration("failOnLeak", "false"));
+    assertEquals("true", Settings.value(session, project, plugin, execution, "failOnLeak"));
+  }
+
+  @Test
+  void skipFollowsThePomBeforeTheCommandLine() {
+    session.getUserProperties().setProperty("glassbox.skip", "true");
+    assertTrue(Settings.skip(session, project, plugin));
+
+    plugin.setConfiguration(configuration("skip", "false"));
+    assertFalse(Settings.skip(session, project, plugin));
+  }
+
+  @Test
+  void javacPluginIsOnUnlessSwitchedOff() {
+    assertTrue(Settings.javacPlugin(session, project, plugin));
+
+    session.getUserProperties().setProperty("glassbox.javacPlugin", "FALSE");
+    assertFalse(Settings.javacPlugin(session, project, plugin));
+
+    plugin.setConfiguration(configuration("javacPlugin", "true"));
+    assertTrue(Settings.javacPlugin(session, project, plugin));
+  }
+
+  @Test
+  void allowGlassBoxInMainFollowsThePomBeforeTheCommandLine() {
+    session.getUserProperties().setProperty("glassbox.allowGlassBoxInMain", "true");
+    assertTrue(Settings.allowGlassBoxInMain(session, project, plugin));
+
+    plugin.setConfiguration(configuration("allowGlassBoxInMain", "false"));
+    // The environment variable is not set in the build of this test.
+    assertEquals(
+        Settings.allowedByEnvironment(), Settings.allowGlassBoxInMain(session, project, plugin));
+  }
+
+  private static Xpp3Dom configuration(String name, String value) {
+    Xpp3Dom configuration = new Xpp3Dom("configuration");
+    Xpp3Dom child = new Xpp3Dom(name);
+    child.setValue(value);
+    configuration.addChild(child);
+    return configuration;
+  }
+}

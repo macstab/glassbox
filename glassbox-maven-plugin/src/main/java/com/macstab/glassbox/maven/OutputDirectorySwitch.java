@@ -33,9 +33,9 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  *
  * <p>After Surefire or Failsafe, the JaCoCo execution data of the run is translated to the original
  * classes ({@link CoverageTranslation}), so JaCoCo's report goals, its aggregation and every other
- * tool read the compiler output, never the opened classes. If a file cannot be translated, a file
- * cannot be translated, the reason is logged as a warning and recorded in the project, where {@code
- * glassbox:verify} of that project reports it as a failure.
+ * tool read the compiler output, never the opened classes. If a file cannot be translated, the
+ * reason is logged as a warning and recorded in the project, where {@code glassbox:verify} of that
+ * project reports it as a failure.
  *
  * <p>The one failure raised from here is the missing {@code glassbox:transform}: a configuration
  * error that must stop before any test runs. A listener can only throw an internal error, which
@@ -52,7 +52,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
    * they only report a coverage mismatch for the affected classes (see release-safety.md), not a
    * crash.
    */
-  static final Set<String> SWITCHED_GOALS =
+  private static final Set<String> SWITCHED_GOALS =
       Set.of(
           "org.apache.maven.plugins:maven-compiler-plugin:testCompile",
           "org.apache.maven.plugins:maven-surefire-plugin:test",
@@ -113,7 +113,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
       markTestScope(execution);
     }
     Switched switched = new Switched();
-    Object opened = project.getContextValue(GlassBoxExtension.OPENED_CLASSES);
+    Object opened = project.getContextValue(ContextKeys.OPENED_CLASSES);
     if (opened instanceof String path && new File(path).isDirectory()) {
       switched.outputDirectory = project.getBuild().getOutputDirectory();
       project.getBuild().setOutputDirectory(path);
@@ -123,7 +123,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
     } else {
       requireTransformed(event, execution);
     }
-    if (project.getContextValue(GlassBoxExtension.REPLACED_ENTRIES) instanceof Map<?, ?> replaced
+    if (project.getContextValue(ContextKeys.REPLACED_ENTRIES) instanceof Map<?, ?> replaced
         && !replaced.isEmpty()) {
       for (Artifact artifact : project.getArtifacts()) {
         File file = artifact.getFile();
@@ -146,18 +146,18 @@ final class OutputDirectorySwitch implements ExecutionListener {
    * tests would run against the unopened classes and fail with a misleading {@code
    * IllegalAccessError} instead of a clear GlassBox message. If {@code glassbox:transform} itself
    * ran but skipped (its own {@code skip}, possibly only on that execution or behind an
-   * expression), {@link GlassBoxExtension#TRANSFORM_SKIPPED} is set and this check stays silent:
-   * the tests then simply run unopened, exactly as without GlassBox.
+   * expression), {@link ContextKeys#TRANSFORM_SKIPPED} is set and this check stays silent: the
+   * tests then simply run unopened, exactly as without GlassBox.
    */
   private static void requireTransformed(ExecutionEvent event, MojoExecution execution) {
     MavenProject project = event.getProject();
-    if (!Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.ACTIVE))
-        || Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.TRANSFORM_SKIPPED))
+    if (!Boolean.TRUE.equals(project.getContextValue(ContextKeys.ACTIVE))
+        || Boolean.TRUE.equals(project.getContextValue(ContextKeys.TRANSFORM_SKIPPED))
         || isTestExecutionSkipped(event.getSession(), project, execution)) {
       return;
     }
     throw new IllegalStateException(
-        "GlassBox needs the opened classes for "
+        "GlassBox: the opened classes are needed for "
             + execution.getArtifactId()
             + ":"
             + execution.getGoal()
@@ -167,50 +167,37 @@ final class OutputDirectorySwitch implements ExecutionListener {
 
   /**
    * Whether the goal itself would do nothing, the way its own plugin decides it (surefire and
-   * failsafe: {@code skip}, {@code skipTests}, {@code maven.test.skip.exec}; failsafe also {@code
-   * skipITs}; the compiler plugin's {@code testCompile}: {@code maven.test.skip} only). Read the
-   * way Maven resolves {@code ${...}} for a mojo parameter: the command line before the project's
-   * own properties.
+   * failsafe: {@code skip}, {@code skipTests}, {@code skipExec}; failsafe also {@code skipITs}; the
+   * compiler plugin's {@code testCompile}: {@code skip} only). Each parameter is read the way Maven
+   * reads it for the mojo ({@link Settings#resolve}): a value the POM sets wins, and only an unset
+   * parameter follows its user property.
    */
-  private static boolean isTestExecutionSkipped(
+  static boolean isTestExecutionSkipped(
       MavenSession session, MavenProject project, MojoExecution execution) {
-    if (property(session, project, "maven.test.skip") || configured(execution, "skip")) {
+    if (flag(session, project, execution, "skip", "maven.test.skip")) {
       return true;
     }
     if (execution.getGoal().equals("testCompile")) {
       return false;
     }
-    if (property(session, project, "skipTests")
-        || property(session, project, "maven.test.skip.exec")
-        || configured(execution, "skipTests")
-        || configured(execution, "skipExec")) {
+    if (flag(session, project, execution, "skipTests", "skipTests")
+        || flag(session, project, execution, "skipExec", "maven.test.skip.exec")) {
       return true;
     }
     return execution.getGoal().equals("integration-test")
-        && (property(session, project, "skipITs") || configured(execution, "skipITs"));
+        && flag(session, project, execution, "skipITs", "skipITs");
   }
 
-  /** A parameter the POM sets to {@code true} literally, such as {@code <skip>true</skip>}. */
-  private static boolean configured(MojoExecution execution, String parameter) {
+  private static boolean flag(
+      MavenSession session,
+      MavenProject project,
+      MojoExecution execution,
+      String parameter,
+      String property) {
     Xpp3Dom configuration = execution.getConfiguration();
     Xpp3Dom child = configuration == null ? null : configuration.getChild(parameter);
-    return child != null && "true".equalsIgnoreCase(child.getValue());
-  }
-
-  /**
-   * A boolean property the way Maven resolves it for a mojo parameter: the command line, then
-   * system properties ({@code MAVEN_OPTS}, {@code .mvn/jvm.config}), then the project's own
-   * properties; {@code true} in any case, like Maven's own conversion.
-   */
-  static boolean property(MavenSession session, MavenProject project, String name) {
-    String value = session.getUserProperties().getProperty(name);
-    if (value == null) {
-      value = session.getSystemProperties().getProperty(name);
-    }
-    if (value == null) {
-      value = project.getProperties().getProperty(name);
-    }
-    return GlassBoxExtension.isTrue(value);
+    return Settings.isTrue(
+        Settings.resolve(session, project, property, child == null ? null : child.getValue()));
   }
 
   private static String goalKey(MojoExecution execution) {

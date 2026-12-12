@@ -1,6 +1,6 @@
 // glassbox.skip in the POM leaves the compiler alone: no javac plugin without its policy file.
 def log = new File(basedir, 'build.log').text
-assert log.contains('GlassBox is skipped')
+assert log.contains('GlassBox: skipped (glassbox.skip)')
 // skip turns the leak check off too; the extension warns about that on every build, not just
 // about the javac plugin side effect above.
 assert log.contains('skipped for skip-in-pom')

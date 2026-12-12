@@ -36,7 +36,13 @@ import com.macstab.glassbox.rules.Severity;
     threadSafe = true)
 public class VerifyMojo extends AbstractGlassBoxMojo {
 
-  /** Whether a leak fails the build. */
+  private static final String TEST_API_HEADER =
+      "GlassBox: GlassBox's test API or engine is in the main code:";
+
+  /**
+   * Whether a leak fails the build; GB0212 is not a leak, only {@code allowGlassBoxInMain} governs
+   * it.
+   */
   @Parameter(property = "glassbox.failOnLeak", defaultValue = "true")
   private boolean failOnLeak;
 
@@ -57,10 +63,10 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
   @Override
   public void execute() throws MojoExecutionException, MojoFailureException {
     if (skip) {
-      getLog().info("GlassBox is skipped");
+      getLog().info("GlassBox: skipped (glassbox.skip)");
       return;
     }
-    project.setContextValue(GlassBoxExtension.VERIFIED, Boolean.TRUE);
+    project.setContextValue(ContextKeys.VERIFIED, Boolean.TRUE);
     if (!failOnLeak) {
       getLog()
           .warn(
@@ -88,7 +94,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     Path libraries = workDirectory.toPath().resolve("libraries");
     // The location transform recorded wins: openedClasses may be set on its execution only.
     Path opened =
-        project.getContextValue(GlassBoxExtension.OPENED_CLASSES) instanceof String recorded
+        project.getContextValue(ContextKeys.OPENED_CLASSES) instanceof String recorded
             ? Path.of(recorded)
             : openedClasses.toPath();
     List<Diagnostic> leaks =
@@ -108,9 +114,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       }
     }
     List<Diagnostic> testApi = TestApiVerifier.verify(mainRuntime, artifacts, policy());
-    if (allowGlassBoxInMain
-        || Boolean.parseBoolean(
-            String.valueOf(System.getenv("GLASSBOX_ALLOW_GLASSBOX_IN_MAIN")).trim())) {
+    if (allowGlassBoxInMain || Settings.allowedByEnvironment()) {
       getLog()
           .warn(
               "GlassBox: ["
@@ -118,10 +122,6 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
                   + "] the check that GlassBox's test API and engine stay out of the main code is"
                   + " disabled (glassbox.allowGlassBoxInMain = true)");
       testApi = TestApiVerifier.asWarnings(testApi);
-    }
-    if (!testApi.isEmpty()) {
-      leaks = new ArrayList<>(leaks);
-      leaks.addAll(testApi);
     }
     // Files that are no zip archive (the Maven 4 consumer POM, signatures) were looked at, not
     // verified.
@@ -138,9 +138,16 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
           "GlassBox: artifacts not checked:\n  "
               + notChecked.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
     }
+    // GB0212 is no leak either: failOnLeak does not govern it, only allowGlassBoxInMain does (which
+    // has turned the findings into warnings above).
+    if (!testApi.isEmpty()) {
+      messages.add(
+          TEST_API_HEADER
+              + testApi.stream().map(d -> "\n  " + d.format()).collect(Collectors.joining()));
+    }
     // A coverage translation failure of this project is not a leak, so failOnLeak does not excuse
     // it.
-    Object coverage = project.getContextValue(GlassBoxExtension.COVERAGE_FAILURE);
+    Object coverage = project.getContextValue(ContextKeys.COVERAGE_FAILURE);
     if (coverage != null) {
       messages.add(coverage.toString());
     }
@@ -150,6 +157,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       // around.
       String message = String.join("\n", messages);
       if (coverage != null
+          || testApi.stream().anyMatch(d -> d.severity() == Severity.ERROR)
           || (failOnLeak && leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR))) {
         throw new MojoFailureException(message);
       }

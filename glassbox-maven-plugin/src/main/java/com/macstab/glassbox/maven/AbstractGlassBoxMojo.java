@@ -137,7 +137,7 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
       Path basedir = project.getBasedir().toPath();
       return policy.withTestSourceRoots(
           project.getTestCompileSourceRoots().stream()
-              .map(root -> basedir.relativize(Path.of(root)).toString().replace('\\', '/'))
+              .map(root -> location(basedir, Path.of(root)))
               .toList());
     } catch (IllegalArgumentException e) {
       throw new MojoExecutionException(e.getMessage(), e);
@@ -160,6 +160,20 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
    */
   protected File accessDirectory() {
     return new File(workDirectory, "access");
+  }
+
+  /**
+   * A path as {@code OpenedCopies} reads the location marker and the fingerprint's roots: relative
+   * to the project directory where that is possible, else absolute ({@code glassbox.openedClasses}
+   * set outside it, a source root outside the project, or one on another Windows drive), always
+   * with {@code /}.
+   */
+  static String location(Path basedir, Path path) {
+    try {
+      return basedir.relativize(path).toString().replace('\\', '/');
+    } catch (IllegalArgumentException e) {
+      return path.toAbsolutePath().toString().replace('\\', '/');
+    }
   }
 
   private static List<String> nonNull(List<String> values) {

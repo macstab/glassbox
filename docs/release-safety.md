@@ -165,16 +165,34 @@ also required to actually run, not only to pass:
   build without `-b concurrent` (`failOnLeak = false`, read per execution as above, warns instead). Maven 3 and Maven 4's other builders
   are unchanged. The Maven version is read from `RuntimeInformation` (major version 4 or later, any qualifier).
 
-  Known limit: `after:package` runs before Failsafe's `integration-test`. If the JaCoCo execution data of the
-  integration tests cannot be translated to the original classes ([semantics](semantics.md#coverage)), that is
-  noticed only after `glassbox:verify` ran, which is where such a failure fails the build otherwise. Under the
-  concurrent builder it is therefore only a warning (*... The build does not fail on it because glassbox:verify
-  already ran: under Maven 4's concurrent builder the leak check runs before the integration tests ...*) and the
-  coverage of the integration tests is wrong while the build stays green. Unit tests (Surefire, before `package`)
-  and every other builder still fail the build, as long as `glassbox:verify` runs after `integration-test` (its
-  default phase `verify` does). A project that binds it earlier, for example to `package`, on another builder gets
-  the same limit, with a warning that does not name the concurrent builder (*... because glassbox:verify ran before
-  the integration tests ... bind glassbox:verify after integration-test ...*).
+  Failsafe under the concurrent builder: in 4.0.0-rc-7 that builder runs Failsafe's default phases
+  (`integration-test`, `verify`) right after `validate`, before the tests are compiled, so the integration tests
+  would find no test, or none of the opened classes. When the requested goals reach `integration-test` or later,
+  the extension therefore fails the build at project read if a Failsafe `integration-test` or `verify` execution
+  has no phase of its own or one the builder runs too early; `failOnLeak` does not soften this, it is a
+  correctness issue. Bind both goals after the tests:
+
+  ```xml
+  <execution>
+    <id>integration</id>
+    <phase>after:test</phase>
+    <goals><goal>integration-test</goal><goal>verify</goal></goals>
+  </execution>
+  ```
+
+  (`after:unit-test`, `after:package` and `none` are accepted too; `after:test` is the one verified to run after
+  Surefire with the opened classes, invoker test `failsafe-concurrent-after-test`; `failsafe-concurrent-default`
+  covers the refusal.) Note that the concurrent builder's `install` compiles no tests and its `verify` builds no
+  jar. Maven 3 and Maven 4's other builders are unchanged.
+
+  Known limit: the builder does not order `after:test` before `after:package`, where the leak check runs. If the
+  JaCoCo execution data of the integration tests cannot be translated to the original classes
+  ([semantics](semantics.md#coverage)) after `glassbox:verify` ran, that is only a warning (*... The build does not
+  fail on it because glassbox:verify already ran ...*) and the coverage of the integration tests is wrong while the
+  build stays green. Unit tests and every other builder still fail the build, as long as `glassbox:verify` runs after
+  `integration-test` (its default phase `verify` does). A project that binds it earlier, for example to `package`,
+  on another builder gets the same limit, with a warning that does not name the concurrent builder (*... because
+  glassbox:verify ran before the integration tests ... bind glassbox:verify after integration-test ...*).
 
 Once running, both call `LeakVerifier`. Originals are the compiler output plus the `original/` library classes;
 opened classes are those in the opened trees whose bytes differ from the original. For every `.class` entry of
@@ -256,6 +274,11 @@ lower `GB0601`: `PolicySettings` rejects `none`, `info` and `warn` for it, so th
   the requested goals naming a lifecycle phase at or after `package`, so only a lifecycle build (`mvn package`,
   `install`, `deploy`, also via `<defaultGoal>`) triggers it; a goal invoked on its own reaches no phase and is
   not checked.
+- Maven 4 phases the extension does not name: it knows `all`, `build`, `unit-test`, `prepare-package` (which
+  packages on Maven 4) and the `before:`, `after:` and `at:` forms of any phase it knows (checked against Maven
+  4.0.0-rc-7). A phase a later Maven 4 release adds, or a custom lifecycle's phase, is not recognised, so a build
+  that requests only that reaches no check even if it packages; `ready`, `sources`, `resources`, `test-sources`
+  and `test-resources` build no archive and need none.
 - On Gradle, an archive whose own `dependsOn` closure reaches `verifyGlassBoxNoLeak` (a `Zip` the build script
   makes depend, transitively, on `build`): never checked by the aggregate task, only by its own self-check, so a
   `@GlassBoxFor` library's opened classes packed into it and `GB0212` on the main runtime classpath are not
@@ -275,7 +298,7 @@ upstream member is still `private`. Invoker tests `basic` and `leak` cover the m
 that no phase runs (the build fails naming the binding, once the requested goals name `test-compile` or later, instead of the
 single-goal message), `skip-transform-execution`
 that a transform execution skipped on its own leaves `OutputDirectorySwitch` silent, not the "did not run"
-message; `missing-verify`, `skip-verify-execution` and `verify-phase-none` that a `verify` goal which would not
+message; `verify-not-bound`, `skip-verify-execution` and `verify-phase-none` that a `verify` goal which would not
 run fails the build, that `failOnLeak = false` still accepts it, that a goal before `package` is never affected,
 and that a `${...}`-expressed `skip` or `phase` is resolved rather than taken literally; `skip-in-pom` the warning
 for a globally skipped project; `LeakVerifierTest` the rules above. On Gradle, `GlassBoxPluginFunctionalTest`

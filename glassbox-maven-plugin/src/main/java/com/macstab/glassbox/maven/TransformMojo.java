@@ -68,13 +68,13 @@ public class TransformMojo extends AbstractGlassBoxMojo {
   @Override
   public void execute() throws MojoExecutionException, MojoFailureException {
     if (skip) {
-      getLog().info("GlassBox is skipped");
-      project.setContextValue(GlassBoxExtension.TRANSFORM_SKIPPED, Boolean.TRUE);
+      getLog().info("GlassBox: skipped (glassbox.skip)");
+      project.setContextValue(ContextKeys.TRANSFORM_SKIPPED, Boolean.TRUE);
       return;
     }
-    if (!Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.ACTIVE))) {
+    if (!Boolean.TRUE.equals(project.getContextValue(ContextKeys.ACTIVE))) {
       throw new MojoFailureException(
-          "GlassBox needs its build extension to show the opened classes to the tests. Add"
+          "GlassBox: the build extension is needed to show the opened classes to the tests. Add"
               + " <extensions>true</extensions> to the glassbox-maven-plugin declaration.");
     }
     checkConcurrentBuilder();
@@ -103,7 +103,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
       log(result, report);
       if (result.hasErrors()) {
         throw new MojoFailureException(
-            "GlassBox found "
+            "GlassBox: found "
                 + result.diagnostics(Severity.ERROR).size()
                 + " error(s):\n  "
                 + result.diagnostics(Severity.ERROR).stream()
@@ -112,10 +112,10 @@ public class TransformMojo extends AbstractGlassBoxMojo {
                 + "\nReport: "
                 + report);
       }
-      project.setContextValue(GlassBoxExtension.OPENED_CLASSES, output.toString());
+      project.setContextValue(ContextKeys.OPENED_CLASSES, output.toString());
       openLibraries(input);
     } catch (IOException e) {
-      throw new MojoExecutionException("Cannot write the GlassBox report " + report, e);
+      throw new MojoExecutionException("GlassBox: cannot write the report " + report, e);
     }
   }
 
@@ -129,7 +129,8 @@ public class TransformMojo extends AbstractGlassBoxMojo {
     MavenExecutionRequest request = session.getRequest();
     int threads = Math.min(request.getDegreeOfConcurrency(), session.getProjects().size());
     File file = project.getArtifact() == null ? null : project.getArtifact().getFile();
-    if (!"concurrent".equals(request.getBuilderId())
+    // The extension's own detection: Maven 4 and its concurrent builder, nothing else.
+    if (project.getContextValue(ContextKeys.CONCURRENT_SESSION) == null
         || threads < 2
         || (file != null && file.exists())
         || !hasClasses()) {
@@ -215,7 +216,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
     }
     if (result.hasErrors()) {
       throw new MojoFailureException(
-          "GlassBox found "
+          "GlassBox: found "
               + result.diagnostics(Severity.ERROR).size()
               + " error(s) in @GlassBoxFor declarations:\n  "
               + result.diagnostics(Severity.ERROR).stream()
@@ -243,9 +244,9 @@ public class TransformMojo extends AbstractGlassBoxMojo {
                 declarations)
             .write(),
         StandardCharsets.UTF_8);
-    project.setContextValue(GlassBoxExtension.REPLACED_ENTRIES, replaced);
+    project.setContextValue(ContextKeys.REPLACED_ENTRIES, replaced);
     project.setContextValue(
-        GlassBoxExtension.LIBRARIES,
+        ContextKeys.LIBRARIES,
         workDirectory.toPath().resolve("libraries").toAbsolutePath().toString());
     getLog()
         .info(
@@ -270,7 +271,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
       }
       return classpath;
     } catch (DependencyResolutionRequiredException e) {
-      throw new MojoExecutionException("The test classpath is not resolved", e);
+      throw new MojoExecutionException("GlassBox: the test classpath is not resolved", e);
     }
   }
 
@@ -285,7 +286,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
       }
       return classpath;
     } catch (DependencyResolutionRequiredException e) {
-      throw new MojoExecutionException("The compile classpath is not resolved", e);
+      throw new MojoExecutionException("GlassBox: the compile classpath is not resolved", e);
     }
   }
 
@@ -310,7 +311,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
    * before-compile snapshot only when none is late.
    */
   private SourceFingerprint.Fingerprint fingerprint(Path basedir, List<Path> sourceRoots) {
-    Object handed = project.getContextValue(GlassBoxExtension.FINGERPRINT);
+    Object handed = project.getContextValue(ContextKeys.FINGERPRINT);
     if (handed instanceof SourceFingerprint.Fingerprint fingerprint) {
       List<String> lateRoots = lateRoots(basedir, sourceRoots, fingerprint.roots());
       if (lateRoots.isEmpty()) {
@@ -352,19 +353,6 @@ public class TransformMojo extends AbstractGlassBoxMojo {
       }
     }
     return late;
-  }
-
-  /**
-   * A path as {@code OpenedCopies} reads the location marker and the fingerprint's roots: relative
-   * to the project directory where that is possible, else absolute ({@code glassbox.openedClasses}
-   * set outside it, or a source root outside the project).
-   */
-  private static String location(Path basedir, Path output) {
-    try {
-      return basedir.relativize(output).toString().replace('\\', '/');
-    } catch (IllegalArgumentException e) {
-      return output.toAbsolutePath().toString().replace('\\', '/');
-    }
   }
 
   private void log(Report result, Path report) {

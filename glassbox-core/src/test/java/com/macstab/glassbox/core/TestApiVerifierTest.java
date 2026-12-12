@@ -90,6 +90,24 @@ class TestApiVerifierTest {
             Tuple.tuple("shop-1.0.0.war", "the artifact contains glassbox-rules"));
   }
 
+  @Test
+  void refusesTheEngineNestedInASpringBootWarsProvidedLibraries() throws IOException {
+    Path war =
+        archive(
+            "shop-boot-1.0.0.war",
+            Map.of(
+                "WEB-INF/classes/com/acme/Shop.class", new byte[] {1},
+                "WEB-INF/lib-provided/glassbox-javac-0.1.0.jar", new byte[] {1}));
+
+    List<Diagnostic> findings = TestApiVerifier.verify(List.of(), List.of(war), Policy.defaults());
+
+    assertThat(findings)
+        .extracting(Diagnostic::element, d -> d.message().substring(0, d.message().indexOf(';')))
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                "shop-boot-1.0.0.war", "the artifact contains glassbox-javac"));
+  }
+
   private Path jar(String name, String... classes) throws IOException {
     Map<String, byte[]> entries = new LinkedHashMap<>();
     for (String type : classes) {

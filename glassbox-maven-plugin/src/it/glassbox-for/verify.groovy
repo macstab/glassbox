@@ -2,7 +2,9 @@ import java.util.zip.ZipFile
 
 def log = new File(basedir, 'build.log').text
 assert log.contains('Tests run: 4, Failures: 0, Errors: 0, Skipped: 0')
-assert log.contains('1 @GlassBoxFor declaration(s)') || log.contains('2 @GlassBoxFor declaration(s)')
+// Exactly the two declarations of the test sources, opening 6 elements in one dependency copy.
+assert log.contains('2 @GlassBoxFor declaration(s), 6 element(s) opened in 1 dependency copies')
+assert !log.contains('1 @GlassBoxFor declaration(s)')
 
 // The sdk jar is the compiler output, unchanged.
 def classes = new File(basedir, 'sdk/target/classes')

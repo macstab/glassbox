@@ -13,9 +13,9 @@ import com.macstab.glassbox.rules.SourceFingerprint;
  * Snapshots the main source roots and the policy before {@code compile} reads them, so {@link
  * TransformMojo} can use that snapshot, not one taken after compilation, for the marker. Hands the
  * fingerprint to {@code transform} through the project's context value ({@link
- * GlassBoxExtension#FINGERPRINT}): both goals run in the same Maven process, so nothing needs to
- * survive on disk between them, and nothing is left behind for a later build without this goal to
- * misread as still current.
+ * ContextKeys#FINGERPRINT}): both goals run in the same Maven process, so nothing needs to survive
+ * on disk between them, and nothing is left behind for a later build without this goal to misread
+ * as still current.
  *
  * <p>{@code process-sources} is the latest default phase before {@code compile}, so a plugin that
  * adds a compile source root in {@code generate-sources} (for example {@code
@@ -33,7 +33,7 @@ public class FingerprintMojo extends AbstractGlassBoxMojo {
   @Override
   public void execute() {
     if (skip) {
-      getLog().info("GlassBox is skipped");
+      getLog().info("GlassBox: skipped (glassbox.skip)");
       return;
     }
     Path basedir = project.getBasedir().toPath();
@@ -42,6 +42,6 @@ public class FingerprintMojo extends AbstractGlassBoxMojo {
     SourceFingerprint.Fingerprint fingerprint =
         SourceFingerprint.of(
             basedir, Path.of(project.getBuild().getDirectory()), sourceRoots, policy);
-    project.setContextValue(GlassBoxExtension.FINGERPRINT, fingerprint);
+    project.setContextValue(ContextKeys.FINGERPRINT, fingerprint);
   }
 }

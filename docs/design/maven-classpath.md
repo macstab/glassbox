@@ -41,18 +41,23 @@ The plugin must be declared with `<extensions>true</extensions>`:
   <extensions>true</extensions>
   <executions>
     <execution>
-      <goals><goal>transform</goal><goal>verify</goal></goals>
+      <goals><goal>policy</goal><goal>transform</goal><goal>verify</goal></goals>
     </execution>
   </executions>
 </plugin>
 ```
 
+`policy` and `fingerprint` are bound by the extension (`initialize`, `process-sources`) for a project that does not
+bind them itself, so only `transform` and `verify` are required; `policy` is listed here because the javac plugin
+reads the file it writes.
+
 1. `GlassBoxExtension.afterProjectsRead` marks every project that declares the plugin (and does not set
-   `glassbox.skip`), injects the javac plugin into the compiler configuration unless `javacPlugin` is `false`,
+   `glassbox.skip`), binds `policy` and `fingerprint` where the POM does not, injects the javac plugin into the compiler configuration unless `javacPlugin` is `false`,
    and wraps the session's `ExecutionListener` in `OutputDirectorySwitch`.
 2. `glassbox:transform` (phase `process-classes`) fails if the extension did not mark the project. It writes
    `target/glassbox-classes` and the `@GlassBoxFor` copies below `target/glassbox/libraries`, and stores both
-   paths in the project context (`glassbox.openedClasses`, `glassbox.replacedEntries`).
+   paths in the project context (`ContextKeys.OPENED_CLASSES`, `ContextKeys.REPLACED_ENTRIES`; the keys carry the prefix
+   `com.macstab.glassbox.maven.`, so they never collide with a user property such as `glassbox.openedClasses`).
 3. `mojoStarted` fires before Maven configures the mojo, so `${project.build.outputDirectory}` and
    `${project.testClasspathElements}` resolve to the opened classes. For a goal in `SWITCHED_GOALS` the listener
    sets `outputDirectory` to the opened classes and the `File` of each replaced dependency artifact to its copy.
@@ -64,7 +69,9 @@ The plugin must be declared with `<extensions>true</extensions>`:
 5. After Surefire and Failsafe (`mojoSucceeded`, `mojoFailed`), `CoverageTranslation` translates the JaCoCo
    execution data of the run to the original classes (see [semantics](../semantics.md#coverage)). JaCoCo's report
    goals are not switched: they read `target/classes` with the translated data. A file that cannot be translated
-   fails a successful mojo; after failed tests it is logged, so the test failure stays the reported one.
+   is logged as a warning and recorded in the project; `glassbox:verify` reports it as a failure of that project
+   (so `--fail-at-end` and the project's failure event work), which `failOnLeak` does not excuse. The test mojo
+   itself stays as it was, so a test failure stays the reported one.
 
 `SWITCHED_GOALS` is fixed; Kotlin or Groovy test compilers cannot be added:
 
@@ -87,8 +94,13 @@ The same builder does not pass through the phase `verify` for `install` and `dep
 [release safety](../release-safety.md). The invoker tests `concurrent-install-leak`, `concurrent-install-clean`,
 `concurrent-explicit-verify-phase` and `maven4-default-builder-unchanged` cover it.
 
-A consequence, accepted as a known limit: `after:package` precedes Failsafe's `integration-test`. A JaCoCo
-translation failure of the Failsafe data (`CoverageTranslation`) is recorded in the project after `VerifyMojo`
+Failsafe under that builder runs at its default phases before the tests are compiled (4.0.0-rc-7), so the extension
+refuses a Failsafe `integration-test` or `verify` execution that is not bound after the tests (`after:test`), when
+the requested goals reach `integration-test`; `failOnLeak` does not apply. The invoker tests
+`failsafe-concurrent-default` and `failsafe-concurrent-after-test` cover it.
+
+A consequence, accepted as a known limit: the builder does not order Failsafe's `after:test` before `after:package`,
+so `glassbox:verify` may run first. A JaCoCo translation failure of the Failsafe data (`CoverageTranslation`) is recorded in the project after `VerifyMojo`
 ran (it sets `GlassBoxExtension.VERIFIED`), so nobody is left to fail the build with it. `CoverageTranslation`
 then logs a warning that says so: the coverage of the integration tests is wrong, and the build stays green
 because the leak check already ran, before the integration tests. Failing the build from the listener is not an

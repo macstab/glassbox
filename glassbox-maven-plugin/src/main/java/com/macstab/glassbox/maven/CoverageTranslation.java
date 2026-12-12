@@ -37,7 +37,7 @@ final class CoverageTranslation {
 
   /**
    * Translates the execution data of a finished test run. A file that cannot be translated is left
-   * as it is and recorded in the project ({@link GlassBoxExtension#COVERAGE_FAILURE}) for {@link
+   * as it is and recorded in the project ({@link ContextKeys#COVERAGE_FAILURE}) for {@link
    * VerifyMojo} to report, and logged as a warning: nothing in this build may run {@code
    * glassbox:verify} (for example {@code mvn test}), and an exception thrown from the listener
    * would stop the whole reactor as an internal error.
@@ -47,7 +47,7 @@ final class CoverageTranslation {
    * @param execution the Surefire or Failsafe execution that ran the tests
    */
   static void afterTests(MavenSession session, MavenProject project, MojoExecution execution) {
-    if (!(project.getContextValue(GlassBoxExtension.OPENED_CLASSES) instanceof String opened)) {
+    if (!(project.getContextValue(ContextKeys.OPENED_CLASSES) instanceof String opened)) {
       return;
     }
     List<Path> files =
@@ -63,7 +63,7 @@ final class CoverageTranslation {
     List<Path> openedDirs = new ArrayList<>();
     originals.add(Path.of(project.getBuild().getOutputDirectory()));
     openedDirs.add(Path.of(opened));
-    if (project.getContextValue(GlassBoxExtension.LIBRARIES) instanceof String libraries) {
+    if (project.getContextValue(ContextKeys.LIBRARIES) instanceof String libraries) {
       originals.add(Path.of(libraries, "original"));
       openedDirs.add(Path.of(libraries, "opened"));
     }
@@ -88,11 +88,11 @@ final class CoverageTranslation {
   }
 
   private static boolean concurrentBuilder(MavenProject project) {
-    return project.getContextValue(GlassBoxExtension.CONCURRENT_SESSION) != null;
+    return project.getContextValue(ContextKeys.CONCURRENT_SESSION) != null;
   }
 
   private static boolean verifyRan(MavenProject project) {
-    return project.getContextValue(GlassBoxExtension.VERIFIED) != null;
+    return project.getContextValue(ContextKeys.VERIFIED) != null;
   }
 
   /**
@@ -126,9 +126,9 @@ final class CoverageTranslation {
   }
 
   private static void recordFailure(MavenProject project, String message) {
-    Object earlier = project.getContextValue(GlassBoxExtension.COVERAGE_FAILURE);
+    Object earlier = project.getContextValue(ContextKeys.COVERAGE_FAILURE);
     project.setContextValue(
-        GlassBoxExtension.COVERAGE_FAILURE, earlier == null ? message : earlier + "\n" + message);
+        ContextKeys.COVERAGE_FAILURE, earlier == null ? message : earlier + "\n" + message);
   }
 
   /** The values that may hold the JaCoCo agent of the test JVMs. */
