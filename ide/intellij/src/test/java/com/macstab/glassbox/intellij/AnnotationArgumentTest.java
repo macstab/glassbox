@@ -145,4 +145,50 @@ public class AnnotationArgumentTest extends GlassBoxTestCase {
     moveCaretTo("inBody");
     assertFalse(hasIntention("Add @GlassBoxAudit"));
   }
+
+  public void testTheAuditIsNotOfferedInTestCode() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        class CalcTest {
+          @GlassBox("why") private int state;
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("state");
+
+    assertFalse(hasIntention("Add @GlassBoxAudit"));
+  }
+
+  public void testAMissingAuditIsReportedWithTheFixToAddIt() {
+    policy("{\"requiredAudit\": [\"risk\", \"ticket\"]}");
+    myFixture.enableInspections(new DeclarationInspection());
+    myFixture.configureByText(
+        "Calc.java",
+        """
+        import com.macstab.glassbox.GlassBox;
+        class Calc {
+          @GlassBox("why") private int <caret>state;
+        }
+        """);
+
+    var infos =
+        myFixture.doHighlighting().stream()
+            .filter(info -> info.getDescription() != null)
+            .filter(info -> info.getDescription().startsWith("[GB0108]"))
+            .toList();
+
+    assertEquals(infos.toString(), 1, infos.size());
+    var fixes = new java.util.ArrayList<String>();
+    infos
+        .get(0)
+        .findRegisteredQuickFix((descriptor, range) -> {
+          fixes.add(descriptor.getAction().getFamilyName());
+          return null;
+        });
+    assertTrue(fixes.toString(), fixes.contains("Add @GlassBoxAudit"));
+  }
 }

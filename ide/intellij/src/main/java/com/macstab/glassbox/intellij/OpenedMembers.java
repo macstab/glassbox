@@ -501,7 +501,11 @@ final class OpenedMembers {
           JavaPsiFacade.getInstance(value.getProject())
               .getConstantEvaluationHelper()
               .computeConstantExpression(expression);
-      return constant instanceof String || constant instanceof Boolean ? constant : null;
+      return constant instanceof String
+              || constant instanceof Boolean
+              || constant instanceof Integer
+          ? constant
+          : null;
     }
     return null;
   }

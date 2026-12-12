@@ -52,6 +52,16 @@ final class Workspace implements GlassBoxFixes.Project {
       }
       """;
 
+  static final String AUDIT =
+      """
+      package com.macstab.glassbox;
+      public @interface GlassBoxAudit {
+        int UNRATED = 0; int LOW = 1; int MEDIUM = 2; int HIGH = 3; int CRITICAL = 4;
+        int risk() default UNRATED;
+        String ticket() default "";
+      }
+      """;
+
   static final String API =
       """
       package com.macstab.glassbox.api;
@@ -86,6 +96,7 @@ final class Workspace implements GlassBoxFixes.Project {
   Workspace(Path root) {
     this.root = root;
     main("com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+    main("com/macstab/glassbox/GlassBoxAudit.java", AUDIT);
     test("com/macstab/glassbox/api/GlassBoxFor.java", API);
     test("com/macstab/glassbox/api/Conflict.java", CONFLICT);
   }

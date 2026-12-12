@@ -54,7 +54,7 @@ every access error.
 | Completion of opened members | yes | yes | yes | yes |
 | Completion of members not opened yet, opened when chosen | yes | no | yes | yes |
 | Opened members marked | gutter icon, click lists tests | code mining `N uses in tests`, info marker | CodeLens `N uses in tests` | glyph, `N uses in tests` as tooltip |
-| Declaration checks with rule ids (GB0101 to GB0212) | inspections | problem markers | diagnostics | hints |
+| Declaration checks with rule ids (GB0101 to GB0212, including GB0108 when the policy lists `requiredAudit`) | inspections | problem markers | diagnostics | hints |
 
 The fixes read *Open 'Calc.state' for tests with @GlassBox*, *Open 'Calc.state' only for CalcTest with @GlassBox*
 (adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. A `@GlassBoxFor` on a name
@@ -100,7 +100,10 @@ be expired at once. A pre-release such as `1.2.3.4-SNAPSHOT` offers its release 
 @GlassBoxAudit* (IntelliJ intention, Eclipse Ctrl+1, VS Code refactoring, NetBeans hint). It inserts
 `@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "")`, the risk the build's GB0108 suggests (`UNRATED` does not
 satisfy a policy that requires audit data), with the ticket to fill. IntelliJ also offers the other risks as the
-choices of its template; the other IDEs change the risk with the completion above.
+choices of its template; the other IDEs change the risk with the completion above. Where the policy requires audit
+data and the element has none (GB0108, reported at the `@GlassBox`), IntelliJ and NetBeans attach the same fix to the
+problem; Eclipse and VS Code offer it at the problem as well, since the annotation is in the header. An audit that
+exists but lacks the risk or the ticket is completed by hand.
 
 The rewrite handles Spring `ReflectionTestUtils` (`setField`, `getField`, `invokeMethod`), commons-lang3
 `FieldUtils`, `MethodUtils`, `ConstructorUtils`, Mockito's and PowerMock's `Whitebox`, and `getDeclaredField` /
