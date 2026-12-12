@@ -1,6 +1,7 @@
 package com.acme.shop;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.nio.file.Files;
@@ -17,5 +18,9 @@ class PriceCalculatorTest {
     for (int i = 0; i < 600 && !Files.exists(done); i++) {
       Thread.sleep(100);
     }
+    // Proves the overlap: b only writes this file while a-testing exists, so without a concurrent
+    // build it never appears and this run fails after the wait instead of passing unchecked.
+    assertTrue(Files.exists(done), "b checked a's classes while a's Surefire was running");
+    Files.delete(Path.of("target/a-testing"));
   }
 }
