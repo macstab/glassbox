@@ -81,7 +81,7 @@ into the first placeholder.
 |---|---|---|---|---|
 | `accept = ` offers `GlassBox.OVERRIDE` / `FRAMEWORK` (`Conflict.*` on `@GlassBoxFor`), also as a whole `accept = ...` attribute | yes | yes | yes | yes |
 | `risk = ` of `@GlassBoxAudit` offers the risk constants | yes | yes | yes | yes |
-| `until = "` offers the project version's release (for a pre-release), the next minor and the next major | yes | yes | yes | yes |
+| `until = "` offers the project version's release (for a pre-release), the next minor and the next major | yes | yes | yes | yes, with Ctrl+Space |
 
 NetBeans closes the quote you type, so after `until = "` press Ctrl+Space if the list does not open by itself; its own
 automatic popup after `=` and `"` appears only inside the arguments of a GlassBox annotation.
