@@ -15,6 +15,7 @@ import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
 import org.apache.maven.project.MavenProject;
+import org.apache.maven.rtinfo.RuntimeInformation;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.junit.jupiter.api.Test;
 
@@ -99,6 +100,141 @@ class GlassBoxExtensionTest {
     session.getSystemProperties().setProperty("glassbox.skip", "true");
 
     assertEquals("true", GlassBoxExtension.setting(session, project, plugin, "skip"));
+  }
+
+  @Test
+  void mavenFourStartsWithTheMajorVersionWhateverTheQualifier() {
+    assertTrue(GlassBoxExtension.isMaven4("4.0.0-rc-7"));
+    assertTrue(GlassBoxExtension.isMaven4("4.0.0-alpha-1"));
+    assertTrue(GlassBoxExtension.isMaven4("4.1.0"));
+    assertTrue(GlassBoxExtension.isMaven4("10.0.0"));
+    assertFalse(GlassBoxExtension.isMaven4("3.9.16"));
+    assertFalse(GlassBoxExtension.isMaven4("rc-4"));
+    assertFalse(GlassBoxExtension.isMaven4(null));
+  }
+
+  @Test
+  void theConcurrentBuilderOfMavenFourBindsVerifyAfterPackage() throws Exception {
+    PluginExecution verify = execution("verify", null);
+    MavenProject project = project(plugin(execution("transform", null), verify));
+
+    maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "install"));
+
+    assertEquals("after:package", verify.getPhase());
+  }
+
+  @Test
+  void aVerifyGoalSharingItsExecutionMovesToAnExecutionOfItsOwn() throws Exception {
+    PluginExecution shared = new PluginExecution();
+    shared.setId("default");
+    shared.setGoals(new java.util.ArrayList<>(List.of("policy", "transform", "verify")));
+    shared.setConfiguration(configuration("failOnLeak", "true"));
+    Plugin plugin = plugin(shared);
+    MavenProject project = project(plugin);
+
+    maven("4.0.0").afterProjectsRead(sessionOf(project, "concurrent", "install"));
+
+    assertEquals(List.of("policy", "transform"), shared.getGoals());
+    assertNull(shared.getPhase());
+    PluginExecution moved =
+        plugin.getExecutions().stream()
+            .filter(e -> e.getGoals().equals(List.of("verify")))
+            .findFirst()
+            .orElseThrow();
+    assertEquals("after:package", moved.getPhase());
+    assertEquals(
+        "true", ((Xpp3Dom) moved.getConfiguration()).getChild("failOnLeak").getValue());
+  }
+
+  @Test
+  void mavenThreeAndTheOtherBuildersOfMavenFourKeepTheDefaultPhase() throws Exception {
+    PluginExecution onMavenThree = execution("verify", null);
+    maven("3.9.16")
+        .afterProjectsRead(
+            sessionOf(project(plugin(execution("transform", null), onMavenThree)), "concurrent", "install"));
+    PluginExecution defaultBuilder = execution("verify", null);
+    maven("4.0.0-rc-7")
+        .afterProjectsRead(
+            sessionOf(
+                project(plugin(execution("transform", null), defaultBuilder)),
+                "multithreaded",
+                "install"));
+    PluginExecution unknown = execution("verify", null);
+    new GlassBoxExtension()
+        .afterProjectsRead(
+            sessionOf(project(plugin(execution("transform", null), unknown)), "concurrent", "install"));
+
+    assertNull(onMavenThree.getPhase());
+    assertNull(defaultBuilder.getPhase());
+    assertNull(unknown.getPhase());
+  }
+
+  @Test
+  void anExplicitPhaseThatDoesNotFollowThePackageFailsTheConcurrentBuild() {
+    MavenProject project = project(plugin(execution("transform", null), execution("verify", "verify")));
+
+    MavenExecutionException e =
+        assertThrows(
+            MavenExecutionException.class,
+            () -> maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "install")));
+
+    assertTrue(e.getMessage().contains("bound to phase verify"), e.getMessage());
+    assertTrue(e.getMessage().contains("concurrent builder"), e.getMessage());
+    assertTrue(e.getMessage().contains("after:package"), e.getMessage());
+    assertTrue(e.getMessage().contains("without -b concurrent"), e.getMessage());
+  }
+
+  @Test
+  void anExplicitPhaseIsLeftAloneWhereItIsHarmless() throws Exception {
+    // after:package is what the rebinding itself uses; none is a deliberate off switch, caught by the binding check.
+    maven("4.0.0")
+        .afterProjectsRead(
+            sessionOf(
+                project(plugin(execution("transform", null), execution("verify", "after:package"))),
+                "concurrent",
+                "install"));
+    // No archive can be built by these goals.
+    maven("4.0.0")
+        .afterProjectsRead(
+            sessionOf(
+                project(plugin(execution("transform", null), execution("verify", "verify"))),
+                "concurrent",
+                "test"));
+    // The default builder and Maven 3 run the phase verify after package, as before.
+    maven("4.0.0")
+        .afterProjectsRead(
+            sessionOf(
+                project(plugin(execution("transform", null), execution("verify", "verify"))),
+                "multithreaded",
+                "install"));
+    maven("3.9.16")
+        .afterProjectsRead(
+            sessionOf(
+                project(plugin(execution("transform", null), execution("verify", "verify"))),
+                "concurrent",
+                "install"));
+  }
+
+  private static GlassBoxExtension maven(String version) {
+    return new GlassBoxExtension(
+        new RuntimeInformation() {
+          @Override
+          public String getMavenVersion() {
+            return version;
+          }
+
+          @Override
+          public boolean isMavenVersion(String versionRange) {
+            throw new UnsupportedOperationException();
+          }
+        });
+  }
+
+  /** A session of the given builder; the goals follow it. */
+  static MavenSession sessionOf(MavenProject project, String builder, String goal) {
+    MavenSession session = session(project, goal);
+    session.getRequest().setBuilderId(builder);
+    return session;
   }
 
   private static Plugin plugin(PluginExecution... executions) {

@@ -61,10 +61,19 @@ it first. Running one of them alone, in its own process, skips transform and wou
 misleading `IllegalAccessError`; `OutputDirectorySwitch` now fails that goal with a clear message instead, unless
 the goal itself is skipped (`maven.test.skip`, `skipTests`, ...), the project never activated GlassBox, or
 `glassbox:transform` itself ran but skipped (its own `skip`, possibly only on that execution or behind an
-expression): the tests then simply run unopened, exactly as without GlassBox. JaCoCo's report and check goals are
+expression): the tests then simply run unopened, exactly as without GlassBox. The missing `transform` is the one
+failure `OutputDirectorySwitch` raises from the execution listener, deliberately: it is a configuration error that
+has to stop before any test runs, and Maven treats an exception from a listener as an internal error, so it stops
+the whole reactor whatever `--fail-at-end` or `--fail-never` say. JaCoCo's report and check goals are
 not guarded the same way: they commonly run on their own, long after the tests, to regenerate a report from
 already-recorded execution data; without the opened classes they only report a coverage mismatch for the affected
 classes, not a crash.
+
+JaCoCo execution data of Surefire and Failsafe that cannot be translated to the original classes (an unknown
+format, a damaged file) is not thrown from the listener, for the same reason. It is logged as a warning at that
+point (the coverage of that project is wrong) and recorded in the project; `glassbox:verify` of that project then
+fails with the full message, so `--fail-at-end` lets independent modules finish and the project's failure event
+fires. A build that runs no `glassbox:verify` for it (`mvn test`) keeps the warning and does not fail.
 
 ## Verification
 
@@ -119,6 +128,17 @@ also required to actually run, not only to pass:
   bound. A goal that names no such phase
   (`mvn clean`, `validate`, ...) is never affected. Again unless `glassbox.failOnLeak = false`, which warns
   instead. A project with `glassbox.skip = true` logs a warning that its leak check is off too.
+- Maven 4 with the concurrent builder (`-b concurrent`, however it is selected: command line, `.mvn/maven.config`,
+  property): that builder runs `install` and `deploy` without passing through the phase `verify`, and runs the
+  phase `verify` itself before any archive exists, so `glassbox:verify` in its default phase would either not run
+  at all (the archive is installed unchecked) or check nothing (`verified 0 archive(s)`). Only in that case, the
+  extension binds every `verify` execution without a `<phase>` to `after:package` (a `verify` goal that shares its
+  execution with `policy` or `transform` moves to an execution of its own; the others keep their phases) and logs
+  `GlassBox: Maven 4 concurrent builder: leak check bound to after:package`. An execution with a phase of its own
+  other than `none` or `after:package` fails the build at project read when the requested goals could build an
+  archive, because the concurrent builder would not run it after the jar; remove the phase, use `after:package`, or
+  build without `-b concurrent` (`glassbox.failOnLeak = false` warns instead). Maven 3 and Maven 4's other builders
+  are unchanged. The Maven version is read from `RuntimeInformation` (major version 4 or later, any qualifier).
 
 Once running, both call `LeakVerifier`. Originals are the compiler output plus the `original/` library classes;
 opened classes are those in the opened trees whose bytes differ from the original. For every `.class` entry of

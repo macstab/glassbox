@@ -34,12 +34,15 @@ final class CoverageTranslation {
   private CoverageTranslation() {}
 
   /**
-   * Translates the execution data of a finished test run.
+   * Translates the execution data of a finished test run. A file that cannot be translated is left
+   * as it is and recorded in the project ({@link GlassBoxExtension#COVERAGE_FAILURE}) for {@link
+   * VerifyMojo} to report, and logged as a warning: nothing in this build may run {@code
+   * glassbox:verify} (for example {@code mvn test}), and an exception thrown from the listener
+   * would stop the whole reactor as an internal error.
    *
    * @param session the build session
    * @param project the project, with its original output directory restored
    * @param execution the Surefire or Failsafe execution that ran the tests
-   * @throws IllegalStateException if a file cannot be translated; it is left as it is
    */
   static void afterTests(MavenSession session, MavenProject project, MojoExecution execution) {
     if (!(project.getContextValue(GlassBoxExtension.OPENED_CLASSES) instanceof String opened)) {
@@ -74,8 +77,20 @@ final class CoverageTranslation {
         }
       }
     } catch (UncheckedIOException e) {
-      throw new IllegalStateException("GlassBox: " + e.getMessage(), e);
+      String message = "GlassBox: " + e.getMessage();
+      LOG.warn(
+          "{} The coverage recorded for {} is wrong: classes opened by GlassBox are reported under"
+              + " other ids than the compiler output.",
+          message,
+          project.getArtifactId());
+      recordFailure(project, message);
     }
+  }
+
+  private static void recordFailure(MavenProject project, String message) {
+    Object earlier = project.getContextValue(GlassBoxExtension.COVERAGE_FAILURE);
+    project.setContextValue(
+        GlassBoxExtension.COVERAGE_FAILURE, earlier == null ? message : earlier + "\n" + message);
   }
 
   /** The values that may hold the JaCoCo agent of the test JVMs. */

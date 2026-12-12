@@ -132,12 +132,18 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
           "GlassBox: artifacts not checked:\n  "
               + notChecked.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
     }
+    // A coverage translation failure of this project is not a leak, so failOnLeak does not excuse it.
+    Object coverage = project.getContextValue(GlassBoxExtension.COVERAGE_FAILURE);
+    if (coverage != null) {
+      messages.add(coverage.toString());
+    }
     if (!messages.isEmpty()) {
       // Both messages are built before either is logged or thrown, so a leak that fails the
       // build never hides a not-checked artifact reported in the same run, or the other way
       // around.
       String message = String.join("\n", messages);
-      if (failOnLeak && leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR)) {
+      if (coverage != null
+          || (failOnLeak && leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR))) {
         throw new MojoFailureException(message);
       }
       getLog().warn(message);
