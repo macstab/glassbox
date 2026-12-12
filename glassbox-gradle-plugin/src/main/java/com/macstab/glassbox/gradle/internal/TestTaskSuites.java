@@ -1,5 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -13,6 +13,8 @@ import org.gradle.api.Project;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.testing.Test;
+
+import com.macstab.glassbox.gradle.GlassBoxExtension;
 
 /**
  * Finds the configured suite a test task runs. A test task of a suite is named like its source set

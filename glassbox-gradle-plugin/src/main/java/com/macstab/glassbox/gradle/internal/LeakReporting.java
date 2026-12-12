@@ -1,5 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,7 +18,7 @@ import com.macstab.glassbox.rules.Severity;
  * build failure or a warning, the same way for {@code verifyGlassBoxNoLeak} and for the self-check
  * every archive task runs on its own output.
  */
-final class LeakReporting {
+public final class LeakReporting {
 
   private LeakReporting() {}
 
@@ -30,7 +30,7 @@ final class LeakReporting {
    * @param fail whether an error fails the build ({@code glassbox.failOnLeak})
    * @param leaks the findings, in any order
    */
-  static void reportOrFail(Logger logger, boolean fail, List<Diagnostic> leaks) {
+  public static void reportOrFail(Logger logger, boolean fail, List<Diagnostic> leaks) {
     // GB0603 (an artifact not checked) is not a leak: it gets its own header, so a result that
     // holds only GB0603 never reads as "opened classes leaked" when none did.
     List<Diagnostic> findings = leaks.stream().filter(d -> d.rule() != RuleId.GB0603).toList();

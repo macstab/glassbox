@@ -62,6 +62,7 @@ val packageCoverageFloors: Map<String, Pair<Int, Int?>> = mapOf(
     "com.macstab.glassbox.core.internal" to (95 to 80),
     "com.macstab.glassbox.eclipse" to (60 to 50),
     "com.macstab.glassbox.gradle" to (90 to 80),
+    "com.macstab.glassbox.gradle.internal" to (95 to 90),
     "com.macstab.glassbox.javac" to (85 to 70),
     "com.macstab.glassbox.javac.agent" to (70 to 50),
     "com.macstab.glassbox.jdt" to (70 to 50),

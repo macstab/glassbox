@@ -1,5 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
 import java.io.UncheckedIOException;
@@ -18,6 +18,7 @@ import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension;
 
 import com.macstab.glassbox.core.CoverageTranslator;
+import com.macstab.glassbox.gradle.GlassBoxExtension;
 
 /**
  * With the {@code jacoco} plugin, translates the execution data of every configured suite's test
@@ -31,11 +32,12 @@ import com.macstab.glassbox.core.CoverageTranslator;
  * cache already holds the translated data. It does not run when tests fail: a report built anyway
  * ({@code --continue}) shows the classes opened in that run as not covered.
  */
-final class CoverageWiring {
+public final class CoverageWiring {
 
   private CoverageWiring() {}
 
-  static void wire(
+  /** Translates the JaCoCo data of the configured suites. */
+  public static void wire(
       Project project,
       GlassBoxExtension extension,
       SourceSetContainer sourceSets,

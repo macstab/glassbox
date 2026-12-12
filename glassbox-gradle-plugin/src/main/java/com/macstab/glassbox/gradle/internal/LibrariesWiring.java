@@ -1,5 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
 import java.util.List;
@@ -19,11 +19,14 @@ import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
+import com.macstab.glassbox.gradle.GlassBoxExtension;
+import com.macstab.glassbox.gradle.GlassBoxGradlePlugin;
+
 /**
  * Registers {@code glassboxScan<Suite>} and {@code glassboxLibraries<Suite>} for a source set, and
  * looks the libraries task up for the suite wiring and the leak verification.
  */
-final class LibrariesWiring {
+public final class LibrariesWiring {
 
   private LibrariesWiring() {}
 
@@ -31,7 +34,7 @@ final class LibrariesWiring {
    * Registers {@code glassboxScan<Suite>} and {@code glassboxLibraries<Suite>} for a source set.
    * They only run for the configured suites, whose compile and test tasks use their outputs.
    */
-  static void registerLibraryTasks(
+  public static void registerLibraryTasks(
       Project project,
       SourceSet suite,
       Provider<Directory> buildDir,
@@ -46,7 +49,7 @@ final class LibrariesWiring {
         project
             .getTasks()
             .register(
-                GlassBoxGradlePlugin.SCAN_TASK + GlassBoxGradlePlugin.capitalize(name),
+                GlassBoxGradlePlugin.SCAN_TASK + TaskNames.capitalize(name),
                 GlassBoxScanTask.class,
                 task -> {
                   task.setDescription(
@@ -100,7 +103,7 @@ final class LibrariesWiring {
     project
         .getTasks()
         .register(
-            GlassBoxGradlePlugin.LIBRARIES_TASK + GlassBoxGradlePlugin.capitalize(name),
+            GlassBoxGradlePlugin.LIBRARIES_TASK + TaskNames.capitalize(name),
             GlassBoxLibrariesTask.class,
             task -> {
               task.setGroup(LifecycleBasePlugin.BUILD_GROUP);
@@ -180,7 +183,7 @@ final class LibrariesWiring {
     return project
         .getTasks()
         .named(
-            GlassBoxGradlePlugin.LIBRARIES_TASK + GlassBoxGradlePlugin.capitalize(suiteName),
+            GlassBoxGradlePlugin.LIBRARIES_TASK + TaskNames.capitalize(suiteName),
             GlassBoxLibrariesTask.class);
   }
 
@@ -197,7 +200,7 @@ final class LibrariesWiring {
    * resolving the name later, once the whole build is configured, does not.
    */
   static Provider<GlassBoxLibrariesTask> deferredLibrariesTask(Project project, String suiteName) {
-    String name = GlassBoxGradlePlugin.LIBRARIES_TASK + GlassBoxGradlePlugin.capitalize(suiteName);
+    String name = GlassBoxGradlePlugin.LIBRARIES_TASK + TaskNames.capitalize(suiteName);
     return project.provider(
         () -> project.getTasks().named(name, GlassBoxLibrariesTask.class).get());
   }

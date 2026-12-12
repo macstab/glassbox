@@ -28,6 +28,9 @@ import org.gradle.work.DisableCachingByDefault;
 
 import com.macstab.glassbox.core.LeakVerifier;
 import com.macstab.glassbox.core.TestApiVerifier;
+import com.macstab.glassbox.gradle.internal.ArchivesBuiltInThisBuild;
+import com.macstab.glassbox.gradle.internal.FileSupport;
+import com.macstab.glassbox.gradle.internal.LeakReporting;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Json;
 import com.macstab.glassbox.rules.Policy;
@@ -115,7 +118,8 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
 
   /**
    * The archives that are part of this build, which {@link #verify()} checks in full; any other
-   * archive it finds is only checked for an exact opened class.
+   * archive it finds is only checked for an exact opened class. Wired by the plugin; not part of
+   * the API.
    *
    * @return the service
    */
@@ -229,12 +233,13 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
   /**
    * Whether an archive this task's last run could only check for an exact opened copy, because
    * nothing in that build produced it, is part of this build: its earlier verdict is then not
-   * enough, and the task must run again to check it in full.
+   * enough, and the task must run again to check it in full. Called by the plugin's own up-to-date
+   * check; not part of the API.
    *
    * @return {@code true} if the last report names such an archive that is built now, or cannot be
    *     read
    */
-  boolean exactCopyOnlyArchiveIsBuiltNow() {
+  public boolean exactCopyOnlyArchiveIsBuiltNow() {
     Path report = getReportFile().get().getAsFile().toPath();
     if (!Files.isRegularFile(report)) {
       return false;

@@ -1,5 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
 import java.util.LinkedHashSet;
@@ -17,23 +17,27 @@ import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
+import com.macstab.glassbox.gradle.GlassBoxExtension;
+import com.macstab.glassbox.gradle.GlassBoxGradlePlugin;
+
 /**
  * Registers {@code glassboxPolicy}, {@code glassboxFingerprint} and {@code glassboxClasses}: writes
  * the policy, snapshots the main sources before {@code compileJava} reads them, then copies and
  * opens every {@code @GlassBox} element of the main code.
  */
-final class MainTransformation {
+public final class MainTransformation {
 
   private MainTransformation() {}
 
   /** The providers the other wiring seams build on. */
-  record Result(
+  public record Result(
       Provider<RegularFile> policyFile,
       Provider<Directory> opened,
       Provider<RegularFile> mainAccess,
       Provider<Boolean> transformed) {}
 
-  static Result register(
+  /** Registers the three tasks. */
+  public static Result register(
       Project project,
       GlassBoxExtension extension,
       SourceSetContainer sourceSets,

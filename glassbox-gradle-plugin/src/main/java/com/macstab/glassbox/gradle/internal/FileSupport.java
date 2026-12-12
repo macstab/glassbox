@@ -1,5 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
 import java.io.IOException;
@@ -15,12 +15,12 @@ import org.gradle.api.file.FileCollection;
  * The file and path handling the tasks share: one way to turn a collection into paths, one way to
  * name a path relative to a base directory, and reads and writes whose failure names the file.
  */
-final class FileSupport {
+public final class FileSupport {
 
   private FileSupport() {}
 
   /** The files of a collection as paths, in the order of the collection. */
-  static List<Path> paths(FileCollection files) {
+  public static List<Path> paths(FileCollection files) {
     return files.getFiles().stream().map(File::toPath).toList();
   }
 
@@ -30,7 +30,7 @@ final class FileSupport {
    * on Windows. What the policy, the snapshots and the location marker record, so a build cache
    * entry stays relocatable.
    */
-  static String relative(File base, File target) {
+  public static String relative(File base, File target) {
     try {
       return base.toPath().relativize(target.toPath()).toString().replace('\\', '/');
     } catch (IllegalArgumentException e) {
@@ -39,7 +39,7 @@ final class FileSupport {
   }
 
   /** The content of a file as UTF-8 text. */
-  static String read(Path file) {
+  public static String read(Path file) {
     try {
       return Files.readString(file, StandardCharsets.UTF_8);
     } catch (IOException e) {
@@ -48,7 +48,7 @@ final class FileSupport {
   }
 
   /** The content of a file as bytes. */
-  static byte[] readBytes(Path file) {
+  public static byte[] readBytes(Path file) {
     try {
       return Files.readAllBytes(file);
     } catch (IOException e) {
@@ -57,7 +57,7 @@ final class FileSupport {
   }
 
   /** The lines of a file as UTF-8 text. */
-  static List<String> readLines(Path file) {
+  public static List<String> readLines(Path file) {
     try {
       return Files.readAllLines(file, StandardCharsets.UTF_8);
     } catch (IOException e) {
@@ -66,7 +66,7 @@ final class FileSupport {
   }
 
   /** Writes UTF-8 text, creating the parent directories. */
-  static void write(Path file, String content) {
+  public static void write(Path file, String content) {
     try {
       Files.createDirectories(file.getParent());
       Files.writeString(file, content, StandardCharsets.UTF_8);

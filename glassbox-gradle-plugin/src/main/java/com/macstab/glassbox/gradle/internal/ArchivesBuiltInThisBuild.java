@@ -1,5 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
 import java.nio.file.Path;
@@ -8,6 +8,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.gradle.api.services.BuildService;
 import org.gradle.api.services.BuildServiceParameters;
+
+import com.macstab.glassbox.gradle.GlassBoxVerifyNoLeakTask;
 
 /**
  * The archives whose task is part of the current build: executed, {@code UP-TO-DATE} or {@code

@@ -65,6 +65,11 @@ publishing {
         }
     }
 }
+// The internal package is not API: its javadoc is neither published nor linted.
+tasks.javadoc {
+    exclude("com/macstab/glassbox/gradle/internal/**")
+}
+
 tasks.withType<GenerateModuleMetadata>().configureEach {
     enabled = false
 }

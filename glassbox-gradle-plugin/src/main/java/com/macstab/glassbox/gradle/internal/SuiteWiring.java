@@ -1,5 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
 import java.net.URISyntaxException;
@@ -27,6 +27,8 @@ import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
 
+import com.macstab.glassbox.gradle.GlassBoxExtension;
+import com.macstab.glassbox.gradle.GlassBoxGradlePlugin;
 import com.macstab.glassbox.rules.Policy;
 
 /**
@@ -41,11 +43,12 @@ import com.macstab.glassbox.rules.Policy;
  * run) before the {@code glassbox {}} block of the build script, for example by eagerly configuring
  * all {@code JavaCompile} tasks; reading them here directly would freeze the convention value.
  */
-final class SuiteWiring {
+public final class SuiteWiring {
 
   private SuiteWiring() {}
 
-  static void wire(
+  /** Rewires the compile and test tasks of the configured suites. */
+  public static void wire(
       Project project,
       GlassBoxExtension extension,
       SourceSetContainer sourceSets,
@@ -166,7 +169,7 @@ final class SuiteWiring {
   private static List<String> suiteTasks(String suiteName) {
     return List.of(
         GlassBoxGradlePlugin.CLASSES_TASK,
-        GlassBoxGradlePlugin.LIBRARIES_TASK + GlassBoxGradlePlugin.capitalize(suiteName));
+        GlassBoxGradlePlugin.LIBRARIES_TASK + TaskNames.capitalize(suiteName));
   }
 
   /**

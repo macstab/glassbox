@@ -1,5 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
 import java.nio.file.Path;
@@ -33,6 +33,9 @@ import org.gradle.api.tasks.bundling.Jar;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 import com.macstab.glassbox.core.LeakVerifier;
+import com.macstab.glassbox.gradle.GlassBoxExtension;
+import com.macstab.glassbox.gradle.GlassBoxGradlePlugin;
+import com.macstab.glassbox.gradle.GlassBoxVerifyNoLeakTask;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.PolicyJson;
@@ -51,11 +54,12 @@ import com.macstab.glassbox.rules.RuleId;
  * on the jar. The reasons, limits and the {@code UP_TO_DATE}/{@code FROM_CACHE} rules are in
  * docs/release-safety.md.
  */
-final class VerificationWiring {
+public final class VerificationWiring {
 
   private VerificationWiring() {}
 
-  static void register(
+  /** Registers the verification and the self-check of every archive. */
+  public static void register(
       Project project,
       GlassBoxExtension extension,
       SourceSetContainer sourceSets,
