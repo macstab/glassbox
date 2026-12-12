@@ -80,9 +80,15 @@ final class CoverageTranslation {
       }
     } catch (UncheckedIOException e) {
       String message = "GlassBox: " + e.getMessage();
-      LOG.warn(warning(project.getArtifactId(), message, verifyRan(project)));
+      LOG.warn(
+          warning(
+              project.getArtifactId(), message, verifyRan(project), concurrentBuilder(project)));
       recordFailure(project, message);
     }
+  }
+
+  private static boolean concurrentBuilder(MavenProject project) {
+    return project.getContextValue(GlassBoxExtension.CONCURRENT_SESSION) != null;
   }
 
   private static boolean verifyRan(MavenProject project) {
@@ -91,23 +97,32 @@ final class CoverageTranslation {
 
   /**
    * The warning for a file that could not be translated. If {@code glassbox:verify} already ran for
-   * the project, it says why the build still passes: that is the case for Failsafe under Maven 4's
-   * concurrent builder, which runs the leak check at {@code after:package}, before the integration
-   * tests, so nothing is left to report the failure (a known limit).
+   * the project, it says why the build still passes: nothing is left to report the failure. Under
+   * Maven 4's concurrent builder that is by design (the leak check runs at {@code after:package},
+   * before the integration tests, a known limit); with another builder it is the project's own
+   * binding of {@code verify} before the integration tests, which the warning says how to change.
    */
-  static String warning(String artifactId, String message, boolean verifyRan) {
+  static String warning(
+      String artifactId, String message, boolean verifyRan, boolean concurrentBuilder) {
     String wrong =
         message
             + " The coverage recorded for "
             + artifactId
             + " is wrong: classes opened by GlassBox are reported under other ids than the compiler"
             + " output.";
-    return verifyRan
+    if (!verifyRan) {
+      return wrong;
+    }
+    return concurrentBuilder
         ? wrong
             + " The build does not fail on it because glassbox:verify already ran: under Maven 4's"
             + " concurrent builder the leak check runs before the integration tests (after:package),"
             + " so the coverage of the integration tests is wrong although the build is green."
-        : wrong;
+        : wrong
+            + " The build does not fail on it because glassbox:verify ran before the integration"
+            + " tests, so nothing is left to report it and the coverage of the integration tests is"
+            + " wrong although the build is green. To fail the build on it, bind glassbox:verify"
+            + " after integration-test (phase post-integration-test, or verify).";
   }
 
   private static void recordFailure(MavenProject project, String message) {

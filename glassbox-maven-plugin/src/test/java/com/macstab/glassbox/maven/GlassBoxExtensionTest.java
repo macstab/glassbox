@@ -125,6 +125,24 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void theConcurrentBuilderOfMavenFourIsRememberedForTheProject() throws Exception {
+    MavenProject concurrent =
+        project(plugin(execution("transform", null), execution("verify", null)));
+    MavenProject multithreaded =
+        project(plugin(execution("transform", null), execution("verify", null)));
+    MavenProject mavenThree =
+        project(plugin(execution("transform", null), execution("verify", null)));
+
+    maven("4.0.0").afterProjectsRead(sessionOf(concurrent, "concurrent", "install"));
+    maven("4.0.0").afterProjectsRead(sessionOf(multithreaded, "multithreaded", "install"));
+    maven("3.9.16").afterProjectsRead(sessionOf(mavenThree, "concurrent", "install"));
+
+    assertEquals(Boolean.TRUE, concurrent.getContextValue(GlassBoxExtension.CONCURRENT_SESSION));
+    assertNull(multithreaded.getContextValue(GlassBoxExtension.CONCURRENT_SESSION));
+    assertNull(mavenThree.getContextValue(GlassBoxExtension.CONCURRENT_SESSION));
+  }
+
+  @Test
   void aVerifyGoalSharingItsExecutionMovesToAnExecutionOfItsOwn() throws Exception {
     PluginExecution shared = new PluginExecution();
     shared.setId("default");

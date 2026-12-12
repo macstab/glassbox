@@ -159,7 +159,10 @@ also required to actually run, not only to pass:
   concurrent builder it is therefore only a warning (*... The build does not fail on it because glassbox:verify
   already ran: under Maven 4's concurrent builder the leak check runs before the integration tests ...*) and the
   coverage of the integration tests is wrong while the build stays green. Unit tests (Surefire, before `package`)
-  and every other builder still fail the build.
+  and every other builder still fail the build, as long as `glassbox:verify` runs after `integration-test` (its
+  default phase `verify` does). A project that binds it earlier, for example to `package`, on another builder gets
+  the same limit, with a warning that does not name the concurrent builder (*... because glassbox:verify ran before
+  the integration tests ... bind glassbox:verify after integration-test ...*).
 
 Once running, both call `LeakVerifier`. Originals are the compiler output plus the `original/` library classes;
 opened classes are those in the opened trees whose bytes differ from the original. For every `.class` entry of
