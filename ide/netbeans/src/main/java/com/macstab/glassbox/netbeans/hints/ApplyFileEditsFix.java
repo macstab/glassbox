@@ -68,22 +68,22 @@ final class ApplyFileEditsFix {
     }
   }
 
-  /** Moves the caret of the file's first open editor, on the event thread; none open: nothing. */
+  /**
+   * Moves the caret of the file's first open editor; none open: nothing. Callable from any thread:
+   * the editor lookup needs the event thread, so all of it runs there.
+   */
   static void placeCaret(FileObject file, int caret) {
-    try {
-      EditorCookie editor = DataObject.find(file).getLookup().lookup(EditorCookie.class);
-      JEditorPane[] panes = editor == null ? null : editor.getOpenedPanes();
-      if (panes != null && panes.length > 0) {
-        JEditorPane pane = panes[0];
-        SwingUtilities.invokeLater(() -> {
-          if (caret <= pane.getDocument().getLength()) {
-            pane.setCaretPosition(caret);
-          }
-        });
+    SwingUtilities.invokeLater(() -> {
+      try {
+        EditorCookie editor = DataObject.find(file).getLookup().lookup(EditorCookie.class);
+        JEditorPane[] panes = editor == null ? null : editor.getOpenedPanes();
+        if (panes != null && panes.length > 0 && caret <= panes[0].getDocument().getLength()) {
+          panes[0].setCaretPosition(caret);
+        }
+      } catch (java.io.IOException e) {
+        // No editor to move: the text is written, the caret stays where it was.
       }
-    } catch (java.io.IOException e) {
-      // No editor to move: the text is written, the caret stays where it was.
-    }
+    });
   }
 
   private static void replace(CompilationInfo info, String newText) throws IOException {

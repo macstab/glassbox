@@ -9,6 +9,7 @@ import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.ltk.core.refactoring.CompositeChange;
@@ -72,9 +73,14 @@ public final class ReflectionResolutions implements IMarkerResolutionGenerator2 
         operation.setUndoManager(RefactoringCore.getUndoManager(), label);
         try {
           ResourcesPlugin.getWorkspace().run(operation, monitor);
-          marker.delete();
+          // The rewrite moved the other usages of the file: mark it anew, this one is gone.
+          if (JavaCore.create(marker.getResource()) instanceof ICompilationUnit unit) {
+            ReflectionMarkers.refresh(unit, monitor);
+          } else {
+            marker.delete();
+          }
         } catch (CoreException e) {
-          throw new IllegalStateException(label, e);
+          Platform.getLog(ReflectionResolutions.class).error("GlassBox: cannot " + label, e);
         }
       }
     };

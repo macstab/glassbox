@@ -10,6 +10,7 @@ import org.eclipse.jdt.junit.model.ITestElement;
 import org.eclipse.jdt.junit.model.ITestRunSession;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.ui.PlatformUI;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,7 +31,7 @@ public final class IdeTestRunAdvice extends TestRunListener {
 
   private final Predicate<@Nullable IJavaProject> usesGlassBox;
 
-  private @Nullable ITestRunSession explained;
+  private volatile @Nullable ITestRunSession explained;
 
   /** Created by the JUnit plugin. */
   public IdeTestRunAdvice() {
@@ -43,12 +44,14 @@ public final class IdeTestRunAdvice extends TestRunListener {
 
   @Override
   public void testCaseFinished(ITestCaseElement testCase) {
-    if (!needsExplanation(testCase)) {
+    // The notifier thread is none of the UI's: ask the workbench for its display, never
+    // Display.getDefault(), which would create one there.
+    if (!PlatformUI.isWorkbenchRunning() || !needsExplanation(testCase)) {
       return;
     }
-    Display.getDefault()
-        .asyncExec(() ->
-            MessageDialog.openWarning(Display.getDefault().getActiveShell(), "GlassBox", MESSAGE));
+    Display display = PlatformUI.getWorkbench().getDisplay();
+    display.asyncExec(
+        () -> MessageDialog.openWarning(display.getActiveShell(), "GlassBox", MESSAGE));
   }
 
   /**

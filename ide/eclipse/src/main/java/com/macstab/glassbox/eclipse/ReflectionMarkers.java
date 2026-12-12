@@ -1,6 +1,8 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.eclipse;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.core.resources.IMarker;
@@ -31,8 +33,12 @@ final class ReflectionMarkers {
 
   private ReflectionMarkers() {}
 
+  /** The marker of one reflective access: where it sits and what it says. */
+  private record Found(IResource resource, Map<String, Object> attributes) {}
+
   /**
-   * Replaces the markers of the workspace with those of its test code now.
+   * Replaces the markers of the workspace with those of its test code now. The parsing of the test
+   * code holds no workspace lock; only the replacing of the markers does, briefly.
    *
    * @param monitor reports progress and cancellation
    * @return how many markers there are
@@ -41,23 +47,56 @@ final class ReflectionMarkers {
   static int find(IProgressMonitor monitor) throws CoreException {
     IWorkspace workspace = ResourcesPlugin.getWorkspace();
     IWorkspaceRoot root = workspace.getRoot();
-    int[] count = {0};
+    List<Found> found = new ArrayList<>();
+    for (IJavaProject project : JavaCore.create(root).getJavaProjects()) {
+      if (!GlassBoxProjects.usesGlassBox(project)) {
+        continue;
+      }
+      for (ICompilationUnit unit : ReflectionUsages.testUnits(project)) {
+        if (monitor.isCanceled()) {
+          throw new OperationCanceledException();
+        }
+        found.addAll(usages(unit, monitor));
+      }
+    }
     workspace.run(
         inner -> {
           root.deleteMarkers(TYPE, false, IResource.DEPTH_INFINITE);
-          for (IJavaProject project : JavaCore.create(root).getJavaProjects()) {
-            for (ICompilationUnit unit : ReflectionUsages.testUnits(project)) {
-              if (monitor.isCanceled()) {
-                throw new OperationCanceledException();
-              }
-              count[0] += mark(unit, monitor);
-            }
+          for (Found usage : found) {
+            usage.resource().createMarker(TYPE, usage.attributes());
           }
         },
         root,
         IWorkspace.AVOID_UPDATE,
         monitor);
-    return count[0];
+    return found.size();
+  }
+
+  /**
+   * Replaces the markers of one unit with the reflective access it holds now: after a rewrite the
+   * offsets of the others have moved, and a closed file never updates them on its own.
+   *
+   * @param unit the unit that changed
+   * @param monitor reports progress
+   * @throws CoreException if the unit cannot be read or marked
+   */
+  static void refresh(ICompilationUnit unit, IProgressMonitor monitor) throws CoreException {
+    List<Found> found = usages(unit, monitor);
+    IResource resource = unit.getResource();
+    if (resource == null) {
+      return;
+    }
+    ResourcesPlugin.getWorkspace()
+        .run(
+            inner -> {
+              resource.deleteMarkers(TYPE, false, IResource.DEPTH_ZERO);
+              for (Found usage : found) {
+                usage.resource().createMarker(TYPE, usage.attributes());
+              }
+            },
+            resource,
+            IWorkspace.AVOID_UPDATE,
+            monitor);
   }
 
   /**
@@ -82,24 +121,27 @@ final class ReflectionMarkers {
     return false;
   }
 
-  private static int mark(ICompilationUnit unit, IProgressMonitor monitor) throws CoreException {
+  private static List<Found> usages(ICompilationUnit unit, IProgressMonitor monitor)
+      throws CoreException {
     String source = unit.getSource();
     IResource resource = unit.getResource();
     if (source == null || resource == null || !ReflectionUsages.mayContain(source)) {
-      return 0;
+      return List.of();
     }
     CompilationUnit ast = JavaModelProject.parse(unit, monitor);
-    var usages = ReflectionUsages.in(ast, source, new JavaModelProject(unit.getJavaProject()));
-    for (ReflectionUsages.Usage usage : usages) {
-      resource.createMarker(
-          TYPE,
-          Map.of(
-              IMarker.MESSAGE, usage.message(),
-              IMarker.SEVERITY, IMarker.SEVERITY_INFO,
-              IMarker.CHAR_START, usage.offset(),
-              IMarker.CHAR_END, usage.offset() + usage.length(),
-              IMarker.LINE_NUMBER, ast.getLineNumber(usage.offset())));
+    List<Found> found = new ArrayList<>();
+    for (ReflectionUsages.Usage usage :
+        ReflectionUsages.in(ast, source, new JavaModelProject(unit.getJavaProject()))) {
+      found.add(
+          new Found(
+              resource,
+              Map.of(
+                  IMarker.MESSAGE, usage.message(),
+                  IMarker.SEVERITY, IMarker.SEVERITY_INFO,
+                  IMarker.CHAR_START, usage.offset(),
+                  IMarker.CHAR_END, usage.offset() + usage.length(),
+                  IMarker.LINE_NUMBER, ast.getLineNumber(usage.offset()))));
     }
-    return usages.size();
+    return found;
   }
 }

@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 
 import org.eclipse.core.resources.IContainer;
@@ -391,6 +392,50 @@ public final class Scenario implements IApplication {
         "the resolution rewrites the reflection:\n" + read(again));
     check(!found[0].exists(), "the resolved marker is gone");
     check(ReflectionMarkers.find(MONITOR) == 0, "no reflective access left");
+
+    // Resolving one of two usages of a file keeps the markers of the other true, though the file
+    // is not open: its offset moved with the rewrite, and its own resolution still finds it.
+    IFile twice =
+        write(
+            project,
+            "src/test/java/com/acme/TwiceTest.java",
+            """
+            package com.acme;
+
+            import java.lang.reflect.Field;
+
+            class TwiceTest {
+              int first(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+
+              int second(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+            }
+            """);
+    check(ReflectionMarkers.find(MONITOR) == 2, "two reflective accesses in one file");
+    IMarker[] pair = twice.findMarkers(ReflectionMarkers.TYPE, false, IResource.DEPTH_ZERO);
+    Arrays.sort(pair, Comparator.comparingInt(m -> m.getAttribute(IMarker.CHAR_START, -1)));
+    new ReflectionResolutions().getResolutions(pair[0])[0].run(pair[0]);
+    IMarker[] left = twice.findMarkers(ReflectionMarkers.TYPE, false, IResource.DEPTH_ZERO);
+    check(
+        left.length == 1
+            && left[0].getAttribute(IMarker.CHAR_START, -1)
+                == read(twice).indexOf("Calc.class.getDeclaredField"),
+        "the other marker follows the rewrite: " + Arrays.toString(left));
+    var next = new ReflectionResolutions().getResolutions(left[0]);
+    check(next.length == 1, "the other marker still offers its rewrite: " + next.length);
+    next[0].run(left[0]);
+    check(
+        read(twice).contains("return calc.state;")
+            && !read(twice).contains("getDeclaredField")
+            && twice.findMarkers(ReflectionMarkers.TYPE, false, IResource.DEPTH_ZERO).length == 0,
+        "both usages are rewritten:\n" + read(twice));
 
     // A search that is cancelled stops with the platform's cancellation, not with a half result.
     NullProgressMonitor cancelled = new NullProgressMonitor();

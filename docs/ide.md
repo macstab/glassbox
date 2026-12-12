@@ -83,6 +83,9 @@ into the first placeholder.
 | `risk = ` of `@GlassBoxAudit` offers the risk constants | yes | yes | yes | yes |
 | `until = "` offers the project version's release (for a pre-release), the next minor and the next major | yes | yes | yes | yes |
 
+NetBeans closes the quote you type, so after `until = "` press Ctrl+Space if the list does not open by itself; its own
+automatic popup after `=` and `"` appears only inside the arguments of a GlassBox annotation.
+
 `until` takes the project version from the policy the build writes (`projectVersion`), so the IDE needs one build
 first. For `1.2.0-SNAPSHOT` it offers `1.2.0`, `1.3.0` and `2.0.0`; for a release such as `1.2.3` only `1.3.0` and
 `2.0.0`, because the build closes an opening once the project version reaches `until`, so the release itself would
@@ -112,7 +115,7 @@ int state = calc.state;                                          // after; Calc 
 - IntelliJ IDEA (*Tools*, *Find Action*): runs the inspection over the project; the results view rewrites one place
   or, with *Fix all*, every place.
 - Eclipse (*Search*, *Quick Access*): problem markers in the workspace's test code, shown in the *Problems* view;
-  *Quick Fix* (Ctrl+1) rewrites. Markers stay until the next search or their quick fix.
+  *Quick Fix* (Ctrl+1) rewrites. Markers stay until the next search or their quick fix; they also vanish on restart (they are not persistent).
 - VS Code (*GlassBox: Find reflection usages* in the Command Palette): diagnostics in the *Problems* view with the
   rewrite as quick fix; a changed file is checked again.
 - NetBeans (*Source*): the places in the open projects in the *Output* window; a click opens one, where the hint

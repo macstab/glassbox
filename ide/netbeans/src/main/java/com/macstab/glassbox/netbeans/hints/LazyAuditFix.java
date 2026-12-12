@@ -29,14 +29,11 @@ final class LazyAuditFix extends JavaFix {
 
   @Override
   protected void performRewrite(TransformationContext ctx) throws Exception {
-    AddMissingAttributes.Edit edit = apply(ctx.getWorkingCopy(), ctx.getPath());
-    if (edit != null) {
-      ApplyFileEditsFix.placeCaret(ctx.getWorkingCopy().getFileObject(), edit.caret());
-    }
+    apply(ctx.getWorkingCopy(), ctx.getPath());
   }
 
   /**
-   * Writes the audit into the file of {@code info}.
+   * Writes the audit into the file of {@code info} and puts the caret in its ticket.
    *
    * @return the edit, with the place for the caret, or {@code null} if nothing applies
    */
@@ -45,6 +42,7 @@ final class LazyAuditFix extends JavaFix {
     AddMissingAttributes.Edit edit = AddAudit.compute(info, path);
     if (edit != null) {
       ApplyFileEditsFix.write(info, Map.of(info.getFileObject(), edit.text()));
+      ApplyFileEditsFix.placeCaret(info.getFileObject(), edit.caret());
     }
     return edit;
   }

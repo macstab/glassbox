@@ -3,7 +3,6 @@ package com.macstab.glassbox.eclipse;
 
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
-import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.ui.IPageLayout;
@@ -34,7 +33,6 @@ public final class FindReflectionUsagesHandler extends AbstractHandler {
                 window.getShell().getDisplay().asyncExec(() -> show(window, found));
               }
             });
-    job.setRule(ResourcesPlugin.getWorkspace().getRoot());
     job.setUser(true);
     job.schedule();
     return null;
