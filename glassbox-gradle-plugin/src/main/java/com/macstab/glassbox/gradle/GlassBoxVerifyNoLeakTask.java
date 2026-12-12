@@ -22,6 +22,7 @@ import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
@@ -33,6 +34,7 @@ import com.macstab.glassbox.core.LeakVerifier;
 import com.macstab.glassbox.core.TestApiVerifier;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Json;
+import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.PolicyJson;
 import com.macstab.glassbox.rules.RuleId;
 
@@ -112,6 +114,15 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
   public abstract RegularFileProperty getMainArtifact();
 
   /**
+   * The archives that are part of this build, which {@link #verify()} checks in full; any other
+   * archive it finds is only checked for an exact opened class.
+   *
+   * @return the service
+   */
+  @Internal
+  public abstract Property<ArchivesBuiltInThisBuild> getBuiltArchives();
+
+  /**
    * The policy, for the severity of leaks.
    *
    * @return the policy file
@@ -162,18 +173,33 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
       List<Path> artifacts = paths(getArtifacts()).stream().filter(Files::isRegularFile).toList();
       Path main =
           getMainArtifact().isPresent() ? getMainArtifact().get().getAsFile().toPath() : null;
+      Policy policy = PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath()));
+      // An archive a task of this build produced is checked in full. One an earlier build left
+      // behind was written from other classes than the current compiler output: a class it holds
+      // that has been narrowed since looks exactly like a widened one, so it is only checked for
+      // an exact copy of an opened class. The main jar is always part of this build (an input).
+      ArchivesBuiltInThisBuild builtArchives = getBuiltArchives().get();
+      List<Path> builtThisBuild =
+          artifacts.stream()
+              .filter(artifact -> artifact.equals(main) || builtArchives.isBuilt(artifact))
+              .toList();
+      List<Path> leftOver = artifacts.stream().filter(a -> !builtThisBuild.contains(a)).toList();
+      getLogger()
+          .info(
+              "GlassBox: archives built in this build, checked in full: {}", names(builtThisBuild));
+      getLogger()
+          .info(
+              "GlassBox: archives left over from earlier builds, checked for exact opened copies"
+                  + " only: {}",
+              names(leftOver));
       List<Diagnostic> leaks =
-          LeakVerifier.verify(
-              originals,
-              opened,
-              artifacts,
-              main,
-              PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())));
+          new ArrayList<>(LeakVerifier.verify(originals, opened, builtThisBuild, main, policy));
+      if (!leftOver.isEmpty()) {
+        leaks.addAll(LeakVerifier.verifyExactCopies(originals, opened, leftOver, policy));
+        leaks.sort(Diagnostic.ORDER);
+      }
       List<Diagnostic> testApi =
-          TestApiVerifier.verify(
-              paths(getMainRuntimeClasspath()),
-              artifacts,
-              PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())));
+          TestApiVerifier.verify(paths(getMainRuntimeClasspath()), artifacts, policy);
       if (getAllowGlassBoxInMain().get()) {
         getLogger()
             .warn(
@@ -183,7 +209,6 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
         testApi = TestApiVerifier.asWarnings(testApi);
       }
       if (!testApi.isEmpty()) {
-        leaks = new ArrayList<>(leaks);
         leaks.addAll(testApi);
       }
       writeReport(artifacts, leaks);
@@ -219,6 +244,10 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
     Path report = getReportFile().get().getAsFile().toPath();
     Files.createDirectories(report.getParent());
     Files.writeString(report, Json.write(root), StandardCharsets.UTF_8);
+  }
+
+  private static List<String> names(List<Path> artifacts) {
+    return artifacts.stream().map(path -> path.getFileName().toString()).sorted().toList();
   }
 
   private static List<Path> paths(ConfigurableFileCollection files) {
