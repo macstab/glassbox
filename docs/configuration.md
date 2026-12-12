@@ -102,6 +102,12 @@ the run to the original classes ([semantics](semantics.md#coverage)). It adds `g
 `maven-compiler-plugin` execution: to `annotationProcessorPaths` when configured, otherwise as a `provided`
 dependency, which stays out of the installed and deployed POM.
 
+That injected `provided` dependency is not used by any class of the project, so `maven-dependency-plugin`'s
+`analyze-only` reports it as an unused declared dependency, and a build with `failOnWarning=true` fails. Add
+`com.macstab.glassbox:glassbox-javac` to `ignoredUnusedDeclaredDependencies` of the analyze configuration, or
+configure `annotationProcessorPaths` on the compiler plugin, where GlassBox adds it to the processor paths
+instead and no dependency is injected.
+
 Maven 4's concurrent builder (`-b concurrent`, 4.0.0-rc-7) does not reliably order a module's `clean` before its
 first default-lifecycle step in a multi-module build with an aggregator parent. A plugin that writes to `target`
 in `initialize`, `glassbox:policy` included, can then fail with a missing file. Run `clean` separately
