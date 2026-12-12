@@ -318,7 +318,7 @@ Maven test*); *Run As > JUnit Test* runs Eclipse's own output, see
 
 Installs the packaged extension and `redhat.java` into a separate profile (user data in
 `~/.glassbox/sandbox/vscode`) and opens `examples/gradle-basic`. Needs `code`
-and `npm` on the `PATH` (or `-Pglassbox.code=`, `-Pglassbox.npm=`); answer the prompt with *This Workspace Only*:
+and `npm` on the `PATH` (or `-Pglassbox.code=`, `-Pglassbox.npm=`); answer the prompt with *Add*:
 
 ```bash
 ./gradlew :glassbox-jdtls:runVsCode
@@ -329,15 +329,17 @@ Install from the VS Code Marketplace or Open VSX (`macstab.glassbox-java`) once 
 `npm run package` in `ide/vscode`. Requires VS Code 1.90 and `redhat.java`.
 
 On activation the extension copies its agent to `~/.glassbox/agents/glassbox-jdt-X.Y.Z.jar` and, unless
-`java.jdt.ls.vmargs` names it, asks *For All Projects*, *This Workspace Only*, *Not Now* or *Never*; for an older
-GlassBox agent in the setting it asks *Update* / *Not Now*. *GlassBox: Add the agent to the Java language server*
+`java.jdt.ls.vmargs` names it, asks *Add*, *Not Now* or *Never*; the agent always goes into the user settings, never into the
+workspace's (a path of one machine in a file that is often committed). For an older GlassBox agent in the user
+settings it asks *Update* / *Not Now*, and for one an older extension put into the workspace settings *Move* / *Not Now*:
+the agent leaves the workspace value, its other arguments stay, and it is set in the user settings. *GlassBox: Add the agent to the Java language server*
 and *GlassBox: Remove the agent from the Java language server* change it later. By hand, appended:
 
 ```json
 "java.jdt.ls.vmargs": "-XX:+UseParallelGC -Xmx2G -javaagent:/path/to/glassbox-jdt-X.Y.Z.jar"
 ```
 
-Active when the setting (user or workspace) names the agent and the window was reloaded since. Uninstall: the
+Active when the setting names the agent and the window was reloaded since. Uninstall: the
 remove command, *Java: Clean Java Language Server Workspace*, then the extension. The fixes, completion, CodeLens
 and diagnostics run inside jdt.ls (`server/com.macstab.glassbox.jdtls.jar`, `contributes.javaExtensions`). *Test
 Runner for Java* runs the output of jdt.ls; GlassBox resolves every Java launch

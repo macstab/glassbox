@@ -211,29 +211,28 @@ function stablePath(home) {
 }
 
 test(
-  'asks before adding the agent and adds it where the user chose',
+  'asks before adding the agent and adds it to the user settings only',
   withHome(async (home) => {
     const { api, state } = fakeVscode({
-      answers: ['This Workspace Only', 'Reload Window'],
+      answers: ['Add', 'Reload Window'],
       global: '-Xmx2G',
+      workspace: '-Xmx1G',
     });
     await load(api).activate(context());
     await delay(0); // the prompt is not awaited by activate(); let it run
 
-    assert.deepStrictEqual(state.messages[0].choices, [
-      'For All Projects', 'This Workspace Only', 'Not Now', 'Never',
-    ]);
-    assert.strictEqual(state.global, '-Xmx2G');
-    assert.strictEqual(state.workspace, `-Xmx2G -javaagent:${stablePath(home)}`);
+    assert.deepStrictEqual(state.messages[0].choices, ['Add', 'Not Now', 'Never']);
+    assert.strictEqual(state.global, `-Xmx2G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.workspace, '-Xmx1G');
     assert.strictEqual(state.reloads, 1);
   }),
 );
 
 test(
-  'adding the agent for all projects keeps the default arguments of the Java extension',
+  'adding the agent keeps the default arguments of the Java extension',
   withHome(async (home) => {
     const { api, state } = fakeVscode({
-      answers: ['For All Projects', 'Reload Window'],
+      answers: ['Add', 'Reload Window'],
       defaultValue: '-XX:+UseParallelGC -Xmx1G',
     });
     await load(api).activate(context());
@@ -244,33 +243,48 @@ test(
 );
 
 test(
-  'adding the agent for the workspace keeps the arguments of the user settings',
+  'an agent in the workspace settings is moved to the user settings, other arguments stay',
   withHome(async (home) => {
     const { api, state } = fakeVscode({
-      answers: ['This Workspace Only', 'Reload Window'],
+      answers: ['Move', 'Reload Window'],
       global: '-Xmx4G',
-      defaultValue: '-Xmx1G',
+      workspace: '-Xmx2G -javaagent:/old/home/.glassbox/agents/glassbox-jdt-0.0.0-stale.jar',
     });
     await load(api).activate(context());
     await delay(0);
 
-    assert.strictEqual(state.global, '-Xmx4G');
-    assert.strictEqual(state.workspace, `-Xmx4G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.workspace, '-Xmx2G');
+    assert.strictEqual(state.global, `-Xmx4G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.reloads, 1);
   }),
 );
 
 test(
-  'adding the agent for the workspace keeps its own arguments over the user ones',
+  'moving an agent that is alone in the workspace settings removes the workspace value',
   withHome(async (home) => {
     const { api, state } = fakeVscode({
-      answers: ['This Workspace Only', 'Reload Window'],
-      global: '-Xmx4G',
-      workspace: '-Xmx2G',
+      answers: ['Move', 'Reload Window'],
+      defaultValue: '-Xmx1G',
+      workspace: `-javaagent:${stablePath(home)}`,
     });
     await load(api).activate(context());
     await delay(0);
 
-    assert.strictEqual(state.workspace, `-Xmx2G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.workspace, undefined);
+    assert.strictEqual(state.global, `-Xmx1G -javaagent:${stablePath(home)}`);
+  }),
+);
+
+test(
+  'declining the move leaves both settings as they were',
+  withHome(async () => {
+    const workspace = '-javaagent:/old/home/.glassbox/agents/glassbox-jdt-0.0.0-stale.jar';
+    const { api, state } = fakeVscode({ answers: ['Not Now'], global: '-Xmx4G', workspace });
+    await load(api).activate(context());
+    await delay(0);
+
+    assert.strictEqual(state.workspace, workspace);
+    assert.strictEqual(state.global, '-Xmx4G');
   }),
 );
 
@@ -336,16 +350,6 @@ test(
     await delay(0);
 
     assert.strictEqual(state.global, old);
-  }),
-);
-
-test(
-  'without a workspace folder only the global choice is offered',
-  withHome(async () => {
-    const { api, state } = fakeVscode({ answers: [], global: undefined, folders: false });
-    await load(api).activate(context());
-    await delay(0);
-    assert.deepStrictEqual(state.messages[0].choices, ['For All Projects', 'Not Now', 'Never']);
   }),
 );
 

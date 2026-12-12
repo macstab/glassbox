@@ -35,8 +35,8 @@ Hat* accept those accesses in tests; main code keeps every access check.
 ## Setup
 
 Add GlassBox to the build ([Gradle or Maven](https://github.com/macstab/glassbox#setup-in-30-seconds)) and install
-this extension. On first start it asks to add its agent to `java.jdt.ls.vmargs`, for all projects or this
-workspace, and to reload the window. *GlassBox: Remove the agent from the Java language server* undoes it.
+this extension. On first start it asks to add its agent to `java.jdt.ls.vmargs` in your user settings, and to reload the
+window. *GlassBox: Remove the agent from the Java language server* undoes it.
 
 ```java
 @GlassBox("discount rules are tested in isolation")

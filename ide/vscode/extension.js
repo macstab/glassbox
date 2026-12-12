@@ -16,8 +16,8 @@ const SECTION = 'java.jdt.ls';
 const KEY = 'vmargs';
 const DECLINED = 'glassbox.agentDeclined';
 
-const ALL_PROJECTS = 'For All Projects';
-const THIS_WORKSPACE = 'This Workspace Only';
+const ADD = 'Add';
+const MOVE = 'Move';
 const NOT_NOW = 'Not Now';
 const NEVER = 'Never';
 
@@ -40,13 +40,10 @@ function settings() {
   };
 }
 
-/** The vmargs in effect for a scope: what the agent is added to, so nothing else is lost. */
-function effective(scope) {
+/** The vmargs in effect in the user settings: what the agent is added to, so nothing is lost. */
+function effective() {
   const current = settings();
-  const inherited = current.global !== undefined ? current.global : current.default;
-  return (scope === 'workspace' && current.workspace !== undefined
-    ? current.workspace
-    : inherited) || '';
+  return (current.global !== undefined ? current.global : current.default) || '';
 }
 
 async function write(scope, vmargs) {
@@ -60,28 +57,24 @@ async function offerReload(message) {
   }
 }
 
-/** Asks where to add the agent; adds it there. */
+/** Asks whether to add the agent; adds it to the user settings, which apply to every project. */
 async function enable(agent, context, question) {
-  const choices = vscode.workspace.workspaceFolders
-    ? [ALL_PROJECTS, THIS_WORKSPACE, NOT_NOW, NEVER]
-    : [ALL_PROJECTS, NOT_NOW, NEVER];
-  const choice = await vscode.window.showInformationMessage(question, ...choices);
+  const choice = await vscode.window.showInformationMessage(question, ADD, NOT_NOW, NEVER);
   if (choice === NEVER) {
     await context.globalState.update(DECLINED, true);
     return;
   }
-  if (choice !== ALL_PROJECTS && choice !== THIS_WORKSPACE) {
+  if (choice !== ADD) {
     return;
   }
-  const scope = choice === THIS_WORKSPACE ? 'workspace' : 'global';
   await context.globalState.update(DECLINED, false);
-  await write(scope, withAgent(effective(scope), agent));
+  await write('global', withAgent(effective(), agent));
   await offerReload(
     'GlassBox: the agent was added to the Java language server. Reload the window to use it.');
 }
 
-/** Asks whether to update an already configured, older GlassBox agent, in the scope it is in. */
-async function updateAgent(agent, context, scope) {
+/** Asks whether to update an already configured, older GlassBox agent in the user settings. */
+async function updateAgent(agent) {
   const update = 'Update';
   const choice = await vscode.window.showInformationMessage(
     'GlassBox: the Java language server still points to an older GlassBox agent. Update it to'
@@ -90,9 +83,28 @@ async function updateAgent(agent, context, scope) {
   if (choice !== update) {
     return;
   }
-  await write(scope, withAgent(settings()[scope], agent));
+  await write('global', withAgent(effective(), agent));
   await offerReload(
     'GlassBox: the agent of the updated extension is in place. Reload the window to use it.');
+}
+
+/**
+ * Asks whether to move the agent from the workspace settings, where older versions added it, to the
+ * user settings: the other arguments of the workspace stay.
+ */
+async function moveAgent(agent) {
+  const choice = await vscode.window.showInformationMessage(
+    'GlassBox: the agent is configured in this workspace\'s settings, with a path of one machine.'
+      + ' Move it to your user settings?',
+    MOVE, NOT_NOW);
+  if (choice !== MOVE) {
+    return;
+  }
+  const rest = withoutAgent(settings().workspace);
+  await write('workspace', rest || undefined);
+  await write('global', withAgent(effective(), agent));
+  await offerReload(
+    'GlassBox: the agent is in your user settings now. Reload the window to use it.');
 }
 
 /** Removes the agent from both scopes. */
@@ -563,8 +575,10 @@ async function activate(context) {
     : { action: 'none' };
   if (decision.action === 'ask') {
     // Not awaited: activation must not stay pending until the user answers the prompt.
-    const prompt = decision.outdated
-      ? updateAgent(agent, context, decision.scope)
+    const prompt = decision.move
+      ? moveAgent(agent)
+      : decision.outdated
+      ? updateAgent(agent)
       : enable(
           agent,
           context,
