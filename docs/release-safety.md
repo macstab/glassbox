@@ -120,7 +120,7 @@ also required to actually run, not only to pass:
   configuration cache reuses a cached graph, so the `GB0602` warning then only appears on the build that stores
   the cache entry, not on one that reuses it.
 
-  Isolated Projects (`-Dorg.gradle.unsafe.isolated-projects=true`, Gradle 8.5 and later) is supported: under it a
+  Isolated Projects (`-Dorg.gradle.unsafe.isolated-projects=true`, tested on every Gradle version of the matrix, 8.13 and later) is supported: under it a
   project may neither read the task dependencies of a task nor the tasks of the task graph that other projects
   created, so `VerificationWiring` asks the project's own tasks (the publishing ones, whether the graph holds them)
   instead of `graph.getAllTasks()`, and reads `BuildFeatures` to see that the feature is active. What is lost
