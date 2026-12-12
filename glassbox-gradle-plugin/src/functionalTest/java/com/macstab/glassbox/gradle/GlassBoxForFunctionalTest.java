@@ -246,13 +246,13 @@ class GlassBoxForFunctionalTest {
                 """)
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "check").buildAndFail();
+    BuildResult result = project.runner(CURRENT_GRADLE, "check", "--continue").buildAndFail();
 
-    // leakyLibraryZip packs a @GlassBoxFor library copy, not the main code: its own self-check
-    // (which only ever compares against this project's own classes, never a library's) finds
-    // nothing and succeeds. Only the aggregate verifyGlassBoxNoLeak, which also checks every
-    // library's opened classes, catches the leak.
-    assertThat(result.task(":leakyLibraryZip").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    // leakyLibraryZip packs a @GlassBoxFor library copy, not the main code. Its self-check
+    // compares only against this project's own classes, but every opened class carries the
+    // GlassBoxOpened marker, so it finds the copy on its own; the aggregate verifyGlassBoxNoLeak,
+    // which also checks every library's opened classes, finds it too.
+    assertThat(result.task(":leakyLibraryZip").getOutcome()).isEqualTo(TaskOutcome.FAILED);
     assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.FAILED);
     assertThat(result.getOutput()).contains("[GB0601]").contains("leaky.zip");
   }
@@ -271,8 +271,9 @@ class GlassBoxForFunctionalTest {
                 """)
             .write();
 
-    // Built once, directly, in a build of its own: check never asks for it.
-    project.runner(CURRENT_GRADLE, "leakyLibraryZip").build();
+    // Built once, directly, in a build of its own: check never asks for it. Its self-check fails
+    // that build, and the file stays on disk.
+    project.runner(CURRENT_GRADLE, "leakyLibraryZip").buildAndFail();
 
     BuildResult result = project.runner(CURRENT_GRADLE, "check").buildAndFail();
 
@@ -341,7 +342,9 @@ class GlassBoxForFunctionalTest {
             .write();
 
     BuildResult result =
-        project.runner(CURRENT_GRADLE, "leakyLibraryZip", "verifyGlassBoxNoLeak").buildAndFail();
+        project
+            .runner(CURRENT_GRADLE, "leakyLibraryZip", "verifyGlassBoxNoLeak", "--continue")
+            .buildAndFail();
 
     assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.FAILED);
     assertThat(result.getOutput()).contains("[GB0601]").contains("leaky.zip");
@@ -371,12 +374,12 @@ class GlassBoxForFunctionalTest {
                 """)
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "publish").buildAndFail();
+    BuildResult result = project.runner(CURRENT_GRADLE, "publish", "--continue").buildAndFail();
 
-    // leakyLibraryZip builds and self-checks clean (it packs a library copy, not the main code);
-    // only the aggregate verifyGlassBoxNoLeak, ordered after it because it is part of this
-    // build's graph, catches the leak, before any publish task of that publication can run.
-    assertThat(result.task(":leakyLibraryZip").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    // leakyLibraryZip packs a library copy and its own self-check finds the marker; the
+    // aggregate verifyGlassBoxNoLeak, ordered after it, finds it as well, before any publish
+    // task of that publication can run.
+    assertThat(result.task(":leakyLibraryZip").getOutcome()).isEqualTo(TaskOutcome.FAILED);
     assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.FAILED);
     assertThat(result.getOutput()).contains("[GB0601]").contains("leaky.zip");
     assertThat(result.taskPaths(TaskOutcome.SUCCESS))
