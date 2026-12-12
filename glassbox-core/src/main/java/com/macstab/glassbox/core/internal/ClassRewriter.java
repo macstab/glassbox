@@ -64,7 +64,7 @@ public final class ClassRewriter {
 
     @Override
     public @Nullable AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
-      marked |= OpenedMarker.isMarker(descriptor);
+      marked |= OpenedMarker.isMarker(descriptor, visible);
       return super.visitAnnotation(descriptor, visible);
     }
 

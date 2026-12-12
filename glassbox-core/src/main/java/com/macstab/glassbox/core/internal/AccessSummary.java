@@ -102,7 +102,7 @@ public final class AccessSummary {
               @Override
               public @Nullable AnnotationVisitor visitAnnotation(
                   String descriptor, boolean visible) {
-                marked[0] |= OpenedMarker.isMarker(descriptor);
+                marked[0] |= OpenedMarker.isMarker(descriptor, visible);
                 return null;
               }
 
