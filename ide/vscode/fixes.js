@@ -17,7 +17,7 @@ const REFLECTION =
 
 // GlassBox's own declaration problems (glassbox.declarations) for a declaration that lacks
 // attributes: a reason for an accepted conflict, or what the project's policy requires.
-const MISSING_ATTRIBUTES = /^\[GB01(10|12)\]/;
+const MISSING_ATTRIBUTES = /^\[GB01(10|12|13)\]/;
 
 // An element that @GlassBox opens (not @GlassBoxFor or @GlassBoxAudit), near the cursor: it may get an
 // optional @GlassBoxAudit.

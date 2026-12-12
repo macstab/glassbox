@@ -44,7 +44,7 @@ every access error.
 | Fix: `@GlassBox` for all tests | Alt+Enter | Ctrl+1 | Ctrl+. | Alt+Enter |
 | Fix: `@GlassBox` only for this test class | yes | yes | yes | yes |
 | Fix: `@GlassBoxFor` for a library member | yes | yes | yes | yes |
-| Fix: *Add missing GlassBox attributes* (GB0110, GB0112) | Alt+Enter, template | Ctrl+1 assist, linked mode | Ctrl+., snippet | Alt+Enter, caret in first placeholder |
+| Fix: *Add missing GlassBox attributes* (GB0110, GB0112, GB0113) | Alt+Enter, template | Ctrl+1 assist, linked mode | Ctrl+., snippet | Alt+Enter, caret in first placeholder |
 | Optional *Add @GlassBoxAudit* on an opened element | intention, risk choices | Ctrl+1 assist, linked mode | refactoring, snippet | hint, caret in the ticket |
 | Completion of `accept`, `risk` and `until` in GlassBox annotations | contributor | content assist | completion | completion |
 | Reflection to plain Java | intention, inspection | quick assist | *Refactor...* | hint |
@@ -63,7 +63,7 @@ A new declaration always starts with an empty reason to fill, never an invented 
 on `@GlassBoxFor`), with the caret between the quotes (IntelliJ template, Eclipse linked mode, VS Code snippet,
 NetBeans caret). The build rejects a blank reason, and so does the editor: the rules' GB0112 shows as an error on a
 blank or missing reason in every IDE. An IDE plugin 2.x on a project still built with GlassBox 1.x shows these
-mandatory-reason errors, which the old build does not produce; update the build to match. `until = ""` is added where the project's
+mandatory-reason errors, which the old build does not produce; update the build to match. `until = ""` is added (rule GB0113 shows it as an error) where the project's
 [`requiredAttributes`](configuration.md) list `until`. A fix that annotates another file (an element of the main code opened from a test) leaves the caret in the test
 in Eclipse, VS Code and NetBeans, which cannot place a caret into a file they have not opened; IntelliJ follows into
 the file.

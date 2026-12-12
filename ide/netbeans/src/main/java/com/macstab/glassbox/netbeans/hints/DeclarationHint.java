@@ -95,7 +95,9 @@ public final class DeclarationHint {
     for (DeclarationChecks.Problem problem : problems(info)) {
       if (problem.start() == start) {
         List<Fix> fixes = List.of();
-        if (problem.message().startsWith("[GB0110]") || problem.message().startsWith("[GB0112]")) {
+        if (problem.message().startsWith("[GB0110]")
+            || problem.message().startsWith("[GB0112]")
+            || problem.message().startsWith("[GB0113]")) {
           if (addMissing == null) {
             addMissing = addMissing(info, path);
           }

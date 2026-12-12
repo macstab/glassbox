@@ -22,8 +22,8 @@ import com.sun.source.tree.AnnotationTree;
 import com.sun.source.util.TreePath;
 
 /**
- * Adds the attributes a declaration lacks for the rules and the project's policy (GB0110, GB0112)
- * as empty placeholders, with the caret in the first: the author fills them in, nothing is
+ * Adds the attributes a declaration lacks for the rules and the project's policy (GB0110, GB0112,
+ * GB0113) as empty placeholders, with the caret in the first: the author fills them in, nothing is
  * invented. The same fix as in the IntelliJ, Eclipse and VS Code plugins: the missing attributes go
  * to the end, {@code value} before {@code until}, and a lone reason gets its name once another
  * attribute joins it ({@code @GlassBox("why")} becomes {@code @GlassBox(value = "why", until =
