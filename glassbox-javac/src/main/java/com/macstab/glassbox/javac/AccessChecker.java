@@ -19,13 +19,11 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
-import javax.tools.Diagnostic.Kind;
 
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.AccessDecider;
 import com.macstab.glassbox.rules.AccessKind;
-import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.Names;
@@ -217,9 +215,7 @@ final class AccessChecker {
           break;
         }
       }
-      for (Diagnostic diagnostic : diagnostics.all()) {
-        trees.printMessage(kind(diagnostic), diagnostic.format(), leaf, unit);
-      }
+      DiagnosticReporter.print(trees, unit, leaf, diagnostics);
     }
   }
 
@@ -376,13 +372,5 @@ final class AccessChecker {
 
   private String binaryName(TypeElement type) {
     return elements.getBinaryName(type).toString();
-  }
-
-  private static Kind kind(Diagnostic diagnostic) {
-    return switch (diagnostic.severity()) {
-      case ERROR -> Kind.ERROR;
-      case WARN -> Kind.WARNING;
-      default -> Kind.NOTE;
-    };
   }
 }

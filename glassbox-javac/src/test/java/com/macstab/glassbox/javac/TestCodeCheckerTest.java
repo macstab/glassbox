@@ -82,10 +82,10 @@ class TestCodeCheckerTest {
         .contains(
             "[GB0205] @GlassBoxFor: methods must be a literal: GlassBox reads the declarations"
                 + " before the tests compile",
-            "[GB0204] jdk: java.util.HashMap is a JDK class; JDK classes cannot be opened",
-            "[GB0204] own: com.acme.ClientTest is compiled together with the tests; @GlassBoxFor"
+            "[GB0204] com.acme.ClientTest.jdk: java.util.HashMap is a JDK class; JDK classes cannot be opened",
+            "[GB0204] com.acme.ClientTest.own: com.acme.ClientTest is compiled together with the tests; @GlassBoxFor"
                 + " opens library classes",
-            "[GB0204] inferred: @GlassBoxFor needs the declared type; write the type instead of"
+            "[GB0204] com.acme.ClientTest.inferred: @GlassBoxFor needs the declared type; write the type instead of"
                 + " var");
   }
 
@@ -120,17 +120,19 @@ class TestCodeCheckerTest {
         .containsExactly(
             tuple(
                 8L,
-                "[GB0112] missing: a reason is required: add reason = \"why the test needs this\""),
+                "[GB0112] com.acme.ClientTest.missing: a reason is required: add reason = \"why the test needs this\""),
             tuple(
                 9L,
-                "[GB0112] empty: a reason is required: add reason = \"why the test needs this\""),
+                "[GB0112] com.acme.ClientTest.empty: a reason is required: add reason = \"why the test needs this\""),
             tuple(
                 10L,
-                "[GB0112] blank: a reason is required: add reason = \"why the test needs this\""),
-            tuple(12L, "[GB0110] accepted: accept requires a reason; add reason = \"...\""),
+                "[GB0112] com.acme.ClientTest.blank: a reason is required: add reason = \"why the test needs this\""),
+            tuple(
+                12L,
+                "[GB0110] com.acme.ClientTest.accepted: accept requires a reason; add reason = \"...\""),
             tuple(
                 13L,
-                "[GB0112] noAccept: a reason is required: add reason = \"why the test needs this\""));
+                "[GB0112] com.acme.ClientTest.noAccept: a reason is required: add reason = \"why the test needs this\""));
   }
 
   @Test

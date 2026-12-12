@@ -272,7 +272,8 @@ class GlassBoxPluginTest {
         .extracting(PluginCompiler.Finding::message, PluginCompiler.Finding::line)
         .containsExactly(
             org.assertj.core.groups.Tuple.tuple(
-                "[GB0113] the project's GlassBox policy requires a version in until", 4L));
+                "[GB0113] com.acme.Calc.a: the project's GlassBox policy requires a version in until",
+                4L));
   }
 
   @Test
@@ -408,15 +409,15 @@ class GlassBoxPluginTest {
         .contains(
             org.assertj.core.groups.Tuple.tuple(
                 5L,
-                "[GB0108] the project's GlassBox policy requires audit data: risk, ticket;"
+                "[GB0108] com.acme.Calc.bare: the project's GlassBox policy requires audit data: risk, ticket;"
                     + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"...\")"),
             org.assertj.core.groups.Tuple.tuple(
                 6L,
-                "[GB0108] the project's GlassBox policy requires audit data: ticket;"
+                "[GB0108] com.acme.Calc.rated: the project's GlassBox policy requires audit data: ticket;"
                     + " add @GlassBoxAudit(ticket = \"...\")"),
             org.assertj.core.groups.Tuple.tuple(
                 7L,
-                "[GB0108] the project's GlassBox policy requires audit data: risk;"
+                "[GB0108] com.acme.Calc.ticketed: the project's GlassBox policy requires audit data: risk;"
                     + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW)"));
   }
 

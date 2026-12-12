@@ -23,12 +23,10 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
-import javax.tools.Diagnostic.Kind;
 
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.ConflictKind;
-import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.Names;
@@ -128,8 +126,9 @@ final class TestCodeChecker {
       if (checked.add(tree)) {
         for (AnnotationTree annotation : declarations(tree.getModifiers().getAnnotations())) {
           checkLiterals(annotation);
-          checkReason(annotation, tree.getName().toString());
-          checkVariableType(tree, annotation);
+          String declaration = declarationName(tree);
+          checkReason(annotation, declaration);
+          checkVariableType(tree, declaration, annotation);
         }
       }
       return super.visitVariable(tree, unused);
@@ -268,8 +267,24 @@ final class TestCodeChecker {
       return false;
     }
 
-    private void checkVariableType(VariableTree tree, AnnotationTree annotation) {
-      String declaration = tree.getName().toString();
+    /**
+     * The binary name of the enclosing class and the variable, for example {@code
+     * com.acme.T.client}.
+     */
+    private String declarationName(VariableTree tree) {
+      for (TreePath current = getCurrentPath();
+          current != null;
+          current = current.getParentPath()) {
+        if (current.getLeaf() instanceof ClassTree
+            && trees.getElement(current) instanceof TypeElement type) {
+          return Names.sourceName(elements.getBinaryName(type).toString()) + "." + tree.getName();
+        }
+      }
+      return tree.getName().toString();
+    }
+
+    private void checkVariableType(
+        VariableTree tree, String declaration, AnnotationTree annotation) {
       if (isImplicitlyTyped(tree)) {
         report(
             RuleId.GB0204,
@@ -383,17 +398,7 @@ final class TestCodeChecker {
     private void report(RuleId rule, String element, String message, Tree tree) {
       Diagnostics diagnostics = new Diagnostics(policy);
       diagnostics.report(rule, element, message);
-      for (Diagnostic diagnostic : diagnostics.all()) {
-        trees.printMessage(kind(diagnostic), diagnostic.format(), tree, unit);
-      }
+      DiagnosticReporter.print(trees, unit, tree, diagnostics);
     }
-  }
-
-  private static Kind kind(Diagnostic diagnostic) {
-    return switch (diagnostic.severity()) {
-      case ERROR -> Kind.ERROR;
-      case WARN -> Kind.WARNING;
-      default -> Kind.NOTE;
-    };
   }
 }
