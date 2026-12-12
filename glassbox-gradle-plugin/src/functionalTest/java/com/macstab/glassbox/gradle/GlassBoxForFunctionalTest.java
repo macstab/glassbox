@@ -132,6 +132,31 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void aTestSourceExcludedFromTheCompilationStillRerunsTheScanThatSnapshotsIt() throws IOException {
+    FixtureProject project =
+        project()
+            .build("sourceSets.test { java.exclude(\"**/Ignored.java\") }")
+            .file("src/test/java/com/acme/shop/Ignored.java", "class Ignored {}\n")
+            .write();
+    Path snapshot = dir.resolve("build/glassbox/declarations/test.sources");
+    project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+    String before = Files.readString(snapshot);
+
+    BuildResult unchanged = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+
+    assertThat(unchanged.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+    // The IDE side walks every Java file of the roots, so the snapshot must follow every one.
+    assertThat(before).contains("src/test/java/com/acme/shop/Ignored.java");
+
+    Files.writeString(
+        dir.resolve("src/test/java/com/acme/shop/Ignored.java"), "class Ignored { int x; }\n");
+    BuildResult edited = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+
+    assertThat(edited.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(Files.readString(snapshot)).isNotEqualTo(before);
+  }
+
+  @Test
   void anIdeSwapsLibraryCopiesOnlyWhileTheyMatchTheTestSources() throws IOException {
     FixtureProject project = project().write();
     project.runner(CURRENT_GRADLE, "glassboxClasses", "glassboxLibrariesTest").build();
@@ -165,6 +190,36 @@ class GlassBoxForFunctionalTest {
 
     assertThat(rebuilt.warning()).isNull();
     assertThat(rebuilt.classpath()).contains(copy).doesNotContain(original);
+  }
+
+  @Test
+  void theTestApiInsideAnArchiveFailsOnlyWhenThisBuildProducedIt() {
+    FixtureProject project =
+        project()
+            .build(
+                """
+                tasks.register<Jar>("apiJar") {
+                    archiveClassifier = "api"
+                    from({
+                        configurations.testRuntimeClasspath.get()
+                            .filter { it.name.startsWith("glassbox-api") }
+                            .map { zipTree(it) }
+                    })
+                }
+                """)
+            .write();
+    project.runner(CURRENT_GRADLE, "apiJar").build();
+
+    // A jar an earlier build left behind may be anything by now: only what this build produced is
+    // held to GB0212.
+    BuildResult leftOver = project.runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak").build();
+
+    assertThat(leftOver.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+
+    BuildResult built =
+        project.runner(CURRENT_GRADLE, "apiJar", "verifyGlassBoxNoLeak").buildAndFail();
+
+    assertThat(built.getOutput()).contains("[GB0212]").contains("the artifact contains");
   }
 
   @Test
@@ -307,6 +362,9 @@ class GlassBoxForFunctionalTest {
             dir.toRealPath().resolve("src/test/java/com/acme/shop/TypoTest.java")
                 + ":7: [GB0203] com.acme.sdk.Client: methods pattern \"rest\" matches nothing")
         .contains("com/acme/shop/TypoTest.java:7");
+    // A failed step leaves no record the IDE support could take for fresh copies.
+    assertThat(dir.resolve("build/glassbox/libraries/test.fingerprint")).doesNotExist();
+    assertThat(dir.resolve("build/glassbox/libraries/test.replaced")).doesNotExist();
   }
 
   @Test

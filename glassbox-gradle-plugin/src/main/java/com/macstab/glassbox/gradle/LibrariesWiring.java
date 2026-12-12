@@ -2,12 +2,15 @@
 package com.macstab.glassbox.gradle;
 
 import java.io.File;
+import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
+import org.gradle.api.file.FileTree;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
@@ -48,6 +51,30 @@ final class LibrariesWiring {
                       "Collects the @GlassBoxFor declarations of the " + name + " sources.");
                   task.getSources().from(suite.getJava());
                   task.getSourceRoots().from(suite.getJava().getSourceDirectories());
+                  // Read lazily, like the classpath: the roots are not final at registration. The
+                  // snapshot walks every Java file below them, so exactly that tree is an input,
+                  // not only what the suite's include/exclude filters leave (getSources above).
+                  Supplier<List<File>> roots =
+                      () ->
+                          suite.getJava().getSourceDirectories().getFiles().stream()
+                              .sorted()
+                              .toList();
+                  // A files(Callable), not a provider of file trees: Gradle 8's configuration cache
+                  // cannot load the latter back.
+                  task.getSnapshotSources()
+                      .from(
+                          project.files(
+                              (Callable<List<FileTree>>)
+                                  () ->
+                                      roots.get().stream()
+                                          .<FileTree>map(root ->
+                                              project.fileTree(
+                                                  root, tree -> tree.include("**/*.java")))
+                                          .toList()));
+                  task.getSourceRootPaths()
+                      .set(
+                          project.provider(
+                              () -> roots.get().stream().map(project::relativePath).toList()));
                   task.getClasspath().from(project.files(compileClasspath));
                   task.getDeclarationsFile()
                       .set(buildDir.map(dir -> dir.file("declarations/" + name + ".json")));
@@ -72,7 +99,6 @@ final class LibrariesWiring {
                   t -> extension.getSuites().get().contains(name));
               task.getDeclarationsFile().set(scan.flatMap(GlassBoxScanTask::getDeclarationsFile));
               task.getSourcesSnapshotFile().set(scan.flatMap(GlassBoxScanTask::getSnapshotFile));
-              task.getBuildDirectoryPath().set(relativeBuildDirectory(project));
               task.getProjectDirectory().set(project.getLayout().getProjectDirectory());
               // The dependencies of compile and test runtime: a project dependency is a class
               // directory for compilation and a jar at runtime. The source-set classpaths are not

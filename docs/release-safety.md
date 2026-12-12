@@ -128,8 +128,9 @@ also required to actually run, not only to pass:
   bound. A goal that names no such phase
   (`mvn clean`, `validate`, ...) is never affected. Again unless `glassbox.failOnLeak = false`, which warns
   instead. A project with `glassbox.skip = true` logs a warning that its leak check is off too.
-- Maven 4 with the concurrent builder (`-b concurrent`, however it is selected: command line, `.mvn/maven.config`,
-  property): that builder runs `install` and `deploy` without passing through the phase `verify`, and runs the
+- Maven 4 with the concurrent builder (`-b concurrent`, on the command line or in `.mvn/maven.config`; Maven 4 rc-7
+  takes the builder id from `-b` only, not from a property): that builder runs `install` and `deploy` without
+  passing through the phase `verify`, and runs the
   phase `verify` itself before any archive exists, so `glassbox:verify` in its default phase would either not run
   at all (the archive is installed unchecked) or check nothing (`verified 0 archive(s)`). Only in that case, the
   extension binds every `verify` execution without a `<phase>` to `after:package` (a `verify` goal that shares its

@@ -97,6 +97,21 @@ class StaleArchiveFunctionalTest {
   }
 
   @Test
+  void aVerdictForAnArchiveCheckedAsLeftOverIsNotReusedOnceItIsBuiltInThisBuild() {
+    FixtureProject project = project().write();
+    project.runner(CURRENT_GRADLE, "fatJar").build();
+    BuildResult leftOver = project.runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak", "--info").build();
+    assertThat(leftOver.getOutput()).contains(LEFT_OVER);
+
+    BuildResult result =
+        project.runner(CURRENT_GRADLE, "fatJar", "verifyGlassBoxNoLeak", "--info").build();
+
+    assertThat(result.task(":fatJar").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.getOutput()).contains(BUILT_IN_FULL);
+  }
+
+  @Test
   void anArchiveRestoredFromTheBuildCacheCountsAsBuiltInThisBuild() throws IOException {
     FixtureProject project = project().write();
     project.runner(CURRENT_GRADLE, "fatJar", "--build-cache").build();

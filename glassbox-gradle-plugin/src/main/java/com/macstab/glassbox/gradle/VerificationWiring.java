@@ -97,11 +97,19 @@ final class VerificationWiring {
         project.files(main.getOutput().getClassesDirs());
     ConfigurableFileCollection selfCheckOpened = project.files(opened);
 
+    // One service per class loader of the plugin: registerIfAbsent returns an existing registration
+    // of the same name without checking its type, and sibling projects that load the plugin in
+    // different class loaders (another plugin applied in one of them) would be handed a service
+    // of a class that is not their own. Recording and reading in one project share the loader.
+    String serviceName =
+        "glassboxArchivesBuilt-"
+            + Integer.toHexString(
+                System.identityHashCode(ArchivesBuiltInThisBuild.class.getClassLoader()));
     Provider<ArchivesBuiltInThisBuild> builtArchives =
         project
             .getGradle()
             .getSharedServices()
-            .registerIfAbsent("glassboxArchivesBuilt", ArchivesBuiltInThisBuild.class, spec -> {});
+            .registerIfAbsent(serviceName, ArchivesBuiltInThisBuild.class, spec -> {});
 
     TaskProvider<GlassBoxVerifyNoLeakTask> verify =
         project
@@ -159,11 +167,15 @@ final class VerificationWiring {
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/leaks.json")));
                   // Disabling the check (failOnLeak = false) or allowing GB0212 in the main code
                   // only logs a warning; without this, the warning would only appear on the first
-                  // build, because every later build would find the task UP_TO_DATE.
+                  // build, because every later build would find the task UP_TO_DATE. Likewise an
+                  // archive an earlier run only checked for exact opened copies, as nothing built
+                  // it then, and that is built in this build now: the old verdict does not cover
+                  // the full check (widened classes) it gets now.
                   task.getOutputs()
                       .upToDateWhen(t ->
                           extension.getFailOnLeak().get()
-                              && !extension.getAllowGlassBoxInMain().get());
+                              && !extension.getAllowGlassBoxInMain().get()
+                              && !((GlassBoxVerifyNoLeakTask) t).exactCopyOnlyArchiveIsBuiltNow());
                 });
     project
         .getTasks()

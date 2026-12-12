@@ -49,6 +49,8 @@ import com.macstab.glassbox.rules.RuleId;
         "A safety check of the produced archives; cheap, and its result must not come from a cache")
 public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
 
+  private static final String EXACT_COPY_ONLY = "exactCopyOnly";
+
   /** Creates the task; Gradle instantiates it. */
   public GlassBoxVerifyNoLeakTask() {}
 
@@ -198,8 +200,10 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
         leaks.addAll(LeakVerifier.verifyExactCopies(originals, opened, leftOver, policy));
         leaks.sort(Diagnostic.ORDER);
       }
+      // Like the full leak check, only for what this build produced: an old jar left behind may
+      // hold anything and must not fail a build that never made it.
       List<Diagnostic> testApi =
-          TestApiVerifier.verify(paths(getMainRuntimeClasspath()), artifacts, policy);
+          TestApiVerifier.verify(paths(getMainRuntimeClasspath()), builtThisBuild, policy);
       if (getAllowGlassBoxInMain().get()) {
         getLogger()
             .warn(
@@ -211,7 +215,7 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
       if (!testApi.isEmpty()) {
         leaks.addAll(testApi);
       }
-      writeReport(artifacts, leaks);
+      writeReport(artifacts, leftOver, leaks);
       boolean fail = getFailOnLeak().get();
       if (!fail) {
         getLogger()
@@ -225,12 +229,40 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
     }
   }
 
-  private void writeReport(List<Path> artifacts, List<Diagnostic> leaks) throws IOException {
+  /**
+   * Whether an archive this task's last run could only check for an exact opened copy, because
+   * nothing in that build produced it, is part of this build: its earlier verdict is then not
+   * enough, and the task must run again to check it in full.
+   *
+   * @return {@code true} if the last report names such an archive that is built now, or cannot be
+   *     read
+   */
+  boolean exactCopyOnlyArchiveIsBuiltNow() {
+    Path report = getReportFile().get().getAsFile().toPath();
+    if (!Files.isRegularFile(report)) {
+      return false;
+    }
+    try {
+      Object parsed = Json.parse(Files.readString(report, StandardCharsets.UTF_8));
+      ArchivesBuiltInThisBuild builtArchives = getBuiltArchives().get();
+      if (parsed instanceof Map<?, ?> root && root.get(EXACT_COPY_ONLY) instanceof List<?> names) {
+        return names.stream()
+            .anyMatch(name -> builtArchives.isBuilt(Path.of(String.valueOf(name))));
+      }
+      return false;
+    } catch (IOException | RuntimeException e) {
+      return true;
+    }
+  }
+
+  private void writeReport(List<Path> artifacts, List<Path> leftOver, List<Diagnostic> leaks)
+      throws IOException {
     Map<String, Object> root = new LinkedHashMap<>();
     root.put("format", 1);
     root.put(
         "artifacts",
         artifacts.stream().map(path -> path.getFileName().toString()).sorted().toList());
+    root.put(EXACT_COPY_ONLY, leftOver.stream().map(Path::toString).sorted().toList());
     List<Object> entries = new ArrayList<>();
     for (Diagnostic leak : leaks) {
       Map<String, Object> entry = new LinkedHashMap<>();

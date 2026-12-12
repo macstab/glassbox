@@ -13,6 +13,7 @@ import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Classpath;
@@ -56,6 +57,28 @@ public abstract class GlassBoxScanTask extends DefaultTask {
   @IgnoreEmptyDirectories
   @PathSensitive(PathSensitivity.RELATIVE)
   public abstract ConfigurableFileCollection getSources();
+
+  /**
+   * Every Java file below the source directories, whatever the suite's include and exclude filters:
+   * exactly the tree the snapshot walks, and the IDE checks the copies against. Declared as an
+   * input too, or editing a file the suite excludes would leave this task {@code UP-TO-DATE} (or
+   * {@code FROM-CACHE}) with a snapshot that no longer matches the files.
+   *
+   * @return the walked tree
+   */
+  @InputFiles
+  @IgnoreEmptyDirectories
+  @PathSensitive(PathSensitivity.RELATIVE)
+  public abstract ConfigurableFileCollection getSnapshotSources();
+
+  /**
+   * The source directories as paths relative to the project directory, as the snapshot names them:
+   * relative sensitivity of {@link #getSnapshotSources()} does not see where a file's root lies.
+   *
+   * @return the relative root paths
+   */
+  @Input
+  public abstract ListProperty<String> getSourceRootPaths();
 
   /**
    * The source directories, to name the files in messages relative to them.

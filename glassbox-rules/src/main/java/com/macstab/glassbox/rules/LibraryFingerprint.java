@@ -117,7 +117,7 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
    * Parses a stored record.
    *
    * @param text the file's content
-   * @return the record, {@code null} if it is blank or not in the current format
+   * @return the record, {@code null} if it is blank, not in the current format or damaged
    */
   public static @Nullable LibraryFingerprint read(String text) {
     if (text.isBlank()) {
@@ -132,10 +132,18 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
       if (line.startsWith(ARTIFACT)) {
         String[] fields = line.substring(ARTIFACT.length()).split("\t");
         if (fields.length == 3) {
+          long size;
+          try {
+            size = Long.parseLong(fields[1]);
+          } catch (NumberFormatException e) {
+            // A damaged record is a missing one: never fresh, and no failure to decide that
+            // would take the main opened classes' own check down with it.
+            return null;
+          }
           artifacts.add(
               new Entry(
                   SourceFingerprint.normalize(SourceFingerprint.unescape(fields[0])),
-                  Long.parseLong(fields[1]),
+                  size,
                   fields[2]));
         }
       }
@@ -180,10 +188,45 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
     }
     // A library is recorded once per form the build saw it in (a project dependency as class
     // directory and as jar, an IDE runs with one of them), so one missing is no sign of change:
-    // none present is, the classpath then holds other versions or other libraries.
-    if (!artifacts.isEmpty()
-        && artifacts.stream()
-            .noneMatch(recorded -> onClasspath(resolve(projectDir, recorded.path()), classpath))) {
+    // none present is, the classpath then holds other versions or other libraries. An entry is
+    // present if it is a recorded original or, as the IDE may resolve a library elsewhere, has
+    // the file name and the content of one. Another file of that name is what the copy would
+    // replace by name (OpenedCopies swaps a name that is unique on the classpath): a newer
+    // snapshot in a new folder must not be replaced by the copy of an older one.
+    boolean present = false;
+    Map<Path, Integer> names = new HashMap<>();
+    for (Path entry : classpath) {
+      names.merge(entry.getFileName(), 1, Integer::sum);
+    }
+    for (Path entry : classpath) {
+      Path normal = entry.toAbsolutePath().normalize();
+      if (artifacts.stream().anyMatch(a -> resolve(projectDir, a.path()).equals(normal))) {
+        present = true;
+        continue;
+      }
+      List<Entry> sameName =
+          artifacts.stream()
+              .filter(a -> sameFileName(resolve(projectDir, a.path()), normal))
+              .toList();
+      if (sameName.isEmpty() || names.get(entry.getFileName()) != 1) {
+        continue;
+      }
+      Optional<Entry> current = artifact(projectDir, normal, cache);
+      if (current.isPresent()
+          && sameName.stream()
+              .anyMatch(
+                  a -> a.size() == current.get().size() && a.hash().equals(current.get().hash()))) {
+        present = true;
+      } else {
+        return Optional.of(
+            normal.getFileName()
+                + " on the classpath of this run is not the library the copy was made from"
+                + " ("
+                + sameName.get(0).path()
+                + "), a dependency version may have changed");
+      }
+    }
+    if (!artifacts.isEmpty() && !present) {
       return Optional.of(
           artifacts.get(0).path()
               + " is not on the classpath of this run, a dependency version may have changed");
@@ -191,15 +234,8 @@ public record LibraryFingerprint(Fingerprint sources, List<Entry> artifacts) {
     return Optional.empty();
   }
 
-  /** On the classpath by path, or by file name, as the IDE may resolve a library elsewhere. */
-  private static boolean onClasspath(Path original, List<Path> classpath) {
-    for (Path entry : classpath) {
-      if (entry.toAbsolutePath().normalize().equals(original)
-          || String.valueOf(entry.getFileName()).equals(String.valueOf(original.getFileName()))) {
-        return true;
-      }
-    }
-    return false;
+  private static boolean sameFileName(Path original, Path entry) {
+    return String.valueOf(entry.getFileName()).equals(String.valueOf(original.getFileName()));
   }
 
   private static Path resolve(Path projectDir, String path) {
