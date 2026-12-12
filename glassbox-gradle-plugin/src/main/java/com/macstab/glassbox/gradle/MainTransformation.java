@@ -86,6 +86,12 @@ final class MainTransformation {
                   task.getSnapshotFile()
                       .set(buildDir.map(dir -> dir.file("fingerprint/main.snapshot")));
                   task.getProjectDirectory().set(project.getLayout().getProjectDirectory());
+                  task.getBuildDirectoryPath()
+                      .set(
+                          project
+                              .getLayout()
+                              .getBuildDirectory()
+                              .map(dir -> location(projectDir, dir.getAsFile())));
                 });
     // Ordering only, never a dependency on its own: a plain compileJava (nothing in this build
     // needs glassboxClasses) must not pay for a snapshot it never uses. glassboxClasses pulls

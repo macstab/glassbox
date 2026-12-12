@@ -1374,6 +1374,39 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void generatedSourcesUnderACustomBuildDirectoryStayOutOfTheMarkerAndTheCopyIsFresh()
+      throws IOException {
+    // The writer must skip a generated root below the build's own directory exactly as the IDE
+    // reader does, or every IDE run reports a fresh build as stale.
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                layout.buildDirectory.set(layout.projectDirectory.dir("out"))
+                val generateSources = tasks.register("generateSources") {
+                    val out = layout.buildDirectory.dir("generated/java")
+                    outputs.dir(out)
+                    doLast {
+                        val file = out.get().file("com/acme/shop/Generated.java").asFile
+                        file.parentFile.mkdirs()
+                        file.writeText("package com.acme.shop; public class Generated {}")
+                    }
+                }
+                sourceSets.main { java.srcDir(generateSources) }
+                """)
+            .write();
+
+    project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+
+    assertThat(Files.readString(dir.resolve("out/glassbox/opened-classes.location")))
+        .contains("file=src/main/java/com/acme/shop/PriceCalculator.java")
+        .doesNotContain("generated");
+    Path annotation = Path.of(System.getProperty("glassbox.annotationJar"));
+    List<Path> classpath = List.of(dir.resolve("out/classes/java/main"), annotation);
+    assertThat(OpenedCopies.testClasspath(dir, classpath).warning()).isNull();
+  }
+
+  @Test
   void aPublishingTaskRegisteredInALaterAfterEvaluateStillRunsTheLeakVerificationFirst() {
     // The plugin's own afterEvaluate (if it still used one) would run before this one, registered
     // later by the build script, and so never see this task; wiring the dependency lazily, read
