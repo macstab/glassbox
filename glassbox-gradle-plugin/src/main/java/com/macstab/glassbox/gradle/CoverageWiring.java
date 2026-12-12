@@ -15,7 +15,6 @@ import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.ClasspathNormalizer;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
-import org.gradle.api.tasks.testing.Test;
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension;
 
 import com.macstab.glassbox.core.CoverageTranslator;
@@ -43,13 +42,13 @@ final class CoverageWiring {
       SourceSet main,
       Provider<Directory> opened,
       Provider<Directory> buildDir) {
-    project
-        .getTasks()
-        .withType(Test.class)
-        .configureEach(task -> {
-          SourceSet suite = sourceSets.findByName(task.getName());
+    TestTaskSuites.whenScheduled(
+        project,
+        sourceSets,
+        extension,
+        (task, suite) -> {
           JacocoTaskExtension jacoco = task.getExtensions().findByType(JacocoTaskExtension.class);
-          if (suite == null || jacoco == null) {
+          if (jacoco == null) {
             return;
           }
           String name = suite.getName();
@@ -66,10 +65,7 @@ final class CoverageWiring {
               .withNormalizer(ClasspathNormalizer.class);
           task.doLast(
               new TranslateCoverage(
-                  extension
-                      .getSuites()
-                      .map(suites -> suites.contains(name))
-                      .zip(project.provider(jacoco::isEnabled), (active, on) -> active && on),
+                  project.provider(jacoco::isEnabled),
                   project.provider(jacoco::getDestinationFile),
                   originals,
                   project.files(opened, libraries.map(dir -> dir.dir("opened")))));

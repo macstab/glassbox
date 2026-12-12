@@ -43,7 +43,7 @@ class CoverageTranslationFunctionalTest {
   @TempDir Path dir;
 
   @Test
-  void aTestTaskThatIsNoSuiteIsLeftAlone() {
+  void aTestTaskNotNamedLikeItsSuiteIsTranslatedToo() {
     FixtureProject project =
         fixture(
             """
@@ -57,7 +57,7 @@ class CoverageTranslationFunctionalTest {
     BuildResult result = project.runner(CURRENT_GRADLE, "extraTests", "--info").build();
 
     assertThat(result.task(":extraTests").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
-    assertThat(result.getOutput()).doesNotContain(TRANSLATED);
+    assertThat(result.getOutput()).contains(TRANSLATED);
   }
 
   @Test

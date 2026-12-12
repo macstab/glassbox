@@ -1317,8 +1317,8 @@ class GlassBoxPluginFunctionalTest {
     BuildResult result = project.runner(CURRENT_GRADLE, "integrationTest").build();
 
     assertThat(result.task(":integrationTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
-    assertThat(result.task(":glassboxLibrariesIntegrationTest").getOutcome())
-        .isEqualTo(TaskOutcome.SKIPPED);
+    assertThat(result.task(":glassboxLibrariesIntegrationTest")).isNull();
+    assertThat(result.task(":glassboxClasses")).isNull();
   }
 
   @Test

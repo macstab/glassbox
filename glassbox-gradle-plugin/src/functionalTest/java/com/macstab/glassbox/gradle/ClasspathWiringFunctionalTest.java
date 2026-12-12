@@ -56,4 +56,72 @@ class ClasspathWiringFunctionalTest {
     // original), and build() above already failed the test if they did not pass.
     assertThat(moved.task(":test").getOutcome()).isIn(TaskOutcome.SUCCESS, TaskOutcome.UP_TO_DATE);
   }
+
+  @Test
+  void sourceSetsThatAreNoSuiteScheduleNoGlassBoxTask() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("`java-test-fixtures`")
+            .build("sourceSets { create(\"extra\") }")
+            .file(
+                "src/testFixtures/java/com/acme/shop/Fixtures.java",
+                "package com.acme.shop;\npublic class Fixtures {}\n")
+            .file(
+                "src/extra/java/com/acme/shop/Extra.java",
+                "package com.acme.shop;\npublic class Extra {}\n")
+            .write();
+
+    for (String task : new String[] {"compileTestFixturesJava", "compileExtraJava"}) {
+      BuildResult result = project.runner(CURRENT_GRADLE, task, "--dry-run").build();
+
+      assertThat(result.getOutput())
+          .contains(":" + task)
+          .doesNotContain(":glassboxFingerprint")
+          .doesNotContain(":glassboxClasses")
+          .doesNotContain(":glassboxScan")
+          .doesNotContain(":glassboxLibraries");
+    }
+  }
+
+  @Test
+  void aTestTaskNotNamedLikeItsSourceSetUsesTheOpenedClasses() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Test>("testAgain") {
+                    testClassesDirs = sourceSets.test.get().output.classesDirs
+                    classpath = sourceSets.test.get().runtimeClasspath
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "testAgain").build();
+
+    assertThat(result.task(":testAgain").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void anotherTargetOfAJvmTestSuiteUsesTheOpenedClasses() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                testing.suites.named<JvmTestSuite>("test") {
+                    targets.register("onJdk21") {
+                        testTask.configure {
+                            javaLauncher = javaToolchains.launcherFor {
+                                languageVersion = JavaLanguageVersion.of(21)
+                            }
+                        }
+                    }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "onJdk21").build();
+
+    assertThat(result.task(":onJdk21").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
 }
