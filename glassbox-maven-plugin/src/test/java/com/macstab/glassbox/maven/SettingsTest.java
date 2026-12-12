@@ -103,6 +103,31 @@ class SettingsTest {
     assertTrue(Settings.requiresUntil(plugin));
   }
 
+  @Test
+  void untilIsRequiredInTheCommaSeparatedForm() {
+    plugin.setConfiguration(configuration("requiredAttributes", "value, until"));
+    assertTrue(Settings.requiresUntil(plugin));
+
+    plugin.setConfiguration(configuration("requiredAttributes", "value,until"));
+    assertTrue(Settings.requiresUntil(plugin));
+
+    plugin.setConfiguration(configuration("requiredAttributes", "value,untilX"));
+    assertFalse(Settings.requiresUntil(plugin));
+  }
+
+  @Test
+  void booleanSettingsFollowMavensConversionSoNoIsFalse() {
+    // Maven reads "true" in any case as true and everything else as false.
+    session.getUserProperties().setProperty("glassbox.javacPlugin", "no");
+    assertFalse(Settings.javacPlugin(session, project, plugin));
+
+    session.getUserProperties().setProperty("glassbox.failOnLeak", "no");
+    assertTrue(Settings.failOnLeakOff(session, project, plugin));
+
+    session.getUserProperties().setProperty("glassbox.failOnLeak", "TRUE");
+    assertFalse(Settings.failOnLeakOff(session, project, plugin));
+  }
+
   private static Xpp3Dom requiredAttributes(String... items) {
     Xpp3Dom configuration = new Xpp3Dom("configuration");
     Xpp3Dom list = new Xpp3Dom("requiredAttributes");

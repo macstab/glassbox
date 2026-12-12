@@ -468,7 +468,7 @@ class GlassBoxPluginFunctionalTest {
         project.runner(CURRENT_GRADLE, "compileTestJava", "-x", "glassboxClasses").buildAndFail();
 
     assertThat(result.getOutput())
-        .contains("GlassBox needs the opened classes")
+        .contains("GlassBox: the opened classes are needed for")
         .contains("glassboxClasses")
         .doesNotContain("Configuration cache problems");
   }
@@ -482,7 +482,7 @@ class GlassBoxPluginFunctionalTest {
 
     BuildResult result = project.runner(CURRENT_GRADLE, "compileTestJava").buildAndFail();
 
-    assertThat(result.getOutput()).contains("GlassBox needs the opened classes");
+    assertThat(result.getOutput()).contains("GlassBox: the opened classes are needed for");
   }
 
   @Test
@@ -499,10 +499,10 @@ class GlassBoxPluginFunctionalTest {
             .buildAndFail();
 
     assertThat(first.getOutput())
-        .contains("GlassBox needs the opened classes")
+        .contains("GlassBox: the opened classes are needed for")
         .doesNotContain("Configuration cache problems");
     assertThat(second.getOutput())
-        .contains("GlassBox needs the opened classes")
+        .contains("GlassBox: the opened classes are needed for")
         .doesNotContain("Configuration cache problems");
   }
 
@@ -889,6 +889,53 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void theEngineInTheMainCodeFailsTheBuildWithFailOnLeakOffAndOnlyAllowGlassBoxInMainAcceptsIt() {
+    String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
+    String build =
+        """
+        repositories { maven { url = uri("%s") } }
+        dependencies { implementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}") }
+
+        glassbox {
+            javacPlugin = false
+            failOnLeak = false
+            allowGlassBoxInMain = %s
+        }
+        """;
+    String misuse =
+        """
+        package com.acme.shop;
+        public class Misuse {
+          com.macstab.glassbox.api.Visibility level = com.macstab.glassbox.api.Visibility.PUBLIC;
+        }
+        """;
+    FixtureProject refused =
+        FixtureProject.in(dir)
+            .build(build.formatted(localRepo, "false"))
+            .file("src/main/java/com/acme/shop/Misuse.java", misuse)
+            .write();
+
+    // GB0212 is no leak: failOnLeak = false is announced (GB0602), but does not govern it.
+    BuildResult result = refused.runner(CURRENT_GRADLE, "build").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("[GB0602] leak verification is disabled")
+        .contains("GlassBox: GlassBox's test API or engine is in the main code:")
+        .contains("GB0212")
+        .doesNotContain("opened classes leaked into produced artifacts");
+
+    FixtureProject allowed =
+        FixtureProject.in(dir)
+            .build(build.formatted(localRepo, "true"))
+            .file("src/main/java/com/acme/shop/Misuse.java", misuse)
+            .write();
+
+    BuildResult accepted = allowed.runner(CURRENT_GRADLE, "build").build();
+
+    assertThat(accepted.getOutput()).contains("[GB0212] the check that GlassBox's test API");
+  }
+
+  @Test
   void turningFailOnLeakBackOnReRunsTheSelfCheckOfAnUnchangedLeakingJar() throws IOException {
     FixtureProject project = leakyJarFixture().build("glassbox { failOnLeak = false }").write();
 
@@ -1141,7 +1188,12 @@ class GlassBoxPluginFunctionalTest {
     BuildResult result = project.runner(CURRENT_GRADLE, "glassboxClasses").buildAndFail();
 
     Path sources = dir.toRealPath().resolve("src/main/java/com/acme/shop");
+    // Worded like the Maven plugin, and the report is named by its plain path.
     assertThat(result.getOutput())
+        .contains("GlassBox: found ")
+        .contains(" error(s):")
+        .contains("Report: " + dir.toRealPath().resolve("build"))
+        .doesNotContain("Report: file:")
         .contains(
             sources.resolve("PriceCalculator.java")
                 + ":16: [GB0301] com.acme.shop.PriceCalculator.applyDiscount(java.math.BigDecimal)")

@@ -13,7 +13,7 @@ plugin needs Maven 3.9 or newer.
 
 | Gradle `glassbox { }` | Maven `<configuration>` | Default | Effect |
 |---|---|---|---|
-| `suites` | | `["test"]` | source sets whose test tasks see the opened classes; a test task belongs to the suite whose class directories it runs, so a task such as `testJdk17` or an extra `jvm-test-suite` target is included |
+| `suites` | | `["test"]` | source sets whose test tasks see the opened classes; a test task named like a source set belongs to that source set, and any other one to the suite whose class directories it runs, so a task such as `testJdk17` or an extra `jvm-test-suite` target is included |
 | `targets { deny(...) }` | `<denyTargets><denyTarget>` | empty | types never opened, by source name `com.acme.Outer.Inner` (`GB0106`) |
 | `members { deny(...) }` | `<denyMemberNames><denyMemberName>` | empty | members never opened, by name (`GB0107`) |
 | `members { denyTypes(...) }` | `<denyMemberTypes><denyMemberType>` | empty | fields never opened, by Java type such as `char\[\]` (`GB0107`) |

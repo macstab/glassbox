@@ -113,7 +113,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
         BindingGuard.checkVerifyBinding(session, project, plugin);
       }
       if (concurrent && requested.mayRunIntegrationTests()) {
-        BindingGuard.checkFailsafeBinding(project);
+        BindingGuard.checkFailsafeBinding(session, project);
       }
       if (Settings.javacPlugin(session, project, plugin)) {
         JavacPluginInjector.inject(

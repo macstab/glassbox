@@ -213,14 +213,14 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
     }
     if (result.hasErrors()) {
       throw new GradleException(
-          "GlassBox found "
+          "GlassBox: found "
               + result.diagnostics(Severity.ERROR).size()
               + " error(s) in @GlassBoxFor declarations:\n  "
               + result.diagnostics(Severity.ERROR).stream()
                   .map(Diagnostic::format)
                   .collect(Collectors.joining("\n  "))
               + "\nReport: "
-              + report.toUri());
+              + report);
     }
     // Only after the error check: a failed step must not leave a replaced list and a record
     // that the IDE support would take for fresh copies.
@@ -239,7 +239,8 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
                 FileSupport.read(getSourcesSnapshotFile().get().getAsFile().toPath()))
             .fingerprint();
     if (sources == null) {
-      throw new IllegalStateException("The test sources snapshot of glassboxScan is unreadable");
+      throw new IllegalStateException(
+          "GlassBox: the test sources snapshot of glassboxScan is unreadable");
     }
     byte[] policy = FileSupport.readBytes(getPolicyFile().get().getAsFile().toPath());
     List<Path> originals =

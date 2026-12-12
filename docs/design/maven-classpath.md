@@ -101,7 +101,7 @@ the requested goals reach `integration-test`; `failOnLeak` does not apply. The i
 
 A consequence, accepted as a known limit: the builder does not order Failsafe's `after:test` before `after:package`,
 so `glassbox:verify` may run first. A JaCoCo translation failure of the Failsafe data (`CoverageTranslation`) is recorded in the project after `VerifyMojo`
-ran (it sets `GlassBoxExtension.VERIFIED`), so nobody is left to fail the build with it. `CoverageTranslation`
+ran (it sets `ContextKeys.VERIFIED`), so nobody is left to fail the build with it. `CoverageTranslation`
 then logs a warning that says so: the coverage of the integration tests is wrong, and the build stays green
 because the leak check already ran, before the integration tests. Failing the build from the listener is not an
 option (an exception there is an internal error that stops the whole reactor, see `OutputDirectorySwitch`).

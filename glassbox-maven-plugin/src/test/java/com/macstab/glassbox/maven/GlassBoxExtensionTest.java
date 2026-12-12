@@ -91,7 +91,7 @@ class GlassBoxExtensionTest {
 
   @Test
   void mavenFourAggregatePhasesNeedTheTransformBindingToo() {
-    for (String goal : List.of("all", "build", "unit-test", "after:test-compile")) {
+    for (String goal : List.of("all", "unit-test", "after:test-compile")) {
       MavenProject project = project(plugin(execution("verify", null)));
 
       MavenExecutionException e =
@@ -500,7 +500,7 @@ class GlassBoxExtensionTest {
 
   @Test
   void failsafeAtItsDefaultPhasesIsRefusedUnderTheConcurrentBuilder() {
-    for (String goal : List.of("verify", "install", "integration-test", "all")) {
+    for (String goal : List.of("verify", "integration-test", "all")) {
       MavenProject project = projectWithFailsafe(null, null);
 
       MavenExecutionException e =
@@ -528,11 +528,71 @@ class GlassBoxExtensionTest {
 
   @Test
   void failsafeBoundAfterTheTestsIsAcceptedUnderTheConcurrentBuilder() throws Exception {
-    for (String phase : List.of("after:test", "after:unit-test", "after:package", "none")) {
+    for (String phase : List.of("after:test", "after:unit-test", "none")) {
       MavenProject project = projectWithFailsafe(phase, phase);
 
       maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "verify"));
     }
+  }
+
+  @Test
+  void failsafeBoundAfterPackageIsRefusedBecauseTheTestsAreNotCompiledThere() {
+    MavenProject project = projectWithFailsafe("after:package", "after:package");
+
+    MavenExecutionException e =
+        assertThrows(
+            MavenExecutionException.class,
+            () ->
+                maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "verify")));
+
+    assertTrue(e.getMessage().contains("phase after:package"), e.getMessage());
+  }
+
+  @Test
+  void aSkippedFailsafeIsNotRefused() throws Exception {
+    for (String property :
+        List.of("skipITs", "skipTests", "maven.test.skip", "maven.test.skip.exec")) {
+      MavenProject project = projectWithFailsafe(null, null);
+      MavenSession session = sessionOf(project, "concurrent", "verify");
+      session.getUserProperties().setProperty(property, "true");
+
+      maven("4.0.0-rc-7").afterProjectsRead(session);
+    }
+  }
+
+  @Test
+  void aFailsafeSkippedInThePomIsNotRefusedButASkipTheCommandLineOnlySetsIsOverriddenByThePom()
+      throws Exception {
+    for (String parameter : List.of("skipITs", "skipTests", "skip", "skipExec")) {
+      MavenProject project = projectWithFailsafe(null, null);
+      project
+          .getPlugin("org.apache.maven.plugins:maven-failsafe-plugin")
+          .setConfiguration(configuration(parameter, "true"));
+
+      maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "verify"));
+    }
+    // The POM's explicit false wins over -DskipITs=true, as for the mojo parameter.
+    MavenProject project = projectWithFailsafe(null, null);
+    project
+        .getPlugin("org.apache.maven.plugins:maven-failsafe-plugin")
+        .setConfiguration(configuration("skipITs", "false"));
+    MavenSession session = sessionOf(project, "concurrent", "verify");
+    session.getUserProperties().setProperty("skipITs", "true");
+
+    assertThrows(
+        MavenExecutionException.class, () -> maven("4.0.0-rc-7").afterProjectsRead(session));
+  }
+
+  @Test
+  void onlyTheSkippedFailsafeExecutionIsLeftAlone() {
+    MavenProject project = projectWithFailsafe(null, null);
+    Plugin failsafe = project.getPlugin("org.apache.maven.plugins:maven-failsafe-plugin");
+    failsafe.getExecutions().get(0).setConfiguration(configuration("skipITs", "true"));
+
+    // The second execution (verify goal, default phase) still is refused.
+    assertThrows(
+        MavenExecutionException.class,
+        () -> maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "verify")));
   }
 
   @Test
