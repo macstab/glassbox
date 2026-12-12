@@ -100,6 +100,10 @@ val javacOpens = listOf("code", "comp", "file", "main", "model", "processing", "
 
 // org-netbeans-modules-java-source-base of RELEASE320 only works on the exact javac it was built
 // against (NoJavacHelper checks for SourceVersion.RELEASE_27); the hint tests need that JDK.
+// The reader of the golden cases' expected.txt, shared with the jdt-fixes and IntelliJ tests.
+sourceSets.test {
+    java.srcDir(rootDir.resolve("ide/golden/support"))
+}
 tasks.named<Test>("test") {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(27) }
     jvmArgs(javacExports)

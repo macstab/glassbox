@@ -67,6 +67,10 @@ val testLibraryJar = tasks.register<Jar>("testLibraryJar") {
 tasks.named<JavaCompile>("compileTestLibraryJava") {
     options.release = 17
 }
+// The reader of the golden cases' expected.txt, shared with the jdt-fixes and NetBeans tests.
+sourceSets.test {
+    java.srcDir(rootDir.resolve("../golden/support"))
+}
 tasks.test {
     val jar = testLibraryJar.flatMap { it.archiveFile }
     inputs.file(jar).withPropertyName("testLibrary").withNormalizer(ClasspathNormalizer::class)

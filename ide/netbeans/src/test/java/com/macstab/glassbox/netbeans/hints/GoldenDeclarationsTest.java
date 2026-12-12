@@ -18,6 +18,8 @@ import org.netbeans.junit.NbTestCase;
 import org.netbeans.modules.java.hints.test.api.HintTest;
 import org.netbeans.spi.editor.hints.ErrorDescription;
 
+import com.macstab.glassbox.golden.GoldenCases;
+
 /**
  * Runs every case of {@code ide/golden/declarations} through {@link DeclarationHint}, the real
  * hints engine, and compares the findings to the case's {@code expected.txt}: the same file, and so
@@ -37,7 +39,8 @@ public class GoldenDeclarationsTest extends NbTestCase {
     try (Stream<Path> stream = Files.list(root)) {
       for (Path caseDir : stream.filter(Files::isDirectory).sorted().toList()) {
         String id = caseDir.getFileName().toString();
-        List<String> expected = sorted(expected(caseDir));
+        List<String> expected =
+            sorted(GoldenCases.expected(caseDir.resolve("expected.txt"), "netbeans"));
         List<String> actual;
         try {
           actual = sorted(actual(id, caseDir));
@@ -54,43 +57,35 @@ public class GoldenDeclarationsTest extends NbTestCase {
     }
   }
 
-  private static List<String> expected(Path caseDir) throws Exception {
-    List<String> entries = new ArrayList<>();
-    for (String line : Files.readAllLines(caseDir.resolve("expected.txt"))) {
-      if (line.startsWith("n/a netbeans:")) {
-        return List.of();
-      }
-      if (!line.isBlank() && !line.startsWith("n/a ")) {
-        entries.add(line.strip());
-      }
-    }
-    return entries;
-  }
-
+  /** The findings in the main code and, where the case has one, in its test. */
   private List<String> actual(String id, Path caseDir) throws Exception {
     String main = Files.readString(caseDir.resolve("Main.java"));
     Path testFile = caseDir.resolve("Test.java");
     Path policy = caseDir.resolve("policy.json");
+    String policyText = Files.exists(policy) ? Files.readString(policy) : null;
 
-    HintTest test = HintTest.create(); // bootstraps the filesystem FileUtil.toFileObject needs
-    String file;
+    // The main code as the project's own source, as the real build checks it.
+    HintTest mainRun = HintTest.create(); // bootstraps the filesystem FileUtil.toFileObject needs
+    URL annotations = LibraryJar.compile(getWorkDir().toPath().resolve(id), annotations());
+    mainRun.classpath(annotations).input("src/main/java/acme/Main.java", main);
+    List<String> result = new ArrayList<>(findings(mainRun, policyText, "Main.java"));
     if (Files.exists(testFile)) {
       // As in the real build, the main code is a library of the test compilation.
+      HintTest testRun = HintTest.create();
       URL library =
           LibraryJar.compile(
-              getWorkDir().toPath().resolve(id), withAnnotations(Map.of("acme/Main.java", main)));
-      test.classpath(library).input("src/test/java/acme/Test.java", Files.readString(testFile));
-      file = "Test.java";
-    } else {
-      URL library = LibraryJar.compile(getWorkDir().toPath().resolve(id), annotations());
-      test.classpath(library).input("src/main/java/acme/Main.java", main);
-      file = "Main.java";
+              getWorkDir().toPath().resolve(id + "-test"),
+              withAnnotations(Map.of("acme/Main.java", main)));
+      testRun.classpath(library).input("src/test/java/acme/Test.java", Files.readString(testFile));
+      result.addAll(findings(testRun, policyText, "Test.java"));
     }
+    return result;
+  }
 
-    if (Files.exists(policy)) {
-      test.input("build/glassbox/policy.json", Files.readString(policy), false);
+  private static List<String> findings(HintTest test, String policy, String file) throws Exception {
+    if (policy != null) {
+      test.input("build/glassbox/policy.json", policy, false);
     }
-
     HintTest.HintOutput output = test.run(DeclarationHint.class);
     Field errors = HintTest.HintOutput.class.getDeclaredField("errors");
     errors.setAccessible(true);

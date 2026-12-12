@@ -19,6 +19,11 @@ tasks.matching { it.name == "testJdk17" }.configureEach {
     enabled = false
 }
 
+// The reader of the golden cases' expected.txt, shared with the IntelliJ and NetBeans tests.
+sourceSets.test {
+    java.srcDir(rootDir.resolve("ide/golden/support"))
+}
+
 tasks.withType<Test>().configureEach {
     systemProperty("glassbox.goldenDeclarations", rootDir.resolve("ide/golden/declarations").absolutePath)
     systemProperty("glassbox.goldenReflection", rootDir.resolve("ide/golden/reflection").absolutePath)

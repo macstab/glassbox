@@ -12,6 +12,7 @@ import java.util.stream.Stream;
 
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.lang.annotation.HighlightSeverity;
+import com.macstab.glassbox.golden.GoldenCases;
 
 /**
  * Runs every case of {@code ide/golden/declarations} through {@link DeclarationInspection} and
@@ -48,31 +49,31 @@ public class GoldenDeclarationsTest extends GlassBoxTestCase {
     policy(Files.exists(policy) ? Files.readString(policy) : "{}");
     String main = Files.readString(caseDir.resolve("Main.java"));
     myFixture.addFileToProject("acme/" + id + "/Main.java", main);
+    List<String> actual = new ArrayList<>(findings("acme/" + id + "/Main.java", "Main.java"));
     Path testFile = caseDir.resolve("Test.java");
-    boolean hasTest = Files.exists(testFile);
-    String focusPath = "acme/" + id + "/Main.java";
-    String file = "Main.java";
-    if (hasTest) {
-      focusPath = "test/acme/" + id + "/Test.java";
-      file = "Test.java";
-      myFixture.addFileToProject(focusPath, Files.readString(testFile));
+    if (Files.exists(testFile)) {
+      String testPath = "test/acme/" + id + "/Test.java";
+      myFixture.addFileToProject(testPath, Files.readString(testFile));
+      actual.addAll(findings(testPath, "Test.java"));
     }
-    myFixture.configureFromTempProjectFile(focusPath);
+    assertEquals(id, String.join("\n", sorted(expected)), String.join("\n", sorted(actual)));
+  }
 
-    List<String> actual = new ArrayList<>();
+  /** The findings of the inspections in one file of the project, as the expected lines say them. */
+  private List<String> findings(String path, String file) {
+    myFixture.configureFromTempProjectFile(path);
+    List<String> result = new ArrayList<>();
     for (HighlightInfo info : myFixture.doHighlighting(HighlightSeverity.WEAK_WARNING)) {
       String description = info.getDescription();
       if (description == null) {
         continue;
       }
       Matcher matcher = RULE_ID.matcher(description);
-      if (!matcher.find()) {
-        continue;
-      }
+      assertTrue("no rule id in " + description, matcher.find());
       int line = myFixture.getEditor().getDocument().getLineNumber(info.getStartOffset()) + 1;
-      actual.add(matcher.group(1) + "@" + file + ":" + line + " " + description);
+      result.add(matcher.group(1) + "@" + file + ":" + line + " " + description);
     }
-    assertEquals(id, String.join("\n", sorted(expected)), String.join("\n", sorted(actual)));
+    return result;
   }
 
   private static List<String> sorted(List<String> values) {
