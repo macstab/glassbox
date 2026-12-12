@@ -2,7 +2,9 @@
 package com.macstab.glassbox.gradle;
 
 import java.io.File;
+import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.ConfigurationContainer;
@@ -48,6 +50,25 @@ final class LibrariesWiring {
                       "Collects the @GlassBoxFor declarations of the " + name + " sources.");
                   task.getSources().from(suite.getJava());
                   task.getSourceRoots().from(suite.getJava().getSourceDirectories());
+                  // Read lazily, like the classpath: the roots are not final at registration. The
+                  // snapshot walks every Java file below them, so exactly that tree is an input,
+                  // not only what the suite's include/exclude filters leave (getSources above).
+                  Supplier<List<File>> roots =
+                      () ->
+                          suite.getJava().getSourceDirectories().getFiles().stream()
+                              .sorted()
+                              .toList();
+                  task.getSnapshotSources()
+                      .from(
+                          project.provider(() ->
+                              roots.get().stream()
+                                  .map(root ->
+                                      project.fileTree(root, tree -> tree.include("**/*.java")))
+                                  .toList()));
+                  task.getSourceRootPaths()
+                      .set(
+                          project.provider(
+                              () -> roots.get().stream().map(project::relativePath).toList()));
                   task.getClasspath().from(project.files(compileClasspath));
                   task.getDeclarationsFile()
                       .set(buildDir.map(dir -> dir.file("declarations/" + name + ".json")));

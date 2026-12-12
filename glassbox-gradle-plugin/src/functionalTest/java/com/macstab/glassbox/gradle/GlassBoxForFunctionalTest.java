@@ -132,6 +132,31 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void aTestSourceExcludedFromTheCompilationStillRerunsTheScanThatSnapshotsIt() throws IOException {
+    FixtureProject project =
+        project()
+            .build("sourceSets.test { java.exclude(\"**/Ignored.java\") }")
+            .file("src/test/java/com/acme/shop/Ignored.java", "class Ignored {}\n")
+            .write();
+    Path snapshot = dir.resolve("build/glassbox/declarations/test.sources");
+    project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+    String before = Files.readString(snapshot);
+
+    BuildResult unchanged = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+
+    assertThat(unchanged.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+    // The IDE side walks every Java file of the roots, so the snapshot must follow every one.
+    assertThat(before).contains("src/test/java/com/acme/shop/Ignored.java");
+
+    Files.writeString(
+        dir.resolve("src/test/java/com/acme/shop/Ignored.java"), "class Ignored { int x; }\n");
+    BuildResult edited = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+
+    assertThat(edited.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(Files.readString(snapshot)).isNotEqualTo(before);
+  }
+
+  @Test
   void anIdeSwapsLibraryCopiesOnlyWhileTheyMatchTheTestSources() throws IOException {
     FixtureProject project = project().write();
     project.runner(CURRENT_GRADLE, "glassboxClasses", "glassboxLibrariesTest").build();
