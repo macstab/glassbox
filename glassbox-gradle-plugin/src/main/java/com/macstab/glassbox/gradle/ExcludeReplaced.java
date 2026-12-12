@@ -2,7 +2,7 @@
 package com.macstab.glassbox.gradle;
 
 import java.io.File;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.Set;
 
 import org.gradle.api.file.FileCollection;
@@ -13,10 +13,14 @@ import org.jspecify.annotations.Nullable;
  * Keeps every classpath entry that {@code glassboxLibraries<Suite>} did not replace by an opened
  * copy. The list is read when the classpath is used, after the task ran. Serializable for the
  * configuration cache.
+ *
+ * <p>The answer is only kept once every list exists: a classpath resolved before {@code
+ * glassboxLibraries<Suite>} ran sees no replacement, and that must not stick for the resolutions
+ * after it ran.
  */
 final class ExcludeReplaced implements Spec<File> {
   private final FileCollection replacements;
-  private transient @Nullable Set<File> resolved;
+  private transient volatile @Nullable Set<File> resolved;
 
   ExcludeReplaced(FileCollection replacements) {
     this.replacements = replacements;
@@ -26,11 +30,16 @@ final class ExcludeReplaced implements Spec<File> {
   public boolean isSatisfiedBy(File file) {
     Set<File> files = resolved;
     if (files == null) {
-      files = new LinkedHashSet<>();
+      Set<File> originals = new HashSet<>();
+      boolean complete = true;
       for (File list : replacements) {
-        files.addAll(GlassBoxLibrariesTask.read(list, true));
+        complete &= list.isFile();
+        originals.addAll(GlassBoxLibrariesTask.readPairs(list).keySet());
       }
-      resolved = files;
+      files = Set.copyOf(originals);
+      if (complete) {
+        resolved = files;
+      }
     }
     return !files.contains(file);
   }

@@ -1,10 +1,6 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.gradle;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -163,75 +159,71 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
   /** Verifies all artifacts. */
   @TaskAction
   public void verify() {
-    try {
-      List<Path> originals = new ArrayList<>(paths(getOriginalClasses()));
-      List<Path> opened = new ArrayList<>(List.of(getOpenedClasses().get().getAsFile().toPath()));
-      for (Path libraries : paths(getLibraryClasses())) {
-        originals.add(libraries.resolve("original"));
-        opened.add(libraries.resolve("opened"));
-      }
-      // Not every registered archive task has actually run, in this build or an earlier one;
-      // filtering here, when this task executes, rather than in the file collection itself, keeps
-      // the check off the archives' existence (a filesystem read, unlike resolving their
-      // configured location) out of the configuration cache.
-      List<Path> artifacts = paths(getArtifacts()).stream().filter(Files::isRegularFile).toList();
-      Path main =
-          getMainArtifact().isPresent() ? getMainArtifact().get().getAsFile().toPath() : null;
-      Policy policy =
-          PolicyJson.read(
-              Files.readString(getPolicyFile().get().getAsFile().toPath()),
-              warning -> getLogger().warn("{}", warning));
-      // An archive a task of this build produced is checked in full. One an earlier build left
-      // behind was written from other classes than the current compiler output: a class it holds
-      // that has been narrowed since looks exactly like a widened one, so it is only checked for
-      // an exact copy of an opened class. The main jar is always part of this build (an input).
-      ArchivesBuiltInThisBuild builtArchives = getBuiltArchives().get();
-      List<Path> builtThisBuild =
-          artifacts.stream()
-              .filter(artifact -> artifact.equals(main) || builtArchives.isBuilt(artifact))
-              .toList();
-      List<Path> leftOver = artifacts.stream().filter(a -> !builtThisBuild.contains(a)).toList();
-      getLogger()
-          .info(
-              "GlassBox: archives built in this build, checked in full: {}", names(builtThisBuild));
-      getLogger()
-          .info(
-              "GlassBox: archives left over from earlier builds, checked for exact opened copies"
-                  + " only: {}",
-              names(leftOver));
-      List<Diagnostic> leaks =
-          new ArrayList<>(LeakVerifier.verify(originals, opened, builtThisBuild, main, policy));
-      if (!leftOver.isEmpty()) {
-        leaks.addAll(LeakVerifier.verifyExactCopies(originals, opened, leftOver, policy));
-        leaks.sort(Diagnostic.ORDER);
-      }
-      // Like the full leak check, only for what this build produced: an old jar left behind may
-      // hold anything and must not fail a build that never made it.
-      List<Diagnostic> testApi =
-          TestApiVerifier.verify(paths(getMainRuntimeClasspath()), builtThisBuild, policy);
-      if (getAllowGlassBoxInMain().get()) {
-        getLogger()
-            .warn(
-                "GlassBox: [{}] the check that GlassBox's test API and engine stay out of the main"
-                    + " code is disabled (glassbox.allowGlassBoxInMain = true)",
-                RuleId.GB0212);
-        testApi = TestApiVerifier.asWarnings(testApi);
-      }
-      if (!testApi.isEmpty()) {
-        leaks.addAll(testApi);
-      }
-      writeReport(artifacts, leftOver, leaks);
-      boolean fail = getFailOnLeak().get();
-      if (!fail) {
-        getLogger()
-            .warn(
-                "GlassBox: [{}] leak verification is disabled (glassbox.failOnLeak = false)",
-                RuleId.GB0602);
-      }
-      LeakReporting.reportOrFail(getLogger(), fail, leaks);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
+    List<Path> originals = new ArrayList<>(FileSupport.paths(getOriginalClasses()));
+    List<Path> opened = new ArrayList<>(List.of(getOpenedClasses().get().getAsFile().toPath()));
+    for (Path libraries : FileSupport.paths(getLibraryClasses())) {
+      originals.add(libraries.resolve("original"));
+      opened.add(libraries.resolve("opened"));
     }
+    // Not every registered archive task has actually run, in this build or an earlier one;
+    // filtering here, when this task executes, rather than in the file collection itself, keeps
+    // the check off the archives' existence (a filesystem read, unlike resolving their
+    // configured location) out of the configuration cache.
+    List<Path> artifacts =
+        FileSupport.paths(getArtifacts()).stream().filter(Files::isRegularFile).toList();
+    Path main = getMainArtifact().isPresent() ? getMainArtifact().get().getAsFile().toPath() : null;
+    Policy policy =
+        PolicyJson.read(
+            FileSupport.read(getPolicyFile().get().getAsFile().toPath()),
+            warning -> getLogger().warn("{}", warning));
+    // An archive a task of this build produced is checked in full. One an earlier build left
+    // behind was written from other classes than the current compiler output: a class it holds
+    // that has been narrowed since looks exactly like a widened one, so it is only checked for
+    // an exact copy of an opened class. The main jar is always part of this build (an input).
+    ArchivesBuiltInThisBuild builtArchives = getBuiltArchives().get();
+    List<Path> builtThisBuild =
+        artifacts.stream()
+            .filter(artifact -> artifact.equals(main) || builtArchives.isBuilt(artifact))
+            .toList();
+    List<Path> leftOver = artifacts.stream().filter(a -> !builtThisBuild.contains(a)).toList();
+    getLogger()
+        .info("GlassBox: archives built in this build, checked in full: {}", names(builtThisBuild));
+    getLogger()
+        .info(
+            "GlassBox: archives left over from earlier builds, checked for exact opened copies"
+                + " only: {}",
+            names(leftOver));
+    List<Diagnostic> leaks =
+        new ArrayList<>(LeakVerifier.verify(originals, opened, builtThisBuild, main, policy));
+    if (!leftOver.isEmpty()) {
+      leaks.addAll(LeakVerifier.verifyExactCopies(originals, opened, leftOver, policy));
+      leaks.sort(Diagnostic.ORDER);
+    }
+    // Like the full leak check, only for what this build produced: an old jar left behind may
+    // hold anything and must not fail a build that never made it.
+    List<Diagnostic> testApi =
+        TestApiVerifier.verify(
+            FileSupport.paths(getMainRuntimeClasspath()), builtThisBuild, policy);
+    if (getAllowGlassBoxInMain().get()) {
+      getLogger()
+          .warn(
+              "GlassBox: [{}] the check that GlassBox's test API and engine stay out of the main"
+                  + " code is disabled (glassbox.allowGlassBoxInMain = true)",
+              RuleId.GB0212);
+      testApi = TestApiVerifier.asWarnings(testApi);
+    }
+    if (!testApi.isEmpty()) {
+      leaks.addAll(testApi);
+    }
+    writeReport(artifacts, leftOver, leaks);
+    boolean fail = getFailOnLeak().get();
+    if (!fail) {
+      getLogger()
+          .warn(
+              "GlassBox: [{}] leak verification is disabled (glassbox.failOnLeak = false)",
+              RuleId.GB0602);
+    }
+    LeakReporting.reportOrFail(getLogger(), fail, leaks);
   }
 
   /**
@@ -248,20 +240,19 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
       return false;
     }
     try {
-      Object parsed = Json.parse(Files.readString(report, StandardCharsets.UTF_8));
+      Object parsed = Json.parse(FileSupport.read(report));
       ArchivesBuiltInThisBuild builtArchives = getBuiltArchives().get();
       if (parsed instanceof Map<?, ?> root && root.get(EXACT_COPY_ONLY) instanceof List<?> names) {
         return names.stream()
             .anyMatch(name -> builtArchives.isBuilt(Path.of(String.valueOf(name))));
       }
       return false;
-    } catch (IOException | RuntimeException e) {
+    } catch (RuntimeException e) {
       return true;
     }
   }
 
-  private void writeReport(List<Path> artifacts, List<Path> leftOver, List<Diagnostic> leaks)
-      throws IOException {
+  private void writeReport(List<Path> artifacts, List<Path> leftOver, List<Diagnostic> leaks) {
     Map<String, Object> root = new LinkedHashMap<>();
     root.put("format", 1);
     root.put(
@@ -278,16 +269,10 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
       entries.add(entry);
     }
     root.put("leaks", entries);
-    Path report = getReportFile().get().getAsFile().toPath();
-    Files.createDirectories(report.getParent());
-    Files.writeString(report, Json.write(root), StandardCharsets.UTF_8);
+    FileSupport.write(getReportFile().get().getAsFile().toPath(), Json.write(root));
   }
 
   private static List<String> names(List<Path> artifacts) {
     return artifacts.stream().map(path -> path.getFileName().toString()).sorted().toList();
-  }
-
-  private static List<Path> paths(ConfigurableFileCollection files) {
-    return files.getFiles().stream().map(File::toPath).toList();
   }
 }

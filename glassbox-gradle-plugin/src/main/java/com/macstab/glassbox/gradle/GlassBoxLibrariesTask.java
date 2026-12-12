@@ -2,17 +2,11 @@
 package com.macstab.glassbox.gradle;
 
 import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.gradle.api.DefaultTask;
@@ -187,103 +181,72 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
   /** Opens the declared classes and fails on errors. */
   @TaskAction
   public void transform() {
-    try {
-      List<Declaration> declarations =
-          Declaration.fromJson(Files.readString(getDeclarationsFile().get().getAsFile().toPath()));
-      Options options =
-          Options.defaults()
-              .withPolicy(
-                  PolicyJson.read(
-                      Files.readString(getPolicyFile().get().getAsFile().toPath()),
-                      warning -> getLogger().warn("{}", warning)))
-              .withSourceRoots(paths(getSourceRoots()));
-      LibraryReport result =
-          LibraryTransformer.transform(
-              declarations,
-              paths(getClasspath()),
-              paths(getProjectClasses()),
-              getOutputDirectory().get().getAsFile().toPath(),
-              options);
-      Path report = write(getReportFile(), result.toJson());
-      write(getAccessFile(), result.opened().toJson());
-      for (Diagnostic warning : result.diagnostics(Severity.WARN)) {
-        getLogger().warn("GlassBox: {}", warning.format());
-      }
-      for (Widening widening : result.widenings()) {
-        getLogger()
-            .info(
-                "GlassBox: opened {} ({} -> {}) for {}",
-                widening.element(),
-                widening.from().keyword(),
-                widening.to().keyword(),
-                widening.origin());
-      }
-      if (result.hasErrors()) {
-        throw new GradleException(
-            "GlassBox found "
-                + result.diagnostics(Severity.ERROR).size()
-                + " error(s) in @GlassBoxFor declarations:\n  "
-                + result.diagnostics(Severity.ERROR).stream()
-                    .map(Diagnostic::format)
-                    .collect(Collectors.joining("\n  "))
-                + "\nReport: "
-                + report.toUri());
-      }
-      // Only after the error check: a failed step must not leave a replaced list and a record
-      // that the IDE support would take for fresh copies.
-      write(
-          getReplacementsFile(),
-          result.replacements().stream()
-              .map(r -> r.original().toAbsolutePath() + "\t" + r.copy().toAbsolutePath() + "\n")
-              .collect(Collectors.joining()));
-      writeFingerprint(result, declarations);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
+    List<Declaration> declarations =
+        Declaration.fromJson(FileSupport.read(getDeclarationsFile().get().getAsFile().toPath()));
+    Options options =
+        Options.defaults()
+            .withPolicy(
+                PolicyJson.read(
+                    FileSupport.read(getPolicyFile().get().getAsFile().toPath()),
+                    warning -> getLogger().warn("{}", warning)))
+            .withSourceRoots(FileSupport.paths(getSourceRoots()));
+    LibraryReport result =
+        LibraryTransformer.transform(
+            declarations,
+            FileSupport.paths(getClasspath()),
+            FileSupport.paths(getProjectClasses()),
+            getOutputDirectory().get().getAsFile().toPath(),
+            options);
+    Path report = write(getReportFile(), result.toJson());
+    write(getAccessFile(), result.opened().toJson());
+    for (Diagnostic warning : result.diagnostics(Severity.WARN)) {
+      getLogger().warn("GlassBox: {}", warning.format());
     }
+    for (Widening widening : result.widenings()) {
+      getLogger()
+          .info(
+              "GlassBox: opened {} ({} -> {}) for {}",
+              widening.element(),
+              widening.from().keyword(),
+              widening.to().keyword(),
+              widening.origin());
+    }
+    if (result.hasErrors()) {
+      throw new GradleException(
+          "GlassBox found "
+              + result.diagnostics(Severity.ERROR).size()
+              + " error(s) in @GlassBoxFor declarations:\n  "
+              + result.diagnostics(Severity.ERROR).stream()
+                  .map(Diagnostic::format)
+                  .collect(Collectors.joining("\n  "))
+              + "\nReport: "
+              + report.toUri());
+    }
+    // Only after the error check: a failed step must not leave a replaced list and a record
+    // that the IDE support would take for fresh copies.
+    write(
+        getReplacementsFile(),
+        result.replacements().stream()
+            .map(r -> r.original().toAbsolutePath() + "\t" + r.copy().toAbsolutePath() + "\n")
+            .collect(Collectors.joining()));
+    writeFingerprint(result, declarations);
   }
 
-  private void writeFingerprint(LibraryReport result, List<Declaration> declarations)
-      throws IOException {
+  private void writeFingerprint(LibraryReport result, List<Declaration> declarations) {
     Path projectDir = getProjectDirectory().get().getAsFile().toPath();
     SourceFingerprint.Fingerprint sources =
         SourceFingerprint.read(
-                Files.readString(
-                    getSourcesSnapshotFile().get().getAsFile().toPath(), StandardCharsets.UTF_8))
+                FileSupport.read(getSourcesSnapshotFile().get().getAsFile().toPath()))
             .fingerprint();
     if (sources == null) {
       throw new IllegalStateException("The test sources snapshot of glassboxScan is unreadable");
     }
-    byte[] policy = Files.readAllBytes(getPolicyFile().get().getAsFile().toPath());
+    byte[] policy = FileSupport.readBytes(getPolicyFile().get().getAsFile().toPath());
     List<Path> originals =
         result.replacements().stream().map(LibraryReport.Replacement::original).toList();
     write(
         getFingerprintFile(),
         LibraryFingerprint.of(projectDir, sources, policy, originals, declarations).write());
-  }
-
-  /**
-   * Reads the copies listed in a replacements file.
-   *
-   * @param replacements the file written by this task
-   * @param originals {@code true} for the original entries, {@code false} for the copies
-   * @return the files, in the order of the list
-   */
-  static Set<File> read(File replacements, boolean originals) {
-    Set<File> result = new LinkedHashSet<>();
-    if (!replacements.isFile()) {
-      return result;
-    }
-    try {
-      for (String line : Files.readAllLines(replacements.toPath(), StandardCharsets.UTF_8)) {
-        int tab = line.indexOf('\t');
-        if (tab > 0) {
-          result.add(new File(originals ? line.substring(0, tab) : line.substring(tab + 1)));
-        }
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-    return result;
   }
 
   /**
@@ -298,31 +261,18 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
     if (!replacements.isFile()) {
       return result;
     }
-    try {
-      for (String line : Files.readAllLines(replacements.toPath(), StandardCharsets.UTF_8)) {
-        int tab = line.indexOf('\t');
-        if (tab > 0) {
-          result.put(new File(line.substring(0, tab)), new File(line.substring(tab + 1)));
-        }
+    for (String line : FileSupport.readLines(replacements.toPath())) {
+      int tab = line.indexOf('\t');
+      if (tab > 0) {
+        result.put(new File(line.substring(0, tab)), new File(line.substring(tab + 1)));
       }
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
     }
     return result;
   }
 
-  private static Path write(RegularFileProperty property, String content) throws IOException {
+  private static Path write(RegularFileProperty property, String content) {
     Path file = property.get().getAsFile().toPath();
-    Files.createDirectories(file.getParent());
-    Files.writeString(file, content, StandardCharsets.UTF_8);
+    FileSupport.write(file, content);
     return file;
-  }
-
-  private static List<Path> paths(ConfigurableFileCollection files) {
-    List<Path> result = new ArrayList<>();
-    for (File file : files) {
-      result.add(file.toPath());
-    }
-    return result;
   }
 }

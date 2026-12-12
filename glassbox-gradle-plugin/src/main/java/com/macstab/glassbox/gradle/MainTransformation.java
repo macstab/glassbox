@@ -91,7 +91,7 @@ final class MainTransformation {
                           project
                               .getLayout()
                               .getBuildDirectory()
-                              .map(dir -> location(projectDir, dir.getAsFile())));
+                              .map(dir -> FileSupport.relative(projectDir, dir.getAsFile())));
                 });
     // Ordering only, never a dependency on its own: a plain compileJava (nothing in this build
     // needs glassboxClasses) must not pay for a snapshot it never uses. glassboxClasses pulls
@@ -135,8 +135,10 @@ final class MainTransformation {
                       .set(buildDir.map(dir -> dir.file("opened-classes.location")));
                   task.getLocation()
                       .set(
-                          buildDir.map(
-                              dir -> location(projectDir, dir.dir("classes/main").getAsFile())));
+                          buildDir.map(dir ->
+                              FileSupport.relative(
+                                  projectDir, dir.dir("classes/main").getAsFile())));
+                  task.getProjectDirectory().set(project.getLayout().getProjectDirectory());
                   task.getFingerprintFile()
                       .set(fingerprint.flatMap(GlassBoxFingerprintTask::getSnapshotFile));
                 });
@@ -181,9 +183,7 @@ final class MainTransformation {
     }
     // Relative to the project, so the policy (an input of compilation) does not depend on where the
     // project is checked out and the build cache stays relocatable.
-    return roots.stream()
-        .map(root -> projectDir.toPath().relativize(root.toPath()).toString().replace('\\', '/'))
-        .toList();
+    return roots.stream().map(root -> FileSupport.relative(projectDir, root)).toList();
   }
 
   /**
@@ -203,18 +203,5 @@ final class MainTransformation {
     Set<File> dirs = new LinkedHashSet<>(sourceSet.getAllSource().getSrcDirs());
     dirs.removeAll(sourceSet.getResources().getSrcDirs());
     return dirs;
-  }
-
-  /**
-   * A directory as {@code OpenedCopies} reads it from the location marker: relative to the project
-   * directory where that is possible (a custom build directory stays relocatable in the cache),
-   * else absolute (a build directory outside the project).
-   */
-  private static String location(File projectDir, File directory) {
-    try {
-      return projectDir.toPath().relativize(directory.toPath()).toString().replace('\\', '/');
-    } catch (IllegalArgumentException e) {
-      return directory.getAbsolutePath().replace('\\', '/');
-    }
   }
 }

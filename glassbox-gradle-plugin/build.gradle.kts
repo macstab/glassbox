@@ -10,6 +10,8 @@ description = "Gradle plugin: opens @GlassBox elements for test compilation and 
 dependencies {
     implementation(project(":glassbox-core"))
     implementation(project(":glassbox-javac"))
+    // The plain unit tests of the helpers touch Gradle types (tasks, loggers).
+    testImplementation(gradleApi())
 }
 
 gradlePlugin {

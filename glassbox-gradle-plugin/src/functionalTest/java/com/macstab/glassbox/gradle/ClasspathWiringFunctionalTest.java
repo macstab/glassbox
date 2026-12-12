@@ -4,6 +4,9 @@ package com.macstab.glassbox.gradle;
 import static com.macstab.glassbox.gradle.FixtureProject.CURRENT_GRADLE;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.gradle.testkit.runner.BuildResult;
@@ -21,31 +24,7 @@ class ClasspathWiringFunctionalTest {
 
   @Test
   void aLibraryJarThatMovesGetsANewOpenedCopy() {
-    String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
-    FixtureProject project =
-        FixtureProject.in(dir)
-            .settings("include(\"sdk\")")
-            .build(
-                """
-                repositories { maven { url = uri("%s") } }
-                dependencies {
-                    testImplementation(project(":sdk"))
-                    testImplementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}")
-                }
-                """
-                    .formatted(localRepo))
-            .file(
-                "sdk/build.gradle.kts",
-                """
-                plugins { `java-library` }
-                java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
-                base.archivesName = providers.gradleProperty("sdkName").getOrElse("sdk")
-                """)
-            .file("sdk/src/main/java/com/acme/sdk/Client.java", GlassBoxForFunctionalTest.CLIENT)
-            .file(
-                "src/test/java/com/acme/shop/ClientTest.java",
-                GlassBoxForFunctionalTest.CLIENT_TEST)
-            .write();
+    FixtureProject project = sdkProject().write();
 
     BuildResult first = project.runner(CURRENT_GRADLE, "test").build();
     BuildResult moved = project.runner(CURRENT_GRADLE, "test", "-PsdkName=sdk2").build();
@@ -140,5 +119,104 @@ class ClasspathWiringFunctionalTest {
     BuildResult result = project.runner(CURRENT_GRADLE, "onJdk21").build();
 
     assertThat(result.task(":onJdk21").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void theMainReportNamesSourceFilesRelativeToTheProject() throws IOException {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build("glassbox { requiredAttributes.add(\"until\"); severity(\"GB0113\", \"warn\") }")
+            .write();
+
+    project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+
+    assertThat(Files.readString(dir.resolve("build/glassbox/reports/main.json")))
+        .contains("GB0113")
+        .contains("src/main/java/com/acme/shop/PriceCalculator.java")
+        .doesNotContain(dir.toString());
+  }
+
+  @Test
+  void aCachedMainReportStillNamesTheFilesOfTheRelocatedProject() throws IOException {
+    Path cache = dir.resolve("shared-cache");
+    String settings =
+        "buildCache { local { directory = file(\""
+            + cache.toString().replace('\\', '/')
+            + "\") } }";
+    String build = "glassbox { requiredAttributes.add(\"until\"); severity(\"GB0113\", \"warn\") }";
+    FixtureProject first = FixtureProject.in(dir.resolve("first")).settings(settings).build(build);
+    FixtureProject second =
+        FixtureProject.in(dir.resolve("second")).settings(settings).build(build);
+    first.write().runner(CURRENT_GRADLE, "glassboxClasses", "--build-cache").build();
+
+    BuildResult relocated =
+        second.write().runner(CURRENT_GRADLE, "glassboxClasses", "--build-cache").build();
+
+    assertThat(relocated.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
+    assertThat(Files.readString(dir.resolve("second/build/glassbox/reports/main.json")))
+        .contains("src/main/java/com/acme/shop/PriceCalculator.java")
+        .doesNotContain(dir.resolve("first").toString());
+  }
+
+  @Test
+  void theScanReadsTheSourcesInTheEncodingOfTheCompilation() throws IOException {
+    FixtureProject project =
+        sdkProject()
+            .build("tasks.withType<JavaCompile> { options.encoding = \"ISO-8859-1\" }")
+            .write();
+    Files.write(
+        dir.resolve("src/test/java/com/acme/shop/ClientTest.java"),
+        GlassBoxForFunctionalTest.CLIENT_TEST
+            .replace("retry logic", "f\u00fcr den Retry")
+            .getBytes(StandardCharsets.ISO_8859_1));
+
+    project.runner(CURRENT_GRADLE, "glassboxLibrariesTest").build();
+
+    assertThat(Files.readString(dir.resolve("build/glassbox/reports/test-libraries.json")))
+        .contains("f\u00fcr den Retry");
+  }
+
+  @Test
+  void theScanFollowsTheSourceLevelOfTheCompilation() {
+    FixtureProject project =
+        sdkProject()
+            .toolchain(21)
+            .build(
+                "tasks.withType<JavaCompile> { options.release ="
+                    + " providers.gradleProperty(\"level\").map { it.toInt() }.getOrElse(17) }")
+            .write();
+
+    BuildResult first = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+    BuildResult again = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+    BuildResult raised = project.runner(CURRENT_GRADLE, "glassboxScanTest", "-Plevel=21").build();
+
+    assertThat(first.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(again.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+    assertThat(raised.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  /** A suite that opens a class of another project of the build; the sdk's name is configurable. */
+  private FixtureProject sdkProject() {
+    String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
+    return FixtureProject.in(dir)
+        .settings("include(\"sdk\")")
+        .build(
+            """
+            repositories { maven { url = uri("%s") } }
+            dependencies {
+                testImplementation(project(":sdk"))
+                testImplementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}")
+            }
+            """
+                .formatted(localRepo))
+        .file(
+            "sdk/build.gradle.kts",
+            """
+            plugins { `java-library` }
+            java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+            base.archivesName = providers.gradleProperty("sdkName").getOrElse("sdk")
+            """)
+        .file("sdk/src/main/java/com/acme/sdk/Client.java", GlassBoxForFunctionalTest.CLIENT)
+        .file("src/test/java/com/acme/shop/ClientTest.java", GlassBoxForFunctionalTest.CLIENT_TEST);
   }
 }

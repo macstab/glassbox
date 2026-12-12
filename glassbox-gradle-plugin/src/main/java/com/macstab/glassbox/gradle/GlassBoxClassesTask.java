@@ -1,11 +1,6 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.gradle;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -22,6 +17,7 @@ import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
@@ -145,52 +141,50 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
   @PathSensitive(PathSensitivity.NONE)
   public abstract RegularFileProperty getFingerprintFile();
 
+  /**
+   * The project directory, to make the source files of the report relative. Not an input: only the
+   * relative paths it produces are.
+   *
+   * @return the project directory
+   */
+  @Internal
+  public abstract DirectoryProperty getProjectDirectory();
+
   /** Runs the transformation and fails on errors. */
   @TaskAction
   public void transform() {
-    List<Path> inputs = getClassesDirs().getFiles().stream().map(File::toPath).toList();
-    List<Path> classpath = getAnalysisClasspath().getFiles().stream().map(File::toPath).toList();
-    List<Path> sourceRoots = getSourceRoots().getFiles().stream().map(File::toPath).toList();
+    List<Path> inputs = FileSupport.paths(getClassesDirs());
+    List<Path> classpath = FileSupport.paths(getAnalysisClasspath());
+    List<Path> sourceRoots = FileSupport.paths(getSourceRoots());
     Path report = getReportFile().get().getAsFile().toPath();
-    try {
-      byte[] policy = Files.readAllBytes(getPolicyFile().get().getAsFile().toPath());
-      Options options =
-          new Options(
-              PolicyJson.read(
-                  new String(policy, StandardCharsets.UTF_8),
-                  warning -> getLogger().warn("{}", warning)),
-              classpath,
-              sourceRoots);
-      Path output = getOutputDirectory().get().getAsFile().toPath();
-      Report result = GlassBoxTransformer.transform(inputs, output, options);
-      Files.createDirectories(report.getParent());
-      Files.writeString(report, result.toJson(), StandardCharsets.UTF_8);
-      Path access = getAccessFile().get().getAsFile().toPath();
-      Files.createDirectories(access.getParent());
-      Files.writeString(access, result.opened().toJson(), StandardCharsets.UTF_8);
-      String snapshot =
-          Files.readString(getFingerprintFile().get().getAsFile().toPath(), StandardCharsets.UTF_8);
-      SourceFingerprint.Fingerprint fingerprint = SourceFingerprint.read(snapshot).fingerprint();
-      Path location = getLocationFile().get().getAsFile().toPath();
-      Files.createDirectories(location.getParent());
-      Files.writeString(
-          location,
-          SourceFingerprint.write(getLocation().get(), fingerprint),
-          StandardCharsets.UTF_8);
-      log(result, report);
-      if (result.hasErrors()) {
-        throw new GradleException(
-            "GlassBox found "
-                + result.diagnostics(Severity.ERROR).size()
-                + " error(s):\n  "
-                + result.diagnostics(Severity.ERROR).stream()
-                    .map(Diagnostic::format)
-                    .collect(Collectors.joining("\n  "))
-                + "\nReport: "
-                + report.toUri());
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
+    Options options =
+        new Options(
+            PolicyJson.read(
+                FileSupport.read(getPolicyFile().get().getAsFile().toPath()),
+                warning -> getLogger().warn("{}", warning)),
+            classpath,
+            sourceRoots);
+    Path output = getOutputDirectory().get().getAsFile().toPath();
+    Report result = GlassBoxTransformer.transform(inputs, output, options);
+    Path projectDir = getProjectDirectory().get().getAsFile().toPath();
+    FileSupport.write(report, ReportPaths.relativize(result.toJson(), projectDir.toFile()));
+    FileSupport.write(getAccessFile().get().getAsFile().toPath(), result.opened().toJson());
+    String snapshot = FileSupport.read(getFingerprintFile().get().getAsFile().toPath());
+    SourceFingerprint.Fingerprint fingerprint = SourceFingerprint.read(snapshot).fingerprint();
+    FileSupport.write(
+        getLocationFile().get().getAsFile().toPath(),
+        SourceFingerprint.write(getLocation().get(), fingerprint));
+    log(result, report);
+    if (result.hasErrors()) {
+      throw new GradleException(
+          "GlassBox found "
+              + result.diagnostics(Severity.ERROR).size()
+              + " error(s):\n  "
+              + result.diagnostics(Severity.ERROR).stream()
+                  .map(Diagnostic::format)
+                  .collect(Collectors.joining("\n  "))
+              + "\nReport: "
+              + report.toUri());
     }
   }
 

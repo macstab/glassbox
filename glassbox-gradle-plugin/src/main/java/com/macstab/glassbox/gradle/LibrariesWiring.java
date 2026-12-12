@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
 
+import org.gradle.api.JavaVersion;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.file.Directory;
@@ -15,6 +16,7 @@ import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
+import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 /**
@@ -73,14 +75,26 @@ final class LibrariesWiring {
                                           .toList()));
                   task.getSourceRootPaths()
                       .set(
-                          project.provider(
-                              () -> roots.get().stream().map(project::relativePath).toList()));
+                          project.provider(() ->
+                              roots.get().stream()
+                                  .map(root -> FileSupport.relative(project.getProjectDir(), root))
+                                  .toList()));
                   task.getClasspath().from(project.files(compileClasspath));
                   task.getDeclarationsFile()
                       .set(buildDir.map(dir -> dir.file("declarations/" + name + ".json")));
                   task.getSnapshotFile()
                       .set(buildDir.map(dir -> dir.file("declarations/" + name + ".sources")));
                   task.getBuildDirectoryPath().set(relativeBuildDirectory(project));
+                  // What the suite's compile task is configured with, read when the scan runs: the
+                  // build script may still change it after this task is registered.
+                  Provider<JavaCompile> compile =
+                      project.provider(() ->
+                          project
+                              .getTasks()
+                              .named(suite.getCompileJavaTaskName(), JavaCompile.class)
+                              .get());
+                  task.getEncoding().set(compile.map(c -> c.getOptions().getEncoding()));
+                  task.getSourceLevel().set(sourceLevel(compile));
                   task.getProjectDirectory().set(project.getLayout().getProjectDirectory());
                 });
     project
@@ -127,6 +141,25 @@ final class LibrariesWiring {
   }
 
   /**
+   * The Java feature version a compile task compiles for: its release, else its source
+   * compatibility, else the language version of its toolchain; absent if none is set.
+   */
+  private static Provider<Integer> sourceLevel(Provider<JavaCompile> compile) {
+    Provider<Integer> sourceCompatibility =
+        compile
+            .map(JavaCompile::getSourceCompatibility)
+            .map(level -> Integer.valueOf(JavaVersion.toVersion(level).getMajorVersion()));
+    Provider<Integer> toolchain =
+        compile
+            .flatMap(JavaCompile::getJavaCompiler)
+            .map(javaCompiler -> javaCompiler.getMetadata().getLanguageVersion().asInt());
+    return compile
+        .flatMap(task -> task.getOptions().getRelease())
+        .orElse(sourceCompatibility)
+        .orElse(toolchain);
+  }
+
+  /**
    * The build directory, relative to the project directory (absolute outside it), as {@code
    * glassboxFingerprint} records it: a source root below it is generated and not fingerprinted.
    */
@@ -135,17 +168,7 @@ final class LibrariesWiring {
     return project
         .getLayout()
         .getBuildDirectory()
-        .map(dir -> {
-          try {
-            return projectDir
-                .toPath()
-                .relativize(dir.getAsFile().toPath())
-                .toString()
-                .replace('\\', '/');
-          } catch (IllegalArgumentException e) {
-            return dir.getAsFile().getAbsolutePath().replace('\\', '/');
-          }
-        });
+        .map(dir -> FileSupport.relative(projectDir, dir.getAsFile()));
   }
 
   /**
