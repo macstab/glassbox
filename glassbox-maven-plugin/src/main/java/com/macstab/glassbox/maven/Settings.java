@@ -131,7 +131,9 @@ final class Settings {
     Xpp3Dom list = dom.getChild(name);
     return Stream.concat(
             Arrays.stream(list.getChildren()).map(Xpp3Dom::getValue),
-            list.getValue() == null ? Stream.<String>empty() : Arrays.stream(list.getValue().split(",")))
+            list.getValue() == null
+                ? Stream.<String>empty()
+                : Arrays.stream(list.getValue().split(",")))
         .anyMatch(value -> value != null && item.equals(value.trim()));
   }
 

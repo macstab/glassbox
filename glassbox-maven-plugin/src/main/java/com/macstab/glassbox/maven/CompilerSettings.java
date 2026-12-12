@@ -27,8 +27,7 @@ final class CompilerSettings {
    *     project.build.sourceEncoding}, else UTF-8
    */
   static Charset encoding(MavenSession session, MavenProject project) {
-    String name =
-        Settings.resolve(session, project, "encoding", configured(project, "encoding"));
+    String name = Settings.resolve(session, project, "encoding", configured(project, "encoding"));
     if (name == null) {
       name = Settings.resolve(session, project, "project.build.sourceEncoding");
     }
@@ -44,10 +43,7 @@ final class CompilerSettings {
     for (String parameter : List.of("testRelease", "release", "testSource", "source")) {
       String value =
           Settings.resolve(
-              session,
-              project,
-              "maven.compiler." + parameter,
-              configured(project, parameter));
+              session, project, "maven.compiler." + parameter, configured(project, parameter));
       Integer level = parse(value);
       if (level != null) {
         return level;

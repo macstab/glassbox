@@ -125,10 +125,11 @@ final class BindingGuard {
    * classes. It is a correctness issue, so {@code failOnLeak} does not soften it. Accepted are the
    * phases the builder orders after the tests ({@code after:test}, {@code after:unit-test}) and
    * {@code none}; an execution Failsafe skips ({@code skipITs}, {@code skipTests}, {@code skip},
-   * {@code skipExec}) is not checked. Not {@code after:package}: there the builder runs Failsafe after the jar, but the
-   * tests were never compiled, so it finds none.
+   * {@code skipExec}) is not checked. Not {@code after:package}: there the builder runs Failsafe
+   * after the jar, but the tests were never compiled, so it finds none.
    */
-  static void checkFailsafeBinding(MavenSession session, MavenProject project) throws MavenExecutionException {
+  static void checkFailsafeBinding(MavenSession session, MavenProject project)
+      throws MavenExecutionException {
     Plugin failsafe = project.getPlugin(FAILSAFE_KEY);
     if (failsafe == null) {
       return;
@@ -162,8 +163,8 @@ final class BindingGuard {
 
   /**
    * Whether Failsafe does nothing for this execution, however it is skipped: {@code skip}, {@code
-   * skipTests}, {@code skipExec} or {@code skipITs}, in the execution or the plugin configuration or
-   * through their user properties, read the way Maven reads the mojo parameter.
+   * skipTests}, {@code skipExec} or {@code skipITs}, in the execution or the plugin configuration
+   * or through their user properties, read the way Maven reads the mojo parameter.
    */
   private static boolean failsafeSkipped(
       MavenSession session, MavenProject project, Plugin failsafe, PluginExecution execution) {

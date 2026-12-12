@@ -197,7 +197,8 @@ public class TransformMojo extends AbstractGlassBoxMojo {
       }
     }
     List<Path> classpath = testClasspath(mainClasses);
-    List<Declaration> declarations = DeclarationScanner.scan(
+    List<Declaration> declarations =
+        DeclarationScanner.scan(
             roots,
             sources,
             classpath,

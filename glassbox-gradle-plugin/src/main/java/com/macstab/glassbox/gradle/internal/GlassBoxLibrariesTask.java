@@ -239,7 +239,8 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
                 FileSupport.read(getSourcesSnapshotFile().get().getAsFile().toPath()))
             .fingerprint();
     if (sources == null) {
-      throw new IllegalStateException("GlassBox: the test sources snapshot of glassboxScan is unreadable");
+      throw new IllegalStateException(
+          "GlassBox: the test sources snapshot of glassboxScan is unreadable");
     }
     byte[] policy = FileSupport.readBytes(getPolicyFile().get().getAsFile().toPath());
     List<Path> originals =

@@ -16,11 +16,11 @@ import com.macstab.glassbox.rules.Severity;
  * <ul>
  *   <li>a leak ({@link RuleId#GB0601} and the like) fails the build while {@code failOnLeak} is
  *       set,
- *   <li>{@link RuleId#GB0603} (an artifact not checked) is no leak: it has its own header and
- *       fails no more than its severity says,
+ *   <li>{@link RuleId#GB0603} (an artifact not checked) is no leak: it has its own header and fails
+ *       no more than its severity says,
  *   <li>{@link RuleId#GB0212} (the test API or engine in the main code) is no leak either: {@code
- *       failOnLeak} does not govern it, only the {@code allowGlassBoxInMain} switch does, which
- *       the caller applies by turning the findings into warnings first.
+ *       failOnLeak} does not govern it, only the {@code allowGlassBoxInMain} switch does, which the
+ *       caller applies by turning the findings into warnings first.
  * </ul>
  *
  * @param messages one message per header that has findings, in the order to report them; empty if
@@ -44,8 +44,7 @@ public record LeakOutcome(List<String> messages, boolean fails) {
     List<Diagnostic> testApi = findings.stream().filter(d -> d.rule() == RuleId.GB0212).toList();
     // GB0603 gets its own header, so a result that holds only GB0603 never reads as "opened
     // classes leaked" when none did.
-    List<Diagnostic> notChecked =
-        findings.stream().filter(d -> d.rule() == RuleId.GB0603).toList();
+    List<Diagnostic> notChecked = findings.stream().filter(d -> d.rule() == RuleId.GB0603).toList();
     List<Diagnostic> leaks =
         findings.stream()
             .filter(d -> d.rule() != RuleId.GB0212 && d.rule() != RuleId.GB0603)
@@ -61,8 +60,7 @@ public record LeakOutcome(List<String> messages, boolean fails) {
           TEST_API_HEADER
               + testApi.stream().map(d -> "\n  " + d.format()).collect(Collectors.joining()));
     }
-    boolean fails =
-        hasError(testApi) || (failOnLeak && (hasError(leaks) || hasError(notChecked)));
+    boolean fails = hasError(testApi) || (failOnLeak && (hasError(leaks) || hasError(notChecked)));
     return new LeakOutcome(List.copyOf(messages), fails);
   }
 
