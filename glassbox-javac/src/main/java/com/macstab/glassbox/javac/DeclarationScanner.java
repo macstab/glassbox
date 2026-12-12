@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -94,8 +95,8 @@ public final class DeclarationScanner {
    * @param classpath directories and jars used to resolve type names
    * @param encoding the encoding of the source files
    * @param sourceLevel the Java feature version the sources are written for, or {@code null} for
-   *     the newest one the running compiler parses; a level it does not know is ignored, the newest
-   *     one is then used too
+   *     the newest one the running compiler parses; a level it does not support, newer or no longer
+   *     supported, is ignored, the newest one is then used too
    * @return the declarations, ordered by source file and line
    */
   public static List<Declaration> scan(
@@ -115,11 +116,14 @@ public final class DeclarationScanner {
       fileManager.setLocation(StandardLocation.CLASS_PATH, List.of());
       List<Path> sorted = sources.stream().sorted().toList();
       JavacTask task = parseTask(compiler, fileManager, ignored, sorted, sourceLevel);
-      ClassLookup lookup = new ClassLookup(classpath, task.getElements());
-      List<CompilationUnitTree> units = new ArrayList<>();
-      for (CompilationUnitTree unit : task.parse()) {
-        units.add(unit);
+      List<CompilationUnitTree> units = parse(task);
+      if (units.isEmpty() && sourceLevel != null && hasErrors(ignored)) {
+        // The compiler rejected the source level itself (a level it no longer supports): parse as
+        // it does, instead of finding nothing.
+        task = parseTask(compiler, fileManager, new DiagnosticCollector<>(), sorted, null);
+        units = parse(task);
       }
+      ClassLookup lookup = new ClassLookup(classpath, task.getElements());
       // Types declared in the scanned sources resolve like classes on the classpath.
       for (CompilationUnitTree unit : units) {
         lookup.addSourceTypes(declaredTypes(unit));
@@ -138,6 +142,19 @@ public final class DeclarationScanner {
     } catch (IOException e) {
       throw new UncheckedIOException("GlassBox: cannot scan the test sources", e);
     }
+  }
+
+  private static List<CompilationUnitTree> parse(JavacTask task) throws IOException {
+    List<CompilationUnitTree> units = new ArrayList<>();
+    for (CompilationUnitTree unit : task.parse()) {
+      units.add(unit);
+    }
+    return units;
+  }
+
+  private static boolean hasErrors(DiagnosticCollector<JavaFileObject> diagnostics) {
+    return diagnostics.getDiagnostics().stream()
+        .anyMatch(diagnostic -> diagnostic.getKind() == Diagnostic.Kind.ERROR);
   }
 
   private static JavacTask parseTask(
