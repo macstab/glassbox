@@ -194,15 +194,30 @@ final class TestCodeChecker {
     /** A reason is always required; one that is not a literal is reported as GB0205 already. */
     private void checkReason(AnnotationTree annotation, String declaration) {
       ExpressionTree reason = null;
+      boolean accepts = false;
       for (ExpressionTree argument : annotation.getArguments()) {
-        if (argument instanceof AssignmentTree assignment
-            && assignment.getVariable().toString().equals("reason")) {
-          reason = assignment.getExpression();
+        if (argument instanceof AssignmentTree assignment) {
+          String name = assignment.getVariable().toString();
+          if (name.equals("reason")) {
+            reason = assignment.getExpression();
+          } else if (name.equals("accept")) {
+            accepts =
+                !(assignment.getExpression() instanceof NewArrayTree array)
+                    || !array.getInitializers().isEmpty();
+          }
         }
       }
       if (reason != null
           && (!(reason instanceof LiteralTree literal)
               || !String.valueOf(literal.getValue()).isBlank())) {
+        return;
+      }
+      if (accepts) {
+        report(
+            RuleId.GB0110,
+            declaration,
+            "accept requires a reason; add reason = \"...\"",
+            annotation);
         return;
       }
       report(
