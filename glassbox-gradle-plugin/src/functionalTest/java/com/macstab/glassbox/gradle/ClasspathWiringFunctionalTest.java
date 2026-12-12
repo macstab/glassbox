@@ -84,6 +84,23 @@ class ClasspathWiringFunctionalTest {
   }
 
   @Test
+  void aReplacedAnnotationProcessorPathFailsWithAGlassBoxMessage() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                "tasks.named<JavaCompile>(\"compileJava\") {"
+                    + " options.annotationProcessorPath = configurations.annotationProcessor.get() }")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "compileJava").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("GlassBox: the annotation processor path of compileJava")
+        .contains("annotationProcessor configuration")
+        .doesNotContain("plug-in not found");
+  }
+
+  @Test
   void aTestTaskNotNamedLikeItsSourceSetUsesTheOpenedClasses() {
     FixtureProject project =
         FixtureProject.in(dir)

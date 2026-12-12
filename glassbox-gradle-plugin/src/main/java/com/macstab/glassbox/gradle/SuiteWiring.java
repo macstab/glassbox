@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
 
+import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
@@ -256,6 +257,37 @@ final class SuiteWiring {
     arguments.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
     arguments.getEnabled().set(enabled);
     task.getOptions().getCompilerArgumentProviders().add(arguments);
+    task.doFirst(new RequireJavacPlugin(javacPluginPath, enabled));
+  }
+
+  /**
+   * The path is read when the task is configured, so a later {@code options.annotationProcessorPath
+   * = ...} assignment replaces it and drops the plugin; javac then only reports "plug-in not
+   * found". Checked in {@code doFirst}, a class for the configuration cache.
+   */
+  private static final class RequireJavacPlugin implements Action<Task> {
+
+    private final FileCollection required;
+    private final Provider<Boolean> enabled;
+
+    RequireJavacPlugin(FileCollection required, Provider<Boolean> enabled) {
+      this.required = required;
+      this.enabled = enabled;
+    }
+
+    @Override
+    public void execute(Task task) {
+      FileCollection path = ((JavaCompile) task).getOptions().getAnnotationProcessorPath();
+      if (enabled.get() && (path == null || !path.getFiles().containsAll(required.getFiles()))) {
+        throw new GradleException(
+            "GlassBox: the annotation processor path of "
+                + task.getName()
+                + " does not contain the GlassBox javac plugin: something replaced"
+                + " options.annotationProcessorPath instead of extending it. Declare processors in"
+                + " the annotationProcessor configuration, or add to the path with += instead of"
+                + " assigning it.");
+      }
+    }
   }
 
   private static Optional<SourceSet> sourceSetOfCompileTask(
