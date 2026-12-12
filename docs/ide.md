@@ -57,6 +57,11 @@ every access error.
 | Opened members marked | gutter icon, click lists tests | code mining `N uses in tests`, info marker | CodeLens `N uses in tests` | glyph, `N uses in tests` as tooltip |
 | Declaration checks with rule ids (GB0101 to GB0212, including GB0108 when the policy lists `requiredAudit`) | inspections | problem markers | diagnostics | hints |
 
+The features apply only in a project that uses GlassBox: `glassbox-annotation` (`@GlassBox`) or `glassbox-api`
+(`@GlassBoxFor`, the setup for libraries) is on its classpath, whatever the jar is named, or the project builds the
+annotation itself. Everywhere else the plugins stay out: no fixes, no reflection markers, no completion, no changes to
+test runs, and the test classpath is left as the IDE computed it.
+
 The fixes read *Open 'Calc.state' for tests with @GlassBox*, *Open 'Calc.state' only for CalcTest with @GlassBox*
 (adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. An existing `@GlassBoxFor` is extended. JDK types
 (`java.*`, `javax.*`, `jdk.*`) get no fix.
@@ -303,7 +308,9 @@ built against JDT Core 3.47.
 
 At startup `AgentSetup` looks for the system property `com.macstab.glassbox.jdt.hooks`. If absent, it copies the
 agent to `~/.glassbox/agents/glassbox-jdt-agent-<version>.jar` and offers to add it to a writable `eclipse.ini` and
-restart (*Add and Restart*, *Not Now*, or *Don't Ask Again*, which is kept). If the agent that runs is older than the
+restart (*Add and Restart*, *Not Now*, or *Don't Ask Again*, which is kept: to be asked again, delete the line
+`agentDeclined=true` from `<workspace>/.metadata/.plugins/org.eclipse.core.runtime/.settings/com.macstab.glassbox.eclipse.prefs`
+with Eclipse closed, or add the agent by hand as below). If the agent that runs is older than the
 one of the plugin (its version is the value of the property, `true` for agents of 1.x), it offers the same *Update and
 Restart*, whatever the choice of *Don't Ask Again*. By hand, below `-vmargs`:
 
@@ -332,11 +339,12 @@ Install from the VS Code Marketplace or Open VSX (`macstab.glassbox-java`) once 
 `npm run package` in `ide/vscode`. Requires VS Code 1.90 and `redhat.java`.
 
 On activation the extension copies its agent to `~/.glassbox/agents/glassbox-jdt-X.Y.Z.jar` and, unless
-`java.jdt.ls.vmargs` names it, asks *Add*, *Not Now* or *Never*; the agent always goes into the user settings, never into the
-workspace's (a path of one machine in a file that is often committed). For an older GlassBox agent in the user
+`java.jdt.ls.vmargs` names it, asks *Add*, *Not Now* or *Don't Ask Again*; the agent always goes into the user settings, never into the
+workspace's (a path that exists on one machine only, in a file that is often committed). For an older GlassBox agent in the user
 settings it asks *Update* / *Not Now*, and for one an older extension put into the workspace settings *Move* / *Not Now*:
 the agent leaves the workspace value, its other arguments stay, and it is set in the user settings. *GlassBox: Add the agent to the Java language server*
-and *GlassBox: Remove the agent from the Java language server* change it later. By hand, appended:
+and *GlassBox: Remove the agent from the Java language server* change it later, also after *Don't Ask Again*; removing
+it clears the user value again if only the default arguments of the Java extension are left. By hand, appended:
 
 ```json
 "java.jdt.ls.vmargs": "-XX:+UseParallelGC -Xmx2G -javaagent:/path/to/glassbox-jdt-X.Y.Z.jar"
@@ -369,7 +377,9 @@ At startup `AgentCheck` looks for `com.macstab.glassbox.javac.hooks`. If absent,
 javac agent is not active* offers to copy the agent to `~/.glassbox/agents/glassbox-javac-agent-<hash>.jar` and add
 it to `netbeans_default_options` in `etc/netbeans.conf` (the installation's if writable, else the user directory's
 copy); restart. The notification of an agent older than the module's offers the update, and the one for a missing
-agent has *Don't ask again* (kept). A `netbeans.conf` without a `netbeans_default_options` line (the user directory's
+agent has *Don't Ask Again* (kept: to be asked again, delete the line `agentDeclined=true` from
+`<userdir>/config/Preferences/com/macstab/glassbox/netbeans.properties` with NetBeans closed, or add the agent by hand
+as below). A `netbeans.conf` without a `netbeans_default_options` line (the user directory's
 usually has none) is left alone, and the notification says to add the option yourself. By hand:
 
 ```
