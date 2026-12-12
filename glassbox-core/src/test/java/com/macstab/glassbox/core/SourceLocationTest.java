@@ -26,7 +26,10 @@ import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.SourceLocation;
 import com.macstab.glassbox.rules.Visibility;
 
-/** Every finding about source code names the file and the line of the element's declaration. */
+/**
+ * Every finding about source code names the file and the line: of the {@code @GlassBox} that opens
+ * the element, else of the element's declaration.
+ */
 class SourceLocationTest {
 
   private static final String CALC =
@@ -155,7 +158,7 @@ class SourceLocationTest {
   }
 
   @Test
-  void theTransformerReportsTheOpenedMethodAndTheOverridingSubclassAtTheirLines(
+  void theTransformerReportsTheOpenedMethodAtItsAnnotationAndTheOverridingSubclassAtItsDeclaration(
       @TempDir Path work) {
     Path main =
         Fixtures.compile(
@@ -194,15 +197,15 @@ class SourceLocationTest {
         .satisfies(d -> {
           assertThat(d.rule()).isEqualTo(RuleId.GB0301);
           assertThat(d.location())
-              .isEqualTo(new SourceLocation(src.resolve("com/acme/A.java").toString(), 7));
+              .isEqualTo(new SourceLocation(src.resolve("com/acme/A.java").toString(), 6));
           assertThat(d.message())
               .contains(
                   "com.acme.B declares the same method (" + src.resolve("com/acme/B.java") + ":4)");
-          assertThat(d.format()).startsWith(src.resolve("com/acme/A.java") + ":7: [GB0301] ");
+          assertThat(d.format()).startsWith(src.resolve("com/acme/A.java") + ":6: [GB0301] ");
         });
     assertThat(report.toJson())
         .contains("\"file\": \"" + src.resolve("com/acme/A.java") + "\"")
-        .contains("\"line\": 7");
+        .contains("\"line\": 6");
 
     Report withoutSources =
         GlassBoxTransformer.transform(main, work.resolve("out"), Options.defaults());
@@ -493,6 +496,120 @@ class SourceLocationTest {
     }
   }
 
+  private static final String OPENING =
+      """
+      package com.acme;
+
+      import com.macstab.glassbox.GlassBox;
+
+      @GlassBox(
+          value = "exercised by the test",
+          methods = true,
+          types = true)
+      public class Opening {
+        @GlassBox("exercised by the test")
+        private int own;
+
+        private int plain;
+
+        @com.macstab.glassbox.GlassBox("exercised by the test")
+        private Opening(String name) {}
+
+        private void viaType() {}
+
+        @GlassBox("exercised by the test")
+        static class Nested {
+          private void inNested() {}
+        }
+
+        static class Plain {
+          private void deeper() {}
+        }
+
+        @GlassBox(value = "exercised by the test", fields = true)
+        static class Fields {
+          private int f;
+          private void m() {}
+        }
+      }
+      """;
+
+  private static long opening(SourceLocator locator, ElementInfo element) {
+    return locator.locate(element).orElseThrow().line();
+  }
+
+  @Test
+  void anElementWithItsOwnGlassBoxIsLocatedAtThatAnnotation(@TempDir Path root) throws Exception {
+    SourceLocator locator = writeAndLocator(root, "com/acme/Opening.java", OPENING);
+
+    // The annotation of the type starts on line 5 and spans four lines.
+    assertThat(opening(locator, type("com.acme.Opening"))).isEqualTo(5);
+    assertThat(opening(locator, member(ElementKind.FIELD, "com.acme.Opening", "own", "I")))
+        .isEqualTo(10);
+    assertThat(
+            opening(
+                locator,
+                member(
+                    ElementKind.CONSTRUCTOR,
+                    "com.acme.Opening",
+                    "<init>",
+                    "(Ljava/lang/String;)V")))
+        .isEqualTo(15);
+    assertThat(opening(locator, type("com.acme.Opening$Nested"))).isEqualTo(20);
+  }
+
+  @Test
+  void anElementOpenedByASelectionOfItsTypeIsLocatedAtTheAnnotationOfThatType(@TempDir Path root)
+      throws Exception {
+    SourceLocator locator = writeAndLocator(root, "com/acme/Opening.java", OPENING);
+
+    assertThat(opening(locator, member(ElementKind.METHOD, "com.acme.Opening", "viaType", "()V")))
+        .isEqualTo(5);
+    // The nested type has a @GlassBox that selects nothing: the enclosing type opens the method.
+    assertThat(
+            opening(
+                locator, member(ElementKind.METHOD, "com.acme.Opening$Nested", "inNested", "()V")))
+        .isEqualTo(5);
+    assertThat(opening(locator, type("com.acme.Opening$Plain"))).isEqualTo(5);
+    assertThat(
+            opening(locator, member(ElementKind.METHOD, "com.acme.Opening$Plain", "deeper", "()V")))
+        .isEqualTo(5);
+    // The selection of the nearest type covers a field, that of the outer type a method.
+    assertThat(opening(locator, member(ElementKind.FIELD, "com.acme.Opening$Fields", "f", "I")))
+        .isEqualTo(29);
+    assertThat(opening(locator, member(ElementKind.METHOD, "com.acme.Opening$Fields", "m", "()V")))
+        .isEqualTo(5);
+  }
+
+  @Test
+  void anElementNoGlassBoxInTheSourceOpensKeepsItsDeclarationLine(@TempDir Path root)
+      throws Exception {
+    SourceLocator locator = writeAndLocator(root, "com/acme/Opening.java", OPENING);
+
+    // The selections of the type are of other kinds.
+    assertThat(opening(locator, member(ElementKind.FIELD, "com.acme.Opening", "plain", "I")))
+        .isEqualTo(13);
+    // An implicit member is at its type.
+    assertThat(
+            opening(
+                locator,
+                member(ElementKind.CONSTRUCTOR, "com.acme.Opening$Plain", "<init>", "()V")))
+        .isEqualTo(25);
+  }
+
+  @Test
+  void aNamedCounterpartIsLocatedAtItsDeclarationEvenIfAnAnnotationOpensIt(@TempDir Path root)
+      throws Exception {
+    SourceLocator locator = writeAndLocator(root, "com/acme/Opening.java", OPENING);
+
+    assertThat(
+            locator
+                .locateDeclaration(member(ElementKind.METHOD, "com.acme.Opening", "viaType", "()V"))
+                .orElseThrow()
+                .line())
+        .isEqualTo(18);
+  }
+
   private static SourceLocator writeAndLocator(Path root, String relative, String source)
       throws Exception {
     Path file = root.resolve(relative);
@@ -502,7 +619,7 @@ class SourceLocationTest {
   }
 
   private static long line(SourceLocator locator, ElementInfo element) {
-    SourceLocation location = locator.locate(element).orElseThrow();
+    SourceLocation location = locator.locateDeclaration(element).orElseThrow();
     assertThat(location.file()).isEqualTo(sources.resolve("com/acme/Calc.java").toString());
     return location.line();
   }

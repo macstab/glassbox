@@ -20,10 +20,14 @@ Reported by: `J` javac plugin, at the source line; `T` main transformation (`gla
 `glassbox:verify`); `-` reserved, never reported.
 
 `T` and `L` findings start with the absolute source path and line, as javac's do, so consoles and IDEs link
-them: `/work/shop/src/main/java/com/acme/shop/PriceCalculator.java:17: [GB0301] element: message`. The line is
-that of the element's declaration after its annotations and modifiers; a member the source does not declare
-(an implicit constructor) is located at its type. An `L` finding about a library class names the
-`@GlassBoxFor` declaration in the test sources, a `GB0301` also the conflicting subclass method. A source in
+them: `/work/shop/src/main/java/com/acme/shop/PriceCalculator.java:16: [GB0301] element: message`. The line is
+that of the `@GlassBox` that opens the element (its own, written simple or fully qualified, or that of the
+nearest enclosing type whose `all`, `fields`, `methods`, `constructors` or `types` selection covers it; for a
+multi-line annotation the line where it starts); an element no `@GlassBox` in the source opens is at its
+declaration after its annotations and modifiers, and a member the source does not declare (an implicit
+constructor) at its type. An `L` finding about a library class names the
+`@GlassBoxFor` annotation in the test sources (the line where it starts), a `GB0301` also the declaration of
+the conflicting subclass method. A source in
 another language than Java is named without line; without the source, a finding names the element only. The
 JSON reports carry the location as `file` and `line`. Leak findings (`V`) name the archive entry instead.
 
