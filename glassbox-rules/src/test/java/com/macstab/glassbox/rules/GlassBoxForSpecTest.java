@@ -54,7 +54,6 @@ class GlassBoxForSpecTest {
     assertThat(spec.allow()).containsExactlyInAnyOrder(AccessKind.READ, AccessKind.CALL);
     assertThat(spec.deny()).containsExactly(AccessKind.WRITE);
     assertThat(spec.accept()).containsExactly(ConflictKind.OVERRIDE);
-    assertThat(spec.asGlassBoxSpec().accepts(ConflictKind.OVERRIDE)).isTrue();
     assertThat(diagnostics.all()).isEmpty();
   }
 

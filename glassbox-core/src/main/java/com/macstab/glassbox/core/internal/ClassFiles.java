@@ -13,9 +13,6 @@ public final class ClassFiles {
    */
   public static final int MAX_SUPPORTED_MAJOR = 72;
 
-  /** Lowest major version that has nest-based access (Java 11). */
-  public static final int NESTMATES_MAJOR = 55;
-
   private static final Pattern VERSIONED_CLASS_FILE =
       Pattern.compile("META-INF/versions/\\d+/.+\\.class");
 

@@ -83,29 +83,6 @@ public record GlassBoxForSpec(
   }
 
   /**
-   * Converts the declaration to a {@link GlassBoxSpec} for the shared analyses (dispatch and
-   * framework conflicts).
-   *
-   * @return the equivalent spec
-   */
-  public GlassBoxSpec asGlassBoxSpec() {
-    return new GlassBoxSpec(
-        reason,
-        visibility,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        AccessRules.UNRESTRICTED,
-        allow,
-        deny,
-        Optional.empty(),
-        accept);
-  }
-
-  /**
    * Parses raw attribute values. Invalid values are reported and replaced by the default.
    *
    * @param raw the attribute values by name
