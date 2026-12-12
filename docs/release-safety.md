@@ -52,7 +52,8 @@ Other goals, other reactor modules, `jar`, `install` and `deploy` see `target/cl
 in the middle. State is keyed by `MojoExecution`, so `-T` builds do not share it. Maven 4's concurrent builder
 (`-b concurrent`) builds other modules while this one runs its tests; they resolve it through the project
 artifact's file, which `compile` sets to `target/classes`. Without that file Maven would fall back to the switched
-output directory, so `glassbox:transform` then fails the build; `glassbox.allowConcurrentBuilder=true` accepts
+output directory, so `glassbox:transform` then fails the build (a `pom` packaging module and a module whose
+output directory holds no class, such as a test-only module, have nothing to read and are not affected); `glassbox.allowConcurrentBuilder=true` accepts
 the risk with a warning on every build. Details: [design/maven-classpath.md](design/maven-classpath.md).
 
 `glassbox:transform` runs at `process-classes`, in the same `mvn` process as the three goals above that fail
@@ -213,6 +214,10 @@ lower `GB0601`: `PolicySettings` rejects `none`, `info` and `warn` for it, so th
   and attached artifacts), and Jib reads `build/classes/java/main` / `target/classes` directly, never producing
   one. GlassBox never writes into that directory, so the opened classes could only reach such an image through a
   deliberate misconfiguration, for example pointing Jib at `build/glassbox/classes/main` instead.
+- Test runners other than Surefire, Failsafe and the `Test` tasks of the configured Gradle suites (PIT mutation
+  testing, for example): they run against the original classes, so a test that uses an opened member fails with
+  `IllegalAccessError`. Run the tests under Surefire, Failsafe or a configured suite; there is no switch that
+  shows the opened classes to another runner.
 - Invoking a packaging or deploy goal directly on Maven, without the lifecycle (`mvn jar:jar`, `mvn
   deploy:deploy`, ...): the check that a `verify` execution runs (`GlassBoxExtension.afterProjectsRead`) looks at
   the requested goals naming a lifecycle phase at or after `package`, so only a lifecycle build (`mvn package`,
