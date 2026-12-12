@@ -28,6 +28,8 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       'package com.acme.other;\n\nimport com.acme.Calc;\n\nclass CalcTest {\n  int read(Calc calc) {\n    return calc.state;\n  }\n}\n',
     'src/test/java/com/acme/ClientTest.java':
       'package com.acme;\n\nimport com.acme.sdk.Client;\n\nclass ClientTest {\n  Client client = new Client();\n\n  void use() {\n    client.reset();\n  }\n}\n',
+    'src/test/java/com/acme/OpenedTest.java':
+      'package com.acme;\n\nclass OpenedTest {\n  @com.macstab.glassbox.GlassBox("why") int opened;\n}\n',
     'src/test/java/com/acme/ReflectionTest.java':
       'package com.acme;\n\nimport java.lang.reflect.Field;\n\nclass ReflectionTest {\n  int read(Calc calc) throws Exception {\n    Field field = Calc.class.getDeclaredField("state");\n    field.setAccessible(true);\n    return field.getInt(calc);\n  }\n}\n',
   };
@@ -101,6 +103,13 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     assert.deepStrictEqual(
       await command(server, mainFile, { kind: 'audit', start: calc.indexOf('return state'), length: 0 }),
       [], 'no audit inside the body');
+
+    // The audit is for main code only, as in the other IDEs: not on an element opened in test code.
+    const openedTest = uri('src/test/java/com/acme/OpenedTest.java');
+    assert.deepStrictEqual(
+      await command(server, openedTest, {
+        kind: 'audit', start: texts[openedTest].indexOf('int opened'), length: 0 }),
+      [], 'no audit in test code');
 
     // Quick fix on a library: @GlassBoxFor.
     fix = await accessFix(server, diagnostics, texts, clientTest, '67108965');
