@@ -9,14 +9,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.gradle.api.services.BuildService;
 import org.gradle.api.services.BuildServiceParameters;
 
-import com.macstab.glassbox.gradle.GlassBoxVerifyNoLeakTask;
-
 /**
  * The archives whose task is part of the current build: executed, {@code UP-TO-DATE} or {@code
  * FROM-CACHE}, as opposed to a file an earlier build left on disk. Filled while the build runs by
  * every archive task (see {@link VerificationWiring}), a plain in-memory set per build, so nothing
- * of it reaches the configuration cache; {@link GlassBoxVerifyNoLeakTask} reads it to decide how
- * far to check each archive it finds.
+ * of it reaches the configuration cache; {@link VerifyNoLeakTask} reads it to decide how far to
+ * check each archive it finds.
  */
 public abstract class ArchivesBuiltInThisBuild
     implements BuildService<BuildServiceParameters.None> {

@@ -35,7 +35,6 @@ import org.gradle.language.base.plugins.LifecycleBasePlugin;
 import com.macstab.glassbox.core.LeakVerifier;
 import com.macstab.glassbox.gradle.GlassBoxExtension;
 import com.macstab.glassbox.gradle.GlassBoxGradlePlugin;
-import com.macstab.glassbox.gradle.GlassBoxVerifyNoLeakTask;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.PolicyJson;
@@ -95,12 +94,12 @@ public final class VerificationWiring {
             .getSharedServices()
             .registerIfAbsent(serviceName, ArchivesBuiltInThisBuild.class, spec -> {});
 
-    TaskProvider<GlassBoxVerifyNoLeakTask> verify =
+    TaskProvider<VerifyNoLeakTask> verify =
         project
             .getTasks()
             .register(
                 GlassBoxGradlePlugin.VERIFY_TASK,
-                GlassBoxVerifyNoLeakTask.class,
+                VerifyNoLeakTask.class,
                 task -> {
                   task.setGroup(LifecycleBasePlugin.VERIFICATION_GROUP);
                   task.setDescription(
@@ -147,7 +146,7 @@ public final class VerificationWiring {
                       .upToDateWhen(t ->
                           extension.getFailOnLeak().get()
                               && !extension.getAllowGlassBoxInMain().get()
-                              && !((GlassBoxVerifyNoLeakTask) t).exactCopyOnlyArchiveIsBuiltNow());
+                              && !((VerifyNoLeakTask) t).exactCopyOnlyArchiveIsBuiltNow());
                 });
     project
         .getTasks()
@@ -194,19 +193,19 @@ public final class VerificationWiring {
 
   /**
    * The output file of every {@link AbstractArchiveTask} currently registered in the project,
-   * whether or not it exists yet: {@link GlassBoxVerifyNoLeakTask#verify()} filters those down to
-   * the ones that exist on disk when it runs, built in this build or left over, still useful to
-   * check, from an earlier one. This only resolves the configured location (destination directory,
-   * base name, version, classifier); it never touches the filesystem, unlike {@code isFile()},
-   * which the configuration cache would then treat as a configuration-time read of that file and
-   * rebuild its cache entry the moment this same build writes it. Realizing every one of them here,
-   * the same as the old, buggy {@code dependsOn} version of this method did, is deliberate: an
-   * archive task registered but not otherwise needed in this build is still "currently configured"
-   * and must not be mistaken for stale output of a task the build script no longer registers at
-   * all. Only called from inside a {@link Callable}, resolved when the task graph is built or
-   * {@code verifyGlassBoxNoLeak} runs, which is late enough to see every archive task, even one
-   * registered in a later {@code afterEvaluate}. Excludes the archives {@link
-   * #archivesNotDependingOnVerify} excludes; see there for why.
+   * whether or not it exists yet: {@link VerifyNoLeakTask#verify()} filters those down to the ones
+   * that exist on disk when it runs, built in this build or left over, still useful to check, from
+   * an earlier one. This only resolves the configured location (destination directory, base name,
+   * version, classifier); it never touches the filesystem, unlike {@code isFile()}, which the
+   * configuration cache would then treat as a configuration-time read of that file and rebuild its
+   * cache entry the moment this same build writes it. Realizing every one of them here, the same as
+   * the old, buggy {@code dependsOn} version of this method did, is deliberate: an archive task
+   * registered but not otherwise needed in this build is still "currently configured" and must not
+   * be mistaken for stale output of a task the build script no longer registers at all. Only called
+   * from inside a {@link Callable}, resolved when the task graph is built or {@code
+   * verifyGlassBoxNoLeak} runs, which is late enough to see every archive task, even one registered
+   * in a later {@code afterEvaluate}. Excludes the archives {@link #archivesNotDependingOnVerify}
+   * excludes; see there for why.
    *
    * @param project the project
    * @param verify the aggregate verification task
@@ -362,8 +361,7 @@ public final class VerificationWiring {
             && !task.getName().startsWith("generate"));
   }
 
-  private static Object publishingDependency(
-      Task task, TaskProvider<GlassBoxVerifyNoLeakTask> verify) {
+  private static Object publishingDependency(Task task, TaskProvider<VerifyNoLeakTask> verify) {
     return isPublishing(task) ? verify : List.of();
   }
 
@@ -388,7 +386,7 @@ public final class VerificationWiring {
    * the cache entry, not on one that reuses it.
    */
   private static void requireVerifyForPublishing(
-      Project project, GlassBoxExtension extension, TaskProvider<GlassBoxVerifyNoLeakTask> verify) {
+      Project project, GlassBoxExtension extension, TaskProvider<VerifyNoLeakTask> verify) {
     project
         .getGradle()
         .getTaskGraph()
@@ -396,7 +394,7 @@ public final class VerificationWiring {
           if (!publishScheduled(project, graph)) {
             return;
           }
-          GlassBoxVerifyNoLeakTask verifyTask = verify.get();
+          VerifyNoLeakTask verifyTask = verify.get();
           boolean verifyWillRun = graph.hasTask(verifyTask) && verifyTask.getEnabled();
           if (verifyWillRun) {
             return;
@@ -441,8 +439,8 @@ public final class VerificationWiring {
 
   /**
    * The last action of every archive task: checks exactly the file that task just wrote, with
-   * {@link LeakVerifier}, the same way {@link GlassBoxVerifyNoLeakTask} checks every archive at
-   * once. A class, so the configuration cache can store it (it must capture only providers and file
+   * {@link LeakVerifier}, the same way {@link VerifyNoLeakTask} checks every archive at once. A
+   * class, so the configuration cache can store it (it must capture only providers and file
    * collections, never the {@link Project} or the archive task itself).
    */
   private static final class ArchiveSelfCheck implements Action<Task> {
