@@ -100,12 +100,33 @@ final class Settings {
   }
 
   /**
-   * Whether GlassBox's test API and engine may reach the main code ({@code allowGlassBoxInMain}, or
-   * the environment variable {@value #ALLOW_IN_MAIN_ENVIRONMENT}).
+   * Whether GlassBox's test API and engine may reach the main code, for the build extension: {@code
+   * allowGlassBoxInMain} set in the POM or on the command line, else the environment variable
+   * {@value #ALLOW_IN_MAIN_ENVIRONMENT}, else {@code false}.
    */
   static boolean allowGlassBoxInMain(MavenSession session, MavenProject project, Plugin plugin) {
-    return isTrue(value(session, project, plugin, null, "allowGlassBoxInMain"))
-        || allowedByEnvironment();
+    return allowGlassBoxInMain(session, project, plugin, System.getenv(ALLOW_IN_MAIN_ENVIRONMENT));
+  }
+
+  /**
+   * As {@link #allowGlassBoxInMain(MavenSession, MavenProject, Plugin)}, with the value of the
+   * environment variable handed in.
+   */
+  static boolean allowGlassBoxInMain(
+      MavenSession session, MavenProject project, Plugin plugin, String environment) {
+    String value = value(session, project, plugin, null, "allowGlassBoxInMain");
+    return allowGlassBoxInMain(value == null ? null : isTrue(value), environment);
+  }
+
+  /**
+   * An explicit {@code allowGlassBoxInMain} beats the environment variable, which applies only when
+   * nothing sets the parameter.
+   *
+   * @param explicit what the POM or the command line sets, or {@code null} if nothing does
+   * @param environment the value of the environment variable, or {@code null}
+   */
+  static boolean allowGlassBoxInMain(Boolean explicit, String environment) {
+    return explicit != null ? explicit : environment != null && isTrue(environment.trim());
   }
 
   /**
@@ -135,11 +156,6 @@ final class Settings {
                 ? Stream.<String>empty()
                 : Arrays.stream(list.getValue().split(",")))
         .anyMatch(value -> value != null && item.equals(value.trim()));
-  }
-
-  /** Whether {@value #ALLOW_IN_MAIN_ENVIRONMENT} allows GlassBox in the main code. */
-  static boolean allowedByEnvironment() {
-    return isTrue(String.valueOf(System.getenv(ALLOW_IN_MAIN_ENVIRONMENT)).trim());
   }
 
   /**

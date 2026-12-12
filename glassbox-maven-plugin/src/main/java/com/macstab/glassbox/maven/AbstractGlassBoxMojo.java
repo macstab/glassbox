@@ -53,6 +53,14 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
   @Parameter(property = "glassbox.javacPlugin", defaultValue = "true")
   protected boolean javacPlugin;
 
+  /**
+   * Whether GlassBox's test API and engine may reach the main code (GB0212); their findings are
+   * then warnings, and every build logs a warning. Unset, the environment variable {@code
+   * GLASSBOX_ALLOW_GLASSBOX_IN_MAIN} decides, else {@code false}; a value set here beats it.
+   */
+  @Parameter(property = "glassbox.allowGlassBoxInMain")
+  protected Boolean allowGlassBoxInMain;
+
   /** Types that must never be opened: regular expressions on source names, full match. */
   @Parameter protected List<String> denyTargets = List.of();
 
@@ -132,6 +140,10 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
                   project.getArtifactId(),
                   project.getVersion())
               .toPolicy();
+      if (allowedInMain()) {
+        // The IDEs read only the policy, so GB0212 has to be a warning in it, as in the build.
+        policy = policy.withTestApiInMainAllowed();
+      }
       // Relative to the project, like the Gradle plugin writes them: readers resolve them against
       // the project directory of the policy file.
       Path basedir = project.getBasedir().toPath();
@@ -142,6 +154,12 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
     } catch (IllegalArgumentException e) {
       throw new MojoExecutionException(e.getMessage(), e);
     }
+  }
+
+  /** Whether GlassBox may be used in the main code: the parameter, else the environment. */
+  protected boolean allowedInMain() {
+    return Settings.allowGlassBoxInMain(
+        allowGlassBoxInMain, System.getenv(Settings.ALLOW_IN_MAIN_ENVIRONMENT));
   }
 
   /**

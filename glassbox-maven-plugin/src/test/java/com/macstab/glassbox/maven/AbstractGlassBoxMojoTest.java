@@ -5,10 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.maven.project.MavenProject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
 
 class AbstractGlassBoxMojoTest {
 
@@ -29,6 +33,32 @@ class AbstractGlassBoxMojoTest {
     mojo.project = project;
 
     assertEquals(List.of("src/test"), mojo.policy().testSourceRoots());
+  }
+
+  @Test
+  void allowingGlassBoxInMainWritesGb0212AsAWarningUnlessTheUserSilencedIt() throws Exception {
+    AbstractGlassBoxMojo mojo = mojo();
+    assertEquals(Severity.ERROR, mojo.policy().severityOf(RuleId.GB0212));
+
+    mojo.allowGlassBoxInMain = Boolean.TRUE;
+    assertEquals(Severity.WARN, mojo.policy().severityOf(RuleId.GB0212));
+
+    mojo.severities = Map.of("GB0212", "none");
+    assertEquals(Severity.NONE, mojo.policy().severityOf(RuleId.GB0212));
+  }
+
+  private AbstractGlassBoxMojo mojo() {
+    MavenProject project = new MavenProject();
+    project.setArtifactId("shop");
+    project.setVersion("1.0.0");
+    project.setFile(directory.resolve("pom.xml").toFile());
+    AbstractGlassBoxMojo mojo =
+        new AbstractGlassBoxMojo() {
+          @Override
+          public void execute() {}
+        };
+    mojo.project = project;
+    return mojo;
   }
 
   @Test
