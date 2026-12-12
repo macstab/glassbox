@@ -41,8 +41,10 @@ import com.macstab.glassbox.rules.RuleId;
 /**
  * Proves that no opened class reached a jar, war or other archive the project produces.
  *
- * <p>Runs as part of {@code check} and before every {@code publish*} task. It can only be disabled
- * with {@code glassbox { failOnLeak = false }}, which logs a warning on every build.
+ * <p>Runs as part of {@code check} and before every publishing task (the {@code publishing} group,
+ * and any task named {@code publish*}); publishing fails if it was excluded or disabled. Every
+ * archive task also checks the file it writes, whether or not this task runs. {@code glassbox {
+ * failOnLeak = false }} turns the findings into warnings, logged on every build.
  */
 @DisableCachingByDefault(
     because =

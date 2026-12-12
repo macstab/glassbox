@@ -4,11 +4,16 @@ Gradle and Maven build the same `Policy` (`glassbox-rules`); an invalid regex, r
 build before anything runs. Patterns are Java regexes with full match (`(?i)` for case-insensitive) and accept
 the [placeholders](semantics.md#test-access); `{module}` is the Gradle project name or the Maven `artifactId`.
 
+## Requirements
+
+The Gradle plugin needs Gradle 8.13 or newer and builds the tests with a JDK 17 or newer toolchain; the Maven
+plugin needs Maven 3.9 or newer.
+
 ## Options
 
 | Gradle `glassbox { }` | Maven `<configuration>` | Default | Effect |
 |---|---|---|---|
-| `suites` | | `["test"]` | source sets with a same-named test task that see the opened classes |
+| `suites` | | `["test"]` | source sets whose test tasks see the opened classes; a test task belongs to the suite whose class directories it runs, so a task such as `testJdk17` or an extra `jvm-test-suite` target is included |
 | `targets { deny(...) }` | `<denyTargets><denyTarget>` | empty | types never opened, by source name `com.acme.Outer.Inner` (`GB0106`) |
 | `members { deny(...) }` | `<denyMemberNames><denyMemberName>` | empty | members never opened, by name (`GB0107`) |
 | `members { denyTypes(...) }` | `<denyMemberTypes><denyMemberType>` | empty | fields never opened, by Java type such as `char\[\]` (`GB0107`) |

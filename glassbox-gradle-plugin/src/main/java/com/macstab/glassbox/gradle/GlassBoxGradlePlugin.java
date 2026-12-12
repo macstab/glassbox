@@ -29,7 +29,8 @@ import org.gradle.jvm.tasks.Jar;
  *       {@code @GlassBoxFor} declarations of a test suite and open the declared classes of
  *       dependencies and other projects in copies of their jars and class directories,
  *   <li>{@code verifyGlassBoxNoLeak}: proves that no opened class reached a produced archive; part
- *       of {@code check} and run before every {@code publish*} task.
+ *       of {@code check} and run before every publishing task (every archive task also checks the
+ *       file it writes).
  * </ul>
  *
  * <p>With the {@code jacoco} plugin, the execution data of the configured suites' test tasks is

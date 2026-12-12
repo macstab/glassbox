@@ -33,6 +33,7 @@ Every `@GlassBox` and `@GlassBoxFor` carries a non-blank reason; without one the
 | Frameworks | Spring, Jakarta, Jackson, Micronaut, Quarkus or CDI annotations on an opened element: `GB0302` |
 | IDEs | IntelliJ IDEA, Eclipse, VS Code, NetBeans: no false access errors, quick fixes, reflection rewrite |
 | Tested on | JDK 17, 21, 25, 27 and the newest early-access build; Gradle 8.13, 8.14.8, 9.9.3; Maven 3.9.16, 4.0.0-rc-7 |
+| Minimum | Gradle 8.13 and a JDK 17 or newer toolchain for the Gradle plugin; Maven 3.9 |
 | Speed | 10,000 classes in under 2 s (`TransformerPerformanceTest`); build cache and configuration cache compatible |
 
 ## Setup
@@ -141,9 +142,11 @@ subclasses may use an opened member; any other test class gets `GB0201`.
 
 ## Release safety
 
-The opened classes live in a directory that is never an output of the main source set. On every build,
-`verifyGlassBoxNoLeak` (Gradle) or `glassbox:verify` (Maven) checks that no class of the main jar grants more access
-than the compiler output (a relocating shade rewrite that widens nothing is fine) and scans every other produced
+The opened classes live in a directory that is never an output of the main source set. In Gradle,
+`verifyGlassBoxNoLeak` runs with `check` and before every publishing task (the tasks of the `publishing` group), and
+every archive task checks the file it writes; in Maven `glassbox:verify` does. They check that no class of the main
+jar grants more access
+than the compiler output (a relocating shade rewrite that widens nothing is fine) and scan every other produced
 archive (sources, javadoc, `test-jar`, Spring Boot jar, war, assemblies) for opened classes and widened copies of
 them. In Gradle a Shadow jar that replaces a disabled `jar` is not the main jar and gets the scan, not the main-jar
 rule;

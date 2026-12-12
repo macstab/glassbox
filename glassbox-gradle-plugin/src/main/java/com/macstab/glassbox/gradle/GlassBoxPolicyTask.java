@@ -153,8 +153,8 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
   public abstract Property<String> getProjectVersion();
 
   /**
-   * The absolute test source directories of the configured suites: the single source of truth for
-   * which code is test code (see {@code TestSources}).
+   * The test source directories of the configured suites, relative to the project directory: the
+   * single source of truth for which code is test code (see {@code TestSources}).
    *
    * @return the directories
    */
