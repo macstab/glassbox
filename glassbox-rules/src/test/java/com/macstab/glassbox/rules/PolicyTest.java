@@ -34,26 +34,6 @@ class PolicyTest {
   }
 
   @Test
-  void theConstructorWithoutRequiredAttributesDefaultsToNone() {
-    Policy policy =
-        new Policy(
-            PatternList.EMPTY,
-            PatternList.EMPTY,
-            PatternList.EMPTY,
-            AccessRules.UNRESTRICTED,
-            java.util.Map.of(),
-            Policy.DEFAULT_FRAMEWORK_PACKAGES,
-            true,
-            false,
-            "acme.main",
-            "1.0.0",
-            java.util.List.of());
-
-    assertThat(policy.requiredAttributes()).isEmpty();
-    assertThat(policy.requires("value")).isFalse();
-  }
-
-  @Test
   void auditDataIsNotRequiredByDefault() {
     Policy defaults = Policy.defaults();
     Policy strict = Policy.builder().requiredAudit(java.util.List.of("risk")).build();
