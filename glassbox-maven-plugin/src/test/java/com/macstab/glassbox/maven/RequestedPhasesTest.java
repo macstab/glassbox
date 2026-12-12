@@ -22,4 +22,12 @@ class RequestedPhasesTest {
     assertTrue(of("integration-test").mayRunIntegrationTests());
     assertTrue(of("all").mayRunIntegrationTests());
   }
+
+  @Test
+  void theMaven4BuildAggregateCompilesNoTestsButBuildsTheArchive() {
+    // rc-7: build = sources, resources, compile, ready, package.
+    assertFalse(of("build").mayCompileTests());
+    assertTrue(of("build").mayBuildArchive(true));
+    assertTrue(of("all").mayCompileTests());
+  }
 }

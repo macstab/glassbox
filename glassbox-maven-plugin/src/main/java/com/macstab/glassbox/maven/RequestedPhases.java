@@ -13,8 +13,9 @@ import org.apache.maven.execution.MavenSession;
  * jar:jar}) is deliberately not: matching that would need a maintained list of every packaging
  * plugin's goals, for a path real builds rarely take alone.
  *
- * <p>Maven 4's phase names are known too: the aggregates {@code all} and {@code build} (which run
- * the tests and the packaging), {@code unit-test}, and the selectors {@code before:}, {@code
+ * <p>Maven 4's phase names are known too: the aggregates {@code all} (tests and packaging) and {@code
+ * build} (4.0.0-rc-7: sources, resources, compile, ready, package: it builds the archive, but
+ * compiles no tests), {@code unit-test}, and the selectors {@code before:}, {@code
  * after:} and {@code at:}, which name the phase they select (the selector is dropped). Maven 4
  * (4.0.0-rc-7) runs the packaging for {@code prepare-package} and {@code before:package} too, which
  * Maven 3 does not.
@@ -45,7 +46,6 @@ final class RequestedPhases {
   private static final Set<String> TEST_COMPILE_OR_LATER =
       Set.of(
           "all",
-          "build",
           "unit-test",
           "test-compile",
           "process-test-classes",

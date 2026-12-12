@@ -91,7 +91,7 @@ class GlassBoxExtensionTest {
 
   @Test
   void mavenFourAggregatePhasesNeedTheTransformBindingToo() {
-    for (String goal : List.of("all", "build", "unit-test", "after:test-compile")) {
+    for (String goal : List.of("all", "unit-test", "after:test-compile")) {
       MavenProject project = project(plugin(execution("verify", null)));
 
       MavenExecutionException e =
