@@ -198,14 +198,13 @@ public final class VerificationWiring {
    * an earlier one. This only resolves the configured location (destination directory, base name,
    * version, classifier); it never touches the filesystem, unlike {@code isFile()}, which the
    * configuration cache would then treat as a configuration-time read of that file and rebuild its
-   * cache entry the moment this same build writes it. Realizing every one of them here, the same as
-   * the old, buggy {@code dependsOn} version of this method did, is deliberate: an archive task
-   * registered but not otherwise needed in this build is still "currently configured" and must not
-   * be mistaken for stale output of a task the build script no longer registers at all. Only called
-   * from inside a {@link Callable}, resolved when the task graph is built or {@code
-   * verifyGlassBoxNoLeak} runs, which is late enough to see every archive task, even one registered
-   * in a later {@code afterEvaluate}. Excludes the archives {@link #archivesNotDependingOnVerify}
-   * excludes; see there for why.
+   * cache entry the moment this same build writes it. Realizing every one of them here is
+   * deliberate: an archive task registered but not otherwise needed in this build is still
+   * "currently configured" and must not be mistaken for stale output of a task the build script no
+   * longer registers at all. Only called from inside a {@link Callable}, resolved when the task
+   * graph is built or {@code verifyGlassBoxNoLeak} runs, which is late enough to see every archive
+   * task, even one registered in a later {@code afterEvaluate}. Excludes the archives {@link
+   * #archivesNotDependingOnVerify} excludes; see there for why.
    *
    * @param project the project
    * @param verify the aggregate verification task
