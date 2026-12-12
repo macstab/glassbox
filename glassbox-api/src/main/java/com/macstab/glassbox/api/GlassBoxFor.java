@@ -14,9 +14,11 @@ import java.lang.annotation.Target;
  *
  * <pre>{@code
  * class PaymentServiceTest {
- *     @Autowired
- *     @GlassBoxFor(methods = { "setEndpoint", "reset.*" }, fields = "retryCount")
- *     private PaymentClient client;
+ *     @GlassBoxFor(
+ *         methods = { "setEndpoint", "reset.*" },
+ *         fields = "retryCount",
+ *         reason = "the retry policy is only observable through the endpoint and the counter")
+ *     private PaymentClient client = new PaymentClient();
  *
  *     @Test void retriesOnTimeout() {
  *         client.setEndpoint(wireMock.baseUrl());   // private in the library
@@ -43,8 +45,9 @@ import java.lang.annotation.Target;
  * <h2>Rules</h2>
  *
  * <ul>
- *   <li>Only test classes that declare {@code @GlassBoxFor} for a type may use its opened members.
- *       The GlassBox javac plugin reports any other access as a compile error.
+ *   <li>Only test classes that declare {@code @GlassBoxFor} for a type, their nested classes and
+ *       their subclasses may use its opened members. The GlassBox javac plugin reports any other
+ *       access as a compile error.
  *   <li>Attribute values must be literals: declarations are collected by parsing the test sources
  *       before they are compiled.
  *   <li>Regular expressions always match the whole name.
