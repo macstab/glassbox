@@ -12,7 +12,6 @@ import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
-import org.slf4j.LoggerFactory;
 
 /**
  * Points {@code project.build.outputDirectory} to the opened classes and the dependency artifacts
@@ -34,7 +33,13 @@ import org.slf4j.LoggerFactory;
  * <p>After Surefire or Failsafe, the JaCoCo execution data of the run is translated to the original
  * classes ({@link CoverageTranslation}), so JaCoCo's report goals, its aggregation and every other
  * tool read the compiler output, never the opened classes. If a file cannot be translated, a
- * successful run fails with the reason; after failed tests, the reason is logged.
+ * file cannot be translated, the reason is logged as a warning and recorded in the project, where
+ * {@code glassbox:verify} of that project reports it as a failure.
+ *
+ * <p>The one failure raised from here is the missing {@code glassbox:transform}: a configuration
+ * error that must stop before any test runs. A listener can only throw an internal error, which
+ * stops the whole reactor whatever {@code --fail-at-end} or {@code --fail-never} say, and fires no
+ * project failure event.
  */
 final class OutputDirectorySwitch implements ExecutionListener {
 
@@ -84,13 +89,8 @@ final class OutputDirectorySwitch implements ExecutionListener {
       delegate.mojoFailed(event);
     }
     if (restore(event) && runsTests(event.getMojoExecution())) {
-      try {
-        CoverageTranslation.afterTests(
-            event.getSession(), event.getProject(), event.getMojoExecution());
-      } catch (IllegalStateException e) {
-        // The build fails for the tests already; their failure is the one to report.
-        LoggerFactory.getLogger(OutputDirectorySwitch.class).warn(e.getMessage());
-      }
+      CoverageTranslation.afterTests(
+          event.getSession(), event.getProject(), event.getMojoExecution());
     }
   }
 

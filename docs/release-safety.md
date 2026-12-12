@@ -61,10 +61,19 @@ it first. Running one of them alone, in its own process, skips transform and wou
 misleading `IllegalAccessError`; `OutputDirectorySwitch` now fails that goal with a clear message instead, unless
 the goal itself is skipped (`maven.test.skip`, `skipTests`, ...), the project never activated GlassBox, or
 `glassbox:transform` itself ran but skipped (its own `skip`, possibly only on that execution or behind an
-expression): the tests then simply run unopened, exactly as without GlassBox. JaCoCo's report and check goals are
+expression): the tests then simply run unopened, exactly as without GlassBox. The missing `transform` is the one
+failure `OutputDirectorySwitch` raises from the execution listener, deliberately: it is a configuration error that
+has to stop before any test runs, and Maven treats an exception from a listener as an internal error, so it stops
+the whole reactor whatever `--fail-at-end` or `--fail-never` say. JaCoCo's report and check goals are
 not guarded the same way: they commonly run on their own, long after the tests, to regenerate a report from
 already-recorded execution data; without the opened classes they only report a coverage mismatch for the affected
 classes, not a crash.
+
+JaCoCo execution data of Surefire and Failsafe that cannot be translated to the original classes (an unknown
+format, a damaged file) is not thrown from the listener, for the same reason. It is logged as a warning at that
+point (the coverage of that project is wrong) and recorded in the project; `glassbox:verify` of that project then
+fails with the full message, so `--fail-at-end` lets independent modules finish and the project's failure event
+fires. A build that runs no `glassbox:verify` for it (`mvn test`) keeps the warning and does not fail.
 
 ## Verification
 

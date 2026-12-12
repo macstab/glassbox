@@ -100,6 +100,14 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   static final String TRANSFORM_SKIPPED = "glassbox.transform.skipped";
 
   /**
+   * Project context key: why the JaCoCo execution data of a test run of this project could not be
+   * translated (reasons joined by a newline); set by {@link CoverageTranslation}, reported by
+   * {@link VerifyMojo} as a failure of this project, so the failure respects {@code --fail-at-end}
+   * and fires the project's failure event, which a listener could not do by throwing.
+   */
+  static final String COVERAGE_FAILURE = "glassbox.coverage.failure";
+
+  /**
    * Default-lifecycle phases at or after {@code package}, where an archive could first be
    * produced; everything before it ({@code validate} .. {@code test}) never produces one. A direct
    * plugin goal (for example {@code jar:jar}) is deliberately not treated the same way: matching
