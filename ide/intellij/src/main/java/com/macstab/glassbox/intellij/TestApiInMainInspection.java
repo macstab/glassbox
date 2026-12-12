@@ -2,7 +2,6 @@
 package com.macstab.glassbox.intellij;
 
 import com.intellij.codeInspection.LocalInspectionTool;
-import com.intellij.codeInspection.ProblemHighlightType;
 import com.intellij.codeInspection.ProblemsHolder;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.psi.JavaElementVisitor;
@@ -11,6 +10,9 @@ import com.intellij.psi.PsiElementVisitor;
 import com.intellij.psi.PsiImportStatement;
 import com.intellij.psi.PsiJavaCodeReferenceElement;
 import com.intellij.psi.PsiReferenceExpression;
+import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
 import com.macstab.glassbox.rules.TestApi;
 
 /**
@@ -53,10 +55,13 @@ public final class TestApiInMainInspection extends LocalInspectionTool {
                 && nested.getQualifiedName() != null
                 && TestApi.isTestApi(nested.getQualifiedName()))) {
           // A qualified name of a nested type counts once, as in the compiler plugin.
-          holder.registerProblem(
-              reference,
-              TestApi.format(type.getQualifiedName()),
-              ProblemHighlightType.GENERIC_ERROR);
+          Severity severity = OpenedMembers.policy(reference).severityOf(RuleId.GB0212);
+          if (severity != Severity.NONE) {
+            Diagnostic diagnostic =
+                new Diagnostic(RuleId.GB0212, severity, type.getQualifiedName(), TestApi.MESSAGE);
+            holder.registerProblem(
+                reference, diagnostic.format(), DeclarationInspection.type(diagnostic));
+          }
         }
       }
     };

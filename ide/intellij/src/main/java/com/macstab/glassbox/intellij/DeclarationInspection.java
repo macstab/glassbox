@@ -402,7 +402,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
     return names;
   }
 
-  private static ProblemHighlightType type(Diagnostic diagnostic) {
+  static ProblemHighlightType type(Diagnostic diagnostic) {
     return diagnostic.severity() == Severity.ERROR
         ? ProblemHighlightType.GENERIC_ERROR
         : diagnostic.severity() == Severity.WARN

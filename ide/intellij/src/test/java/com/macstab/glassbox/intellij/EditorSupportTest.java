@@ -271,6 +271,41 @@ public class EditorSupportTest extends GlassBoxTestCase {
                 + " code only, main code ships with the product"));
   }
 
+  public void testTheTestApiInMainCodeFollowsThePolicySeverity() {
+    myFixture.enableInspections(new TestApiInMainInspection());
+    policy("{\"severities\": {\"GB0212\": \"WARN\"}}");
+    myFixture.addFileToProject(
+        "com/acme/Shop.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class Shop { @GlassBoxFor Object misplaced; }
+        """);
+    myFixture.configureFromTempProjectFile("com/acme/Shop.java");
+
+    assertTrue(messages(myFixture.doHighlighting(HighlightSeverity.ERROR)).isEmpty());
+    assertTrue(
+        messages(myFixture.doHighlighting(HighlightSeverity.WARNING)).stream()
+            .anyMatch(message -> message.startsWith("[GB0212]")));
+  }
+
+  public void testTheTestApiInMainCodeIsSilentWhenThePolicySwitchesItOff() {
+    myFixture.enableInspections(new TestApiInMainInspection());
+    policy("{\"severities\": {\"GB0212\": \"NONE\"}}");
+    myFixture.addFileToProject(
+        "com/acme/Shop.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class Shop { @GlassBoxFor Object misplaced; }
+        """);
+    myFixture.configureFromTempProjectFile("com/acme/Shop.java");
+
+    assertTrue(
+        messages(myFixture.doHighlighting(HighlightSeverity.WARNING)).stream()
+            .noneMatch(message -> message.startsWith("[GB0212]")));
+  }
+
   private static List<String> messages(List<HighlightInfo> infos) {
     return infos.stream().map(HighlightInfo::getDescription).filter(d -> d != null).toList();
   }
