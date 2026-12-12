@@ -17,4 +17,14 @@ def report = new File(basedir, 'app/target/glassbox/libraries.json').text
 assert report.contains('com.acme.sdk.Client.reset()')
 assert report.contains('@GlassBoxFor in com.acme.app.ClientTest')
 assert new File(basedir, 'app/target/glassbox/access/opened-test.json').text.contains('"testClass": "com.acme.app.ClientTest"')
+
+// What OpenedCopies checks before it swaps a library copy in: the test sources the declarations
+// were scanned from (any test file can gain a @GlassBoxFor), the originals the copies were made from.
+def record = new File(basedir, 'app/target/glassbox/libraries/test.fingerprint').text
+assert record.contains('format=4')
+assert record.contains('root=src/test/java')
+def testSource = new File(basedir, 'app/src/test/java/com/acme/app/ClientTest.java')
+def sha256 = java.security.MessageDigest.getInstance('SHA-256').digest(testSource.bytes).encodeHex().toString()
+assert record.contains("file=src/test/java/com/acme/app/ClientTest.java\t${testSource.length()}\t${sha256}")
+assert record.readLines().any { it.startsWith('artifact=') && it.contains('sdk') }
 true

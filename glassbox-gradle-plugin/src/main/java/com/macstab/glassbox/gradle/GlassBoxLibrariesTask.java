@@ -20,8 +20,10 @@ import org.gradle.api.GradleException;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
@@ -38,8 +40,10 @@ import com.macstab.glassbox.core.Options;
 import com.macstab.glassbox.core.Widening;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.LibraryFingerprint;
 import com.macstab.glassbox.rules.PolicyJson;
 import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.SourceFingerprint;
 
 /**
  * Opens the classes that a test suite declares with {@code @GlassBoxFor}, in copies of the
@@ -49,6 +53,10 @@ import com.macstab.glassbox.rules.Severity;
  * pair of absolute paths per line, separated by a tab; the suite's compile and test tasks use the
  * copies instead of the originals. The task is fast and its outputs name absolute paths, so it is
  * not cached; up-to-date checks apply.
+ *
+ * <p>Next to the list it writes {@link #getFingerprintFile()}, what the copies were made from: the
+ * test sources as {@link GlassBoxScanTask} snapshotted them, the originals and the policy. The IDE
+ * support checks it before it swaps a copy in.
  */
 @DisableCachingByDefault(because = "fast, and the list of replaced entries holds absolute paths")
 public abstract class GlassBoxLibrariesTask extends DefaultTask {
@@ -64,6 +72,32 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
   @InputFile
   @PathSensitive(PathSensitivity.NONE)
   public abstract RegularFileProperty getDeclarationsFile();
+
+  /**
+   * The test sources snapshot of {@link GlassBoxScanTask}, taken before it read the sources.
+   *
+   * @return the snapshot file
+   */
+  @InputFile
+  @PathSensitive(PathSensitivity.NONE)
+  public abstract RegularFileProperty getSourcesSnapshotFile();
+
+  /**
+   * The build directory, relative to the project directory (absolute when it lies outside), as the
+   * scan task used it for its snapshot.
+   *
+   * @return the build directory path
+   */
+  @Input
+  public abstract Property<String> getBuildDirectoryPath();
+
+  /**
+   * The project directory, to make the originals relative in the record. Not an input.
+   *
+   * @return the project directory
+   */
+  @Internal
+  public abstract DirectoryProperty getProjectDirectory();
 
   /**
    * The classpath of the suite without the project's own classes, in classpath order.
@@ -119,6 +153,14 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
   public abstract RegularFileProperty getReplacementsFile();
 
   /**
+   * What the copies were made from, checked by the IDE support before it uses them.
+   *
+   * @return the fingerprint file
+   */
+  @OutputFile
+  public abstract RegularFileProperty getFingerprintFile();
+
+  /**
    * The opened elements, read by the javac plugin while the suite compiles.
    *
    * @return the access file
@@ -159,6 +201,7 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
           result.replacements().stream()
               .map(r -> r.original().toAbsolutePath() + "\t" + r.copy().toAbsolutePath() + "\n")
               .collect(Collectors.joining()));
+      writeFingerprint(result);
       for (Diagnostic warning : result.diagnostics(Severity.WARN)) {
         getLogger().warn("GlassBox: {}", warning.format());
       }
@@ -185,6 +228,24 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
+  }
+
+  private void writeFingerprint(LibraryReport result) throws IOException {
+    Path projectDir = getProjectDirectory().get().getAsFile().toPath();
+    SourceFingerprint.Fingerprint sources =
+        SourceFingerprint.read(
+                Files.readString(
+                    getSourcesSnapshotFile().get().getAsFile().toPath(), StandardCharsets.UTF_8))
+            .fingerprint();
+    if (sources == null) {
+      throw new IllegalStateException("The test sources snapshot of glassboxScan is unreadable");
+    }
+    byte[] policy = Files.readAllBytes(getPolicyFile().get().getAsFile().toPath());
+    List<Path> originals =
+        result.replacements().stream().map(LibraryReport.Replacement::original).toList();
+    write(
+        getFingerprintFile(),
+        LibraryFingerprint.of(projectDir, sources, policy, originals).write());
   }
 
   /**

@@ -11,10 +11,13 @@ import java.util.List;
 
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
+import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.OutputFile;
@@ -24,12 +27,19 @@ import org.gradle.api.tasks.TaskAction;
 
 import com.macstab.glassbox.javac.DeclarationScanner;
 import com.macstab.glassbox.rules.Declaration;
+import com.macstab.glassbox.rules.LibraryFingerprint;
+import com.macstab.glassbox.rules.SourceFingerprint;
 
 /**
  * Collects the {@code @GlassBoxFor} declarations of a test suite before it is compiled.
  *
  * <p>Always scans all sources of the suite: the opened library classes are shared by all test
  * classes, so they must hold the declarations of every test class, also when only one file changed.
+ *
+ * <p>Also snapshots the Java files of the source roots, the one input the library copies are made
+ * from that {@code OpenedCopies} can check later. The snapshot is taken before the sources are read
+ * for the scan, so a save that lands in between shows up as stale, never as fresh; {@link
+ * GlassBoxLibrariesTask} turns it into the record next to the copies.
  */
 @CacheableTask
 public abstract class GlassBoxScanTask extends DefaultTask {
@@ -71,9 +81,38 @@ public abstract class GlassBoxScanTask extends DefaultTask {
   @OutputFile
   public abstract RegularFileProperty getDeclarationsFile();
 
-  /** Scans the sources. */
+  /**
+   * The snapshot of the test sources {@link GlassBoxLibrariesTask} reads back. Holds only relative
+   * paths and content hashes, so the cache entry stays relocatable.
+   *
+   * @return the snapshot file
+   */
+  @OutputFile
+  public abstract RegularFileProperty getSnapshotFile();
+
+  /**
+   * The build directory, relative to the project directory (absolute when it lies outside): a
+   * source root below it is generated and left out of the snapshot, as {@code OpenedCopies} leaves
+   * it out when it checks it.
+   *
+   * @return the build directory path
+   */
+  @Input
+  public abstract Property<String> getBuildDirectoryPath();
+
+  /**
+   * The project directory, to make the roots relative in the snapshot. Not an input: only the
+   * relative paths it produces are.
+   *
+   * @return the project directory
+   */
+  @Internal
+  public abstract DirectoryProperty getProjectDirectory();
+
+  /** Snapshots, then scans the sources. */
   @TaskAction
   public void scan() {
+    snapshot();
     List<Path> sources =
         getSources().getFiles().stream()
             .filter(file -> file.getName().endsWith(".java"))
@@ -89,6 +128,20 @@ public abstract class GlassBoxScanTask extends DefaultTask {
       throw new UncheckedIOException(e);
     }
     getLogger().info("GlassBox: {} @GlassBoxFor declaration(s) found", declarations.size());
+  }
+
+  private void snapshot() {
+    Path projectDir = getProjectDirectory().get().getAsFile().toPath();
+    Path buildDir = projectDir.resolve(getBuildDirectoryPath().get());
+    SourceFingerprint.Fingerprint fingerprint =
+        LibraryFingerprint.testSources(projectDir, buildDir, paths(getSourceRoots()));
+    Path snapshot = getSnapshotFile().get().getAsFile().toPath();
+    try {
+      Files.createDirectories(snapshot.getParent());
+      Files.writeString(snapshot, SourceFingerprint.write("", fingerprint), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private static List<Path> paths(ConfigurableFileCollection files) {

@@ -190,9 +190,31 @@ With a build delegated to Gradle or Maven (IntelliJ), the IDE's build before the
 VS Code and Eclipse the IDE compiles itself, so run the Gradle or Maven command after changing main code. The run's
 project is the Gradle or Maven project of the run configuration's module (IntelliJ) or of the launch's project
 (VS Code); a run without a module is left alone. The library copies are matched by path (Gradle,
-`build/glassbox/libraries/test.replaced`) or by file name if exactly one classpath entry has it (Maven); they are
-those of the last build, so a `@GlassBoxFor` added since then needs a build too, else that member fails with
-`IllegalAccessError`. Only the `test` suite's copies are used. Main classes on the module path are not replaced.
+`build/glassbox/libraries/test.replaced`) or by file name if exactly one classpath entry has it (Maven). Only the
+`test` suite's copies are used. Main classes on the module path are not replaced.
+
+The library copies have a check of their own, independent of the opened main classes: they depend on the test sources
+(any test file can gain a `@GlassBoxFor`), on the library artifacts they were copied from and on the policy, and the
+fingerprint above covers none of them. The library step (`glassboxLibrariesTest` for Gradle, the `transform` goal for
+Maven) records, in `libraries/test.fingerprint` next to the copies, the Java files below the scanned test source
+roots (path, size, SHA-256, no generated roots), every original library entry the copies were made from (path, size,
+SHA-256; a class directory by a digest over its files) and the policy digest, in the marker's format. Before the run
+swaps a copy in, the IDE recomputes that and compares. If a test source was added, removed or changed, an original
+changed or is gone, none of the recorded originals is on the run's classpath any more (a dependency version
+changed), or the policy changed, the original libraries stay on the classpath, the opened main classes stay in front,
+and the warning names the reason: *GlassBox: the library copies of `<project>` are older than your test code or
+dependencies (`src/test/java/...` changed since the last build), so they are not used. Rebuild them with Gradle
+(`./gradlew glassboxLibrariesTest`) or run the tests through Gradle.* (Maven: `mvn process-classes`). Copies built
+by an older GlassBox, without this record, are never used either, with a message to rebuild once. Without copies and
+without a record nothing is checked or warned about. The check is exact, not a timestamp comparison, and the run is
+never blocked. A library recorded in two forms (a project dependency as class directory and as jar) is satisfied by
+either on the classpath; a bumped version of one of several libraries is only noticed through its own jar when the
+old one is gone or the classpath has none of the recorded ones.
+
+The test sources are hashed *before* the declarations are read from them: Gradle's `glassboxScanTest` snapshots them,
+and `glassboxLibrariesTest` takes that snapshot as an input; Maven's `transform` hashes them at the start of the
+library step, after `generate-test-sources`. A save between the snapshot and the scan shows up as stale, never as
+fresh. Only `.java` files below the roots count, as the scan reads only those.
 
 A custom Gradle build directory (`layout.buildDirectory`), Maven `project.build.directory` or `glassbox.openedClasses`
 is found too, as long as it is a direct subdirectory of the project (one outside the project, for example an

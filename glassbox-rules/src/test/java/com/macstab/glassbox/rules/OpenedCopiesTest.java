@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.rules;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -265,12 +266,13 @@ class OpenedCopiesTest {
   void gradleLibraryCopiesReplaceTheirOriginals() throws Exception {
     Path project = gradleProject();
     Path opened = build(project, "build/glassbox/classes/main");
-    Path original = dir.resolve("cache/client-1.0.jar");
+    Path original = original("cache/client-1.0.jar");
     Path copy = project.resolve("build/glassbox/libraries/test/entries/002/client-1.0.jar");
     Files.createDirectories(copy.getParent());
     Files.writeString(copy, "jar");
     Files.writeString(
         project.resolve("build/glassbox/libraries/test.replaced"), original + "\t" + copy + "\n");
+    recordLibraries(project, project.resolve("build/glassbox"), original);
 
     assertThat(
             OpenedCopies.testClasspath(project, classpath(project.resolve("bin/main"), original))
@@ -285,10 +287,204 @@ class OpenedCopiesTest {
     Path copy = project.resolve("target/glassbox/libraries/entries/003/client-1.0.jar");
     Files.createDirectories(copy.getParent());
     Files.writeString(copy, "jar");
-    Path original = dir.resolve("m2/client-1.0.jar");
+    Path original = original("m2/client-1.0.jar");
+    recordLibraries(project, project.resolve("target/glassbox"), original);
 
     assertThat(OpenedCopies.testClasspath(project, classpath(original)).classpath())
         .containsExactly(opened, copy, annotation());
+  }
+
+  @Test
+  void freshLibraryCopiesAreSwappedWithoutAWarning() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+
+    OpenedCopies.Result result =
+        OpenedCopies.testClasspath(project, classpath(project.resolve("bin/main"), original));
+
+    assertThat(result.classpath()).contains(copy(project)).doesNotContain(original);
+    assertThat(result.classpath()).startsWith(opened);
+    assertThat(result.warning()).isNull();
+  }
+
+  @Test
+  void aChangedTestSourceKeepsTheOriginalsAndNamesTheFile() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.writeString(
+        project.resolve("src/test/java/a/CalcTest.java"), "@GlassBoxFor class CalcTest {}");
+
+    OpenedCopies.Result result =
+        OpenedCopies.testClasspath(project, classpath(project.resolve("bin/main"), original));
+
+    assertThat(result.classpath())
+        .containsExactly(opened, project.resolve("bin/main"), original, annotation());
+    assertThat(result.warning())
+        .startsWith("GlassBox: the library copies of " + project + " are older than")
+        .contains("src/test/java/a/CalcTest.java changed since the last build")
+        .contains("`./gradlew glassboxLibrariesTest`");
+  }
+
+  @Test
+  void aNewTestSourceKeepsTheOriginals() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.writeString(project.resolve("src/test/java/a/OtherTest.java"), "class OtherTest {}");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).contains(original).doesNotContain(copy(project));
+    assertThat(result.warning())
+        .contains("src/test/java/a/OtherTest.java was added since the last build");
+  }
+
+  @Test
+  void aRemovedTestSourceKeepsTheOriginals() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.delete(project.resolve("src/test/java/a/CalcTest.java"));
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).contains(original).doesNotContain(copy(project));
+    assertThat(result.warning())
+        .contains("src/test/java/a/CalcTest.java was removed since the last build");
+  }
+
+  @Test
+  void aChangedLibraryJarKeepsTheOriginals() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.writeString(original, "a different jar");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).contains(original).doesNotContain(copy(project));
+    assertThat(result.warning()).contains("client-1.0.jar changed since the last build");
+  }
+
+  @Test
+  void aNewVersionOfALibraryKeepsTheOriginals() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    gradleLibrary(project, "cache/client-1.0.jar");
+    Path bumped = original("cache/client-2.0.jar");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(bumped));
+
+    assertThat(result.classpath()).contains(bumped).doesNotContain(copy(project));
+    assertThat(result.warning())
+        .contains("client-1.0.jar is not on the classpath of this run")
+        .contains("`./gradlew glassboxLibrariesTest`");
+  }
+
+  @Test
+  void aChangedPolicyKeepsTheOriginalsOfTheLibraryCopies() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    // The main marker is rebuilt for the new policy, only the library record is still the old one.
+    build(
+        project,
+        "build/glassbox/classes/main",
+        project.resolve("build/glassbox"),
+        "{\"format\":2}");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).contains(original).doesNotContain(copy(project));
+    assertThat(result.warning())
+        .startsWith("GlassBox: the library copies of")
+        .contains("the GlassBox configuration changed since the last build");
+  }
+
+  @Test
+  void libraryCopiesWithoutARecordAreNeverSwapped() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.delete(project.resolve("build/glassbox/libraries/" + LibraryFingerprint.FILE_NAME));
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).containsExactly(opened, original, annotation());
+    assertThat(result.warning())
+        .contains("library copies")
+        .contains("without a record")
+        .contains("`./gradlew glassboxLibrariesTest`");
+  }
+
+  @Test
+  void aRecordInAnOldFormatIsNeverFresh() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.writeString(
+        project.resolve("build/glassbox/libraries/" + LibraryFingerprint.FILE_NAME),
+        "library-copies\nformat=3\n");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).contains(original).doesNotContain(copy(project));
+    assertThat(result.warning()).contains("without a record");
+  }
+
+  @Test
+  void aStaleLibraryRecordDoesNotHideTheOpenedMainClasses() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.writeString(project.resolve("src/test/java/a/CalcTest.java"), "class Changed {}");
+
+    assertThat(OpenedCopies.testClasspath(project, classpath(original)).classpath())
+        .startsWith(opened);
+  }
+
+  @Test
+  void aTestSourceAddedWhereNoLibraryWasCopiedIsReported() throws Exception {
+    // The first @GlassBoxFor in a project that had none: no copies yet, a record that says so.
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    recordLibraries(project, project.resolve("build/glassbox"));
+    Files.writeString(project.resolve("src/test/java/a/NewTest.java"), "class NewTest {}");
+
+    assertThat(OpenedCopies.testClasspath(project, classpath()).warning())
+        .contains("src/test/java/a/NewTest.java was added since the last build");
+  }
+
+  @Test
+  void projectsWithoutLibraryCopiesOrARecordAreLeftAlone() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath());
+
+    assertThat(result.classpath()).startsWith(opened);
+    assertThat(result.warning()).isNull();
+  }
+
+  @Test
+  void mavenLibraryCopiesFollowTheSameRecord() throws Exception {
+    Path project = mavenProject();
+    Path opened = build(project, "target/glassbox-classes");
+    Path copy = project.resolve("target/glassbox/libraries/entries/003/client-1.0.jar");
+    Files.createDirectories(copy.getParent());
+    Files.writeString(copy, "jar");
+    Path original = original("m2/client-1.0.jar");
+    recordLibraries(project, project.resolve("target/glassbox"), original);
+    Files.writeString(project.resolve("src/test/java/a/CalcTest.java"), "class Changed {}");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).containsExactly(opened, original, annotation());
+    assertThat(result.warning())
+        .contains("src/test/java/a/CalcTest.java changed since the last build")
+        .contains("`mvn process-classes`");
   }
 
   @Test
@@ -338,12 +534,13 @@ class OpenedCopiesTest {
   void gradleLibraryCopiesAreFoundUnderACustomBuildDirectory() throws Exception {
     Path project = gradleProject();
     Path opened = build(project, "out/glassbox/classes/main", project.resolve("out/glassbox"));
-    Path original = dir.resolve("cache/client-1.0.jar");
+    Path original = original("cache/client-1.0.jar");
     Path copy = project.resolve("out/glassbox/libraries/test/entries/002/client-1.0.jar");
     Files.createDirectories(copy.getParent());
     Files.writeString(copy, "jar");
     Files.writeString(
         project.resolve("out/glassbox/libraries/test.replaced"), original + "\t" + copy + "\n");
+    recordLibraries(project, project.resolve("out/glassbox"), original);
 
     assertThat(
             OpenedCopies.testClasspath(project, classpath(project.resolve("bin/main"), original))
@@ -358,7 +555,8 @@ class OpenedCopiesTest {
     Path copy = project.resolve("out/glassbox/libraries/entries/003/client-1.0.jar");
     Files.createDirectories(copy.getParent());
     Files.writeString(copy, "jar");
-    Path original = dir.resolve("m2/client-1.0.jar");
+    Path original = original("m2/client-1.0.jar");
+    recordLibraries(project, project.resolve("out/glassbox"), original);
 
     assertThat(OpenedCopies.testClasspath(project, classpath(original)).classpath())
         .containsExactly(opened, copy, annotation());
@@ -611,6 +809,8 @@ class OpenedCopiesTest {
     Files.createDirectories(project.resolve("src/main/java/a"));
     Files.writeString(project.resolve(buildFile), "");
     Files.writeString(project.resolve("src/main/java/a/Calc.java"), "class Calc {}");
+    Files.createDirectories(project.resolve("src/test/java/a"));
+    Files.writeString(project.resolve("src/test/java/a/CalcTest.java"), "class CalcTest {}");
     return project;
   }
 
@@ -634,14 +834,65 @@ class OpenedCopiesTest {
    * workDir}, fingerprinting {@code project}'s main sources now.
    */
   private Path build(Path opened, String location, Path workDir, Path project) throws IOException {
+    return build(opened, location, workDir, project, new String(POLICY, UTF_8));
+  }
+
+  private Path build(Path project, String relative, Path workDir, String policy)
+      throws IOException {
+    return build(project.resolve(relative), relative, workDir, project, policy);
+  }
+
+  private Path build(Path opened, String location, Path workDir, Path project, String policy)
+      throws IOException {
+    byte[] policyBytes = policy.getBytes(UTF_8);
     Files.createDirectories(opened.resolve("a"));
     Files.writeString(opened.resolve("a/Calc.class"), "class");
     Files.createDirectories(workDir);
-    Files.write(workDir.resolve("policy.json"), POLICY);
-    Fingerprint fingerprint = SourceFingerprint.of(project, mainSources(project), POLICY);
+    Files.write(workDir.resolve("policy.json"), policyBytes);
+    Fingerprint fingerprint = SourceFingerprint.of(project, mainSources(project), policyBytes);
     Files.writeString(
         workDir.resolve("opened-classes.location"), SourceFingerprint.write(location, fingerprint));
     return opened;
+  }
+
+  /** A library jar that exists, so the library step can record it. */
+  private Path original(String relative) throws IOException {
+    Path jar = dir.resolve(relative);
+    Files.createDirectories(jar.getParent());
+    Files.writeString(jar, "original jar");
+    return jar;
+  }
+
+  private Path copy(Path project) {
+    return project.resolve("build/glassbox/libraries/test/entries/002/client-1.0.jar");
+  }
+
+  /** A Gradle library step's output for one original: the copy, the list and the record. */
+  private Path gradleLibrary(Path project, String relative) throws IOException {
+    Path original = original(relative);
+    Path copy = copy(project);
+    Files.createDirectories(copy.getParent());
+    Files.writeString(copy, "jar");
+    Files.writeString(
+        project.resolve("build/glassbox/libraries/test.replaced"), original + "\t" + copy + "\n");
+    recordLibraries(project, project.resolve("build/glassbox"), original);
+    return original;
+  }
+
+  /**
+   * The record the library step writes next to the copies in {@code workDir}: the project's test
+   * sources and the originals now.
+   */
+  private void recordLibraries(Path project, Path workDir, Path... originals) throws IOException {
+    Path libraries = Files.createDirectories(workDir.resolve("libraries"));
+    LibraryFingerprint record =
+        LibraryFingerprint.of(
+            project,
+            LibraryFingerprint.testSources(
+                project, project.resolve("build"), List.of(project.resolve("src/test/java"))),
+            POLICY,
+            List.of(originals));
+    Files.writeString(libraries.resolve(LibraryFingerprint.FILE_NAME), record.write());
   }
 
   private static List<Path> mainSources(Path project) {

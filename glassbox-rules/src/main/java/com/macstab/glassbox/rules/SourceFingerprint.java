@@ -16,6 +16,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
@@ -188,6 +189,17 @@ public final class SourceFingerprint {
       List<Path> sourceRoots,
       byte[] policy,
       Map<Path, CachedHash> hashCache) {
+    return of(projectDir, buildDir, sourceRoots, policy, hashCache, file -> true);
+  }
+
+  /** As above, over the files below the roots that {@code accepted} lets through. */
+  static Fingerprint of(
+      Path projectDir,
+      Path buildDir,
+      List<Path> sourceRoots,
+      byte[] policy,
+      Map<Path, CachedHash> hashCache,
+      Predicate<Path> accepted) {
     List<Path> configured = new ArrayList<>();
     List<Path> existing = new ArrayList<>();
     for (Path root : sourceRoots) {
@@ -213,7 +225,11 @@ public final class SourceFingerprint {
       // the same "cannot decide" as any other unreadable tree.
       try (Stream<Path> files = Files.walk(root, FileVisitOption.FOLLOW_LINKS)) {
         for (Path file :
-            files.filter(Files::isRegularFile).filter(file -> !excluded(root, file)).toList()) {
+            files
+                .filter(Files::isRegularFile)
+                .filter(accepted)
+                .filter(file -> !excluded(root, file))
+                .toList()) {
           fileEntry(projectDir, file, hashCache).ifPresent(entries::add);
         }
       } catch (IOException e) {
@@ -316,7 +332,7 @@ public final class SourceFingerprint {
    * most file systems) cannot be mistaken for the {@code file=} line's own field separator or line
    * break; {@link #unescape} reverses it.
    */
-  private static String escape(String path) {
+  static String escape(String path) {
     if (path.indexOf('%') < 0
         && path.indexOf('\t') < 0
         && path.indexOf('\r') < 0
@@ -337,7 +353,7 @@ public final class SourceFingerprint {
     return out.toString();
   }
 
-  private static String unescape(String text) {
+  static String unescape(String text) {
     if (text.indexOf('%') < 0) {
       return text;
     }
@@ -457,7 +473,7 @@ public final class SourceFingerprint {
     return false;
   }
 
-  private static String relative(Path projectDir, Path path) {
+  static String relative(Path projectDir, Path path) {
     try {
       return normalize(projectDir.relativize(path).toString());
     } catch (IllegalArgumentException e) {
@@ -465,11 +481,11 @@ public final class SourceFingerprint {
     }
   }
 
-  private static String normalize(String path) {
+  static String normalize(String path) {
     return path.replace('\\', '/');
   }
 
-  private static String digest(byte[] content) {
+  static String digest(byte[] content) {
     try {
       return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
     } catch (NoSuchAlgorithmException e) {
