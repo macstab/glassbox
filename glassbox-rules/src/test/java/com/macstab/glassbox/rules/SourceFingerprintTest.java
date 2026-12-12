@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemLoopException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -418,7 +421,7 @@ class SourceFingerprintTest {
         () ->
             assertThatThrownBy(() -> SourceFingerprint.policyBytes(policy))
                 .isInstanceOf(UncheckedIOException.class)
-                .hasCauseInstanceOf(java.nio.file.AccessDeniedException.class));
+                .hasCauseInstanceOf(AccessDeniedException.class));
   }
 
   @Test
@@ -431,7 +434,7 @@ class SourceFingerprintTest {
         () ->
             assertThatThrownBy(() -> SourceFingerprint.of(project, List.of(root), POLICY))
                 .isInstanceOf(UncheckedIOException.class)
-                .hasCauseInstanceOf(java.nio.file.AccessDeniedException.class));
+                .hasCauseInstanceOf(AccessDeniedException.class));
   }
 
   @Test
@@ -444,7 +447,7 @@ class SourceFingerprintTest {
         () ->
             assertThatThrownBy(() -> SourceFingerprint.fileEntry(project, file, new HashMap<>()))
                 .isInstanceOf(UncheckedIOException.class)
-                .hasCauseInstanceOf(java.nio.file.AccessDeniedException.class));
+                .hasCauseInstanceOf(AccessDeniedException.class));
   }
 
   @Test
@@ -488,7 +491,7 @@ class SourceFingerprintTest {
 
     assertThatThrownBy(() -> SourceFingerprint.of(project, List.of(root), POLICY))
         .isInstanceOf(UncheckedIOException.class)
-        .hasCauseInstanceOf(java.nio.file.FileSystemLoopException.class);
+        .hasCauseInstanceOf(FileSystemLoopException.class);
   }
 
   @Test
@@ -524,7 +527,7 @@ class SourceFingerprintTest {
     try {
       Files.createDirectories(link.getParent());
       Files.createSymbolicLink(link, target);
-    } catch (UnsupportedOperationException | java.io.IOException | SecurityException e) {
+    } catch (UnsupportedOperationException | IOException | SecurityException e) {
       assumeTrue(false, "symbolic links are not supported here: " + e);
     }
   }

@@ -5,8 +5,10 @@
 The main compilation is unchanged; the javac plugin only reports. `GlassBoxTransformer` then copies the
 compiled classes to `build/glassbox/classes/main` (Gradle) or `target/glassbox-classes` (Maven) and rewrites
 the visibility bits (`ACC_PUBLIC`, `ACC_PROTECTED`, `ACC_PRIVATE`) of every planned element in the copy. The
-`ClassWriter` is built from the `ClassReader` without `COMPUTE_FRAMES`/`COMPUTE_MAXS`: constant pool, code,
-`StackMapTable`, signatures and annotations stay byte for byte, and untouched class files are copied as files.
+`ClassWriter` is built from the `ClassReader` without `COMPUTE_FRAMES`/`COMPUTE_MAXS`: code, `StackMapTable`,
+signatures and the existing annotations stay byte for byte, and untouched class files are copied as files. The one
+addition is an invisible `GlassBoxOpened` annotation on every class the transformer opens, which the leak check
+([release safety](release-safety.md)) uses to recognise a copy.
 Only test compilation and test execution see the copy.
 
 ## Targets
@@ -176,8 +178,7 @@ class SessionTest { ... }
   `"\\(java\\.lang\\.String\\)"`) are full-match regexes; none given opens all declared members and nested
   types. No match is `GB0203`, superclass-only match `GB0207`; `inherited = true` adds superclasses from the
   same classpath entry. The type and its enclosing types are opened as well.
-- `reason` is required, non-blank (`GB0112`). `visibility`, `allow`/`deny`, `accept` as for `@GlassBox`, as enums. `mutable` and `until`
-  are `GB0103`; `unwrap`, `risk`, `ticket` have no effect.
+- `reason` is required, non-blank (`GB0112`). `visibility`, `allow`/`deny`, `accept` as for `@GlassBox`, as enums.
 - Not openable (`GB0204`): annotation types, local or anonymous classes, JDK classes, project or test classes,
   `var`, primitives, arrays.
 
@@ -187,7 +188,7 @@ Build steps:
    names like javac: same file, single-type imports, same package, on-demand imports, `java.lang`, qualified
    names. Hence values must be literals (`GB0205`); unreadable declarations are left to the javac plugin.
 2. `glassboxLibraries<Suite>` / `glassbox:transform` copies each classpath entry holding a declared type as a
-   whole (jar to jar, directory to directory), changing only access flags. Signature files and `*-Digest`
+   whole (jar to jar, directory to directory), changing only access flags (and marking every opened class with an invisible `GlassBoxOpened` annotation). Signature files and `*-Digest`
    manifest attributes are removed (`GB0304`), so code verifying its own signature fails in tests. The file
    name stays; an automatic module keeps its name. `GB0301`, `GB0302` and `GB0305` run over the copy plus the
    project's classes.

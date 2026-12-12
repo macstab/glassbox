@@ -69,4 +69,27 @@ class NamePatternTest {
     assertThat(NamePattern.validate("(unclosed")).isPresent();
     assertThat(NamePattern.validate("{class}Test")).isEmpty();
   }
+
+  @Test
+  void compilesOncePerSubstitutedExpression() {
+    NamePattern pattern = NamePattern.of("{class}Test");
+
+    for (int i = 0; i < 100; i++) {
+      assertThat(pattern.matches("RateKeyTest", CONTEXT)).isTrue();
+    }
+
+    assertThat(pattern.cachedExpressions()).isEqualTo(1);
+  }
+
+  @Test
+  void keepsTheCacheBoundedWhenEveryCallHasAnotherContext() {
+    NamePattern pattern = NamePattern.of("{class}Test");
+
+    for (int i = 0; i < 1_000; i++) {
+      PlaceholderContext context = new PlaceholderContext("p", "C" + i, "O", "p.O.C", "m", "mod");
+      assertThat(pattern.matches("C" + i + "Test", context)).isTrue();
+    }
+
+    assertThat(pattern.cachedExpressions()).isBetween(1, 256);
+  }
 }

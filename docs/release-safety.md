@@ -60,7 +60,7 @@ the risk with a warning on every build. Details: [design/maven-classpath.md](des
 `glassbox:transform` runs at `process-classes`, in the same `mvn` process as the three goals above that fail
 outright without the opened classes (`testCompile`, `test`, `integration-test`); a lifecycle build always reaches
 it first. Running one of them alone, in its own process, skips transform and would otherwise fail with a
-misleading `IllegalAccessError`; `OutputDirectorySwitch` now fails that goal with a clear message instead, unless
+misleading `IllegalAccessError`; `OutputDirectorySwitch` fails that goal with a clear message instead, unless
 the goal itself is skipped (`maven.test.skip`, `skipTests`, ...), the project never activated GlassBox, or
 `glassbox:transform` itself ran but skipped (its own `skip`, possibly only on that execution or behind an
 expression): the tests then simply run unopened, exactly as without GlassBox. The missing `transform` is the one
@@ -82,43 +82,38 @@ fires. A build that runs no `glassbox:verify` for it (`mvn test`) keeps the warn
 `verifyGlassBoxNoLeak` (Gradle) and `glassbox:verify` (Maven, phase `verify`) both call `LeakVerifier`. Both are
 also required to actually run, not only to pass:
 
-- Gradle: every `AbstractArchiveTask` (`jar`, `war`, `bootJar`, `shadowJar`, `distZip`, a custom `Zip` or `Tar`,
-  ...) checks exactly the file it just wrote, right after writing it (`VerificationWiring.ArchiveSelfCheck`), so
-  producing an archive, alone (`assemble`, `bootJar`) or as part of any other task, is never possible without
-  checking it, and checking one archive never needs any other archive of the project to be built first. The
-  self-check compares only against this project's own classes (the compiler output and `glassboxClasses`), not
-  the per-suite `@GlassBoxFor` library directories, to avoid a cycle with a same-project test suite that depends
-  on this project's own jar (`implementation(project())`); `verifyGlassBoxNoLeak` itself, a separate graph node,
-  still checks every archive against those too, at `check`/publish time, except the ones described next. It never
-  depends on an archive task to build it (that would force `check` to build every archive of the project,
-  including ones no other task needs, and cycle for one that in turn depends on `build`); instead it only runs
-  after whichever archive tasks are already in the graph (`mustRunAfter`), then checks the output file of every
-  one of them, main jar included, that already exists on disk, whether built in this build or left over from an
-  earlier one, though not with the same checks (a task no longer registered at all is not considered, so old
-  output of a removed task is never mistaken for one still worth publishing; the left-over rules follow below). An archive whose own `dependsOn` closure already
-  reaches `verifyGlassBoxNoLeak` itself (for example a `Zip` that depends on `build`, which depends on `check`,
-  which depends on `verifyGlassBoxNoLeak`) is excluded from both that ordering and the aggregate task's inputs
-  instead: ordering `verifyGlassBoxNoLeak` after it, or taking it as an input, would both be a genuine cycle, not
-  the harmless one `mustRunAfter` avoids for every other archive. Such an archive is checked only by its own
-  self-check, never by the aggregate task, for as long as the build script keeps that dependency; the limit is the
-  aggregate task's wider checks (a `@GlassBoxFor` library's opened classes, `GB0212`), not `GB0601` itself, which
-  the self-check still proves. An archive found `UP_TO_DATE` or restored
-  `FROM_CACHE` is not re-checked: its content did not change since the build that wrote it, which already ran this
-  same check; the opened and original classes are deliberately not inputs of archive tasks, so changing them
-  alone never forces every archive to be rebuilt just to be re-checked. `verifyGlassBoxNoLeak` is also a
-  dependency of `check` and of every task whose name starts with `publish` or whose group is `publishing`
-  (`VerificationWiring`, by category rather than the exact task name, so a plugin such as the Artifactory one is
-  covered too, as long as it follows that Gradle convention, read lazily when the task graph resolves that task's
-  dependencies, so a task registered after GlassBox, even in a later `afterEvaluate`, is covered too). A
-  `whenReady` check fails the build if something is published while `verifyGlassBoxNoLeak` was excluded (`-x`) or
-  disabled (`enabled = false`), unless `failOnLeak = false`, which then warns instead (`GB0602`); archives need no
-  such guard, since their own self-check runs whether or not `verifyGlassBoxNoLeak` is part of the graph. An
-  `onlyIf` on the task is not caught by that guard: its predicate can depend on state only correct once other
-  tasks have run, so checking it this early, before any task of the graph has executed, could answer wrongly
-  either way; see `VerificationWiring` for why. For archives this is not a gap: their self-check is not mediated by
-  `verifyGlassBoxNoLeak`'s `onlyIf` in the first place. The same `whenReady` check does not run again when the
-  configuration cache reuses a cached graph, so the `GB0602` warning then only appears on the build that stores
-  the cache entry, not on one that reuses it.
+- Gradle, per archive: every `AbstractArchiveTask` (`jar`, `war`, `bootJar`, `shadowJar`, `distZip`, a custom `Zip`
+  or `Tar`, ...) checks exactly the file it just wrote, right after writing it
+  (`VerificationWiring.ArchiveSelfCheck`). An archive is never produced without being checked, and checking one
+  never needs another archive to be built first. The self-check compares only against this project's own classes
+  (the compiler output and `glassboxClasses`), not the per-suite `@GlassBoxFor` library directories. That avoids a
+  cycle with a same-project test suite that depends on this project's own jar (`implementation(project())`). An
+  archive found `UP_TO_DATE` or restored `FROM_CACHE` is not re-checked: its content did not change since the build
+  that wrote it. The opened and original classes are deliberately not inputs of archive tasks, so changing them
+  alone never forces every archive to be rebuilt.
+- Gradle, aggregate: `verifyGlassBoxNoLeak` checks every archive against the per-suite library directories too, at
+  `check` and publish time. It never depends on an archive task, because that would make `check` build every
+  archive of the project and cycle for one that depends on `build`. It runs after whichever archive tasks are
+  already in the graph (`mustRunAfter`) and checks the output file of each one that exists on disk, built in this
+  build or left over from an earlier one. A task that is no longer registered is not considered, so the output of a
+  removed task is never mistaken for one still worth publishing. The rules for left-over archives follow below.
+- Gradle, excluded archives: an archive whose own `dependsOn` closure reaches `verifyGlassBoxNoLeak` (for example a
+  `Zip` that depends on `build`, which depends on `check`) is left out of that ordering and of the task's inputs,
+  because either would be a real cycle. Only its self-check covers it, for as long as the build script keeps the
+  dependency. The limit is the aggregate task's wider checks (a `@GlassBoxFor` library's opened classes, `GB0212`),
+  not `GB0601`, which the self-check still proves.
+- Gradle, publishing: `verifyGlassBoxNoLeak` is a dependency of `check` and of every task whose name starts with
+  `publish` or whose group is `publishing`. `VerificationWiring` matches by category, not by exact task name, so a
+  plugin such as the Artifactory one is covered when it follows that Gradle convention. The dependencies are read
+  lazily when the task graph resolves them, so a task registered later, even in a later `afterEvaluate`, is covered.
+- Gradle, guard: a `whenReady` check fails the build if something is published while `verifyGlassBoxNoLeak` was
+  excluded (`-x`) or disabled (`enabled = false`). With `failOnLeak = false` it warns instead (`GB0602`). Archives
+  need no such guard, since their self-check runs whether or not `verifyGlassBoxNoLeak` is in the graph. An `onlyIf`
+  on the task is not caught: its predicate can depend on state that is only correct once other tasks have run, so
+  checking it before any task of the graph has executed could answer wrongly either way (see `VerificationWiring`).
+  For archives this is not a gap, because their self-check is not mediated by that `onlyIf`. When the configuration
+  cache reuses a cached graph, the `whenReady` check does not run again, so the `GB0602` warning appears only on the
+  build that stores the cache entry.
 
   Isolated Projects (`-Dorg.gradle.unsafe.isolated-projects=true`, tested on every Gradle version of the matrix, 8.13 and later) is supported: under it a
   project may neither read the task dependencies of a task nor the tasks of the task graph that other projects
@@ -186,13 +181,23 @@ opened classes are those in the opened trees whose bytes differ from the origina
 every checked archive, at any nesting depth inside a `.jar`, `.war`, `.ear` or `.zip` entry (for example
 `app.jar!/BOOT-INF/lib/lib.jar!/com/acme/Foo.class`):
 
-1. Bytes equal to an opened class, wherever in the archive they are found: leak.
-2. Simple name and member shape (field and method names and descriptors, with package names stripped) of an
-   opened class, and access flags wider than that class's compiler output (`AccessSummary.widens`): leak. Because
-   the shape ignores package names, this also catches a relocated or repackaged copy whose formerly private
-   member is still widened. A class is only taken for a relocated copy when the original is not in the same archive
-   at its own path; otherwise a dependency class of the same shape would be reported.
-3. In the main jar, a class that exists in the compiler output, or a relocated copy of one, must not grant more access
+1. A class that carries the `GlassBoxOpened` marker, wherever it is found: leak. The transformer writes this
+   invisible annotation into every class it opens (the main output and library copies alike). It is matched by
+   simple name, so a relocated marker still matches, and the type does not exist at runtime. The finding names
+   the class and, when the original is in the same archive tree, the original too (`... is an opened copy of
+   com/acme/Svc.class ...`). A relocating shade plugin, a coverage agent or any other tool that changes the copy
+   beyond recognition does not hide it. The marker is also found when only exact copies are checked.
+2. Bytes equal to an opened class, wherever in the archive they are found: leak.
+3. For a class without the marker (a tool such as ProGuard or R8 can drop invisible annotations): simple name and
+   member shape (field and method names and descriptors, with package names stripped) of an opened class, and
+   access flags wider than that class's compiler output (`AccessSummary.widens`). Because the shape ignores
+   package names, this also catches a relocated copy whose formerly private member is still widened. A class is
+   only taken for a relocated copy when the original is not in the same archive, or in an archive around it, at its
+   own path: a Spring Boot or WAR dependency in `BOOT-INF/lib` or `WEB-INF/lib` with the shape of a project class in
+   `BOOT-INF/classes` is not reported. Members are matched by their full key first; only members a relocation
+   rewrote are compared without package names, and only when both sides have the same number of them, so a class
+   that lost one of two overloads differing only in a package is not mistaken for a widened one.
+4. In the main jar, a class that exists in the compiler output, or a relocated copy of one, must not grant more access
    than it: a wider visibility of the class, a member or an `InnerClasses` entry, a dropped `final`, or a dropped
    `PermittedSubclasses` (`AccessSummary.widens` and `widensRelocated`). A class whose bytes differ for any other
    reason is fine: `maven-shade-plugin` (which by default replaces the main artifact with the shaded jar) and Gradle
@@ -201,10 +206,15 @@ every checked archive, at any nesting depth inside a `.jar`, `.war`, `.ear` or `
    leak of opened classes, because nothing GlassBox opened leaked. `module-info.class` is exempt, because packaging
    adds attributes such as `ModulePackages`.
 
+The marker is the exact check; rule 3 is a fallback by shape. A tool that removes invisible class annotations and
+also renames or restructures the class (ProGuard or R8 with obfuscation or repackaging of the project's own classes)
+leaves only the fallback, which can miss a copy whose shape changed too. Keep such a tool out of the path between
+the opened classes and the artifact, or run it on the original classes.
+
 Entries below `BOOT-INF/classes/` and `WEB-INF/classes/` are compared by their path after stripping that prefix,
-so Spring Boot jars and wars are covered by all three rules. A `META-INF/versions/<N>/` entry is compared with the
-compiler output at its own path when the compiler wrote one (multi-release projects); otherwise rules 1 and 2
-compare it with the base class, while rule 3 does not apply. Only files that start with a zip header (`PK\3\4` or
+so Spring Boot jars and wars are covered by all four rules. A `META-INF/versions/<N>/` entry is compared with the
+compiler output at its own path when the compiler wrote one (multi-release projects); otherwise rules 1 to 3
+compare it with the base class, while rule 4 does not apply. Only files that start with a zip header (`PK\3\4` or
 `PK\5\6`) are read as archives: a `Zip` (`distZip`, a custom one) is read like any other archive, but a `Tar`
 (`distTar`), a plain (`ustar`) tar with no zip header, cannot be, and is reported as not checked (`GB0603`, a
 warning) instead of being skipped silently or treated as a leak; the same is true of any other archive or
@@ -213,7 +223,7 @@ consumer POM, signatures or SBOMs, are skipped.
 
 | | Archives checked | Main jar |
 |---|---|---|
-| Gradle | every `AbstractArchiveTask` of the project, by its own self-check (`jar`, `war`, `bootJar`, `shadowJar`, `distZip`, a custom `Zip` or `Tar`); `verifyGlassBoxNoLeak` checks the same set again, except an archive that depends on it, plus `TestApiVerifier`, at `check`/publish time | the enabled `jar` task; a Jar task that replaces a disabled `jar` at the same path (`tasks.jar { enabled = false }` with a `shadowJar` without classifier) is a regular archive, checked by rules 1 and 2 |
+| Gradle | every `AbstractArchiveTask` of the project, by its own self-check (`jar`, `war`, `bootJar`, `shadowJar`, `distZip`, a custom `Zip` or `Tar`); `verifyGlassBoxNoLeak` checks the same set again, except an archive that depends on it, plus `TestApiVerifier`, at `check`/publish time | the enabled `jar` task; a Jar task that replaces a disabled `jar` at the same path (`tasks.jar { enabled = false }` with a `shadowJar` without classifier) is a regular archive, checked by rules 1 to 3 |
 | Maven | main artifact, attached artifacts (`test-jar`, attached assemblies), `additionalArtifacts` | main artifact |
 
 The same task and goal run `TestApiVerifier`, which reports GlassBox's test API or engine on the main runtime

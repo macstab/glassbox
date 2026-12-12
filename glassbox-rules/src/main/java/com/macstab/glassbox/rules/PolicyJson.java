@@ -2,6 +2,7 @@
 package com.macstab.glassbox.rules;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -165,7 +166,7 @@ public final class PolicyJson {
   }
 
   private static List<String> known(
-      List<String> items, java.util.Collection<String> allowed, String what, List<String> ignored) {
+      List<String> items, Collection<String> allowed, String what, List<String> ignored) {
     List<String> result = new ArrayList<>(items.size());
     for (String item : items) {
       if (allowed.contains(item)) {

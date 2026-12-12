@@ -73,7 +73,7 @@ final class OpenFix extends PsiUpdateModCommandAction<PsiElement> {
         way == Openers.Way.GLASSBOX
             ? Openers.openWithGlassBox(
                 member, updater.getWritable(member), place, onlyThisTestClass)
-            : Openers.openWithGlassBoxFor(member, place, true);
+            : Openers.openWithGlassBoxFor(member, place);
     placeCaret(updater, created, place);
   }
 

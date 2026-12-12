@@ -4,6 +4,8 @@ package com.macstab.glassbox.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,7 +33,7 @@ import com.macstab.glassbox.rules.Visibility;
  * Every finding about source code names the file and the line: of the {@code @GlassBox} that opens
  * the element, else of the element's declaration.
  */
-class SourceLocationTest {
+class SourceLocatorTest {
 
   private static final String CALC =
       """
@@ -317,8 +319,8 @@ class SourceLocationTest {
           try {
             Path file = classes.resolve(internalName + ".class");
             return Files.isRegularFile(file) ? Files.readAllBytes(file) : null;
-          } catch (java.io.IOException e) {
-            throw new java.io.UncheckedIOException(e);
+          } catch (IOException e) {
+            throw new UncheckedIOException(e);
           }
         });
   }

@@ -66,25 +66,6 @@ public class OpenFixTest extends GlassBoxTestCase {
     assertEquals(List.of(), accessErrors());
   }
 
-  public void testSecretsAreRatedAHighRisk() {
-    myFixture.addClass(
-        """
-        package com.acme;
-        public class Vault {
-          private char[] pin;
-          private String apiToken;
-          private int count;
-        }
-        """);
-    var vault = myFixture.findClass("com.acme.Vault");
-    assertEquals(
-        "com.macstab.glassbox.api.Risk.HIGH", Openers.riskFor(vault.findFieldByName("pin", false)));
-    assertEquals(
-        "com.macstab.glassbox.api.Risk.HIGH",
-        Openers.riskFor(vault.findFieldByName("apiToken", false)));
-    assertNull(Openers.riskFor(vault.findFieldByName("count", false)));
-  }
-
   public void testOpensALibraryMemberOnTheFieldItIsReachedThrough() {
     myFixture.addFileToProject(
         "test/com/acme/ClientTest.java",

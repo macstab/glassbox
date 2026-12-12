@@ -174,8 +174,8 @@ public @interface GlassBox {
   /**
    * Regular expressions for the simple names of test classes that may use this element.
    *
-   * <p>Full match, same placeholders as {@link #testPackages()}. {@code "{class}Test"} allows only
-   * the class's own test.
+   * <p>Full match, same placeholders as {@link #testPackages()}. {@code "{outer}Test"} allows only
+   * the test of the outermost class (for a top-level class, {@code "{class}Test"} is the same).
    *
    * @return allowed test classes
    */

@@ -15,7 +15,6 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.AccessKind;
-import com.macstab.glassbox.rules.AccessRules;
 import com.macstab.glassbox.rules.ConflictKind;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.DeclarationValidator;
@@ -394,19 +393,11 @@ public final class ForPlanner {
     Plan.Change toChange() {
       // Access kinds are checked per grant, so the shared spec carries only what the analyses read.
       GlassBoxSpec spec =
-          new GlassBoxSpec(
+          GlassBoxSpec.forOpening(
               String.join("; ", reasons),
               target,
-              false,
-              false,
-              false,
-              false,
-              false,
-              false,
-              AccessRules.UNRESTRICTED,
               Set.of(),
               Set.of(),
-              Optional.empty(),
               accept == null ? Set.of() : accept);
       return new Plan.Change(element, target, spec, origin, List.copyOf(grants.values()));
     }

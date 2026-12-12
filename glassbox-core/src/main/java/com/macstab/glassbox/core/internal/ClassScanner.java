@@ -40,7 +40,7 @@ public final class ClassScanner {
     Collector collector = new Collector(withCode);
     int flags = ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG;
     reader.accept(collector, withCode ? flags : flags | ClassReader.SKIP_CODE);
-    return collector.result(ClassFiles.majorVersion(bytes));
+    return collector.result();
   }
 
   private static final class Collector extends ClassVisitor {
@@ -172,7 +172,7 @@ public final class ClassScanner {
         public void visitMethodInsn(
             int opcode, String owner, String methodName, String methodDescriptor, boolean itf) {
           if (withCode && (opcode == Opcodes.INVOKEVIRTUAL || opcode == Opcodes.INVOKEINTERFACE)) {
-            callSites.add(new ClassInfo.CallSite(opcode, owner, methodName, methodDescriptor));
+            callSites.add(new ClassInfo.CallSite(owner, methodName, methodDescriptor));
           }
         }
 
@@ -210,19 +210,14 @@ public final class ClassScanner {
       if (value instanceof Handle handle
           && (handle.getTag() == Opcodes.H_INVOKEVIRTUAL
               || handle.getTag() == Opcodes.H_INVOKEINTERFACE)) {
-        int opcode =
-            handle.getTag() == Opcodes.H_INVOKEVIRTUAL
-                ? Opcodes.INVOKEVIRTUAL
-                : Opcodes.INVOKEINTERFACE;
         callSites.add(
-            new ClassInfo.CallSite(opcode, handle.getOwner(), handle.getName(), handle.getDesc()));
+            new ClassInfo.CallSite(handle.getOwner(), handle.getName(), handle.getDesc()));
       }
     }
 
-    ClassInfo result(int version) {
+    ClassInfo result() {
       return new ClassInfo(
           name,
-          version,
           access,
           superName,
           interfaces,

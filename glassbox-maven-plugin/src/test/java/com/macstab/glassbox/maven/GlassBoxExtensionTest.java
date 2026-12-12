@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.apache.maven.MavenExecutionException;
@@ -146,7 +147,7 @@ class GlassBoxExtensionTest {
   void aVerifyGoalSharingItsExecutionMovesToAnExecutionOfItsOwn() throws Exception {
     PluginExecution shared = new PluginExecution();
     shared.setId("default");
-    shared.setGoals(new java.util.ArrayList<>(List.of("policy", "transform", "verify")));
+    shared.setGoals(new ArrayList<>(List.of("policy", "transform", "verify")));
     shared.setConfiguration(configuration("failOnLeak", "true"));
     Plugin plugin = plugin(shared);
     MavenProject project = project(plugin);
@@ -168,7 +169,7 @@ class GlassBoxExtensionTest {
   void theExecutionOfAMovedVerifyGoalNeverClashesWithAnExistingId() throws Exception {
     PluginExecution shared = new PluginExecution();
     shared.setId("default");
-    shared.setGoals(new java.util.ArrayList<>(List.of("transform", "verify")));
+    shared.setGoals(new ArrayList<>(List.of("transform", "verify")));
     PluginExecution taken = execution("transform", null);
     taken.setId("default-verify");
     Plugin plugin = plugin(shared, taken);

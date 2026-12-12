@@ -6,8 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -40,14 +45,13 @@ class PolicyFilesTest {
       @TempDir Path dir) throws Exception {
     Path file = dir.resolve("policy.json");
     Files.writeString(file, "{\"severities\": {\"GB9999\": \"ERROR\", \"GB0301\": \"WARN\"}}");
-    java.util.logging.Logger logger =
-        java.util.logging.Logger.getLogger(PolicyJson.class.getName());
-    List<String> warnings = new java.util.ArrayList<>();
-    java.util.logging.Handler handler =
-        new java.util.logging.Handler() {
+    Logger logger = Logger.getLogger(PolicyJson.class.getName());
+    List<String> warnings = new ArrayList<>();
+    Handler handler =
+        new Handler() {
           @Override
-          public void publish(java.util.logging.LogRecord entry) {
-            if (entry.getLevel() == java.util.logging.Level.WARNING) {
+          public void publish(LogRecord entry) {
+            if (entry.getLevel() == Level.WARNING) {
               warnings.add(entry.getMessage());
             }
           }

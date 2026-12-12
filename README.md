@@ -44,12 +44,12 @@ Releases, the Gradle plugin included, are on Maven Central.
 ```kotlin
 plugins {
     java
-    id("com.macstab.glassbox") version "1.1.0"
+    id("com.macstab.glassbox") version "2.0.0"
 }
 
 dependencies {
-    compileOnly("com.macstab.glassbox:glassbox-annotation:1.1.0")
-    testImplementation("com.macstab.glassbox:glassbox-api:1.1.0")   // only for @GlassBoxFor
+    compileOnly("com.macstab.glassbox:glassbox-annotation:2.0.0")
+    testImplementation("com.macstab.glassbox:glassbox-api:2.0.0")   // only for @GlassBoxFor
 }
 ```
 
@@ -66,20 +66,20 @@ to Maven Central. A build that only reaches a company mirror adds `mavenCentral(
 <dependency>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-annotation</artifactId>
-  <version>1.1.0</version>
+  <version>2.0.0</version>
   <scope>provided</scope>
 </dependency>
 <dependency>  <!-- only for @GlassBoxFor -->
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-api</artifactId>
-  <version>1.1.0</version>
+  <version>2.0.0</version>
   <scope>test</scope>
 </dependency>
 
 <plugin>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-maven-plugin</artifactId>
-  <version>1.1.0</version>
+  <version>2.0.0</version>
   <extensions>true</extensions>
   <executions>
     <execution>
@@ -205,8 +205,8 @@ releases](https://github.com/macstab/glassbox/releases), setup and limits in [do
 | 1.0 | `@GlassBox` with `until` and `accept`, `@GlassBoxAudit`, `@GlassBoxFor` for classes of dependencies and other modules, access checks at compile time, javac plugin, Gradle and Maven plugins, leak verification, dispatch and framework analysis, JaCoCo, plugins for IntelliJ IDEA, Eclipse, VS Code and NetBeans: no false access errors, quick fixes, reflection rewrite |
 | 1.0.x | marketplace publication of the IDE plugins |
 | 2.0 | the reason is mandatory (`GB0112`) and the policy can require `until` (`GB0113`) and the audit data of `@GlassBoxAudit` (`requiredAudit`, `GB0108`, checked by javac and in all four IDEs); Maven 4 with the concurrent builder; Failsafe and JaCoCo (coverage of the original classes); the IDEs warn and keep the original library instead of running a test against a stale library copy (fingerprint); the leak check verifies each archive by its content; findings carry file and line |
-| 1.1 | Spring proxy unwrapping, `@GlassBoxFor` for generated classes of the project itself, `mutable` and `until` for `@GlassBoxFor`, budgets with ratchet, PR diff report, SARIF, presets |
-| 1.2 | OpenRewrite migration from reflection, candidate report, company annotations |
+| 2.1 | Spring proxy unwrapping (`unwrap`), `@GlassBoxFor` for generated classes of the project itself, `mutable`, `until`, `risk` and `ticket` for `@GlassBoxFor`, budgets with ratchet, PR diff report, SARIF, presets |
+| 2.2 | OpenRewrite migration from reflection, candidate report, company annotations |
 
 ## License
 

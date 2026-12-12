@@ -32,6 +32,12 @@ The authoritative rules are `/configs/.releaserc-gradle.json` in the release ima
 by `semantic-release.yml` (`CONFIG_FILE`); the repository has no `.releaserc`. `CHANGELOG.md` is generated
 from the messages and never edited by hand.
 
+The workflow runs `.github/scripts/patch-releaserc.sh` on that copy. It adds a `@semantic-release/exec` step
+(`prepare`: `.github/scripts/pin-docs-version.sh ${nextRelease.version}`) and lists `README.md` and
+`docs/design/maven-classpath.md` as assets of the release commit, so the setup snippets there (plugin, dependency
+and Maven plugin versions) name the release that ships them. Nothing else of the image's configuration changes.
+Edit the snippets freely; the script rewrites only the version in them.
+
 ## Signing
 
 Every release artifact is signed with *Macstab GmbH Release Signing Key (Christian Schnapka)*, key id

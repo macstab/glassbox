@@ -1,6 +1,7 @@
 # Releases every successful build of a push to main (RELEASE.md). semantic-release reads the
 # conventional commits since the last tag, sets the version in gradle.properties, writes
-# CHANGELOG.md, commits "chore(release): X.Y.Z", tags X.Y.Z and creates the GitHub release. The tag
+# CHANGELOG.md and the version in the setup snippets of README.md (patch-releaserc.sh,
+# pin-docs-version.sh), commits "chore(release): X.Y.Z", tags X.Y.Z and creates the GitHub release. The tag
 # push starts publish-release.yml. The release is then merged back into develop. develop and
 # feature branches are only built and tested; nothing is released from them.
 name: Semantic Release
@@ -59,7 +60,7 @@ jobs:
         uses: docker://macstab/semantic-release-maven-gradle-nodejs-python-git-jq@sha256:9416a77355c013996df7bef6dd6825160b093bfca818337bf6a0a8797b6278f3 # 1.5.2-slim
         with:
           entrypoint: /bin/sh
-          args: -c "pwd && cp /configs/$CONFIG_FILE .releaserc && git config --global --add safe.directory $GITHUB_WORKSPACE && npx semantic-release --branches $RELEASE_BRANCH"
+          args: -c "pwd && cp /configs/$CONFIG_FILE .releaserc && .github/scripts/patch-releaserc.sh && git config --global --add safe.directory $GITHUB_WORKSPACE && npx semantic-release --branches $RELEASE_BRANCH"
         env:
           GITHUB_TOKEN: ${{ secrets.BOT_GITHUB_TOKEN }}
           NODE_ENV: production

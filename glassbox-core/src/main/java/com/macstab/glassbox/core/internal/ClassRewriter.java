@@ -2,6 +2,7 @@
 package com.macstab.glassbox.core.internal;
 
 import org.jspecify.annotations.Nullable;
+import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -12,9 +13,10 @@ import org.objectweb.asm.MethodVisitor;
  * Pass 2: rewrites the access flags of one class file.
  *
  * <p>The writer is created from the reader without {@code COMPUTE_FRAMES} or {@code COMPUTE_MAXS},
- * so the constant pool, the code and the {@code StackMapTable} are copied unchanged. Only access
- * flags of the class, its {@code InnerClasses} entries, fields and methods differ, and a class
- * opened with {@code unseal = true} loses its {@code PermittedSubclasses} attribute.
+ * so the code and the {@code StackMapTable} are copied unchanged. Access flags of the class, its
+ * {@code InnerClasses} entries, fields and methods differ, a class opened with {@code unseal =
+ * true} loses its {@code PermittedSubclasses} attribute, and every rewritten class gains the
+ * invisible {@link OpenedMarker} annotation that lets the leak check recognise it.
  */
 public final class ClassRewriter {
 
@@ -37,6 +39,7 @@ public final class ClassRewriter {
   private static final class AccessVisitor extends ClassVisitor {
     private final Plan plan;
     private String className = "";
+    private boolean marked;
 
     AccessVisitor(ClassVisitor next, Plan plan) {
       super(ClassScanner.API, next);
@@ -57,6 +60,20 @@ public final class ClassRewriter {
               .map(change -> ElementFactory.classAccess(access, change.target()))
               .orElse(access);
       super.visit(version, newAccess, name, signature, superName, interfaces);
+    }
+
+    @Override
+    public @Nullable AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+      marked |= OpenedMarker.isMarker(descriptor);
+      return super.visitAnnotation(descriptor, visible);
+    }
+
+    @Override
+    public void visitEnd() {
+      if (!marked) {
+        super.visitAnnotation(OpenedMarker.DESCRIPTOR, false).visitEnd();
+      }
+      super.visitEnd();
     }
 
     @Override

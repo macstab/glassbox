@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -230,7 +231,7 @@ final class FixtureProject {
 
   /** Consumer toolchains under test: the LTS releases, the latest GA and the early-access JDK. */
   static List<Integer> toolchains() {
-    List<Integer> result = new java.util.ArrayList<>(List.of(17, 21, 25, 27));
+    List<Integer> result = new ArrayList<>(List.of(17, 21, 25, 27));
     if (eaJdk() > 0) {
       result.add(eaJdk());
     }

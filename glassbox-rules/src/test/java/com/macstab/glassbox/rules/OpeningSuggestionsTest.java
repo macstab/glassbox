@@ -92,14 +92,6 @@ class OpeningSuggestionsTest {
   }
 
   @Test
-  void looksSecretMatchesNamesOfSecretsCaseInsensitively() {
-    assertThat(OpeningSuggestions.looksSecret("apiToken")).isTrue();
-    assertThat(OpeningSuggestions.looksSecret("PASSWORD")).isTrue();
-    assertThat(OpeningSuggestions.looksSecret("privateKey")).isTrue();
-    assertThat(OpeningSuggestions.looksSecret("size")).isFalse();
-  }
-
-  @Test
   void regexEscapesTheSameWayGlassBoxForSourceDoes() {
     assertThat(OpeningSuggestions.regex("a.b")).isEqualTo(GlassBoxForSource.exactly("a.b"));
     assertThat(OpeningSuggestions.regex("a.b")).isEqualTo("a\\.b");

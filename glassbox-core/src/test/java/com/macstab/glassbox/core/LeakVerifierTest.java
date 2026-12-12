@@ -4,11 +4,14 @@ package com.macstab.glassbox.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -16,6 +19,7 @@ import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,6 +29,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Policy;
@@ -92,16 +99,14 @@ class LeakVerifierTest {
     assertThat(leaks)
         .extracting(Diagnostic::rule, Diagnostic::element)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0601, "app.jar!/BOOT-INF/classes/com/acme/Calc.class"),
-            org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0601, "main-tests.jar!/com/acme/Calc.class"));
+            Tuple.tuple(RuleId.GB0601, "app.jar!/BOOT-INF/classes/com/acme/Calc.class"),
+            Tuple.tuple(RuleId.GB0601, "main-tests.jar!/com/acme/Calc.class"));
     assertThat(leaks.get(0).message()).contains("GlassBox-opened version of com/acme/Calc.class");
   }
 
   @Test
-  void detectsWidenedFlagsInARepackagedCopy() throws IOException {
-    byte[] repackaged = withSourceAttribute(openedCalc);
+  void detectsWidenedFlagsInARepackagedCopyThatLostItsMarker() throws IOException {
+    byte[] repackaged = stripMarker(withSourceAttribute(openedCalc));
     Path shaded = jar("shaded.jar", Map.of("com/acme/Calc.class", repackaged));
 
     assertThat(verify(List.of(shaded), null))
@@ -224,6 +229,11 @@ class LeakVerifierTest {
         .singleElement()
         .extracting(Diagnostic::rule, Diagnostic::element)
         .containsExactly(RuleId.GB0603, "app.tar.gz");
+    assertThat(verify(List.of(tarGz), null))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("(only zip-based jar, war, ear, rar, jmod and zip are read)");
   }
 
   @Test
@@ -282,7 +292,9 @@ class LeakVerifierTest {
     Path main =
         jar(
             "main.jar",
-            Map.of("META-INF/versions/11/com/acme/Calc.class", withSourceAttribute(openedCalc)));
+            Map.of(
+                "META-INF/versions/11/com/acme/Calc.class",
+                stripMarker(withSourceAttribute(openedCalc))));
 
     assertThat(verify(List.of(main), main))
         .singleElement()
@@ -320,10 +332,8 @@ class LeakVerifierTest {
     assertThat(leaks)
         .extracting(Diagnostic::rule, Diagnostic::element)
         .containsExactlyInAnyOrder(
-            org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0603, "outer.jar!/BOOT-INF/lib/garbage.jar"),
-            org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0601, "outer.jar!/BOOT-INF/lib/inner.jar!/com/acme/Calc.class"));
+            Tuple.tuple(RuleId.GB0603, "outer.jar!/BOOT-INF/lib/garbage.jar"),
+            Tuple.tuple(RuleId.GB0601, "outer.jar!/BOOT-INF/lib/inner.jar!/com/acme/Calc.class"));
   }
 
   /**
@@ -333,7 +343,7 @@ class LeakVerifierTest {
    * descriptor"), the way a hand-rolled or corrupted packer sometimes writes a jar.
    */
   private static byte[] zipEntryWithStoredDataDescriptor() {
-    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
     writeLE32(out, 0x04034b50); // local file header signature
     writeLE16(out, 20); // version needed to extract
     writeLE16(out, 0x08); // general purpose flag: bit 3, a trailing data descriptor
@@ -355,12 +365,12 @@ class LeakVerifierTest {
     return out.toByteArray();
   }
 
-  private static void writeLE16(java.io.ByteArrayOutputStream out, int value) {
+  private static void writeLE16(ByteArrayOutputStream out, int value) {
     out.write(value & 0xFF);
     out.write((value >> 8) & 0xFF);
   }
 
-  private static void writeLE32(java.io.ByteArrayOutputStream out, int value) {
+  private static void writeLE32(ByteArrayOutputStream out, int value) {
     out.write(value & 0xFF);
     out.write((value >> 8) & 0xFF);
     out.write((value >> 16) & 0xFF);
@@ -384,8 +394,7 @@ class LeakVerifierTest {
     assertThat(leaks)
         .extracting(Diagnostic::rule, Diagnostic::element)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0601, "outer.jar!/BOOT-INF/lib/inner.jar!/com/acme/Calc.class"));
+            Tuple.tuple(RuleId.GB0601, "outer.jar!/BOOT-INF/lib/inner.jar!/com/acme/Calc.class"));
   }
 
   @Test
@@ -407,8 +416,7 @@ class LeakVerifierTest {
 
     assertThat(leaks)
         .extracting(Diagnostic::rule, Diagnostic::element)
-        .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(RuleId.GB0601, "app.jar!/com/acme/Calc.class"));
+        .containsExactly(Tuple.tuple(RuleId.GB0601, "app.jar!/com/acme/Calc.class"));
   }
 
   @Test
@@ -418,7 +426,7 @@ class LeakVerifierTest {
 
     assertThat(LeakVerifier.isArchive(corrupt)).isTrue();
     assertThatThrownBy(() -> verify(List.of(corrupt), null))
-        .isInstanceOf(java.io.UncheckedIOException.class);
+        .isInstanceOf(UncheckedIOException.class);
   }
 
   @Test
@@ -439,7 +447,7 @@ class LeakVerifierTest {
 
     assertThat(LeakVerifier.isArchive(executable)).isFalse();
     assertThatThrownBy(() -> verify(List.of(executable), null))
-        .isInstanceOf(java.io.UncheckedIOException.class);
+        .isInstanceOf(UncheckedIOException.class);
   }
 
   @Test
@@ -453,7 +461,9 @@ class LeakVerifierTest {
 
     assertThat(leaks)
         .extracting(Diagnostic::rule, Diagnostic::element)
-        .containsExactly(org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "app.jar"));
+        .containsExactly(Tuple.tuple(RuleId.GB0603, "app.jar"));
+    assertThat(leaks.get(0).message())
+        .contains("(only zip-based jar, war, ear, rar, jmod and zip are read)");
   }
 
   @Test
@@ -468,9 +478,7 @@ class LeakVerifierTest {
 
     assertThat(leaks)
         .extracting(Diagnostic::rule, Diagnostic::element)
-        .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0603, "outer.jar!/BOOT-INF/lib/garbage.jar"));
+        .containsExactly(Tuple.tuple(RuleId.GB0603, "outer.jar!/BOOT-INF/lib/garbage.jar"));
   }
 
   @Test
@@ -490,7 +498,7 @@ class LeakVerifierTest {
     assertThat(leaks)
         .extracting(Diagnostic::rule, Diagnostic::element)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(
+            Tuple.tuple(
                 RuleId.GB0603,
                 "outer.jar!/level1.jar!/level2.jar!/level3.jar!/level4.jar!/level5.jar!/level6.jar"
                     + "!/level7.jar!/level8.jar!/level9.jar"));
@@ -505,8 +513,8 @@ class LeakVerifierTest {
   }
 
   @Test
-  void detectsARelocatedCopyWithWidenedAccess() throws IOException {
-    byte[] relocated = relocate(openedCalc, "shaded/com/acme/Calc");
+  void detectsARelocatedCopyWithWidenedAccessThatLostItsMarker() throws IOException {
+    byte[] relocated = stripMarker(relocate(openedCalc, "shaded/com/acme/Calc"));
     Path shaded = jar("shaded.jar", Map.of("shaded/com/acme/Calc.class", relocated));
 
     assertThat(verify(List.of(shaded), null))
@@ -614,7 +622,7 @@ class LeakVerifierTest {
       throws IOException {
     int length = format.equals("tar") ? 261 : 2;
     Path truncated = dir.resolve("cut." + format);
-    Files.write(truncated, java.util.Arrays.copyOf(content, length));
+    Files.write(truncated, Arrays.copyOf(content, length));
 
     assertThat(verify(List.of(truncated), null)).isEmpty();
   }
@@ -638,8 +646,7 @@ class LeakVerifierTest {
     assertThat(verify(List.of(war, ear), null))
         .extracting(Diagnostic::rule, Diagnostic::element)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "broken.ear"),
-            org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "broken.war"));
+            Tuple.tuple(RuleId.GB0603, "broken.ear"), Tuple.tuple(RuleId.GB0603, "broken.war"));
   }
 
   @Test
@@ -674,9 +681,7 @@ class LeakVerifierTest {
 
     assertThat(verify(List.of(jmod), null))
         .extracting(Diagnostic::rule, Diagnostic::element)
-        .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0601, "mod.jmod!/classes/com/acme/Calc.class"));
+        .containsExactly(Tuple.tuple(RuleId.GB0601, "mod.jmod!/classes/com/acme/Calc.class"));
   }
 
   @Test
@@ -686,7 +691,7 @@ class LeakVerifierTest {
 
     assertThat(verify(List.of(jmod), null))
         .extracting(Diagnostic::rule, Diagnostic::element)
-        .containsExactly(org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "broken.jmod"));
+        .containsExactly(Tuple.tuple(RuleId.GB0603, "broken.jmod"));
   }
 
   @Test
@@ -696,7 +701,7 @@ class LeakVerifierTest {
 
     assertThat(verify(List.of(rar), null))
         .extracting(Diagnostic::rule, Diagnostic::element)
-        .containsExactly(org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "broken.rar"));
+        .containsExactly(Tuple.tuple(RuleId.GB0603, "broken.rar"));
   }
 
   @Test
@@ -717,11 +722,9 @@ class LeakVerifierTest {
     assertThat(verify(List.of(outer), null))
         .extracting(Diagnostic::rule, Diagnostic::element)
         .containsExactlyInAnyOrder(
-            org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0601, "outer.jar!/lib/a.rar!/com/acme/Calc.class"),
-            org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0601, "outer.jar!/lib/b.jmod!/classes/com/acme/Calc.class"),
-            org.assertj.core.groups.Tuple.tuple(RuleId.GB0603, "outer.jar!/lib/c.rar"));
+            Tuple.tuple(RuleId.GB0601, "outer.jar!/lib/a.rar!/com/acme/Calc.class"),
+            Tuple.tuple(RuleId.GB0601, "outer.jar!/lib/b.jmod!/classes/com/acme/Calc.class"),
+            Tuple.tuple(RuleId.GB0603, "outer.jar!/lib/c.rar"));
   }
 
   /** A jmod: the zip data behind the four-byte header {@code JM 1 0}. */
@@ -819,18 +822,23 @@ class LeakVerifierTest {
   void exactCopiesOnlyIgnoresACopyWiderThanTheCompilerOutputThatIsNoOpenedClass()
       throws IOException {
     // An older, wider build of a class that has been narrowed since: not the opened class itself.
-    Path stale = jar("stale.jar", Map.of("com/acme/Calc.class", withSourceAttribute(openedCalc)));
+    Path stale =
+        jar(
+            "stale.jar",
+            Map.of("com/acme/Calc.class", stripMarker(withSourceAttribute(openedCalc))));
 
     assertThat(verify(List.of(stale), null)).hasSize(1);
     assertThat(verifyExactCopies(List.of(stale))).isEmpty();
   }
 
   @Test
-  void exactCopiesOnlyIgnoresARelocatedWiderCopy() throws IOException {
+  void exactCopiesOnlyIgnoresARelocatedWiderCopyWithoutTheMarker() throws IOException {
     Path shaded =
         jar(
             "shaded.jar",
-            Map.of("shaded/com/acme/Calc.class", relocate(openedCalc, "shaded/com/acme/Calc")));
+            Map.of(
+                "shaded/com/acme/Calc.class",
+                stripMarker(relocate(openedCalc, "shaded/com/acme/Calc"))));
 
     assertThat(verify(List.of(shaded), null)).hasSize(1);
     assertThat(verifyExactCopies(List.of(shaded))).isEmpty();
@@ -1027,6 +1035,144 @@ class LeakVerifierTest {
         .contains("access flags wider than the compiler output");
   }
 
+  @Test
+  void aRelocatedOpenedCopyNextToTheIntactOriginalIsReportedNamingBoth() throws IOException {
+    Path uber =
+        jar(
+            "uber.jar",
+            Map.of(
+                "com/acme/Calc.class",
+                originalCalc,
+                "shaded/com/acme/Calc.class",
+                relocate(openedCalc, "shaded/com/acme/Calc")));
+
+    assertThat(verify(List.of(uber), null))
+        .singleElement()
+        .satisfies(leak -> {
+          assertThat(leak.rule()).isEqualTo(RuleId.GB0601);
+          assertThat(leak.element()).isEqualTo("uber.jar!/shaded/com/acme/Calc.class");
+          assertThat(leak.message())
+              .contains("shaded/com/acme/Calc.class")
+              .contains("is an opened copy of com/acme/Calc.class");
+        });
+  }
+
+  @Test
+  void anOpenedCopyThatAToolChangedBeyondRecognitionIsFoundByItsMarker() throws IOException {
+    byte[] instrumented = addField(openedCalc);
+    Path boot =
+        jar(
+            "app.jar",
+            Map.of(
+                "BOOT-INF/classes/com/acme/Calc.class",
+                originalCalc,
+                "BOOT-INF/lib/instrumented.jar",
+                Files.readAllBytes(
+                    jar("instrumented.jar", Map.of("com/acme/Calc.class", instrumented)))));
+
+    assertThat(verify(List.of(boot), null))
+        .singleElement()
+        .satisfies(leak -> {
+          assertThat(leak.rule()).isEqualTo(RuleId.GB0601);
+          assertThat(leak.element())
+              .isEqualTo("app.jar!/BOOT-INF/lib/instrumented.jar!/com/acme/Calc.class");
+          assertThat(leak.message()).contains("is an opened copy of com/acme/Calc.class");
+        });
+  }
+
+  @Test
+  void aMarkedCopyWhoseOriginalIsNotInTheArchiveIsReportedWithoutNamingAnOriginal()
+      throws IOException {
+    Path jar = jar("lone.jar", Map.of("com/acme/Calc.class", addField(openedCalc)));
+
+    assertThat(verify(List.of(jar), null))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("com/acme/Calc.class")
+        .contains("GlassBoxOpened")
+        .doesNotContain("is an opened copy of");
+  }
+
+  @Test
+  void aMarkedCopyIsAlsoFoundWhenOnlyExactCopiesAreChecked() throws IOException {
+    Path stale = jar("stale.jar", Map.of("com/acme/Calc.class", addField(openedCalc)));
+
+    assertThat(verifyExactCopies(List.of(stale))).hasSize(1);
+  }
+
+  @Test
+  void aDependencyClassWithTheShapeOfAProjectClassIsNoCopyInASpringBootLayout() throws IOException {
+    byte[] dependency = relocate(stripMarker(openedCalc), "dep/Calc");
+    Path dependencyJar = jar("dep.jar", Map.of("dep/Calc.class", dependency));
+    Path boot =
+        jar(
+            "app.jar",
+            Map.of(
+                "BOOT-INF/classes/com/acme/Calc.class",
+                originalCalc,
+                "BOOT-INF/lib/dep.jar",
+                Files.readAllBytes(dependencyJar)));
+
+    assertThat(verify(List.of(boot), null)).isEmpty();
+  }
+
+  @Test
+  void aDependencyClassWithTheShapeOfAProjectClassIsNoCopyInAWarLayout() throws IOException {
+    byte[] dependency = relocate(stripMarker(openedCalc), "dep/Calc");
+    Path dependencyJar = jar("dep.jar", Map.of("dep/Calc.class", dependency));
+    Path war =
+        jar(
+            "app.war",
+            Map.of(
+                "WEB-INF/classes/com/acme/Calc.class",
+                originalCalc,
+                "WEB-INF/lib/dep.jar",
+                Files.readAllBytes(dependencyJar)));
+
+    assertThat(verify(List.of(war), null)).isEmpty();
+  }
+
+  @Test
+  void aMarkerlessRelocatedCopyIsStillFoundByItsShapeWhenTheOriginalIsNotInTheArchive()
+      throws IOException {
+    byte[] relocated = stripMarker(relocate(openedCalc, "shaded/com/acme/Calc"));
+    Path shaded = jar("shaded.jar", Map.of("shaded/com/acme/Calc.class", relocated));
+
+    assertThat(verify(List.of(shaded), null))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("access flags wider than the compiler output");
+  }
+
+  @Test
+  void aShrunkClassThatKeptTheOtherOverloadIsNotWiderThanTheCompilerOutput() throws IOException {
+    Path app =
+        Fixtures.compile(
+            dir.resolve("overloads"),
+            17,
+            Map.of(
+                "com/acme/Over.java",
+                """
+                package com.acme;
+                public class Over {
+                  private void m(java.util.List<String> list) {}
+                  public void m(java.awt.List list) {}
+                }
+                """));
+    byte[] original = Files.readAllBytes(app.resolve("com/acme/Over.class"));
+    Path main =
+        jar(
+            "main.jar",
+            Map.of("com/acme/Over.class", dropMethod(original, "m(Ljava/util/List;)V")));
+
+    assertThat(
+            LeakVerifier.verify(
+                List.of(app), List.of(transformed), List.of(main), main, Policy.defaults()))
+        .isEmpty();
+  }
+
   private Path openedDir(String name, byte[] svc) throws IOException {
     Path opened = Files.createDirectories(dir.resolve(name).resolve("com/acme"));
     Files.write(opened.resolve("Svc.class"), svc);
@@ -1038,16 +1184,16 @@ class LeakVerifierTest {
     ClassReader reader = new ClassReader(bytes);
     ClassWriter writer = new ClassWriter(0);
     reader.accept(
-        new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) {
+        new ClassVisitor(Opcodes.ASM9, writer) {
           @Override
-          public org.objectweb.asm.FieldVisitor visitField(
+          public FieldVisitor visitField(
               int access, String name, String descriptor, String signature, Object value) {
             return super.visitField(
                 access, name, descriptor.replace("Lorg/dep/Dep;", "Lshaded/Dep;"), null, value);
           }
 
           @Override
-          public org.objectweb.asm.MethodVisitor visitMethod(
+          public MethodVisitor visitMethod(
               int access, String name, String descriptor, String signature, String[] exceptions) {
             return super.visitMethod(
                 access,
@@ -1071,20 +1217,18 @@ class LeakVerifierTest {
 
     @Override
     public ClassVisitor visitor(ClassVisitor next) {
-      return new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, next) {
+      return new ClassVisitor(Opcodes.ASM9, next) {
         @Override
-        public org.objectweb.asm.FieldVisitor visitField(
+        public FieldVisitor visitField(
             int access, String name, String descriptor, String signature, Object value) {
-          int widened =
-              name.equals(member) ? access | org.objectweb.asm.Opcodes.ACC_PUBLIC : access;
+          int widened = name.equals(member) ? access | Opcodes.ACC_PUBLIC : access;
           return super.visitField(widened, name, descriptor, signature, value);
         }
 
         @Override
-        public org.objectweb.asm.MethodVisitor visitMethod(
+        public MethodVisitor visitMethod(
             int access, String name, String descriptor, String signature, String[] exceptions) {
-          int widened =
-              name.equals(member) ? access | org.objectweb.asm.Opcodes.ACC_PUBLIC : access;
+          int widened = name.equals(member) ? access | Opcodes.ACC_PUBLIC : access;
           return super.visitMethod(widened, name, descriptor, signature, exceptions);
         }
       };
@@ -1133,12 +1277,65 @@ class LeakVerifierTest {
     return jar;
   }
 
+  /** Removes the opened-class marker, as a tool that drops invisible annotations would. */
+  private static byte[] stripMarker(byte[] bytes) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(0);
+    reader.accept(
+        new ClassVisitor(Opcodes.ASM9, writer) {
+          @Override
+          public org.objectweb.asm.AnnotationVisitor visitAnnotation(
+              String descriptor, boolean visible) {
+            return descriptor.endsWith("/GlassBoxOpened;")
+                ? null
+                : super.visitAnnotation(descriptor, visible);
+          }
+        },
+        0);
+    return writer.toByteArray();
+  }
+
+  /** Adds a field, as a coverage or other instrumenting tool does. */
+  private static byte[] addField(byte[] bytes) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(0);
+    reader.accept(
+        new ClassVisitor(Opcodes.ASM9, writer) {
+          @Override
+          public void visitEnd() {
+            super.visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC, "$extra", "I", null, null)
+                .visitEnd();
+            super.visitEnd();
+          }
+        },
+        0);
+    return writer.toByteArray();
+  }
+
+  /** Removes the method with this name and descriptor, as a shrinker does. */
+  private static byte[] dropMethod(byte[] bytes, String nameAndDescriptor) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(0);
+    reader.accept(
+        new ClassVisitor(Opcodes.ASM9, writer) {
+          @Override
+          public MethodVisitor visitMethod(
+              int access, String name, String descriptor, String signature, String[] exceptions) {
+            return (name + descriptor).equals(nameAndDescriptor)
+                ? null
+                : super.visitMethod(access, name, descriptor, signature, exceptions);
+          }
+        },
+        0);
+    return writer.toByteArray();
+  }
+
   /** Rewrites the class name, as a relocating shade plugin would, leaving members untouched. */
   private static byte[] relocate(byte[] bytes, String newInternalName) {
     ClassReader reader = new ClassReader(bytes);
     ClassWriter writer = new ClassWriter(0);
     reader.accept(
-        new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) {
+        new ClassVisitor(Opcodes.ASM9, writer) {
           @Override
           public void visit(
               int version,
@@ -1169,11 +1366,11 @@ class LeakVerifierTest {
   private static final class Widen implements Edit {
     @Override
     public ClassVisitor visitor(ClassVisitor next) {
-      return new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, next) {
+      return new ClassVisitor(Opcodes.ASM9, next) {
         @Override
-        public org.objectweb.asm.MethodVisitor visitMethod(
+        public MethodVisitor visitMethod(
             int access, String name, String descriptor, String signature, String[] exceptions) {
-          int widened = name.equals("run") ? access | org.objectweb.asm.Opcodes.ACC_PUBLIC : access;
+          int widened = name.equals("run") ? access | Opcodes.ACC_PUBLIC : access;
           return super.visitMethod(widened, name, descriptor, signature, exceptions);
         }
       };
@@ -1184,7 +1381,7 @@ class LeakVerifierTest {
   private static final class DropFinal implements Edit {
     @Override
     public ClassVisitor visitor(ClassVisitor next) {
-      return new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, next) {
+      return new ClassVisitor(Opcodes.ASM9, next) {
         @Override
         public void visit(
             int version,
@@ -1193,13 +1390,7 @@ class LeakVerifierTest {
             String signature,
             String superName,
             String[] interfaces) {
-          super.visit(
-              version,
-              access & ~org.objectweb.asm.Opcodes.ACC_FINAL,
-              name,
-              signature,
-              superName,
-              interfaces);
+          super.visit(version, access & ~Opcodes.ACC_FINAL, name, signature, superName, interfaces);
         }
       };
     }
@@ -1209,7 +1400,7 @@ class LeakVerifierTest {
   private static final class Unseal implements Edit {
     @Override
     public ClassVisitor visitor(ClassVisitor next) {
-      return new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, next) {
+      return new ClassVisitor(Opcodes.ASM9, next) {
         @Override
         public void visitPermittedSubclass(String permittedSubclass) {}
       };
@@ -1220,7 +1411,7 @@ class LeakVerifierTest {
     ClassReader reader = new ClassReader(bytes);
     ClassWriter writer = new ClassWriter(0);
     reader.accept(
-        new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) {
+        new ClassVisitor(Opcodes.ASM9, writer) {
           @Override
           public void visitSource(String source, String debug) {
             super.visitSource("Repackaged.java", debug);

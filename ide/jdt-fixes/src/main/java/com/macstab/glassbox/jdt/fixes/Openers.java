@@ -44,9 +44,6 @@ public final class Openers {
   /** Qualified name of {@code @GlassBox}. */
   public static final String GLASSBOX = "com.macstab.glassbox.GlassBox";
 
-  /** Qualified name of the {@code Risk} of a {@code @GlassBoxFor} declaration. */
-  static final String RISK = "com.macstab.glassbox.api.Risk";
-
   /** Qualified name of the {@code Conflict} a {@code @GlassBoxFor} declaration accepts. */
   static final String CONFLICT = "com.macstab.glassbox.api.Conflict";
 
@@ -174,18 +171,6 @@ public final class Openers {
     return top == null ? null : ((AbstractTypeDeclaration) top).getName().getIdentifier();
   }
 
-  /**
-   * Tells whether an element looks like a secret: its name, or a {@code char[]} field.
-   *
-   * @param target the binding of the element
-   * @return {@code true} for a suggested risk {@code HIGH}
-   */
-  static boolean looksSecret(IBinding target) {
-    return OpeningSuggestions.looksSecret(target.getName())
-        || target instanceof IVariableBinding field
-            && "char[]".equals(field.getType().getQualifiedName());
-  }
-
   /** {@code text} as a regular expression that matches exactly it. */
   static String regex(String text) {
     return OpeningSuggestions.regex(text);
@@ -206,21 +191,6 @@ public final class Openers {
   }
 
   /**
-   * As {@link #openWithGlassBoxFor(Session, ASTNode, IBinding, Policy)}; a new declaration also
-   * gets, for what looks like a secret, the risk {@code HIGH}. The author refines it.
-   *
-   * @param session the changes of the test unit
-   * @param place where the element is used
-   * @param target the binding of the element
-   * @param policy the project's policy
-   * @return {@code false} if nothing needs to change
-   */
-  public static boolean openWithGlassBoxForSuggested(
-      Session session, ASTNode place, IBinding target, Policy policy) {
-    return openWithGlassBoxFor(session, place, List.of(target), null, true, policy);
-  }
-
-  /**
    * Declares {@code @GlassBoxFor} for an element reached through {@code receiver}, for example the
    * first argument of a reflection utility.
    *
@@ -238,29 +208,6 @@ public final class Openers {
       @Nullable Expression receiver,
       Policy policy) {
     return openWithGlassBoxFor(session, place, List.of(target), receiver, policy);
-  }
-
-  /**
-   * Declares {@code @GlassBoxFor} for one or more elements reached through {@code receiver}, for
-   * example the member a reflective call opens and the non-public classes around it. Targets that
-   * share the same declaring type are merged into one declaration, so opening several of them
-   * (reflection adds every non-public enclosing class) writes one annotation instead of several
-   * competing ones.
-   *
-   * @param session the changes of the test unit
-   * @param place where the elements are used
-   * @param targets the bindings of the elements, grouped internally by their declaring type
-   * @param receiver the object the access goes through, if known
-   * @param policy the project's policy
-   * @return {@code false} if nothing needs to change
-   */
-  public static boolean openWithGlassBoxFor(
-      Session session,
-      ASTNode place,
-      List<IBinding> targets,
-      @Nullable Expression receiver,
-      Policy policy) {
-    return openWithGlassBoxFor(session, place, targets, receiver, false, policy);
   }
 
   /**
@@ -331,12 +278,25 @@ public final class Openers {
     return false;
   }
 
-  private static boolean openWithGlassBoxFor(
+  /**
+   * Declares {@code @GlassBoxFor} for one or more elements reached through {@code receiver}, for
+   * example the member a reflective call opens and the non-public classes around it. Targets that
+   * share the same declaring type are merged into one declaration, so opening several of them
+   * (reflection adds every non-public enclosing class) writes one annotation instead of several
+   * competing ones.
+   *
+   * @param session the changes of the test unit
+   * @param place where the elements are used
+   * @param targets the bindings of the elements, grouped internally by their declaring type
+   * @param receiver the object the access goes through, if known
+   * @param policy the project's policy
+   * @return {@code false} if nothing needs to change
+   */
+  public static boolean openWithGlassBoxFor(
       Session session,
       ASTNode place,
       List<IBinding> targets,
       @Nullable Expression receiver,
-      boolean suggest,
       Policy policy) {
     Map<String, List<IBinding>> groups = new LinkedHashMap<>();
     for (IBinding target : targets) {
@@ -348,7 +308,7 @@ public final class Openers {
     }
     boolean changed = false;
     for (List<IBinding> group : groups.values()) {
-      changed |= openGroupWithGlassBoxFor(session, place, receiver, group, suggest, policy);
+      changed |= openGroupWithGlassBoxFor(session, place, receiver, group, policy);
     }
     return changed;
   }
@@ -359,7 +319,6 @@ public final class Openers {
       ASTNode place,
       @Nullable Expression receiver,
       List<IBinding> group,
-      boolean suggest,
       Policy policy) {
     IBinding first = group.get(0);
     ITypeBinding owner = first instanceof ITypeBinding type ? declaringOrSelf(type) : owner(first);
@@ -385,9 +344,6 @@ public final class Openers {
         declaration.attribute("type", session.typeName(owner) + ".class");
       }
       declaration.attribute("reason", "\"\"");
-      if (suggest && group.stream().anyMatch(Openers::looksSecret)) {
-        declaration.attribute("risk", session.typeName(RISK) + ".HIGH");
-      }
       if (framework) {
         declaration.attribute("accept", session.typeName(CONFLICT) + ".FRAMEWORK");
       }

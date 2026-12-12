@@ -19,6 +19,7 @@ import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
+import javax.tools.StandardLocation;
 import javax.tools.ToolProvider;
 
 import org.jspecify.annotations.Nullable;
@@ -64,7 +65,7 @@ public final class DeclarationScanner {
 
   /** Attributes whose values are enum constants; all others must be literals. */
   private static final Set<String> ENUM_ATTRIBUTES =
-      Set.of("visibility", "allow", "deny", "accept", "risk");
+      Set.of("visibility", "allow", "deny", "accept");
 
   private DeclarationScanner() {}
 
@@ -81,11 +82,12 @@ public final class DeclarationScanner {
     if (sources.isEmpty()) {
       return List.of();
     }
-    ClassLookup lookup = new ClassLookup(classpath);
     JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
     DiagnosticCollector<JavaFileObject> ignored = new DiagnosticCollector<>();
     try (StandardJavaFileManager fileManager =
         compiler.getStandardFileManager(ignored, null, StandardCharsets.UTF_8)) {
+      // The task only resolves JDK types; the build tool's own class path is not the tests'.
+      fileManager.setLocation(StandardLocation.CLASS_PATH, List.of());
       List<Path> sorted = sources.stream().sorted().toList();
       JavacTask task =
           (JavacTask)
@@ -96,6 +98,7 @@ public final class DeclarationScanner {
                   List.of("-proc:none"),
                   null,
                   fileManager.getJavaFileObjectsFromPaths(sorted));
+      ClassLookup lookup = new ClassLookup(classpath, task.getElements());
       List<CompilationUnitTree> units = new ArrayList<>();
       for (CompilationUnitTree unit : task.parse()) {
         units.add(unit);

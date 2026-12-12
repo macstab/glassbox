@@ -216,7 +216,7 @@ class GlassBoxFixesTest {
   }
 
   @Test
-  void suggestsTheRiskHighForALibraryMemberThatLooksLikeASecret() {
+  void declaresOnlyTheReasonForALibraryMemberThatLooksLikeASecret() {
     Workspace workspace =
         new Workspace(dir)
             .library(
@@ -249,13 +249,10 @@ class GlassBoxFixesTest {
     String key = workspace.apply(accessFix(workspace, test, "key;").get(0)).get(test);
     String size = workspace.apply(accessFix(workspace, test, "size;").get(0)).get(test);
 
-    assertThat(token)
-        .contains("import com.macstab.glassbox.api.Risk;")
-        .contains("@GlassBoxFor(fields = \"apiToken\", reason = \"\", risk = Risk.HIGH)");
-    assertThat(key).contains("fields = \"key\", reason = \"\", risk = Risk.HIGH)");
-    assertThat(size)
-        .contains("@GlassBoxFor(fields = \"size\", reason = \"\") Vault vault")
-        .doesNotContain("Risk");
+    assertThat(token).contains("@GlassBoxFor(fields = \"apiToken\", reason = \"\")");
+    assertThat(key).contains("fields = \"key\", reason = \"\")");
+    assertThat(size).contains("@GlassBoxFor(fields = \"size\", reason = \"\") Vault vault");
+    assertThat(token + key + size).doesNotContain("Risk").doesNotContain("risk");
   }
 
   @Test

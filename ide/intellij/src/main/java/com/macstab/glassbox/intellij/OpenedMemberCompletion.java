@@ -149,7 +149,7 @@ public final class OpenedMemberCompletion extends CompletionContributor {
               if (way == Openers.Way.GLASSBOX) {
                 Openers.openWithGlassBox(target, target, at, false);
               } else if (way == Openers.Way.GLASSBOX_FOR) {
-                Openers.openWithGlassBoxFor(target, at, true);
+                Openers.openWithGlassBoxFor(target, at);
               }
             });
     // Below the members the test can use already.

@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.ElementKind;
+import com.macstab.glassbox.rules.Json;
 import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
@@ -83,6 +85,6 @@ class LibraryReportTest {
         .contains("\"rule\": \"GB0304\"")
         .contains("\"severity\": \"WARN\"")
         .doesNotContain("1234");
-    assertThat(com.macstab.glassbox.rules.Json.parse(json)).isInstanceOf(java.util.Map.class);
+    assertThat(Json.parse(json)).isInstanceOf(Map.class);
   }
 }

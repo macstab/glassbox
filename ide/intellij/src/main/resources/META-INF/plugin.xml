@@ -34,9 +34,8 @@ main code keeps every Java access check.</p>
           <code>testClasses</code></li>
       <li><i>Open 'Client.reset()' for this test class with @GlassBoxFor</i> &mdash; for library classes</li>
     </ul>
-    A new declaration starts with an empty reason, <code>@GlassBox("")</code>, the caret between the quotes, and
-    members that look like secrets are rated <code>Risk.HIGH</code>. <code>accept</code> is added only for a
-    framework annotation; <code>until</code> where the policy requires it.</li>
+    A new declaration starts with an empty reason, <code>@GlassBox("")</code>, the caret between the quotes.
+    <code>accept</code> is added only for a framework annotation; <code>until</code> where the policy requires it.</li>
   <li><b>Completion inside GlassBox annotations</b> &mdash; the conflicts for <code>accept</code>, the risks of
       <code>@GlassBoxAudit</code> and the versions for <code>until</code> (the project version's release, next minor
       and next major); the optional <i>Add @GlassBoxAudit</i> intention on an opened element.</li>
@@ -101,7 +100,7 @@ the opened classes the tests run against.</p>
   <li>Tests use members opened with <code>@GlassBox</code> and <code>@GlassBoxFor</code> without access errors.</li>
   <li>Completion of opened members, and of members not opened yet that it opens when chosen.</li>
   <li>Quick fixes to open a member for all tests, for one test class, or a library member with
-      <code>@GlassBoxFor</code>; suggested reason and risk.</li>
+      <code>@GlassBoxFor</code>; the reason is left to fill in.</li>
   <li>Reflection in tests rewritten into plain Java.</li>
   <li>Gutter icons with the tests that use an opened member; Find Usages and Rename reach the tests.</li>
   <li>Declaration checks with the build's rule ids.</li>

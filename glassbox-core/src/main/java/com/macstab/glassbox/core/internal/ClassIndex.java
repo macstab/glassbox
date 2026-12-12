@@ -184,7 +184,12 @@ public final class ClassIndex {
         return Optional.of(ClassScanner.scan(bytes.get(), false));
       }
     }
-    try (InputStream in = ClassLoader.getSystemResourceAsStream(resource)) {
+    // JDK supertypes come from the JDK that runs the build, read through the platform class loader:
+    // it reaches the JDK modules without the build tool's own class path. The target release of
+    // the compilation is not consulted. Only the superclass chain and the interfaces of an opened
+    // class are read from here, and a JDK class does not change its supertypes between releases in
+    // a way that decides whether a method overrides another.
+    try (InputStream in = ClassLoader.getPlatformClassLoader().getResourceAsStream(resource)) {
       if (in != null) {
         return Optional.of(ClassScanner.scan(in.readAllBytes(), false));
       }

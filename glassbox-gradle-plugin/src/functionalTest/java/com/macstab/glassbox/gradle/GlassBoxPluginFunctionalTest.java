@@ -1116,7 +1116,8 @@ class GlassBoxPluginFunctionalTest {
     BuildResult ok = optional.runner(CURRENT_GRADLE, "compileJava").build();
 
     assertThat(failed.getOutput())
-        .contains("[GB0108] the project's GlassBox policy requires audit data: risk;");
+        .contains("[GB0108] com.acme.shop.PriceCalculator.cache:")
+        .contains("the project's GlassBox policy requires audit data: risk;");
     assertThat(ok.getOutput()).doesNotContain("GB0108");
   }
 

@@ -37,7 +37,7 @@ JSON reports carry the location as `file` and `line`; `line` is `0` when only th
 |---|---|---|---|---|
 | <a id="gb0101"></a>GB0101 | error | J T | Element cannot be opened: enum constructor, local or anonymous class, synthetic member or bridge. | Annotate a supported element ([targets](semantics.md#targets)). |
 | <a id="gb0102"></a>GB0102 | warn | J T | Element already at least as visible as requested. | Remove `@GlassBox` or widen `visibility`. |
-| <a id="gb0103"></a>GB0103 | error | J T L | Invalid value: `visibility`, access kind, `accept`, `until`; top-level type opened `PROTECTED`; `@GlassBoxFor` on a test class without `type`/`typeName`; `@GlassBoxFor` `mutable` or `until`. | Use the constants on `GlassBox` or the `glassbox-api` enums. |
+| <a id="gb0103"></a>GB0103 | error | J T L | Invalid value: `visibility`, access kind, `accept`, `until`; top-level type opened `PROTECTED`; `@GlassBoxFor` on a test class without `type`/`typeName`. | Use the constants on `GlassBox` or the `glassbox-api` enums. |
 | <a id="gb0104"></a>GB0104 | error | J T L | Invalid combination: `all`/`fields`/`methods`/`constructors`/`types` on a member; `unseal` on a member or non-sealed type; `accept` with `allowAccept = false`. | Move the selection to the type, or drop `accept`. |
 | <a id="gb0105"></a>GB0105 | error | J T L | A pattern in the annotation does not compile. | Fix the regex; the message gives the index. |
 | <a id="gb0106"></a>GB0106 | error | J T L | Type matches `targets.deny` / `<denyTargets>`. | Do not open it, or change the policy. |
@@ -61,7 +61,6 @@ JSON reports carry the location as `file` and `line`; `line` is `0` when only th
 | <a id="gb0206"></a>GB0206 | error | J | Access kind (`read`, `write`, `call`, `reference`, `new`, `extend`) excluded by `allow`/`deny`. | Change the access or the declaration. |
 | <a id="gb0207"></a>GB0207 | error | L | `@GlassBoxFor` pattern matches only members of a superclass. | `inherited = true`. |
 | <a id="gb0208"></a>GB0208 | error | - | Reserved: ambiguous type name. javac reports it today. | Single-type import. |
-| <a id="gb0209"></a>GB0209 | error | - | Reserved for `mutable`; misuse is `GB0103`. | |
 | <a id="gb0212"></a>GB0212 | error | J V | Main code uses `glassbox-api`; or `glassbox-api`, `glassbox-core`, `glassbox-javac` or `glassbox-rules` is on the main runtime classpath or in a produced archive (also nested in a Spring Boot jar or war). Only `glassbox-annotation` belongs in main code. | `testImplementation` / `<scope>test</scope>` for `glassbox-api`; drop engine dependencies, the plugins bring them. Deliberate opt-out, findings become warnings: see `allowGlassBoxInMain` in [configuration](configuration.md). |
 
 ## Transformation
@@ -78,7 +77,6 @@ JSON reports carry the location as `file` and `line`; `line` is `0` when only th
 
 | Id | Default | By | Trigger |
 |---|---|---|---|
-| <a id="gb0401"></a>GB0401 | warn | - | Reserved: dependency-injection proxy unwrapped. |
 | <a id="gb0501"></a>GB0501 | none | - | Reserved: opened element not used by any test. |
 | <a id="gb0502"></a>GB0502 | error | J T | Project version reached `until` (`2.0.0-SNAPSHOT < 2.0.0`). With `closeExpired` the element is no longer opened. Fix: remove the declaration or raise `until`. |
 | <a id="gb0503"></a>GB0503 | error | - | Reserved: budget exceeded. |
@@ -88,6 +86,6 @@ JSON reports carry the location as `file` and `line`; `line` is `0` when only th
 
 | Id | Default | By | Trigger | Fix |
 |---|---|---|---|---|
-| <a id="gb0601"></a>GB0601 | error | V | A produced archive contains an opened class (anywhere in it, at any nesting depth), a class with the shape of an opened class and wider flags than the compiler output (even relocated to another package), or a main-jar class (also relocated, as `maven-shade-plugin` and Gradle Shadow write it) that grants more access than the compiler output: wider visibility, a dropped `final` or dropped `PermittedSubclasses` (`module-info.class` excepted; a class that merely differs, for example because its references were relocated, is fine). Always `error`. | Find the task or plugin that packages the opened classes ([release safety](release-safety.md)). |
+| <a id="gb0601"></a>GB0601 | error | V | A produced archive contains an opened class (anywhere in it, at any nesting depth; recognised by the `GlassBoxOpened` marker the transformer writes into it, also after relocation or instrumentation), a class with the shape of an opened class and wider flags than the compiler output (even relocated to another package), or a main-jar class (also relocated, as `maven-shade-plugin` and Gradle Shadow write it) that grants more access than the compiler output: wider visibility, a dropped `final` or dropped `PermittedSubclasses` (`module-info.class` excepted; a class that merely differs, for example because its references were relocated, is fine). Always `error`. | Find the task or plugin that packages the opened classes ([release safety](release-safety.md)). |
 | <a id="gb0602"></a>GB0602 | warn | V | `failOnLeak = false`: logged on every build; the severity setting does not apply. | Remove `failOnLeak = false`. |
 | <a id="gb0603"></a>GB0603 | warn | V | A checked artifact is an archive or compressed file GlassBox cannot read (gzip, bzip2, xz, zstd, 7z, tar, rpm, deb, or a file named jar, war, ear, rar or jmod that is no zip; only zip-based jar, war, ear, rar, jmod and zip are read), or a script that starts with `#!` and has no archive behind it; it was not checked for leaks. Files that cannot hold classes (POMs, signatures, SBOMs) are skipped. | Verify the file by other means, or remove it from the artifacts to check. |

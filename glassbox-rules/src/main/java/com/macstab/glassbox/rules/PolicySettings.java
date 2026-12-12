@@ -81,56 +81,6 @@ public record PolicySettings(
   }
 
   /**
-   * Creates settings with no required attributes: binary compatibility for callers built before
-   * {@link #requiredAttributes()} existed.
-   *
-   * @param denyTargets denied type patterns
-   * @param denyMemberNames denied member-name patterns
-   * @param denyMemberTypes denied field-type patterns
-   * @param testPackages allowed test packages
-   * @param testClasses allowed test class names
-   * @param denyTestPackages denied test packages
-   * @param denyTestClasses denied test class names
-   * @param frameworkPackages framework package prefixes
-   * @param severities severity overrides
-   * @param allowAccept whether conflicts may be accepted
-   * @param closeExpired whether expired declarations stop opening
-   * @param moduleName the module name
-   * @param projectVersion the project version
-   */
-  public PolicySettings(
-      List<String> denyTargets,
-      List<String> denyMemberNames,
-      List<String> denyMemberTypes,
-      List<String> testPackages,
-      List<String> testClasses,
-      List<String> denyTestPackages,
-      List<String> denyTestClasses,
-      List<String> frameworkPackages,
-      Map<String, String> severities,
-      boolean allowAccept,
-      boolean closeExpired,
-      String moduleName,
-      String projectVersion) {
-    this(
-        denyTargets,
-        denyMemberNames,
-        denyMemberTypes,
-        testPackages,
-        testClasses,
-        denyTestPackages,
-        denyTestClasses,
-        frameworkPackages,
-        severities,
-        allowAccept,
-        closeExpired,
-        List.of(),
-        List.of(),
-        moduleName,
-        projectVersion);
-  }
-
-  /**
    * Validates the settings and builds the policy.
    *
    * @return the policy

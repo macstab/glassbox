@@ -15,6 +15,7 @@ import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.ImportTree;
@@ -88,9 +89,7 @@ final class TestApiChecker {
             "is GlassBox's test API; use it in test code only, main code ships with the product");
         for (Diagnostic diagnostic : diagnostics.all()) {
           trees.printMessage(
-              diagnostic.severity() == com.macstab.glassbox.rules.Severity.ERROR && !allowMain
-                  ? Kind.ERROR
-                  : Kind.WARNING,
+              diagnostic.severity() == Severity.ERROR && !allowMain ? Kind.ERROR : Kind.WARNING,
               diagnostic.format(),
               tree,
               unit);

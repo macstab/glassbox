@@ -14,12 +14,10 @@ import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic.Kind;
 
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.DeclarationValidator;
-import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.GlassBoxAuditSpec;
@@ -117,10 +115,7 @@ final class MainCodeChecker {
         hintImplicitConstructor(type, spec, info, diagnostics);
       }
       Tree target = annotationTree(modifiers, element, annotation);
-      for (Diagnostic diagnostic : diagnostics.all()) {
-        trees.printMessage(
-            kind(diagnostic), "[" + diagnostic.rule() + "] " + diagnostic.message(), target, unit);
-      }
+      DiagnosticReporter.print(trees, unit, target, diagnostics);
     }
 
     private void hintImplicitConstructor(
@@ -176,13 +171,5 @@ final class MainCodeChecker {
       values.put(entry.getKey().getSimpleName().toString(), value);
     }
     return values;
-  }
-
-  private static Kind kind(Diagnostic diagnostic) {
-    return switch (diagnostic.severity()) {
-      case ERROR -> Kind.ERROR;
-      case WARN -> Kind.WARNING;
-      default -> Kind.NOTE;
-    };
   }
 }

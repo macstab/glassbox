@@ -19,6 +19,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.assertj.core.groups.Tuple;
 import org.jacoco.core.data.ExecutionDataStore;
 import org.jacoco.core.instr.Instrumenter;
 import org.jacoco.core.internal.data.CRC64;
@@ -37,6 +39,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.IntInsnNode;
@@ -156,7 +159,7 @@ class CoverageTranslatorTest {
     int changed = 0;
     for (Map.Entry<String, byte[]> file : Fixtures.files(original).entrySet()) {
       byte[] openedBytes = openedFiles.get(file.getKey());
-      if (!java.util.Arrays.equals(file.getValue(), openedBytes)) {
+      if (!Arrays.equals(file.getValue(), openedBytes)) {
         changed++;
       }
       assertThat(probeCount(openedBytes))
@@ -194,7 +197,7 @@ class CoverageTranslatorTest {
         .extracting(data -> data.getId(), data -> data.getName())
         .containsExactlyInAnyOrderElementsOf(
             expected.getContents().stream()
-                .map(data -> org.assertj.core.groups.Tuple.tuple(data.getId(), data.getName()))
+                .map(data -> Tuple.tuple(data.getId(), data.getName()))
                 .toList());
     for (org.jacoco.core.data.ExecutionData data : expected.getContents()) {
       assertThat(actual.get(data.getId()).getProbes())
@@ -618,7 +621,7 @@ class CoverageTranslatorTest {
             if (count instanceof LdcInsnNode ldc) {
               return (Integer) ldc.cst;
             }
-            return count.getOpcode() - org.objectweb.asm.Opcodes.ICONST_0;
+            return count.getOpcode() - Opcodes.ICONST_0;
           }
         }
       }

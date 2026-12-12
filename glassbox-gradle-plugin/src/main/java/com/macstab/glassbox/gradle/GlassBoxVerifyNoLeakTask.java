@@ -17,6 +17,7 @@ import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
+import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
@@ -89,7 +90,7 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
    *
    * @return the classpath
    */
-  @org.gradle.api.tasks.Classpath
+  @Classpath
   public abstract ConfigurableFileCollection getMainRuntimeClasspath();
 
   /**

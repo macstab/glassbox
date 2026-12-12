@@ -6,17 +6,21 @@ import static com.macstab.glassbox.core.Bytecode.isPrivate;
 import static com.macstab.glassbox.core.Bytecode.isPublic;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.stream.IntStream;
 
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.util.CheckClassAdapter;
 
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.RuleId;
@@ -171,8 +175,7 @@ class TransformerSemanticsTest {
 
     assertThat(report.diagnostics())
         .extracting(Diagnostic::rule, Diagnostic::element)
-        .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(RuleId.GB0102, "com.acme.Calc.already()"));
+        .containsExactly(Tuple.tuple(RuleId.GB0102, "com.acme.Calc.already()"));
   }
 
   @ParameterizedTest(name = "--release {0}")
@@ -302,9 +305,9 @@ class TransformerSemanticsTest {
     try (URLClassLoader loader =
         new URLClassLoader(new URL[] {first.toUri().toURL()}, getClass().getClassLoader())) {
       for (Map.Entry<String, byte[]> file : firstFiles.entrySet()) {
-        java.io.StringWriter problems = new java.io.StringWriter();
-        org.objectweb.asm.util.CheckClassAdapter.verify(
-            new ClassReader(file.getValue()), loader, false, new java.io.PrintWriter(problems));
+        StringWriter problems = new StringWriter();
+        CheckClassAdapter.verify(
+            new ClassReader(file.getValue()), loader, false, new PrintWriter(problems));
         assertThat(problems.toString()).as(file.getKey()).isEmpty();
         String className = file.getKey().replace('/', '.').replace(".class", "");
         assertThat(Class.forName(className, true, loader)).isNotNull();

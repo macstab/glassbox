@@ -52,11 +52,6 @@ public enum RuleId {
   GB0207(Severity.ERROR, "member in superclass"),
   /** A type name is ambiguous. */
   GB0208(Severity.ERROR, "ambiguous type name"),
-  /**
-   * Reserved for {@code mutable}, which is not supported yet; current misuse is reported as {@link
-   * #GB0103}.
-   */
-  GB0209(Severity.ERROR, "invalid mutable field"),
   /** The test API ({@code com.macstab.glassbox.api}) is used by main code or ships with it. */
   GB0212(Severity.ERROR, "test API outside test code"),
   /** Opening a method changes virtual dispatch. */
@@ -69,8 +64,6 @@ public enum RuleId {
   GB0304(Severity.WARN, "signature removed"),
   /** A subclass would override an opened final method; the JVM refuses to load it. */
   GB0305(Severity.ERROR, "final method override"),
-  /** A dependency-injection proxy was unwrapped. */
-  GB0401(Severity.WARN, "proxy unwrapped"),
   /** The element is not used by any test. */
   GB0501(Severity.NONE, "unused"),
   /** The element expired. */

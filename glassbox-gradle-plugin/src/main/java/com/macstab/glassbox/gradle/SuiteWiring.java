@@ -24,6 +24,7 @@ import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
 
+import com.macstab.glassbox.javac.GlassBoxPlugin;
 import com.macstab.glassbox.rules.Policy;
 
 /**
@@ -252,7 +253,7 @@ final class SuiteWiring {
    */
   private static Set<File> javacPluginClasspath() {
     Set<File> roots = new LinkedHashSet<>();
-    roots.add(location(com.macstab.glassbox.javac.GlassBoxPlugin.class));
+    roots.add(location(GlassBoxPlugin.class));
     roots.add(location(Policy.class));
     return roots;
   }
