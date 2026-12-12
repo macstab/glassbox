@@ -22,6 +22,7 @@ import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
@@ -95,6 +96,24 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
    */
   @Classpath
   public abstract ConfigurableFileCollection getClasspath();
+
+  /**
+   * The absolute paths of the classpath entries. {@link #getClasspath()} compares content only, but
+   * {@link #getReplacementsFile()} names the originals by path and the suite's classpath matches
+   * its entries against them: a library that moves (another archive name, version or Gradle user
+   * home) with the same content must run the task again, or its copy would no longer replace it.
+   * Not cacheable, so the absolute paths cost nothing.
+   *
+   * @return the entry paths, in classpath order
+   */
+  @Input
+  public List<String> getClasspathEntries() {
+    List<String> result = new ArrayList<>();
+    for (File file : getClasspath()) {
+      result.add(file.getAbsolutePath());
+    }
+    return result;
+  }
 
   /**
    * The project's compiled main classes, analyzed for dispatch conflicts.
