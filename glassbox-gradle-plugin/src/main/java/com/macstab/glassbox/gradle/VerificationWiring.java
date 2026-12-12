@@ -12,15 +12,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 
+import javax.inject.Inject;
+
 import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
+import org.gradle.api.configuration.BuildFeatures;
 import org.gradle.api.execution.TaskExecutionGraph;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
+import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.specs.Spec;
 import org.gradle.api.tasks.PathSensitivity;
@@ -28,6 +32,7 @@ import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.bundling.AbstractArchiveTask;
+import org.gradle.api.tasks.bundling.Jar;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 import com.macstab.glassbox.core.LeakVerifier;
@@ -83,6 +88,13 @@ final class VerificationWiring {
       Provider<RegularFile> policyFile,
       Provider<Directory> opened,
       Provider<RegularFile> mainJar) {
+    // The main artifact is the enabled jar task's output. A Jar task that replaces a disabled jar
+    // at the same path (Shadow) is a regular archive, so only the access it grants is checked.
+    Provider<RegularFile> mainArtifact =
+        project
+            .getTasks()
+            .named(JavaPlugin.JAR_TASK_NAME, Jar.class)
+            .flatMap(jar -> jar.getEnabled() ? mainJar : project.getObjects().fileProperty());
     // Read by every archive's own self-check below: only this project's own classes (the main
     // compiler output and glassboxClasses output), never the per-suite @GlassBoxFor library
     // directories. A suite that depends on this project's own jar (a same-project integration
@@ -162,7 +174,7 @@ final class VerificationWiring {
                       project.provider(() -> archivesNotDependingOnVerify(project, task)));
                   task.getMainRuntimeClasspath()
                       .from(project.files((Callable<FileCollection>) main::getRuntimeClasspath));
-                  task.getMainArtifact().set(mainJar);
+                  task.getMainArtifact().set(mainArtifact);
                   task.getBuiltArchives().set(builtArchives);
                   task.usesService(builtArchives);
                   task.getPolicyFile().set(policyFile);
@@ -225,7 +237,7 @@ final class VerificationWiring {
                   selfCheckOpened,
                   policyFile,
                   extension.getFailOnLeak(),
-                  mainJar,
+                  mainArtifact,
                   builtArchives));
         });
     // Publishing tasks: by category (Gradle's own convention for every publish plugin, not only
@@ -300,6 +312,12 @@ final class VerificationWiring {
     // caching each task's answer once, instead of re-walking it fresh per archive, keeps this
     // cheap however many archives the project has.
     Map<Task, Boolean> reachesVerify = new HashMap<>();
+    // Isolated Projects does not let a project read the task dependencies of a task, so the walk
+    // below is off and every archive is ordered after: one that depends on build closes a cycle,
+    // which Gradle reports (docs/release-safety.md).
+    if (isolatedProjects(project)) {
+      return all;
+    }
     List<AbstractArchiveTask> archives = new ArrayList<>();
     for (AbstractArchiveTask archive : all) {
       if (!dependsOnTransitively(archive, verify, reachesVerify)) {
@@ -361,6 +379,42 @@ final class VerificationWiring {
     return reaches;
   }
 
+  /** The Gradle services this wiring asks for, injected by Gradle itself. */
+  public abstract static class Services {
+    /**
+     * @return which incubating build features, such as Isolated Projects, are in use
+     */
+    @Inject
+    public abstract BuildFeatures getBuildFeatures();
+  }
+
+  /**
+   * Whether the build runs with Isolated Projects, under which a project may neither read the task
+   * dependencies of a task nor the tasks of the task graph that other projects created.
+   */
+  private static boolean isolatedProjects(Project project) {
+    return project
+        .getObjects()
+        .newInstance(Services.class)
+        .getBuildFeatures()
+        .getIsolatedProjects()
+        .getActive()
+        .getOrElse(false);
+  }
+
+  /**
+   * Whether a publishing task of this project is part of the graph. Isolated Projects forbids
+   * {@code graph.getAllTasks()}, so the project's own tasks are asked whether they are scheduled.
+   */
+  private static boolean publishScheduled(Project project, TaskExecutionGraph graph) {
+    if (isolatedProjects(project)) {
+      return project.getTasks().stream()
+          .anyMatch(task -> isPublishing(task) && graph.hasTask(task));
+    }
+    return graph.getAllTasks().stream()
+        .anyMatch(task -> task.getProject().equals(project) && isPublishing(task));
+  }
+
   private static boolean isPublishing(Task task) {
     // The publishing group also holds generatePomFileFor*Publication and
     // generateMetadataFileFor*, which write a descriptor and publish nothing.
@@ -400,10 +454,7 @@ final class VerificationWiring {
         .getGradle()
         .getTaskGraph()
         .whenReady((TaskExecutionGraph graph) -> {
-          boolean publishScheduled =
-              graph.getAllTasks().stream()
-                  .anyMatch(task -> task.getProject().equals(project) && isPublishing(task));
-          if (!publishScheduled) {
+          if (!publishScheduled(project, graph)) {
             return;
           }
           GlassBoxVerifyNoLeakTask verifyTask = verify.get();

@@ -11,11 +11,14 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 import com.macstab.glassbox.rules.Visibility;
 
 /**
- * The visibility of a class, its {@code InnerClasses} entries, fields and methods.
+ * The visibility and the {@code final} modifier of a class, its {@code InnerClasses} entries,
+ * fields and methods, and whether the class is sealed ({@code PermittedSubclasses}). Dropping
+ * {@code final} or the sealing grants more access just like a wider visibility.
  *
  * <p>{@link #widens} compares the full member descriptors, so overloads that differ only in the
  * package of a parameter ({@code m(a.Foo)} and {@code m(b.Foo)}) stay apart. Only {@link
@@ -26,16 +29,37 @@ import com.macstab.glassbox.rules.Visibility;
 public final class AccessSummary {
 
   private final String simpleName;
-  private final Map<String, Visibility> visibilities;
-  private final Map<String, List<Visibility>> normalized;
+  private final boolean sealed;
+  private final Map<String, Level> levels;
+  private final Map<String, List<Level>> normalized;
 
   private AccessSummary(
       String simpleName,
-      Map<String, Visibility> visibilities,
-      Map<String, List<Visibility>> normalized) {
+      boolean sealed,
+      Map<String, Level> levels,
+      Map<String, List<Level>> normalized) {
     this.simpleName = simpleName;
-    this.visibilities = visibilities;
+    this.sealed = sealed;
+    this.levels = levels;
     this.normalized = normalized;
+  }
+
+  /** The visibility and finality of one element; ordered so a narrower element sorts first. */
+  private record Level(Visibility visibility, boolean isFinal) implements Comparable<Level> {
+
+    static Level ofAccess(int access) {
+      return new Level(Visibility.ofAccess(access), (access & Opcodes.ACC_FINAL) != 0);
+    }
+
+    boolean isWiderThan(Level before) {
+      return visibility.isWiderThan(before.visibility) || (before.isFinal && !isFinal);
+    }
+
+    @Override
+    public int compareTo(Level other) {
+      int byVisibility = visibility.compareTo(other.visibility);
+      return byVisibility != 0 ? byVisibility : Boolean.compare(other.isFinal, isFinal);
+    }
   }
 
   /**
@@ -45,9 +69,10 @@ public final class AccessSummary {
    * @return the summary
    */
   public static AccessSummary of(byte[] bytes) {
-    Map<String, Visibility> result = new TreeMap<>();
-    Map<String, List<Visibility>> normalized = new TreeMap<>();
+    Map<String, Level> result = new TreeMap<>();
+    Map<String, List<Level>> normalized = new TreeMap<>();
     String[] simpleName = new String[1];
+    boolean[] sealed = new boolean[1];
     new ClassReader(bytes)
         .accept(
             new ClassVisitor(ClassScanner.API) {
@@ -61,6 +86,11 @@ public final class AccessSummary {
                   String @Nullable [] interfaces) {
                 simpleName[0] = simpleName(name);
                 put("class", "class", access);
+              }
+
+              @Override
+              public void visitPermittedSubclass(String permittedSubclass) {
+                sealed[0] = true;
               }
 
               @Override
@@ -98,25 +128,29 @@ public final class AccessSummary {
               }
 
               private void put(String key, String normalizedKey, int access) {
-                Visibility visibility = Visibility.ofAccess(access);
-                result.put(key, visibility);
-                normalized.computeIfAbsent(normalizedKey, k -> new ArrayList<>()).add(visibility);
+                Level level = Level.ofAccess(access);
+                result.put(key, level);
+                normalized.computeIfAbsent(normalizedKey, k -> new ArrayList<>()).add(level);
               }
             },
             ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
     normalized.values().forEach(list -> list.sort(null));
-    return new AccessSummary(simpleName[0], result, normalized);
+    return new AccessSummary(simpleName[0], sealed[0], result, normalized);
   }
 
   /**
-   * Tells whether any element is more visible here than in another summary of the same class.
+   * Tells whether any element grants more access here than in another summary of the same class:
+   * more visible, no longer {@code final}, or a class that lost its {@code PermittedSubclasses}.
    *
    * @param original the summary of the compiler output
    * @return {@code true} if an element was widened
    */
   public boolean widens(AccessSummary original) {
-    for (Map.Entry<String, Visibility> entry : visibilities.entrySet()) {
-      Visibility before = original.visibilities.get(entry.getKey());
+    if (original.sealed && !sealed) {
+      return true;
+    }
+    for (Map.Entry<String, Level> entry : levels.entrySet()) {
+      Level before = original.levels.get(entry.getKey());
       if (before != null && entry.getValue().isWiderThan(before)) {
         return true;
       }
@@ -125,21 +159,24 @@ public final class AccessSummary {
   }
 
   /**
-   * Tells whether any element is more visible here than in a copy of the same class relocated to
+   * Tells whether any element grants more access here than in a copy of the same class relocated to
    * another package. Members are compared without package names, so overloads that differ only in a
    * package collapse into one key; the visibilities of such a key are then compared in order,
-   * smallest first, and a widened one is found whichever of them it was.
+   * narrowest first, and a widened one is found whichever of them it was.
    *
    * @param original the summary of the relocated original
    * @return {@code true} if an element was widened
    */
   public boolean widensRelocated(AccessSummary original) {
-    for (Map.Entry<String, List<Visibility>> entry : normalized.entrySet()) {
-      List<Visibility> before = original.normalized.get(entry.getKey());
+    if (original.sealed && !sealed) {
+      return true;
+    }
+    for (Map.Entry<String, List<Level>> entry : normalized.entrySet()) {
+      List<Level> before = original.normalized.get(entry.getKey());
       if (before == null) {
         continue;
       }
-      List<Visibility> now = entry.getValue();
+      List<Level> now = entry.getValue();
       for (int i = 0; i < Math.min(now.size(), before.size()); i++) {
         if (now.get(i).isWiderThan(before.get(i))) {
           return true;

@@ -142,9 +142,10 @@ subclasses may use an opened member; any other test class gets `GB0201`.
 ## Release safety
 
 The opened classes live in a directory that is never an output of the main source set. On every build,
-`verifyGlassBoxNoLeak` (Gradle) or `glassbox:verify` (Maven) compares the main jar byte for byte with the compiler
-output and scans every other produced archive (sources, javadoc, `test-jar`, Spring Boot jar, war, assemblies) for
-opened classes and widened access flags; `failOnLeak = false` disables it with a warning on every build. Mechanism
+`verifyGlassBoxNoLeak` (Gradle) or `glassbox:verify` (Maven) checks that no class of the main jar grants more access
+than the compiler output (relocating shade and shadow builds are fine) and scans every other produced archive
+(sources, javadoc, `test-jar`, Spring Boot jar, war, assemblies) for opened classes and widened access flags;
+`failOnLeak = false` disables it with a warning on every build. Mechanism
 and threat model: [docs/release-safety.md](docs/release-safety.md).
 
 ## Configuration

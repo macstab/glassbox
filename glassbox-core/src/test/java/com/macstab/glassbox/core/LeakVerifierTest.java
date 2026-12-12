@@ -44,7 +44,13 @@ class LeakVerifierTest {
           }
           """,
           "com/acme/Plain.java",
-          "package com.acme; public class Plain {}");
+          "package com.acme; public class Plain {}",
+          "com/acme/Locked.java",
+          "package com.acme; public final class Locked { final int id = 1; void run() {} }",
+          "com/acme/Shape.java",
+          "package com.acme; public sealed interface Shape permits Circle {}",
+          "com/acme/Circle.java",
+          "package com.acme; public final class Circle implements Shape {}");
 
   @TempDir Path dir;
   private Path classes;
@@ -52,6 +58,8 @@ class LeakVerifierTest {
   private byte[] originalCalc;
   private byte[] openedCalc;
   private byte[] plain;
+  private byte[] locked;
+  private byte[] shape;
 
   @BeforeEach
   void transform() throws IOException {
@@ -61,6 +69,8 @@ class LeakVerifierTest {
     originalCalc = Files.readAllBytes(classes.resolve("com/acme/Calc.class"));
     openedCalc = Files.readAllBytes(transformed.resolve("com/acme/Calc.class"));
     plain = Files.readAllBytes(classes.resolve("com/acme/Plain.class"));
+    locked = Files.readAllBytes(classes.resolve("com/acme/Locked.class"));
+    shape = Files.readAllBytes(classes.resolve("com/acme/Shape.class"));
   }
 
   @Test
@@ -102,14 +112,95 @@ class LeakVerifierTest {
   }
 
   @Test
-  void theMainArtifactMustBeByteIdentical() throws IOException {
+  void aMainClassRewrittenByAPackagingToolWithoutWideningAccessIsAccepted() throws IOException {
     Path main = jar("main.jar", Map.of("com/acme/Plain.class", withSourceAttribute(plain)));
+
+    assertThat(verify(List.of(main), main)).isEmpty();
+  }
+
+  @Test
+  void aMainClassRelocatedByAPackagingToolWithoutWideningAccessIsAccepted() throws IOException {
+    Path main = jar("main.jar", Map.of("shaded/Locked.class", relocate(locked, "shaded/Locked")));
+
+    assertThat(verify(List.of(main), main)).isEmpty();
+  }
+
+  @Test
+  void aMainClassThatGrantsMoreAccessThanTheCompilerOutputIsReported() throws IOException {
+    Path main = jar("main.jar", Map.of("com/acme/Locked.class", rewrite(locked, new Widen())));
 
     assertThat(verify(List.of(main), main))
         .singleElement()
         .extracting(Diagnostic::message)
         .asString()
-        .contains("must contain the compiler output unchanged");
+        .startsWith(LeakVerifier.MAIN_ARTIFACT_WIDENED)
+        .contains("com/acme/Locked.class");
+  }
+
+  @Test
+  void aMainClassThatLostFinalIsReported() throws IOException {
+    Path main = jar("main.jar", Map.of("com/acme/Locked.class", rewrite(locked, new DropFinal())));
+
+    assertThat(verify(List.of(main), main))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .startsWith(LeakVerifier.MAIN_ARTIFACT_WIDENED);
+  }
+
+  @Test
+  void aMainClassThatLostItsPermittedSubclassesIsReported() throws IOException {
+    Path main = jar("main.jar", Map.of("com/acme/Shape.class", rewrite(shape, new Unseal())));
+
+    assertThat(verify(List.of(main), main))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .startsWith(LeakVerifier.MAIN_ARTIFACT_WIDENED);
+  }
+
+  @Test
+  void aRelocatedMainClassThatGrantsMoreAccessThanTheCompilerOutputIsReported() throws IOException {
+    byte[] relocatedWidened = relocate(rewrite(locked, new Widen()), "shaded/Locked");
+    Path main = jar("main.jar", Map.of("shaded/Locked.class", relocatedWidened));
+
+    assertThat(verify(List.of(main), main))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .startsWith(LeakVerifier.MAIN_ARTIFACT_WIDENED);
+  }
+
+  @Test
+  void aWidenedClassOutsideTheMainArtifactIsNotReportedWhenNothingWasOpenedInIt()
+      throws IOException {
+    Path other = jar("other.jar", Map.of("com/acme/Locked.class", rewrite(locked, new Widen())));
+
+    assertThat(verify(List.of(other), null)).isEmpty();
+  }
+
+  @Test
+  void theHeaderOfAMainArtifactFindingDoesNotClaimThatOpenedClassesLeaked() {
+    Diagnostic widened =
+        new Diagnostic(
+            RuleId.GB0601,
+            Severity.ERROR,
+            "main.jar!/A.class",
+            LeakVerifier.MAIN_ARTIFACT_WIDENED + "A");
+    Diagnostic opened =
+        new Diagnostic(RuleId.GB0601, Severity.ERROR, "t.jar!/B.class", "contains the opened B");
+
+    assertThat(LeakVerifier.describeFindings(List.of(widened)))
+        .singleElement()
+        .asString()
+        .startsWith("GlassBox: the main artifact grants more access than the compiler output:")
+        .doesNotContain("opened classes leaked");
+    assertThat(LeakVerifier.describeFindings(List.of(opened)))
+        .singleElement()
+        .asString()
+        .startsWith("GlassBox: opened classes leaked into produced artifacts:");
+    assertThat(LeakVerifier.describeFindings(List.of(widened, opened))).hasSize(2);
+    assertThat(LeakVerifier.describeFindings(List.of())).isEmpty();
   }
 
   @Test
@@ -814,6 +905,68 @@ class LeakVerifierTest {
         },
         0);
     return writer.toByteArray();
+  }
+
+  private static byte[] rewrite(byte[] bytes, Edit edit) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(0);
+    reader.accept(edit.visitor(writer), 0);
+    return writer.toByteArray();
+  }
+
+  private interface Edit {
+    ClassVisitor visitor(ClassVisitor next);
+  }
+
+  /** Makes the package-private method {@code run} public. */
+  private static final class Widen implements Edit {
+    @Override
+    public ClassVisitor visitor(ClassVisitor next) {
+      return new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, next) {
+        @Override
+        public org.objectweb.asm.MethodVisitor visitMethod(
+            int access, String name, String descriptor, String signature, String[] exceptions) {
+          int widened = name.equals("run") ? access | org.objectweb.asm.Opcodes.ACC_PUBLIC : access;
+          return super.visitMethod(widened, name, descriptor, signature, exceptions);
+        }
+      };
+    }
+  }
+
+  /** Removes {@code final} from the class. */
+  private static final class DropFinal implements Edit {
+    @Override
+    public ClassVisitor visitor(ClassVisitor next) {
+      return new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, next) {
+        @Override
+        public void visit(
+            int version,
+            int access,
+            String name,
+            String signature,
+            String superName,
+            String[] interfaces) {
+          super.visit(
+              version,
+              access & ~org.objectweb.asm.Opcodes.ACC_FINAL,
+              name,
+              signature,
+              superName,
+              interfaces);
+        }
+      };
+    }
+  }
+
+  /** Drops the {@code PermittedSubclasses} attribute. */
+  private static final class Unseal implements Edit {
+    @Override
+    public ClassVisitor visitor(ClassVisitor next) {
+      return new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, next) {
+        @Override
+        public void visitPermittedSubclass(String permittedSubclass) {}
+      };
+    }
   }
 
   private static byte[] withSourceAttribute(byte[] bytes) {
