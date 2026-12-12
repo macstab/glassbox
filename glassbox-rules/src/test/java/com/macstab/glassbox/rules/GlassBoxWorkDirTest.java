@@ -4,6 +4,7 @@ package com.macstab.glassbox.rules;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
@@ -44,6 +45,9 @@ class GlassBoxWorkDirTest {
   @Test
   void aDirectoryThatCannotBeListedStillYieldsTheDefaults(@TempDir Path dir) throws Exception {
     Path defaultDir = Files.createDirectories(dir.resolve("build/glassbox"));
+    assumeTrue(
+        FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        "no POSIX permissions on this file system");
     Set<PosixFilePermission> before = Files.getPosixFilePermissions(dir);
     // Searchable but not listable: the defaults are found by path, the custom scan cannot list.
     Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("--x------"));

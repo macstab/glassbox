@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -391,6 +392,9 @@ class OpenedCopiesTest {
     // Recomputing the fingerprint walks the recorded roots; a directory that cannot be listed (as
     // when a running build deletes it mid-walk) makes Files.walk throw past its declared checked
     // exceptions. The run must still start, on the classpath as is, with a warning.
+    assumeTrue(
+        FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        "no POSIX permissions on this file system");
     Path unreadable = Files.createDirectory(project.resolve("src/main/java/a/sub"));
     Files.setPosixFilePermissions(
         unreadable, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
@@ -513,6 +517,9 @@ class OpenedCopiesTest {
   void aProjectDirectoryThatCannotBeListedNeverBlocksTheRun() throws Exception {
     Path project = gradleProject();
     build(project, "build/glassbox/classes/main");
+    assumeTrue(
+        FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        "no POSIX permissions on this file system");
     Set<PosixFilePermission> before = Files.getPosixFilePermissions(project);
     // Searchable but not listable: the build files are found by path, the markers cannot be listed.
     Files.setPosixFilePermissions(project, PosixFilePermissions.fromString("--x------"));
@@ -578,6 +585,9 @@ class OpenedCopiesTest {
    * Runs the check with every permission of the path removed, skipping where that does not bind.
    */
   private static void withoutPermissions(Path path, Runnable check) throws Exception {
+    assumeTrue(
+        FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        "no POSIX permissions on this file system");
     Set<PosixFilePermission> before = Files.getPosixFilePermissions(path);
     Files.setPosixFilePermissions(path, Set.of());
     try {

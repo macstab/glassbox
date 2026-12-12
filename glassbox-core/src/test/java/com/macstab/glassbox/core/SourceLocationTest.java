@@ -4,6 +4,7 @@ package com.macstab.glassbox.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
@@ -204,7 +205,8 @@ class SourceLocationTest {
           assertThat(d.format()).startsWith(src.resolve("com/acme/A.java") + ":6: [GB0301] ");
         });
     assertThat(report.toJson())
-        .contains("\"file\": \"" + src.resolve("com/acme/A.java") + "\"")
+        .contains(
+            "\"file\": \"" + src.resolve("com/acme/A.java").toString().replace("\\", "\\\\") + "\"")
         .contains("\"line\": 6");
 
     Report withoutSources =
@@ -484,6 +486,9 @@ class SourceLocationTest {
     Path file = root.resolve("com/acme/Locked.java");
     Files.createDirectories(file.getParent());
     Files.writeString(file, "package com.acme;\nclass Locked {}\n");
+    assumeTrue(
+        FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        "no POSIX permissions on this file system");
     Set<PosixFilePermission> before = Files.getPosixFilePermissions(file);
     Files.setPosixFilePermissions(file, Set.of());
     try {
