@@ -1,6 +1,8 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.rules;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The words of the {@code @GlassBoxFor} checks of test code, in one place: the compiler plugin and
  * the IDE plugins build their messages from these, so the same finding reads the same everywhere.
@@ -113,15 +115,21 @@ public final class TestCodeMessages {
    * @param attribute the attribute that holds the pattern
    * @param pattern the pattern as written
    * @param target the target's simple name
+   * @param superclass the simple name of the superclass that has the members, or {@code null} when
+   *     the caller does not know it
    * @return the explanation
    */
   public static String patternMatchesInheritedOnly(
-      String attribute, String pattern, String target) {
+      String attribute, String pattern, String target, @Nullable String superclass) {
+    String owner =
+        superclass == null
+            ? "a superclass of " + target
+            : superclass + ", a superclass of " + target;
     return attribute
         + " pattern \""
         + pattern
-        + "\" matches only members of a superclass of "
-        + target
+        + "\" matches only members of "
+        + owner
         + "; add inherited = true";
   }
 }

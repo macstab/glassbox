@@ -357,7 +357,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
                 RuleId.GB0207,
                 TestCodeMessages.ANNOTATION,
                 TestCodeMessages.patternMatchesInheritedOnly(
-                    attribute, pattern.pattern(), target.getName())),
+                    attribute, pattern.pattern(), target.getName(), null)),
             ProblemHighlightType.GENERIC_ERROR,
             LocalQuickFix.from(new AddInheritedFix(annotation)));
       } else if (spec.inherited()

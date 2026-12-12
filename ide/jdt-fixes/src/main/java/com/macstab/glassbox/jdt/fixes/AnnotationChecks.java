@@ -396,7 +396,7 @@ final class AnnotationChecks {
                       RuleId.GB0207,
                       TestCodeMessages.ANNOTATION,
                       TestCodeMessages.patternMatchesInheritedOnly(
-                          attribute, pattern.pattern(), target.getName()))
+                          attribute, pattern.pattern(), target.getName(), null))
                   : TestCodeMessages.format(
                       RuleId.GB0203,
                       TestCodeMessages.ANNOTATION,

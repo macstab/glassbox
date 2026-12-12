@@ -329,7 +329,7 @@ class LibraryTransformerTest {
 
     assertThat(without.diagnostics()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0207);
     assertThat(without.diagnostics().get(0).message())
-        .contains("matches only members of a superclass of Client; add inherited = true")
+        .contains("matches only members of Base, a superclass of Client; add inherited = true")
         .contains("com.acme.ClientTest, com/acme/ClientTest.java:7");
     assertThat(without.replacements()).isEmpty();
     assertThat(with.hasErrors()).isFalse();

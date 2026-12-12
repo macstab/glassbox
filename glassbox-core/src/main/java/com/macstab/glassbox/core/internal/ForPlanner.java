@@ -248,11 +248,17 @@ public final class ForPlanner {
         continue;
       }
       String targetName = type.ownerSimpleName();
-      if (!spec.inherited() && matchesInSuperclass(target, candidates, pattern)) {
+      ClassInfo inheritedFrom =
+          spec.inherited() ? null : matchingSuperclass(target, candidates, pattern);
+      if (inheritedFrom != null) {
         atDeclaration.report(
             RuleId.GB0207,
             type,
-            TestCodeMessages.patternMatchesInheritedOnly(attribute, pattern.pattern(), targetName)
+            TestCodeMessages.patternMatchesInheritedOnly(
+                    attribute,
+                    pattern.pattern(),
+                    targetName,
+                    elements.type(inheritedFrom).ownerSimpleName())
                 + where);
       } else {
         atDeclaration.report(
@@ -264,17 +270,17 @@ public final class ForPlanner {
     }
   }
 
-  private boolean matchesInSuperclass(
+  private @Nullable ClassInfo matchingSuperclass(
       ClassInfo target, Function<ClassInfo, List<Candidate>> candidates, Pattern pattern) {
     for (ClassInfo superclass : superclassesInLibrary(target)) {
       for (Candidate candidate : candidates.apply(superclass)) {
         if (DeclarationValidator.isSelectable(candidate.element())
             && pattern.matcher(candidate.matchName()).matches()) {
-          return true;
+          return superclass;
         }
       }
     }
-    return false;
+    return null;
   }
 
   private Candidate fieldCandidate(ClassInfo owner, ClassInfo.FieldInfo field) {
