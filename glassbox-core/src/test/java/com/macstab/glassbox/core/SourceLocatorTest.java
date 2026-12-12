@@ -33,7 +33,7 @@ import com.macstab.glassbox.rules.Visibility;
  * Every finding about source code names the file and the line: of the {@code @GlassBox} that opens
  * the element, else of the element's declaration.
  */
-class SourceLocationTest {
+class SourceLocatorTest {
 
   private static final String CALC =
       """
