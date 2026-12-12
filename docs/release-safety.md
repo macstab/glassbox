@@ -231,7 +231,9 @@ leaves only the fallback, which can miss a copy whose shape changed too. Keep su
 the opened classes and the artifact, or run it on the original classes.
 
 Entries below `BOOT-INF/classes/` and `WEB-INF/classes/` are compared by their path after stripping that prefix,
-so Spring Boot jars and wars are covered by all four rules. A `META-INF/versions/<N>/` entry is compared with the
+so Spring Boot jars and wars are covered by all four rules. Spring Boot fat jars need nothing extra: `glassbox-javac` and `glassbox-rules` carry
+`Spring-Boot-Jar-Type: annotation-processor` in their manifest, so the Spring Boot repackager leaves them out of
+`BOOT-INF/lib`. A `META-INF/versions/<N>/` entry is compared with the
 compiler output at its own path when the compiler wrote one (multi-release projects); otherwise rules 1 to 3
 compare it with the base class, while rule 4 does not apply. Only files that start with a zip header (`PK\3\4` or
 `PK\5\6`) are read as archives: a `Zip` (`distZip`, a custom one) is read like any other archive, but a `Tar`
