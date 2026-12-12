@@ -172,6 +172,11 @@ class GlassBoxForFunctionalTest {
     assertThat(fresh.warning()).isNull();
     assertThat(fresh.classpath()).contains(copy).doesNotContain(original);
 
+    // The record names the test file that declares @GlassBoxFor: only a change to it, or a new
+    // declaration elsewhere, makes the copies stale.
+    assertThat(Files.readAllLines(dir.resolve("build/glassbox/libraries/test.fingerprint")))
+        .contains("library-format=2", "declares=src/test/java/com/acme/shop/ClientTest.java");
+
     Path test = dir.resolve("src/test/java/com/acme/shop/ClientTest.java");
     Files.writeString(
         test,

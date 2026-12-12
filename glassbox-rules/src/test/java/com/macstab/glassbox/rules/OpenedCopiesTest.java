@@ -14,6 +14,7 @@ import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -272,7 +273,7 @@ class OpenedCopiesTest {
     Files.writeString(copy, "jar");
     Files.writeString(
         project.resolve("build/glassbox/libraries/test.replaced"), original + "\t" + copy + "\n");
-    recordLibraries(project, project.resolve("build/glassbox"), original);
+    recordLibraries(project, project.resolve("build/glassbox"), declaring(), original);
 
     assertThat(
             OpenedCopies.testClasspath(project, classpath(project.resolve("bin/main"), original))
@@ -288,7 +289,7 @@ class OpenedCopiesTest {
     Files.createDirectories(copy.getParent());
     Files.writeString(copy, "jar");
     Path original = original("m2/client-1.0.jar");
-    recordLibraries(project, project.resolve("target/glassbox"), original);
+    recordLibraries(project, project.resolve("target/glassbox"), declaring(), original);
 
     assertThat(OpenedCopies.testClasspath(project, classpath(original)).classpath())
         .containsExactly(opened, copy, annotation());
@@ -332,13 +333,89 @@ class OpenedCopiesTest {
     Path project = gradleProject();
     build(project, "build/glassbox/classes/main");
     Path original = gradleLibrary(project, "cache/client-1.0.jar");
-    Files.writeString(project.resolve("src/test/java/a/OtherTest.java"), "class OtherTest {}");
+    Files.writeString(
+        project.resolve("src/test/java/a/OtherTest.java"), "@GlassBoxFor class OtherTest {}");
 
     OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
 
     assertThat(result.classpath()).contains(original).doesNotContain(copy(project));
     assertThat(result.warning())
         .contains("src/test/java/a/OtherTest.java was added since the last build");
+  }
+
+  @Test
+  void aNewTestSourceWithoutADeclarationIsIgnored() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.writeString(project.resolve("src/test/java/a/OtherTest.java"), "class OtherTest {}");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).contains(copy(project)).doesNotContain(original);
+    assertThat(result.warning()).isNull();
+  }
+
+  @Test
+  void aDeclarationOnlyInACommentOrStringIsNoDeclaration() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.writeString(
+        project.resolve("src/test/java/a/OtherTest.java"),
+        "// @GlassBoxFor(X.class)\n/* @com.macstab.glassbox.api.GlassBoxFor */\n"
+            + "class OtherTest { String s = \"@GlassBoxFor\"; }");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).contains(copy(project));
+    assertThat(result.warning()).isNull();
+  }
+
+  @Test
+  void aQualifiedDeclarationInAnExistingTestSourceIsReported() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.writeString(project.resolve("src/test/java/a/PlainTest.java"), "class PlainTest {}");
+    recordLibraries(project, project.resolve("build/glassbox"), List.of(), original);
+    Files.writeString(
+        project.resolve("src/test/java/a/PlainTest.java"),
+        "@com.macstab.glassbox.api.GlassBoxFor(type = X.class) class PlainTest {}");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).contains(original).doesNotContain(copy(project));
+    assertThat(result.warning()).contains("src/test/java/a/PlainTest.java changed");
+  }
+
+  @Test
+  void anEditOfATestSourceWithoutADeclarationKeepsTheCopies() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Files.writeString(project.resolve("src/test/java/a/PlainTest.java"), "class PlainTest {}");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.writeString(
+        project.resolve("src/test/java/a/PlainTest.java"), "class PlainTest { int edited; }");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).contains(copy(project)).doesNotContain(original);
+    assertThat(result.warning()).isNull();
+  }
+
+  @Test
+  void aRemovedTestSourceWithoutADeclarationIsIgnored() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Files.writeString(project.resolve("src/test/java/a/PlainTest.java"), "class PlainTest {}");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.delete(project.resolve("src/test/java/a/PlainTest.java"));
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).contains(copy(project));
+    assertThat(result.warning()).isNull();
   }
 
   @Test
@@ -446,15 +523,32 @@ class OpenedCopiesTest {
   }
 
   @Test
-  void aTestSourceAddedWhereNoLibraryWasCopiedIsReported() throws Exception {
+  void aDeclarationAddedWhereNoLibraryWasCopiedIsReported() throws Exception {
     // The first @GlassBoxFor in a project that had none: no copies yet, a record that says so.
     Path project = gradleProject();
     build(project, "build/glassbox/classes/main");
-    recordLibraries(project, project.resolve("build/glassbox"));
-    Files.writeString(project.resolve("src/test/java/a/NewTest.java"), "class NewTest {}");
+    recordLibraries(project, project.resolve("build/glassbox"), List.of());
+    Files.writeString(
+        project.resolve("src/test/java/a/NewTest.java"), "@GlassBoxFor class NewTest {}");
 
     assertThat(OpenedCopies.testClasspath(project, classpath()).warning())
         .contains("src/test/java/a/NewTest.java was added since the last build");
+  }
+
+  @Test
+  void aProjectWithoutAnyDeclarationNeverWarns() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    recordLibraries(project, project.resolve("build/glassbox"), List.of());
+    Files.writeString(project.resolve("src/test/java/a/CalcTest.java"), "class Edited {}");
+    Files.writeString(project.resolve("src/test/java/a/NewTest.java"), "class NewTest {}");
+    build(
+        project,
+        "build/glassbox/classes/main",
+        project.resolve("build/glassbox"),
+        "{\"format\":1,\"other\":true}");
+
+    assertThat(OpenedCopies.testClasspath(project, classpath()).warning()).isNull();
   }
 
   @Test
@@ -476,7 +570,7 @@ class OpenedCopiesTest {
     Files.createDirectories(copy.getParent());
     Files.writeString(copy, "jar");
     Path original = original("m2/client-1.0.jar");
-    recordLibraries(project, project.resolve("target/glassbox"), original);
+    recordLibraries(project, project.resolve("target/glassbox"), declaring(), original);
     Files.writeString(project.resolve("src/test/java/a/CalcTest.java"), "class Changed {}");
 
     OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
@@ -540,7 +634,7 @@ class OpenedCopiesTest {
     Files.writeString(copy, "jar");
     Files.writeString(
         project.resolve("out/glassbox/libraries/test.replaced"), original + "\t" + copy + "\n");
-    recordLibraries(project, project.resolve("out/glassbox"), original);
+    recordLibraries(project, project.resolve("out/glassbox"), declaring(), original);
 
     assertThat(
             OpenedCopies.testClasspath(project, classpath(project.resolve("bin/main"), original))
@@ -556,7 +650,7 @@ class OpenedCopiesTest {
     Files.createDirectories(copy.getParent());
     Files.writeString(copy, "jar");
     Path original = original("m2/client-1.0.jar");
-    recordLibraries(project, project.resolve("out/glassbox"), original);
+    recordLibraries(project, project.resolve("out/glassbox"), declaring(), original);
 
     assertThat(OpenedCopies.testClasspath(project, classpath(original)).classpath())
         .containsExactly(opened, copy, annotation());
@@ -875,7 +969,7 @@ class OpenedCopiesTest {
     Files.writeString(copy, "jar");
     Files.writeString(
         project.resolve("build/glassbox/libraries/test.replaced"), original + "\t" + copy + "\n");
-    recordLibraries(project, project.resolve("build/glassbox"), original);
+    recordLibraries(project, project.resolve("build/glassbox"), declaring(), original);
     return original;
   }
 
@@ -883,7 +977,9 @@ class OpenedCopiesTest {
    * The record the library step writes next to the copies in {@code workDir}: the project's test
    * sources and the originals now.
    */
-  private void recordLibraries(Path project, Path workDir, Path... originals) throws IOException {
+  private void recordLibraries(
+      Path project, Path workDir, List<Declaration> declarations, Path... originals)
+      throws IOException {
     Path libraries = Files.createDirectories(workDir.resolve("libraries"));
     LibraryFingerprint record =
         LibraryFingerprint.of(
@@ -891,8 +987,14 @@ class OpenedCopiesTest {
             LibraryFingerprint.testSources(
                 project, project.resolve("build"), List.of(project.resolve("src/test/java"))),
             POLICY,
-            List.of(originals));
+            List.of(originals),
+            declarations);
     Files.writeString(libraries.resolve(LibraryFingerprint.FILE_NAME), record.write());
+  }
+
+  /** The one declaration of the project: {@code CalcTest} opens a library class. */
+  private static List<Declaration> declaring() {
+    return List.of(new Declaration("a.CalcTest", "a.Client", Map.of(), "a/CalcTest.java", 1));
   }
 
   private static List<Path> mainSources(Path project) {

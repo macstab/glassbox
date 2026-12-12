@@ -27,4 +27,7 @@ def testSource = new File(basedir, 'app/src/test/java/com/acme/app/ClientTest.ja
 def sha256 = java.security.MessageDigest.getInstance('SHA-256').digest(testSource.bytes).encodeHex().toString()
 assert record.contains("file=src/test/java/com/acme/app/ClientTest.java\t${testSource.length()}\t${sha256}")
 assert record.readLines().any { it.startsWith('artifact=') && it.contains('sdk') }
+// Only the file that declares @GlassBoxFor can make the copies stale by being edited.
+assert record.readLines().contains('library-format=2')
+assert record.readLines().contains('declares=src/test/java/com/acme/app/ClientTest.java')
 true
