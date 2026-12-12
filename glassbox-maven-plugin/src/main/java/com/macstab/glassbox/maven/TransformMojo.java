@@ -197,7 +197,12 @@ public class TransformMojo extends AbstractGlassBoxMojo {
       }
     }
     List<Path> classpath = testClasspath(mainClasses);
-    List<Declaration> declarations = DeclarationScanner.scan(roots, sources, classpath);
+    List<Declaration> declarations = DeclarationScanner.scan(
+            roots,
+            sources,
+            classpath,
+            CompilerSettings.encoding(session, project),
+            CompilerSettings.sourceLevel(session, project));
     Path report = workDirectory.toPath().resolve("libraries.json");
     LibraryReport result =
         LibraryTransformer.transform(
