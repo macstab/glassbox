@@ -29,15 +29,20 @@ plugin needs Maven 3.9 or newer.
 | `requiredAudit` | `<requiredAudit><requiredAuditItem>` | empty | audit data every `@GlassBox` element must carry in its own `@GlassBoxAudit`: `risk` (a level above `UNRATED`), `ticket` (non-blank); missing is `GB0108`. Checked by the javac plugin and by the IDE declaration checks, which read the annotation from the source, since it is not in the class files |
 | `javacPlugin` | `<javacPlugin>`, `glassbox.javacPlugin` | `true` | `false` removes the javac plugin: no compile-time checks, no [test access](semantics.md#test-access) rules |
 | `failOnLeak` | `<failOnLeak>` (plugin or `verify` execution), `glassbox.failOnLeak` (`verify`) | `true` | `false` reports leaks as warnings and logs `GB0602` on every build; the only way to turn off the leak check, since on Gradle every archive checks itself regardless of whether `verifyGlassBoxNoLeak` runs. Also the only way to go on when the check itself would not run: a missing, skipped or unbound `glassbox:verify` (Maven), or `verifyGlassBoxNoLeak` excluded or disabled while something is published (Gradle) |
-| `allowGlassBoxInMain`, `-Pglassbox.allowGlassBoxInMain` | `<allowGlassBoxInMain>`, `glassbox.allowGlassBoxInMain` | `false` | `true` downgrades `GB0212` to warnings, logged on every build; also env `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN=true` |
+| `allowGlassBoxInMain`, `-Pglassbox.allowGlassBoxInMain` | `<allowGlassBoxInMain>`, `glassbox.allowGlassBoxInMain` | `false` | `true` downgrades `GB0212` to warnings, logged on every build, and writes it as a warning to `policy.json`, so the IDEs agree; also env `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN=true` (precedence below). A `severity("GB0212", "none")` stays `none` |
 | | `<allowConcurrentBuilder>`, `glassbox.allowConcurrentBuilder` (`transform`) | `false` | `true` lets a Maven 4 concurrent build (`-b concurrent`) go on when the project artifact has no file, so other modules could see the opened classes; logged as a warning on every build ([release safety](release-safety.md)) |
 | | | | Maven 4 with `-b concurrent`: `verify` executions without a `<phase>` run at `after:package`, not `verify` ([release safety](release-safety.md)) |
 | | `<skip>`, `glassbox.skip` | `false` | skips all goals and the extension for the project |
 | | `<openedClasses>`, `glassbox.openedClasses` | `${project.build.directory}/glassbox-classes` | directory of the opened main classes |
 | | `<additionalArtifacts><additionalArtifact>` (`verify`) | empty | further archives to check, such as an unattached assembly; non-zip files are skipped |
 
-The Maven extension reads `skip`, `javacPlugin` and `allowGlassBoxInMain` before any goal runs, from `-D`, a
-project property or the plugin-level `<configuration>`, in that order; `<execution>` values are not seen.
+The Maven extension reads `skip`, `javacPlugin` and `allowGlassBoxInMain` before any goal runs, from the plugin-level
+`<configuration>`, then `-D`, then a project property; `<execution>` values are not seen.
+
+`allowGlassBoxInMain` is resolved the same way on Gradle and Maven: a value set in the build file wins (Gradle: the
+`glassbox { }` block, then `-Pglassbox.allowGlassBoxInMain`; Maven: the execution, then the plugin `<configuration>`, then
+`-Dglassbox.allowGlassBoxInMain`, the system and the project properties), so an explicit `false` is not overridden. The
+environment variable `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN` applies only when nothing else sets it; the default is `false`.
 
 ```kotlin
 glassbox {

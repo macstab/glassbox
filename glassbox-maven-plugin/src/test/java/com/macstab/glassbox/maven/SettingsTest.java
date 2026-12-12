@@ -78,12 +78,35 @@ class SettingsTest {
   @Test
   void allowGlassBoxInMainFollowsThePomBeforeTheCommandLine() {
     session.getUserProperties().setProperty("glassbox.allowGlassBoxInMain", "true");
-    assertTrue(Settings.allowGlassBoxInMain(session, project, plugin));
+    assertTrue(Settings.allowGlassBoxInMain(session, project, plugin, null));
 
     plugin.setConfiguration(configuration("allowGlassBoxInMain", "false"));
-    // The environment variable is not set in the build of this test.
-    assertEquals(
-        Settings.allowedByEnvironment(), Settings.allowGlassBoxInMain(session, project, plugin));
+    assertFalse(Settings.allowGlassBoxInMain(session, project, plugin, null));
+  }
+
+  @Test
+  void theEnvironmentVariableAppliesOnlyWhenNothingElseSetsAllowGlassBoxInMain() {
+    assertFalse(Settings.allowGlassBoxInMain(session, project, plugin, null));
+    assertFalse(Settings.allowGlassBoxInMain(session, project, plugin, "false"));
+    assertTrue(Settings.allowGlassBoxInMain(session, project, plugin, " TRUE "));
+
+    session.getUserProperties().setProperty("glassbox.allowGlassBoxInMain", "false");
+    assertFalse(Settings.allowGlassBoxInMain(session, project, plugin, "true"));
+
+    session.getUserProperties().clear();
+    plugin.setConfiguration(configuration("allowGlassBoxInMain", "false"));
+    assertFalse(Settings.allowGlassBoxInMain(session, project, plugin, "true"));
+
+    plugin.setConfiguration(configuration("allowGlassBoxInMain", "true"));
+    assertTrue(Settings.allowGlassBoxInMain(session, project, plugin, "false"));
+  }
+
+  @Test
+  void anExplicitMojoParameterBeatsTheEnvironmentVariable() {
+    assertFalse(Settings.allowGlassBoxInMain(Boolean.FALSE, "true"));
+    assertTrue(Settings.allowGlassBoxInMain(Boolean.TRUE, "false"));
+    assertTrue(Settings.allowGlassBoxInMain(null, "true"));
+    assertFalse(Settings.allowGlassBoxInMain(null, null));
   }
 
   @Test

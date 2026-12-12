@@ -45,14 +45,6 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
   /** Further archives to check, for example assemblies that are not attached to the project. */
   @Parameter private List<File> additionalArtifacts = List.of();
 
-  /**
-   * Whether GlassBox's test API and engine may reach the main code (GB0212); their findings are
-   * then warnings, and every build logs a warning. Also set by the environment variable {@code
-   * GLASSBOX_ALLOW_GLASSBOX_IN_MAIN}.
-   */
-  @Parameter(property = "glassbox.allowGlassBoxInMain", defaultValue = "false")
-  private boolean allowGlassBoxInMain;
-
   /** Creates the mojo; Maven instantiates it. */
   public VerifyMojo() {}
 
@@ -110,7 +102,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       }
     }
     List<Diagnostic> testApi = TestApiVerifier.verify(mainRuntime, artifacts, policy());
-    if (allowGlassBoxInMain || Settings.allowedByEnvironment()) {
+    if (allowedInMain()) {
       getLog()
           .warn(
               "GlassBox: ["

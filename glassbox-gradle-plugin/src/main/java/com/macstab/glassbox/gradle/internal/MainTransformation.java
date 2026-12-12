@@ -64,6 +64,8 @@ public final class MainTransformation {
                   task.getSeverities().set(extension.getSeverities());
                   task.getAllowAccept().set(extension.getAllowAccept());
                   task.getCloseExpired().set(extension.getCloseExpired());
+                  // Includes the environment variable, so it is an input of the task.
+                  task.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
                   task.getRequiredAttributes().set(extension.getRequiredAttributes());
                   task.getRequiredAudit().set(extension.getRequiredAudit());
                   task.getModuleName().set(project.getName());

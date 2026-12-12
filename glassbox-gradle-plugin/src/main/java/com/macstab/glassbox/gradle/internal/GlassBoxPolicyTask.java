@@ -116,6 +116,15 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
   public abstract Property<Boolean> getCloseExpired();
 
   /**
+   * Whether GlassBox's test API and engine may reach the main code; the policy then lists GB0212 as
+   * a warning, so the IDEs, which read only the policy, agree with the build.
+   *
+   * @return the flag
+   */
+  @Input
+  public abstract Property<Boolean> getAllowGlassBoxInMain();
+
+  /**
    * Attributes every declaration must carry non-blank.
    *
    * @return the attribute names
@@ -199,6 +208,9 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
               .toPolicy();
     } catch (IllegalArgumentException e) {
       throw new GradleException(e.getMessage(), e);
+    }
+    if (getAllowGlassBoxInMain().get()) {
+      policy = policy.withTestApiInMainAllowed();
     }
     policy = policy.withTestSourceRoots(getTestSourceRoots().get());
     FileSupport.write(getPolicyFile().get().getAsFile().toPath(), PolicyJson.write(policy));

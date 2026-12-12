@@ -172,6 +172,36 @@ public record Policy(
   }
 
   /**
+   * Returns a copy for a build that allows GlassBox's test API and engine in the main code: {@link
+   * RuleId#GB0212} is a warning, not an error, so a tool that reads only the policy (the IDEs)
+   * agrees with the build. A severity of {@link Severity#NONE} the user chose stays.
+   *
+   * @return the policy
+   */
+  public Policy withTestApiInMainAllowed() {
+    if (severityOf(RuleId.GB0212) == Severity.NONE) {
+      return this;
+    }
+    Map<RuleId, Severity> softened = new EnumMap<>(RuleId.class);
+    softened.putAll(severities);
+    softened.put(RuleId.GB0212, Severity.WARN);
+    return new Policy(
+        denyTargets,
+        denyMemberNames,
+        denyMemberTypes,
+        access,
+        softened,
+        frameworkPackages,
+        allowAccept,
+        closeExpired,
+        requiredAttributes,
+        requiredAudit,
+        moduleName,
+        projectVersion,
+        testSourceRoots);
+  }
+
+  /**
    * Tells whether the policy lists an attribute as required. The reason is required whether or not
    * {@code value} is listed.
    *

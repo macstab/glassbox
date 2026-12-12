@@ -45,4 +45,32 @@ class PolicyTest {
     assertThat(strict.requiresAudit("risk")).isTrue();
     assertThat(strict.requiresAudit("ticket")).isFalse();
   }
+
+  @Test
+  void allowingTheTestApiInMainSoftensGb0212ToAWarningAndKeepsNone() {
+    assertThat(Policy.defaults().withTestApiInMainAllowed().severityOf(RuleId.GB0212))
+        .isEqualTo(Severity.WARN);
+    assertThat(
+            Policy.builder()
+                .severity(RuleId.GB0212, Severity.INFO)
+                .build()
+                .withTestApiInMainAllowed()
+                .severityOf(RuleId.GB0212))
+        .isEqualTo(Severity.WARN);
+    assertThat(
+            Policy.builder()
+                .severity(RuleId.GB0212, Severity.NONE)
+                .build()
+                .withTestApiInMainAllowed()
+                .severityOf(RuleId.GB0212))
+        .isEqualTo(Severity.NONE);
+  }
+
+  @Test
+  void allowingTheTestApiInMainChangesNothingElse() {
+    Policy policy = Policy.builder().severity(RuleId.GB0301, Severity.INFO).build();
+
+    assertThat(policy.withTestApiInMainAllowed().severityOf(RuleId.GB0301))
+        .isEqualTo(Severity.INFO);
+  }
 }
