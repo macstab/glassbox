@@ -4,6 +4,8 @@ package com.macstab.glassbox.gradle;
 import static com.macstab.glassbox.gradle.FixtureProject.CURRENT_GRADLE;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.gradle.testkit.runner.BuildResult;
@@ -100,6 +102,29 @@ class CoverageTranslationFunctionalTest {
     assertThat(result.getOutput())
         .contains("GlassBox: Cannot translate the JaCoCo execution data")
         .contains("not JaCoCo execution data");
+  }
+
+  @Test
+  void anOriginalClassThatChangesWhileTheOpenedBytesStayTheSameIsCoveredAgain() throws IOException {
+    // @GlassBox private -> protected: both open to the same public bytes, so the test task's own
+    // inputs stay equal, yet the execution data must be translated to the new original's id.
+    FixtureProject project = fixture("tasks.jacocoTestReport { reports { csv.required = true } }");
+    Path source = dir.resolve("src/main/java/com/acme/shop/PriceCalculator.java");
+    project.runner(CURRENT_GRADLE, "test", "jacocoTestReport").build();
+    Files.writeString(
+        source,
+        Files.readString(source)
+            .replace("private BigDecimal applyDiscount", "protected BigDecimal applyDiscount"));
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "test", "jacocoTestReport").build();
+
+    assertThat(result.task(":test").getOutcome()).isNotEqualTo(TaskOutcome.UP_TO_DATE);
+    String row =
+        Files.readAllLines(dir.resolve("build/reports/jacoco/test/jacocoTestReport.csv")).stream()
+            .filter(line -> line.contains(",PriceCalculator,"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(row.split(",")[4]).as("covered instructions in " + row).isNotEqualTo("0");
   }
 
   private FixtureProject fixture(String buildScript) {

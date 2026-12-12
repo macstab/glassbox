@@ -1317,6 +1317,63 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void generatingAPomIsNoPublishingAndSchedulesNoVerification() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("`maven-publish`")
+            .build(
+                """
+                publishing {
+                    publications { create<MavenPublication>("maven") { from(components["java"]) } }
+                }
+                """)
+            .write();
+
+    BuildResult plain =
+        project.runner(CURRENT_GRADLE, "generatePomFileForMavenPublication", "--dry-run").build();
+    BuildResult excluded =
+        project
+            .runner(
+                CURRENT_GRADLE,
+                "generatePomFileForMavenPublication",
+                "-x",
+                "verifyGlassBoxNoLeak",
+                "--dry-run")
+            .build();
+
+    assertThat(plain.getOutput()).doesNotContain("verifyGlassBoxNoLeak");
+    assertThat(excluded.getOutput()).doesNotContain("excluded or disabled");
+  }
+
+  @Test
+  void aGeneratorSourceDirectoryTaskFeedsTheFingerprintAndTheTestsRun() throws IOException {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                val generateSources = tasks.register("generateSources") {
+                    val out = layout.buildDirectory.dir("generated/java")
+                    outputs.dir(out)
+                    doLast {
+                        val file = out.get().file("com/acme/shop/Generated.java").asFile
+                        file.parentFile.mkdirs()
+                        file.writeText("package com.acme.shop; public class Generated {}")
+                    }
+                }
+                sourceSets.main { java.srcDir(generateSources) }
+                """)
+            .write();
+
+    BuildResult first = project.runner(CURRENT_GRADLE, "test", "--configuration-cache").build();
+    BuildResult second = project.runner(CURRENT_GRADLE, "test", "--configuration-cache").build();
+
+    assertThat(first.task(":generateSources").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(first.task(":glassboxFingerprint").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(first.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(second.getOutput()).contains("Configuration cache entry reused");
+  }
+
+  @Test
   void aPublishingTaskRegisteredInALaterAfterEvaluateStillRunsTheLeakVerificationFirst() {
     // The plugin's own afterEvaluate (if it still used one) would run before this one, registered
     // later by the build script, and so never see this task; wiring the dependency lazily, read
