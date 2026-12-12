@@ -117,6 +117,14 @@ test('asks about reflection in documents that may hold it', () => {
   assert.deepStrictEqual(requests([], 7, 'int x = calc.state();'), []);
 });
 
+test('asks about the shapes the language server recognizes, constructors and forName too', () => {
+  const ask = (text) => requests([], 3, text);
+  assert.strictEqual(ask('ConstructorUtils.invokeConstructor(Calc.class, 1);').length, 1);
+  assert.strictEqual(ask('Class<?> c = Class.forName("acme.Calc");').length, 1);
+  assert.strictEqual(ask('c.getConstructor(int.class);').length, 1);
+  assert.strictEqual(ask('c.getMethod("state");').length, 1);
+});
+
 test('asks about the reflection "Find reflection usages" listed, at its start', () => {
   // A statically imported setField: nothing near the cursor names reflection, the diagnostic does.
   assert.deepStrictEqual(
