@@ -678,6 +678,46 @@ class OpenedCopiesTest {
   }
 
   @Test
+  void glassBoxIsUsedWithEitherAnnotationInAnyJarOrDirectoryWhateverItIsNamed() throws Exception {
+    Path api = dir.resolve("libs/renamed-api.jar");
+    jarWith(api, "com/macstab/glassbox/api/GlassBoxFor.class");
+    Path annotation = dir.resolve("libs/renamed-annotation.jar");
+    jarWith(annotation, "com/macstab/glassbox/GlassBox.class");
+    Path other = dir.resolve("libs/other.jar");
+    jarWith(other, "com/macstab/glassbox/api/Access.class");
+    Path apiClasses = dir.resolve("api/classes");
+    Files.createDirectories(apiClasses.resolve("com/macstab/glassbox/api"));
+    Files.writeString(apiClasses.resolve("com/macstab/glassbox/api/GlassBoxFor.class"), "");
+
+    assertThat(OpenedCopies.usesGlassBox(List.of(other, api))).isTrue();
+    assertThat(OpenedCopies.usesGlassBox(List.of(annotation))).isTrue();
+    assertThat(OpenedCopies.usesGlassBox(List.of(apiClasses))).isTrue();
+    assertThat(OpenedCopies.usesGlassBox(List.of(other))).isFalse();
+    assertThat(OpenedCopies.usesGlassBox(List.of(dir.resolve("libs/missing.jar")))).isFalse();
+  }
+
+  @Test
+  void aProjectWithOnlyTheApiJarGetsItsLibraryCopies() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+    Path api = dir.resolve("m2/glassbox-api-1.0.0.jar");
+    jarWith(api, "com/macstab/glassbox/api/GlassBoxFor.class");
+
+    assertThat(OpenedCopies.testClasspath(project, List.of(project.resolve("bin/main"), api)))
+        .extracting(OpenedCopies.Result::classpath)
+        .isEqualTo(List.of(opened, project.resolve("bin/main"), api));
+  }
+
+  private static void jarWith(Path jar, String entry) throws IOException {
+    Files.createDirectories(jar.getParent());
+    try (java.util.zip.ZipOutputStream out =
+        new java.util.zip.ZipOutputStream(Files.newOutputStream(jar))) {
+      out.putNextEntry(new java.util.zip.ZipEntry(entry));
+      out.closeEntry();
+    }
+  }
+
+  @Test
   void aSourceDirectoryThatCannotBeReadNeverBlocksTheRun() throws Exception {
     Path project = gradleProject();
     build(project, "build/glassbox/classes/main");

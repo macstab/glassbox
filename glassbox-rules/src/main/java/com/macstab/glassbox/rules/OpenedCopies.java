@@ -6,6 +6,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
+import java.util.zip.ZipFile;
 
 import org.jspecify.annotations.Nullable;
 
@@ -92,6 +94,15 @@ public final class OpenedCopies {
    * would otherwise be rehashed from scratch every time.
    */
   private static final Map<Path, CachedHash> HASH_CACHE = bounded();
+
+  private static final List<String> ANNOTATIONS =
+      List.of("com/macstab/glassbox/GlassBox.class", "com/macstab/glassbox/api/GlassBoxFor.class");
+
+  /**
+   * Whether a jar holds GlassBox's annotations, by its path, for the size and time it was asked at:
+   * every test launch asks about every jar of the classpath, and a jar is opened once.
+   */
+  private static final Map<Path, JarAnswer> JAR_ANSWERS = bounded();
 
   private OpenedCopies() {}
 
@@ -260,7 +271,9 @@ public final class OpenedCopies {
   }
 
   /**
-   * Whether GlassBox's annotations are on a classpath: its jar, or a class directory with them.
+   * Whether GlassBox's annotations are on a classpath: {@code GlassBox} (glassbox-annotation) or
+   * {@code GlassBoxFor} (glassbox-api) in any jar or class directory, whatever it is named. A
+   * project with only the api, the documented setup for {@code @GlassBoxFor}, uses GlassBox too.
    *
    * @param classpath the entries
    * @return {@code true} for a project that uses GlassBox
@@ -269,12 +282,47 @@ public final class OpenedCopies {
     for (Path entry : classpath) {
       String name = String.valueOf(entry.getFileName());
       if ((name.startsWith("glassbox-annotation") && name.endsWith(".jar"))
-          || Files.isRegularFile(entry.resolve("com/macstab/glassbox/GlassBox.class"))) {
+          || holdsAnnotation(entry)) {
         return true;
       }
     }
     return false;
   }
+
+  private static boolean holdsAnnotation(Path entry) {
+    if (Files.isDirectory(entry)) {
+      return ANNOTATIONS.stream().anyMatch(type -> Files.isRegularFile(entry.resolve(type)));
+    }
+    try {
+      BasicFileAttributes attributes = Files.readAttributes(entry, BasicFileAttributes.class);
+      if (!attributes.isRegularFile()) {
+        return false;
+      }
+      JarState state = new JarState(attributes.size(), attributes.lastModifiedTime().toMillis());
+      JarAnswer known = JAR_ANSWERS.get(entry);
+      if (known != null && known.state().equals(state)) {
+        return known.uses();
+      }
+      boolean uses = jarHoldsAnnotation(entry);
+      JAR_ANSWERS.put(entry, new JarAnswer(state, uses));
+      return uses;
+    } catch (IOException e) {
+      return false;
+    }
+  }
+
+  private static boolean jarHoldsAnnotation(Path jar) {
+    try (ZipFile zip = new ZipFile(jar.toFile())) {
+      return ANNOTATIONS.stream().anyMatch(type -> zip.getEntry(type) != null);
+    } catch (IOException e) {
+      // Not a jar (a stub, a half-written file): it holds nothing of GlassBox's.
+      return false;
+    }
+  }
+
+  private record JarState(long size, long modified) {}
+
+  private record JarAnswer(JarState state, boolean uses) {}
 
   /**
    * The Gradle or Maven project of a file: the nearest directory with a build file, from the file
