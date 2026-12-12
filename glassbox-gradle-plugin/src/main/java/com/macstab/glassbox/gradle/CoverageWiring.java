@@ -12,6 +12,7 @@ import org.gradle.api.Task;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.ClasspathNormalizer;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.testing.Test;
@@ -53,6 +54,16 @@ final class CoverageWiring {
           }
           String name = suite.getName();
           Provider<Directory> libraries = buildDir.map(dir -> dir.dir("libraries/" + name));
+          FileCollection originals =
+              project.files(
+                  main.getOutput().getClassesDirs(), libraries.map(dir -> dir.dir("original")));
+          // The translation maps the opened class ids to these originals, so they are an input of
+          // the test task: when only an original changes (the opened bytes stay the same), a task
+          // that stayed UP-TO-DATE or came from the cache would keep data translated to the old id.
+          task.getInputs()
+              .files(originals)
+              .withPropertyName("glassboxCoverageOriginals")
+              .withNormalizer(ClasspathNormalizer.class);
           task.doLast(
               new TranslateCoverage(
                   extension
@@ -60,8 +71,7 @@ final class CoverageWiring {
                       .map(suites -> suites.contains(name))
                       .zip(project.provider(jacoco::isEnabled), (active, on) -> active && on),
                   project.provider(jacoco::getDestinationFile),
-                  project.files(
-                      main.getOutput().getClassesDirs(), libraries.map(dir -> dir.dir("original"))),
+                  originals,
                   project.files(opened, libraries.map(dir -> dir.dir("opened")))));
         });
   }
