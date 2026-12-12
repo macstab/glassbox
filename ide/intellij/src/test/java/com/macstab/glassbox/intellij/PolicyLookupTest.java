@@ -55,6 +55,32 @@ public class PolicyLookupTest extends GlassBoxTestCase {
     assertEquals(java.util.List.of("state"), accessErrors());
   }
 
+  public void testAPolicyOfAnotherVersionKeepsItsKnownSettingsAndIgnoresTheUnknownOnes() {
+    write(
+        "mod/build/glassbox/policy.json",
+        "{\"access\": {\"denyTestClasses\": [\".*Test\"]},"
+            + " \"severities\": {\"GB9999\": \"ERROR\"}, \"requiredAudit\": [\"team\"]}");
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox private int state;
+        }
+        """);
+    myFixture.addFileToProject(
+        "mod/src/test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        class CalcTest {
+          int use(Calc calc) { return calc.state; }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("mod/src/test/com/acme/CalcTest.java");
+
+    assertEquals(java.util.List.of("state"), accessErrors());
+  }
+
   public void testTheVirtualFallbackNeverWalksAboveTheProjectBase() {
     VirtualFile base = com.intellij.openapi.project.ProjectUtil.guessProjectDir(getProject());
 

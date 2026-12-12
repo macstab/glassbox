@@ -31,7 +31,9 @@ Eclipse and in jdt.ls 1.63.0, javac on JDK 17, 21, 25 and 27, nb-javac `jdk-27+2
 Test code is decided as in the build: a file below a test source root in `build/glassbox/policy.json` or
 `target/glassbox/policy.json` (written on every build); a custom Gradle build directory or Maven
 `project.build.directory` is found too, below any other direct subdirectory of the project, the newest if more than
-one exists. Before the first build the agents use `src/<set>/(java|kotlin|groovy|scala)/` with `<set>` other than
+one exists. A `policy.json` written by another GlassBox version is read leniently: rule ids, `requiredAttributes` and
+`requiredAudit` items this version does not know are ignored with one warning in the log, the rest applies. (The settings in the
+POM or build script stay strict; a typo there fails the build.) Before the first build the agents use `src/<set>/(java|kotlin|groovy|scala)/` with `<set>` other than
 `main`; IntelliJ and the fix engine use the IDE's own test roots (`test="true"` in `.classpath`). Main code keeps
 every access error.
 
