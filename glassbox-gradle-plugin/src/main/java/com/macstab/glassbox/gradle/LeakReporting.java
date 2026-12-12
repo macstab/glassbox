@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import org.gradle.api.GradleException;
 import org.gradle.api.logging.Logger;
 
+import com.macstab.glassbox.core.LeakVerifier;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
@@ -35,11 +36,7 @@ final class LeakReporting {
     List<Diagnostic> findings = leaks.stream().filter(d -> d.rule() != RuleId.GB0603).toList();
     List<Diagnostic> notChecked = leaks.stream().filter(d -> d.rule() == RuleId.GB0603).toList();
     List<String> messages = new ArrayList<>();
-    if (!findings.isEmpty()) {
-      messages.add(
-          "GlassBox: opened classes leaked into produced artifacts:\n  "
-              + findings.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
-    }
+    messages.addAll(LeakVerifier.describeFindings(findings));
     if (!notChecked.isEmpty()) {
       messages.add(
           "GlassBox: artifacts not checked:\n  "

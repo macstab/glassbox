@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -18,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -42,8 +44,11 @@ import com.macstab.glassbox.rules.RuleId;
  *   <li>a class file with the simple name and member shape of an opened class (its field and method
  *       names and descriptors, with package names stripped, so relocation does not hide it) must
  *       not have wider access flags than that class's compiler output,
- *   <li>in the main artifact, a class that exists in the compiler output must be byte-identical to
- *       it; {@code module-info.class} is excluded, because packaging tools add attributes to it.
+ *   <li>in the main artifact, a class that exists in the compiler output, or a relocated copy of
+ *       one, must not grant more access than the compiler output: wider visibility, a dropped
+ *       {@code final} or dropped {@code PermittedSubclasses}. A class a packaging tool merely
+ *       rewrote (a shade or shadow plugin relocating the packages it references) is accepted;
+ *       {@code module-info.class} is excluded, because packaging tools add attributes to it.
  * </ul>
  *
  * <p>Entries below {@code BOOT-INF/classes/} and {@code WEB-INF/classes/}, and {@code
@@ -62,7 +67,45 @@ public final class LeakVerifier {
       List.of(".jar", ".war", ".ear", ".rar", ".jmod", ".zip");
   private static final int MAX_NESTING_DEPTH = 8;
 
+  /**
+   * Starts the message of a main artifact class that grants more access than the compiler output.
+   */
+  static final String MAIN_ARTIFACT_WIDENED =
+      "the main artifact contains a class that grants more access than the compiler output: ";
+
+  private static final String LEAK_HEADER =
+      "GlassBox: opened classes leaked into produced artifacts:";
+  private static final String MAIN_WIDENED_HEADER =
+      "GlassBox: the main artifact grants more access than the compiler output:";
+
   private LeakVerifier() {}
+
+  /**
+   * Formats findings (everything but {@link RuleId#GB0603}) for a build failure or warning: opened
+   * classes that leaked under one header, and main artifact classes that grant more access than the
+   * compiler output under another, so the header never claims a leak of opened classes when none
+   * leaked.
+   *
+   * @param findings the findings, in report order
+   * @return one message per header that has findings; empty if there are none
+   */
+  public static List<String> describeFindings(List<Diagnostic> findings) {
+    List<Diagnostic> widened =
+        findings.stream().filter(d -> d.message().startsWith(MAIN_ARTIFACT_WIDENED)).toList();
+    List<Diagnostic> leaked = findings.stream().filter(d -> !widened.contains(d)).toList();
+    List<String> messages = new ArrayList<>();
+    if (!leaked.isEmpty()) {
+      messages.add(LEAK_HEADER + format(leaked));
+    }
+    if (!widened.isEmpty()) {
+      messages.add(MAIN_WIDENED_HEADER + format(widened));
+    }
+    return messages;
+  }
+
+  private static String format(List<Diagnostic> diagnostics) {
+    return diagnostics.stream().map(d -> "\n  " + d.format()).collect(Collectors.joining());
+  }
 
   /**
    * Verifies artifacts.
@@ -180,7 +223,20 @@ public final class LeakVerifier {
       Map<String, byte[]> opened,
       Map<String, String> openedByHash,
       Map<String, String> openedByIdentity,
+      Map<String, String> originalsByIdentity,
       boolean exactCopiesOnly) {
+
+    /**
+     * The original classes by relocation identity, built on first use: only the main artifact needs
+     * it, and only for a class that is not at its own path.
+     */
+    Map<String, String> originalIdentities() {
+      if (originalsByIdentity.isEmpty() && !originals.isEmpty()) {
+        originals.forEach((name, bytes) ->
+            originalsByIdentity.putIfAbsent(AccessSummary.of(bytes).relocationIdentity(), name));
+      }
+      return originalsByIdentity;
+    }
 
     static Catalog of(
         Map<String, byte[]> originals, Map<String, byte[]> opened, boolean exactCopiesOnly) {
@@ -190,7 +246,7 @@ public final class LeakVerifier {
         byHash.put(sha256(bytes), name);
         byIdentity.put(AccessSummary.of(bytes).relocationIdentity(), name);
       });
-      return new Catalog(originals, opened, byHash, byIdentity, exactCopiesOnly);
+      return new Catalog(originals, opened, byHash, byIdentity, new HashMap<>(), exactCopiesOnly);
     }
   }
 
@@ -399,17 +455,20 @@ public final class LeakVerifier {
             RuleId.GB0601,
             location,
             "the artifact contains " + name + " with access flags wider than the compiler output");
-      } else if (main && exact && !isModuleDescriptor(name) && !Arrays.equals(original, bytes)) {
-        diagnostics.report(
-            RuleId.GB0601,
-            location,
-            "the main artifact must contain the compiler output unchanged, but "
-                + name
-                + " differs");
+      } else if (main
+          && exact
+          && !isModuleDescriptor(name)
+          && !Arrays.equals(original, bytes)
+          && AccessSummary.of(bytes).widens(AccessSummary.of(original))) {
+        diagnostics.report(RuleId.GB0601, location, MAIN_ARTIFACT_WIDENED + name);
       }
     } else {
-      String relocatedFrom =
-          catalog.openedByIdentity().get(AccessSummary.of(bytes).relocationIdentity());
+      String identity = AccessSummary.of(bytes).relocationIdentity();
+      String relocatedFrom = catalog.openedByIdentity().get(identity);
+      boolean relocatedOpened = relocatedFrom != null;
+      if (!relocatedOpened && main) {
+        relocatedFrom = catalog.originalIdentities().get(identity);
+      }
       byte[] relocatedOriginal =
           relocatedFrom == null ? null : catalog.originals().get(relocatedFrom);
       if (relocatedOriginal != null
@@ -417,9 +476,11 @@ public final class LeakVerifier {
         diagnostics.report(
             RuleId.GB0601,
             location,
-            "the artifact contains "
-                + relocatedFrom
-                + " with access flags wider than the compiler output");
+            relocatedOpened
+                ? "the artifact contains "
+                    + relocatedFrom
+                    + " with access flags wider than the compiler output"
+                : MAIN_ARTIFACT_WIDENED + relocatedFrom);
       }
     }
   }

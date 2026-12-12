@@ -21,6 +21,7 @@ import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
+import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.specs.Spec;
 import org.gradle.api.tasks.PathSensitivity;
@@ -28,6 +29,7 @@ import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.bundling.AbstractArchiveTask;
+import org.gradle.api.tasks.bundling.Jar;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 import com.macstab.glassbox.core.LeakVerifier;
@@ -83,6 +85,13 @@ final class VerificationWiring {
       Provider<RegularFile> policyFile,
       Provider<Directory> opened,
       Provider<RegularFile> mainJar) {
+    // The main artifact is the enabled jar task's output. A Jar task that replaces a disabled jar
+    // at the same path (Shadow) is a regular archive, so only the access it grants is checked.
+    Provider<RegularFile> mainArtifact =
+        project
+            .getTasks()
+            .named(JavaPlugin.JAR_TASK_NAME, Jar.class)
+            .flatMap(jar -> jar.getEnabled() ? mainJar : project.getObjects().fileProperty());
     // Read by every archive's own self-check below: only this project's own classes (the main
     // compiler output and glassboxClasses output), never the per-suite @GlassBoxFor library
     // directories. A suite that depends on this project's own jar (a same-project integration
@@ -158,7 +167,7 @@ final class VerificationWiring {
                       project.provider(() -> archivesNotDependingOnVerify(project, task)));
                   task.getMainRuntimeClasspath()
                       .from(project.files((Callable<FileCollection>) main::getRuntimeClasspath));
-                  task.getMainArtifact().set(mainJar);
+                  task.getMainArtifact().set(mainArtifact);
                   task.getBuiltArchives().set(builtArchives);
                   task.usesService(builtArchives);
                   task.getPolicyFile().set(policyFile);
@@ -221,7 +230,7 @@ final class VerificationWiring {
                   selfCheckOpened,
                   policyFile,
                   extension.getFailOnLeak(),
-                  mainJar,
+                  mainArtifact,
                   builtArchives));
         });
     // Publishing tasks: by category (Gradle's own convention for every publish plugin, not only

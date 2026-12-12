@@ -127,11 +127,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     List<Diagnostic> findings = leaks.stream().filter(d -> d.rule() != RuleId.GB0603).toList();
     List<Diagnostic> notChecked = leaks.stream().filter(d -> d.rule() == RuleId.GB0603).toList();
     List<String> messages = new ArrayList<>();
-    if (!findings.isEmpty()) {
-      messages.add(
-          "GlassBox: opened classes leaked into produced artifacts:\n  "
-              + findings.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
-    }
+    messages.addAll(LeakVerifier.describeFindings(findings));
     if (!notChecked.isEmpty()) {
       messages.add(
           "GlassBox: artifacts not checked:\n  "

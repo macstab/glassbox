@@ -2,8 +2,9 @@
 
 Guarantees, each held by the mechanism below and checked by the tests at the end:
 
-- No opened class, and no copy with wider access flags, in any archive the build produces; the main jar equals the
-  compiler output class for class.
+- No opened class, and no copy with wider access flags, in any archive the build produces; no class of the main jar
+  grants more access than the compiler output (a class a packaging tool rewrote, for example relocating the packages
+  it references, is fine as long as it widens nothing).
 - Maven shows the opened classes only for the duration of single mojo executions of the same project.
 - Modules of a multi-module build compile and test against each other's original classes, never the opened ones.
 - The examples build byte-identical jars with and without GlassBox.
@@ -174,8 +175,14 @@ every checked archive, at any nesting depth inside a `.jar`, `.war`, `.ear` or `
    opened class, and access flags wider than that class's compiler output (`AccessSummary.widens`): leak. Because
    the shape ignores package names, this also catches a relocated or repackaged copy whose formerly private
    member is still widened.
-3. In the main jar, any class that exists in the compiler output must be byte-identical to it.
-   `module-info.class` is exempt, because packaging adds attributes such as `ModulePackages`.
+3. In the main jar, a class that exists in the compiler output, or a relocated copy of one, must not grant more access
+   than it: a wider visibility of the class, a member or an `InnerClasses` entry, a dropped `final`, or a dropped
+   `PermittedSubclasses` (`AccessSummary.widens` and `widensRelocated`). A class whose bytes differ for any other
+   reason is fine: `maven-shade-plugin` (which by default replaces the main artifact with the shaded jar) and Gradle
+   Shadow rewrite the project's own classes to reference the relocated packages, and both are supported. A finding
+   is reported under its own header ("the main artifact grants more access than the compiler output"), not as a
+   leak of opened classes, because nothing GlassBox opened leaked. `module-info.class` is exempt, because packaging
+   adds attributes such as `ModulePackages`.
 
 Entries below `BOOT-INF/classes/` and `WEB-INF/classes/` are compared by their path after stripping that prefix,
 so Spring Boot jars and wars are covered by all three rules. A `META-INF/versions/<N>/` entry is compared with the
@@ -189,7 +196,7 @@ consumer POM, signatures or SBOMs, are skipped.
 
 | | Archives checked | Main jar |
 |---|---|---|
-| Gradle | every `AbstractArchiveTask` of the project, by its own self-check (`jar`, `war`, `bootJar`, `shadowJar`, `distZip`, a custom `Zip` or `Tar`); `verifyGlassBoxNoLeak` checks the same set again, except an archive that depends on it, plus `TestApiVerifier`, at `check`/publish time | `jar` |
+| Gradle | every `AbstractArchiveTask` of the project, by its own self-check (`jar`, `war`, `bootJar`, `shadowJar`, `distZip`, a custom `Zip` or `Tar`); `verifyGlassBoxNoLeak` checks the same set again, except an archive that depends on it, plus `TestApiVerifier`, at `check`/publish time | the enabled `jar` task; a Jar task that replaces a disabled `jar` at the same path (`tasks.jar { enabled = false }` with a `shadowJar` without classifier) is a regular archive, checked by rules 1 and 2 |
 | Maven | main artifact, attached artifacts (`test-jar`, attached assemblies), `additionalArtifacts` | main artifact |
 
 The same task and goal run `TestApiVerifier`, which reports GlassBox's test API or engine on the main runtime
@@ -232,7 +239,7 @@ and javadoc jars: `GoldenReleaseTest` (Gradle TestKit; `gradle-basic`, `gradle-m
 `maven-basic`, `maven-jpms`, without GlassBox via `-Dglassbox.skip=true`). `GlassBoxPluginTest` compares class
 files with and without the javac plugin per `--release`. Module isolation: `CheckoutTest` in
 `gradle-multimodule` and the Maven invoker test `reactor` (`test-compile`, then `verify`) assert that the
-upstream member is still `private`. Invoker tests `basic` and `leak` cover main-jar identity and `GB0601`,
+upstream member is still `private`. Invoker tests `basic` and `leak` cover main-jar identity and `GB0601`, `shade-relocation` a main jar rewritten by a relocating shade,
 `no-extension` the missing extension, `transform-not-run` a switched goal run alone, `transform-not-bound` and `transform-phase-none` a `transform` goal
 that no phase runs (the build fails naming the binding, once the requested goals name `test-compile` or later, instead of the
 single-goal message), `skip-transform-execution`
