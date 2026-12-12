@@ -28,7 +28,11 @@ import com.macstab.glassbox.agent.HookLoader;
  */
 public final class JdtHook {
 
-  /** The system property, {@code "true"} while the agent is active; read by the Eclipse plugin. */
+  /**
+   * The system property that marks the agent as active, with the version of its jar as the value;
+   * read by the Eclipse plugin, which offers to update an agent older than its own. Agents of
+   * earlier releases published {@code "true"}.
+   */
   public static final String KEY = "com.macstab.glassbox.jdt.hooks";
 
   /** The hooks, in the order of their handles. */
@@ -49,8 +53,12 @@ public final class JdtHook {
     return published == null ? null : published.clone();
   }
 
-  /** Creates the method handles of the hooks and sets {@link #KEY}; called by the agent. */
-  public static void publish() {
+  /**
+   * Creates the method handles of the hooks and sets {@link #KEY}; called by the agent.
+   *
+   * @param version the version of the agent jar
+   */
+  public static void publish(String version) {
     MethodType type =
         MethodType.methodType(boolean.class, boolean.class, Object.class, Object.class);
     MethodHandle[] created = new MethodHandle[HOOKS.size()];
@@ -62,7 +70,7 @@ public final class JdtHook {
       throw new IllegalStateException("GlassBox: the hooks are missing", e);
     }
     handles = created;
-    System.setProperty(KEY, "true");
+    System.setProperty(KEY, version);
   }
 
   /**

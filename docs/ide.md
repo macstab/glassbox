@@ -302,13 +302,15 @@ built against JDT Core 3.47.
 
 At startup `AgentSetup` looks for the system property `com.macstab.glassbox.jdt.hooks`. If absent, it copies the
 agent to `~/.glassbox/agents/glassbox-jdt-agent-<version>.jar` and offers to add it to a writable `eclipse.ini` and
-restart. By hand, below `-vmargs`:
+restart (*Add and Restart*, *Not Now*, or *Don't Ask Again*, which is kept). If the agent that runs is older than the
+one of the plugin (its version is the value of the property, `true` for agents of 1.x), it offers the same *Update and
+Restart*, whatever the choice of *Don't Ask Again*. By hand, below `-vmargs`:
 
 ```
 -javaagent:/path/to/glassbox-jdt-X.Y.Z.jar
 ```
 
-Active when *Help > About > Installation Details > Configuration* lists `com.macstab.glassbox.jdt.hooks=true`.
+Active when *Help > About > Installation Details > Configuration* lists `com.macstab.glassbox.jdt.hooks=<version>`.
 Uninstall the feature, remove the `-javaagent` line and the copy in `~/.glassbox/agents`. The code mining follows
 *Preferences > Java > Editor > Code Minings*. Run tests through Buildship (*Run As > Gradle Test*) or m2e (*Run As >
 Maven test*); *Run As > JUnit Test* runs Eclipse's own output, see
@@ -365,7 +367,9 @@ Install from the NetBeans Plugin Portal once listed, or `com-macstab-glassbox-ne
 At startup `AgentCheck` looks for `com.macstab.glassbox.javac.hooks`. If absent, the notification *GlassBox: the
 javac agent is not active* offers to copy the agent to `~/.glassbox/agents/glassbox-javac-agent-<hash>.jar` and add
 it to `netbeans_default_options` in `etc/netbeans.conf` (the installation's if writable, else the user directory's
-copy); restart. By hand:
+copy); restart. The notification of an agent older than the module's offers the update, and the one for a missing
+agent has *Don't ask again* (kept). A `netbeans.conf` without a `netbeans_default_options` line (the user directory's
+usually has none) is left alone, and the notification says to add the option yourself. By hand:
 
 ```
 netbeans_default_options="... -J-javaagent:/path/to/glassbox-javac-agent-X.Y.Z.jar"
@@ -393,7 +397,7 @@ OSGi bundles, NetBeans module class loaders and `jdk.compiler` do not see the ag
 initializer loads `JdtHook` or `JavacHook` reflectively from the system class loader and keeps its method handles
 in `glassbox$hooks`: no class loader delegation, no module readability. Handles never go into system properties,
 which tools copy as `String`s (NetBeans then fails to create its default Java platform); only the markers
-`com.macstab.glassbox.jdt.hooks=true` and `com.macstab.glassbox.javac.hooks=true` do. NetBeans hides
+`com.macstab.glassbox.jdt.hooks` and `com.macstab.glassbox.javac.hooks`, with the version of the agent jar as value, do. NetBeans hides
 `javax.lang.model`, `javax.tools` and `com.sun.source` from nb-javac and gives it its own copies, so
 `CompilerBridge` defines `JavacAccess` again in a class loader below the compiler's. The javac agent has no
 `agentmain`; it must be on the command line.

@@ -472,7 +472,8 @@ val netbeansIntegrationTest = tasks.register("netbeansIntegrationTest") {
         val log = File(userdir, "var/log/messages.log").let { if (it.isFile) it.readText() else "" }
         val problems = buildList {
             if ("DONE" !in lines) add("the probe did not finish: $lines")
-            if ("agent true" !in lines) add("the javac agent is not active: $lines")
+            // The agent publishes the version of its jar, the module's own.
+            if ("agent $moduleVersion" !in lines) add("the javac agent is not active or has no version: $lines")
             if ("completion NotOpenedCompletion" !in lines) add("GlassBox's completion is not registered: $lines")
             if ("plugin GlassBox" !in lines) add("Tools > Plugins (Show Details) does not list GlassBox: $lines")
             // With GlassBox: only the members the rules keep closed (nearby: package visibility, hidden: not

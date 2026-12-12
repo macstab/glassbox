@@ -27,6 +27,7 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.OperationCanceledException;
+import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.eclipse.equinox.app.IApplication;
 import org.eclipse.equinox.app.IApplicationContext;
 import org.eclipse.jdt.core.IClasspathAttribute;
@@ -48,6 +49,7 @@ import org.osgi.framework.FrameworkUtil;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxProjects;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
+import com.macstab.glassbox.rules.AgentJars;
 import com.macstab.glassbox.rules.Policy;
 
 /**
@@ -105,6 +107,15 @@ public final class Scenario implements IApplication {
 
   private void run() throws Exception {
     check(AgentSetup.agentRuns(), "the agent runs");
+    check(
+        AgentSetup.runningAgent() != null
+            && !AgentSetup.runningAgent().equals("true")
+            && !AgentSetup.runningAgent().equals(AgentJars.UNKNOWN),
+        "the agent publishes the version of its jar: " + AgentSetup.runningAgent());
+    check(!AgentSetup.declined(), "the agent is not declined yet");
+    AgentSetup.decline();
+    check(AgentSetup.declined(), "the choice not to be asked again is kept");
+    InstanceScope.INSTANCE.getNode("com.macstab.glassbox.eclipse").remove("agentDeclined");
 
     IWorkspace workspace = ResourcesPlugin.getWorkspace();
     IWorkspaceDescription description = workspace.getDescription();

@@ -112,6 +112,35 @@ class AgentCheckTest {
     }
   }
 
+  @Test
+  void aConfWithoutDefaultOptionsIsLeftAloneAndReported() throws IOException {
+    // The netbeans.conf of a user directory usually has no netbeans_default_options line.
+    Path conf = dir.resolve("netbeans.conf");
+    Files.writeString(conf, "# user overrides\nnetbeans_jdkhome=\"/jdk\"\n");
+
+    boolean added = AgentCheck.addToConf(conf.toFile(), new File("/a/glassbox-javac-agent-1.jar"));
+
+    assertThat(added).isFalse();
+    assertThat(Files.readString(conf)).isEqualTo("# user overrides\nnetbeans_jdkhome=\"/jdk\"\n");
+  }
+
+  @Test
+  void theAgentOfAnUpdatedModuleReplacesTheOlderOneInTheConf() throws IOException {
+    Path conf = dir.resolve("netbeans.conf");
+    Files.writeString(
+        conf,
+        "netbeans_default_options=\"-J-Xmx2g -J-javaagent:/h/.glassbox/agents/glassbox-javac-agent-aaaaaaaaaaaa.jar\"\n");
+
+    boolean added =
+        AgentCheck.addToConf(
+            conf.toFile(), new File("/h/.glassbox/agents/glassbox-javac-agent-bbbbbbbbbbbb.jar"));
+
+    assertThat(added).isTrue();
+    assertThat(Files.readString(conf))
+        .isEqualTo(
+            "netbeans_default_options=\"-J-Xmx2g -J-javaagent:/h/.glassbox/agents/glassbox-javac-agent-bbbbbbbbbbbb.jar\"\n");
+  }
+
   private Path agent(String content) throws IOException {
     Path moduleExt = Files.createDirectories(dir.resolve("install/modules/ext"));
     Path source = moduleExt.resolve("glassbox-javac-agent.jar");

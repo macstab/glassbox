@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.netbeans;
 
+import java.awt.FlowLayout;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -11,19 +12,32 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.prefs.Preferences;
+
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.UIManager;
 
 import org.openide.awt.NotificationDisplayer;
 import org.openide.modules.InstalledFileLocator;
 import org.openide.modules.OnStart;
+import org.openide.util.NbPreferences;
+
+import com.macstab.glassbox.rules.AgentJars;
 
 /**
- * Checks, when the IDE starts, that the GlassBox javac agent is active; if not, shows a
- * notification that offers to add it to {@code netbeans.conf}.
+ * Checks, when the IDE starts, that the GlassBox javac agent is active and is the one of the
+ * installed module; if not, shows a notification that offers to add it to {@code netbeans.conf}, or
+ * to update it after the module was updated. The offer to add it can be turned off for good.
  */
 @OnStart
 public final class AgentCheck implements Runnable {
 
   private static final String AGENT_JAR = "modules/ext/glassbox-javac-agent.jar";
+  private static final String MARKER = "com.macstab.glassbox.javac.hooks";
+  private static final String DECLINED = "agentDeclined";
 
   /** Creates the check; NetBeans instantiates it at startup. */
   public AgentCheck() {}
@@ -32,43 +46,74 @@ public final class AgentCheck implements Runnable {
 
   @Override
   public void run() {
-    if (System.getProperty("com.macstab.glassbox.javac.hooks") != null) {
-      return;
-    }
     File agentJar = InstalledFileLocator.getDefault().locate(AGENT_JAR, CODE_NAME_BASE, false);
     if (agentJar == null) {
       return;
     }
+    AgentJars.Action action =
+        AgentJars.decide(
+            System.getProperty(MARKER), AgentJars.version(agentJar.toPath()), declined());
+    if (action == AgentJars.Action.NONE) {
+      return;
+    }
+    boolean update = action == AgentJars.Action.UPDATE;
+    String title =
+        update
+            ? "GlassBox: the javac agent is older than the module"
+            : "GlassBox: the javac agent is not active";
+    String text =
+        update
+            ? "The GlassBox javac agent that runs is the one of an earlier version of the module."
+                + " Update it in netbeans.conf."
+            : "Test code that opens members with @GlassBox or @GlassBoxFor needs the GlassBox javac"
+                + " agent, or the editor will keep flagging them as errors. Add it to"
+                + " netbeans.conf.";
     NotificationDisplayer.getDefault()
         .notify(
-            "GlassBox: the javac agent is not active",
-            null,
-            "Test code that opens members with @GlassBox or @GlassBoxFor needs the GlassBox javac"
-                + " agent, or the editor will keep flagging them as errors. Click to add it to"
-                + " netbeans.conf.",
-            event -> applyAndSuggestRestart(agentJar));
+            title,
+            UIManager.getIcon("OptionPane.informationIcon"),
+            details(text, agentJar, update),
+            details(text, agentJar, update),
+            NotificationDisplayer.Priority.NORMAL);
+  }
+
+  private JComponent details(String text, File agentJar, boolean update) {
+    JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEADING));
+    panel.add(new JLabel("<html>" + text + "</html>"));
+    JButton add = new JButton(update ? "Update netbeans.conf" : "Add to netbeans.conf");
+    add.addActionListener(event -> applyAndSuggestRestart(agentJar));
+    panel.add(add);
+    if (!update) {
+      JButton never = new JButton("Don't ask again");
+      never.addActionListener(event -> decline());
+      panel.add(never);
+    }
+    return panel;
+  }
+
+  private static Preferences preferences() {
+    return NbPreferences.forModule(AgentCheck.class);
+  }
+
+  /** Whether the user chose not to be asked to add the agent. */
+  static boolean declined() {
+    return preferences().getBoolean(DECLINED, false);
+  }
+
+  /** Remembers, across restarts, that the user does not want to be asked to add the agent. */
+  static void decline() {
+    preferences().putBoolean(DECLINED, true);
   }
 
   private void applyAndSuggestRestart(File agentJar) {
     File conf = writableConfFile();
-    if (conf == null) {
-      NotificationDisplayer.getDefault()
-          .notify(
-              "GlassBox: could not update netbeans.conf",
-              null,
-              "Add -J-javaagent:"
-                  + agentJar.getAbsolutePath()
-                  + " to netbeans_default_options"
-                  + " yourself.",
-              null);
-      return;
-    }
     try {
-      File stableJar = stableAgentJar(agentJar, new File(System.getProperty("user.home")));
-      String updated =
-          NetbeansConfEditor.withAgent(
-              Files.readString(conf.toPath(), StandardCharsets.UTF_8), stableJar.getAbsolutePath());
-      writeAtomically(conf.toPath(), updated);
+      if (conf == null
+          || !addToConf(
+              conf, stableAgentJar(agentJar, new File(System.getProperty("user.home"))))) {
+        addYourself(agentJar);
+        return;
+      }
       NotificationDisplayer.getDefault()
           .notify(
               "GlassBox: restart to activate the javac agent",
@@ -79,6 +124,39 @@ public final class AgentCheck implements Runnable {
       NotificationDisplayer.getDefault()
           .notify("GlassBox: could not update netbeans.conf", null, e.getMessage(), null);
     }
+  }
+
+  /**
+   * Adds the agent to the {@code netbeans_default_options} of a {@code netbeans.conf}.
+   *
+   * @param conf the file
+   * @param agentJar the agent jar to start
+   * @return {@code false} if the file has no {@code netbeans_default_options} line to add it to, as
+   *     a {@code netbeans.conf} of the user directory usually has none; it is left as it is
+   * @throws IOException if the file cannot be read or replaced
+   */
+  static boolean addToConf(File conf, File agentJar) throws IOException {
+    String updated;
+    try {
+      updated =
+          NetbeansConfEditor.withAgent(
+              Files.readString(conf.toPath(), StandardCharsets.UTF_8), agentJar.getAbsolutePath());
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
+    writeAtomically(conf.toPath(), updated);
+    return true;
+  }
+
+  private static void addYourself(File agentJar) {
+    NotificationDisplayer.getDefault()
+        .notify(
+            "GlassBox: could not update netbeans.conf",
+            null,
+            "Add -J-javaagent:"
+                + agentJar.getAbsolutePath()
+                + " to netbeans_default_options yourself.",
+            null);
   }
 
   /**

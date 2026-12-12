@@ -50,9 +50,9 @@ final class GlassBoxProject {
   }
 
   /**
-   * Whether the source roots declare a type. A root that is not itself the package root but keeps
-   * a conventional {@code src/main/java} below it (as {@code StandaloneProject} also accepts, for
-   * a harness with one physical root) counts too.
+   * Whether the source roots declare a type. A root that is not itself the package root but keeps a
+   * conventional {@code src/main/java} below it (as {@code StandaloneProject} also accepts, for a
+   * harness with one physical root) counts too.
    */
   private static boolean declaredIn(ClassPath source, String type) {
     for (FileObject root : source.getRoots()) {
