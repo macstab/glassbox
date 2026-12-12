@@ -1,7 +1,9 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.maven;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Plugin;
@@ -93,7 +95,8 @@ final class Settings {
 
   /** Whether the build extension adds the GlassBox javac plugin ({@code javacPlugin}). */
   static boolean javacPlugin(MavenSession session, MavenProject project, Plugin plugin) {
-    return !"false".equalsIgnoreCase(value(session, project, plugin, null, "javacPlugin"));
+    String value = value(session, project, plugin, null, "javacPlugin");
+    return value == null || isTrue(value);
   }
 
   /**
@@ -116,12 +119,20 @@ final class Settings {
             .anyMatch(e -> lists(e.getConfiguration(), "requiredAttributes", "until"));
   }
 
+  /**
+   * Whether the list parameter {@code name} holds {@code item}, in the element form ({@code
+   * <requiredAttribute>until</requiredAttribute>}) or in the comma separated text Maven converts a
+   * collection from, too ({@code <requiredAttributes>value,until</requiredAttributes>}).
+   */
   private static boolean lists(Object configuration, String name, String item) {
-    return configuration instanceof Xpp3Dom dom
-        && dom.getChild(name) != null
-        && java.util.Arrays.stream(dom.getChild(name).getChildren())
-            .anyMatch(
-                child -> item.equals(child.getValue() == null ? null : child.getValue().trim()));
+    if (!(configuration instanceof Xpp3Dom dom) || dom.getChild(name) == null) {
+      return false;
+    }
+    Xpp3Dom list = dom.getChild(name);
+    return Stream.concat(
+            Arrays.stream(list.getChildren()).map(Xpp3Dom::getValue),
+            list.getValue() == null ? Stream.<String>empty() : Arrays.stream(list.getValue().split(",")))
+        .anyMatch(value -> value != null && item.equals(value.trim()));
   }
 
   /** Whether {@value #ALLOW_IN_MAIN_ENVIRONMENT} allows GlassBox in the main code. */
@@ -150,7 +161,8 @@ final class Settings {
    */
   static boolean failOnLeakOff(
       MavenSession session, MavenProject project, Plugin plugin, PluginExecution execution) {
-    return "false".equalsIgnoreCase(value(session, project, plugin, execution, "failOnLeak"));
+    String value = value(session, project, plugin, execution, "failOnLeak");
+    return value != null && !isTrue(value);
   }
 
   /** Whether the execution's own configuration sets {@code skip} to {@code true}. */
