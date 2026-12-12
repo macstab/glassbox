@@ -103,7 +103,7 @@ public final class OpeningSuggestions {
    * @return the annotation's source text
    */
   public static String audit(String typeName) {
-    return "@" + typeName + "(risk = " + typeName + "." + RISKS.get(0) + ", ticket = \"\")";
+    return "@" + typeName + "(risk = " + typeName + "." + RISKS.get(1) + ", ticket = \"\")";
   }
 
   /**

@@ -96,7 +96,7 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       kind: 'audit', start: calc.indexOf('private int state'), length: 0 });
     assert.strictEqual(audit.length, 1);
     assert.strictEqual(audit[0].title, 'Add @GlassBoxAudit');
-    assert.match(audit[0].changes[0].newText, /@GlassBoxAudit\(risk = GlassBoxAudit\.UNRATED, ticket = ""\)/);
+    assert.match(audit[0].changes[0].newText, /@GlassBoxAudit\(risk = GlassBoxAudit\.LOW, ticket = ""\)/);
     assert.match(audit[0].changes[0].snippet, /ticket = "\$1"/);
     assert.deepStrictEqual(
       await command(server, mainFile, { kind: 'audit', start: calc.indexOf('return state'), length: 0 }),
@@ -154,7 +154,7 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     const badFile = uri('src/test/java/com/acme/BadTest.java');
     const badText =
       'package com.acme;\n\nimport com.acme.sdk.Client;\nimport com.macstab.glassbox.api.GlassBoxFor;\n\n'
-      + 'class BadTest {\n  @GlassBoxFor(methods = "missing") Client client;\n}\n';
+      + 'class BadTest {\n  @GlassBoxFor(reason = "why", methods = "missing") Client client;\n}\n';
     fs.writeFileSync(new URL(badFile), badText);
     server.notify('textDocument/didOpen', {
       textDocument: { uri: badFile, languageId: 'java', version: 1, text: badText },

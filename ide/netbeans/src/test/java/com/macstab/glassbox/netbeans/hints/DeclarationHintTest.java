@@ -65,7 +65,7 @@ public class DeclarationHintTest extends NbTestCase {
         """
         package com.acme;
         import com.macstab.glassbox.GlassBox;
-        enum Color { RED; @GlassBox private Color() {} }
+        enum Color { RED; @GlassBox("why") private Color() {} }
         """;
 
     HintTest.create()
@@ -73,7 +73,7 @@ public class DeclarationHintTest extends NbTestCase {
         .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
         .run(DeclarationHint.class)
         .assertWarnings(
-            Positions.span(color, "@GlassBox")
+            Positions.span(color, "@GlassBox(\"why\")")
                 + ":error:[GB0101] enum constructors cannot be opened; the JVM forbids creating"
                 + " enums");
   }
@@ -108,8 +108,8 @@ public class DeclarationHintTest extends NbTestCase {
         import com.acme.sdk.Client;
         import com.macstab.glassbox.api.GlassBoxFor;
         class ClientTest {
-          @GlassBoxFor(methods = "reset") Client fine;
-          @GlassBoxFor(methods = "missing") Client wrong;
+          @GlassBoxFor(reason = "why", methods = "reset") Client fine;
+          @GlassBoxFor(reason = "why", methods = "missing") Client wrong;
         }
         """;
 
@@ -120,7 +120,7 @@ public class DeclarationHintTest extends NbTestCase {
         .input("src/test/java/com/macstab/glassbox/api/Conflict.java", CONFLICT)
         .run(DeclarationHint.class)
         .assertWarnings(
-            Positions.span(test, "@GlassBoxFor(methods = \"missing\")")
+            Positions.span(test, "@GlassBoxFor(reason = \"why\", methods = \"missing\")")
                 + ":error:[GB0203] methods pattern \"missing\" matches nothing in Client");
   }
 
@@ -131,7 +131,8 @@ public class DeclarationHintTest extends NbTestCase {
         import com.macstab.glassbox.GlassBox;
         class Calc { @GlassBox private int state; }
         """;
-    String reason = ":error:[GB0112] the project's GlassBox policy requires a reason in value";
+    String reason =
+        ":error:[GB0112] a reason is required: write @GlassBox(\"why the test needs this\")";
 
     HintTest.create()
         .input("src/main/java/com/acme/Calc.java", calc)
@@ -181,7 +182,11 @@ public class DeclarationHintTest extends NbTestCase {
         "@GlassBox(accept = GlassBox.OVERRIDE, value = \"\") int d() { return 2; }",
         line(compute(file, "@GlassBox(accept", Policy.defaults()), "int d"));
     assertNull("nothing is missing", compute(file, "@GlassBox(value", strict));
-    assertNull("nothing is required", compute(file, "@GlassBox int a", Policy.defaults()));
+    // The reason is always required now, whatever the policy.
+    assertEquals(
+        "@GlassBox(value = \"\") int a;",
+        line(compute(file, "@GlassBox int a", Policy.defaults()), "int a"));
+    assertNull("nothing is required", compute(file, "@GlassBox(\"pricing", Policy.defaults()));
   }
 
   public void testTheCaretLandsInTheFirstPlaceholder() throws Exception {

@@ -19,6 +19,28 @@ class DeclarationChecksTest {
   @TempDir Path dir;
 
   @Test
+  void aBlankReasonIsAnErrorWithTheDefaultPolicy() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                class Calc {
+                  @GlassBox("") private int blank;
+                  @GlassBox private int bare;
+                  @GlassBox("because") private int fine;
+                }
+                """)
+            .parse();
+
+    assertThat(messages(workspace, "main/com/acme/Calc.java", false))
+        .filteredOn(message -> message.startsWith("ERROR [GB0112]"))
+        .hasSize(2);
+  }
+
+  @Test
   void glassBoxInMainCodeIsCheckedWithTheRulesOfTheBuild() {
     Workspace workspace =
         new Workspace(dir)
@@ -27,10 +49,10 @@ class DeclarationChecksTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox
+                @GlassBox("why")
                 class Calc {
-                  @GlassBox private int state;
-                  @GlassBox public int visible() { return 1; }
+                  @GlassBox("why") private int state;
+                  @GlassBox("why") public int visible() { return 1; }
                 }
                 """)
             .main(
@@ -38,13 +60,13 @@ class DeclarationChecksTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                enum Color { RED; @GlassBox private Color() {} }
+                enum Color { RED; @GlassBox("why") private Color() {} }
                 """)
             .main(
                 "com/acme/Misplaced.java",
                 """
                 package com.acme;
-                class Misplaced { @com.macstab.glassbox.api.GlassBoxFor Object client; }
+                class Misplaced { @com.macstab.glassbox.api.GlassBoxFor(reason = "why") Object client; }
                 """)
             .parse();
 
@@ -77,13 +99,13 @@ class DeclarationChecksTest {
                 import com.acme.sdk.Client;
                 import com.macstab.glassbox.api.GlassBoxFor;
                 class ClientTest {
-                  @GlassBoxFor(methods = "reset", fields = "retries") Client fine;
-                  @GlassBoxFor(methods = "missing") Client nothing;
-                  @GlassBoxFor(fields = "inheritedOnly") Client parent;
-                  @GlassBoxFor(fields = "inheritedOnly", inherited = true) Client inherited;
-                  @GlassBoxFor String jdk;
+                  @GlassBoxFor(reason = "why", methods = "reset", fields = "retries") Client fine;
+                  @GlassBoxFor(reason = "why", methods = "missing") Client nothing;
+                  @GlassBoxFor(reason = "why", fields = "inheritedOnly") Client parent;
+                  @GlassBoxFor(reason = "why", fields = "inheritedOnly", inherited = true) Client inherited;
+                  @GlassBoxFor(reason = "why") String jdk;
                   void local() {
-                    @GlassBoxFor var client = new Client();
+                    @GlassBoxFor(reason = "why") var client = new Client();
                   }
                 }
                 """)
@@ -126,7 +148,7 @@ class DeclarationChecksTest {
                 import com.macstab.glassbox.GlassBox;
                 class Calc {
                   @GlassBox("the cache is reset per test") private int state;
-                  @GlassBox private int step() { return 1; }
+                  @GlassBox("why") private int step() { return 1; }
                   private int hidden;
                 }
                 """)
@@ -138,7 +160,7 @@ class DeclarationChecksTest {
         .containsExactly(
             org.assertj.core.groups.Tuple.tuple(
                 "state", "Opened for tests by @GlassBox: the cache is reset per test"),
-            org.assertj.core.groups.Tuple.tuple("step", "Opened for tests by @GlassBox"));
+            org.assertj.core.groups.Tuple.tuple("step", "Opened for tests by @GlassBox: why"));
   }
 
   private static List<String> messages(Workspace workspace, String path, boolean test) {

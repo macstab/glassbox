@@ -60,7 +60,7 @@ public class AddAuditTest extends NbTestCase {
         edit.text(),
         edit.text()
             .contains(
-                "@GlassBoxAudit(risk = GlassBoxAudit.UNRATED, ticket = \"\")"
+                "@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"\")"
                     + " @GlassBox(\"why\") private int state;"));
     assertTrue(edit.text().substring(0, edit.caret()).endsWith("ticket = \""));
     assertTrue(

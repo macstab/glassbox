@@ -871,7 +871,7 @@ class GlassBoxFixesTest {
     assertThat(result)
         .contains("import com.macstab.glassbox.GlassBoxAudit;")
         .contains(
-            "@GlassBoxAudit(risk = GlassBoxAudit.UNRATED, ticket = \"\") @GlassBox(\"why\") private int state;");
+            "@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"\") @GlassBox(\"why\") private int state;");
     assertThat(fix.placeholders()).containsExactly(result.indexOf("ticket = \"\"") + 10);
     // Also on a method whose annotation has braces, and from its name.
     assertThat(

@@ -58,7 +58,7 @@ class OpeningSuggestionsTest {
   @Test
   void theAuditAnnotationIsSuggestedWithTheLowestRiskAndAnEmptyTicket() {
     assertThat(OpeningSuggestions.audit("GlassBoxAudit"))
-        .isEqualTo("@GlassBoxAudit(risk = GlassBoxAudit.UNRATED, ticket = \"\")");
+        .isEqualTo("@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"\")");
     assertThat(OpeningSuggestions.RISKS)
         .containsExactly("UNRATED", "LOW", "MEDIUM", "HIGH", "CRITICAL");
   }

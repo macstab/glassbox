@@ -441,8 +441,8 @@ test(
             changes: [{
               uri: 'file:///A.java',
               range: range(0, 10, 0, 10),
-              newText: '@GlassBoxAudit(risk = GlassBoxAudit.UNRATED, ticket = "") ',
-              snippet: '@GlassBoxAudit(risk = GlassBoxAudit.UNRATED, ticket = "$1") ',
+              newText: '@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "") ',
+              snippet: '@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "$1") ',
             }],
           }]
           : [];
