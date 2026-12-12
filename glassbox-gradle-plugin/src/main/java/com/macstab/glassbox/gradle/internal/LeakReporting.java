@@ -1,17 +1,13 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.gradle.internal;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import org.gradle.api.GradleException;
 import org.gradle.api.logging.Logger;
 
-import com.macstab.glassbox.core.LeakVerifier;
+import com.macstab.glassbox.core.LeakOutcome;
 import com.macstab.glassbox.rules.Diagnostic;
-import com.macstab.glassbox.rules.RuleId;
-import com.macstab.glassbox.rules.Severity;
 
 /**
  * Turns {@link Diagnostic}s found by {@code LeakVerifier} (and {@code TestApiVerifier}) into a
@@ -23,32 +19,23 @@ public final class LeakReporting {
   private LeakReporting() {}
 
   /**
-   * Fails the build (an error present and {@code fail}) or logs a warning for every leak and every
-   * artifact not checked.
+   * Fails the build or logs a warning for every finding, as {@link LeakOutcome} decides: a leak
+   * fails while {@code failOnLeak} is set, a test API or engine in the main code (GB0212) fails
+   * regardless of it.
    *
    * @param logger the task's logger
-   * @param fail whether an error fails the build ({@code glassbox.failOnLeak})
-   * @param leaks the findings, in any order
+   * @param fail whether a leak fails the build ({@code glassbox.failOnLeak})
+   * @param leaks the findings, with those of the test API check, in any order
    */
   public static void reportOrFail(Logger logger, boolean fail, List<Diagnostic> leaks) {
-    // GB0603 (an artifact not checked) is not a leak: it gets its own header, so a result that
-    // holds only GB0603 never reads as "opened classes leaked" when none did.
-    List<Diagnostic> findings = leaks.stream().filter(d -> d.rule() != RuleId.GB0603).toList();
-    List<Diagnostic> notChecked = leaks.stream().filter(d -> d.rule() == RuleId.GB0603).toList();
-    List<String> messages = new ArrayList<>();
-    messages.addAll(LeakVerifier.describeFindings(findings));
-    if (!notChecked.isEmpty()) {
-      messages.add(
-          "GlassBox: artifacts not checked:\n  "
-              + notChecked.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
-    }
-    if (messages.isEmpty()) {
+    LeakOutcome outcome = LeakOutcome.of(leaks, fail);
+    if (outcome.messages().isEmpty()) {
       return;
     }
-    // Both messages are built before either is logged or thrown, so a leak that fails the build
+    // All messages are built before any is logged or thrown, so a leak that fails the build
     // never hides a not-checked artifact reported in the same run, or the other way around.
-    String message = String.join("\n", messages);
-    if (fail && leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR)) {
+    String message = String.join("\n", outcome.messages());
+    if (outcome.fails()) {
       throw new GradleException(message);
     }
     logger.warn(message);

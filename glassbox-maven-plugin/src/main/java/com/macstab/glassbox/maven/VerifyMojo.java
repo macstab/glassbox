@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 import java.util.zip.ZipFile;
 
 import org.apache.maven.artifact.Artifact;
@@ -18,11 +17,11 @@ import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
 
+import com.macstab.glassbox.core.LeakOutcome;
 import com.macstab.glassbox.core.LeakVerifier;
 import com.macstab.glassbox.core.TestApiVerifier;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.RuleId;
-import com.macstab.glassbox.rules.Severity;
 
 /**
  * Proves that no opened class reached the main artifact or any attached artifact, such as the
@@ -35,9 +34,6 @@ import com.macstab.glassbox.rules.Severity;
     requiresDependencyResolution = ResolutionScope.RUNTIME,
     threadSafe = true)
 public class VerifyMojo extends AbstractGlassBoxMojo {
-
-  private static final String TEST_API_HEADER =
-      "GlassBox: GlassBox's test API or engine is in the main code:";
 
   /**
    * Whether a leak fails the build; GB0212 is not a leak, only {@code allowGlassBoxInMain} governs
@@ -127,24 +123,12 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     // verified.
     long archives = artifacts.stream().filter(VerifyMojo::isVerifiedArchive).count();
     getLog().info("GlassBox: verified " + archives + " archive(s)");
-    // GB0603 (an artifact not checked) is not a leak: it gets its own header, so a result that
-    // holds only GB0603 never reads as "opened classes leaked" when none did.
-    List<Diagnostic> findings = leaks.stream().filter(d -> d.rule() != RuleId.GB0603).toList();
-    List<Diagnostic> notChecked = leaks.stream().filter(d -> d.rule() == RuleId.GB0603).toList();
-    List<String> messages = new ArrayList<>();
-    messages.addAll(LeakVerifier.describeFindings(findings));
-    if (!notChecked.isEmpty()) {
-      messages.add(
-          "GlassBox: artifacts not checked:\n  "
-              + notChecked.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
-    }
-    // GB0212 is no leak either: failOnLeak does not govern it, only allowGlassBoxInMain does (which
-    // has turned the findings into warnings above).
-    if (!testApi.isEmpty()) {
-      messages.add(
-          TEST_API_HEADER
-              + testApi.stream().map(d -> "\n  " + d.format()).collect(Collectors.joining()));
-    }
+    List<Diagnostic> findings = new ArrayList<>(leaks);
+    findings.addAll(testApi);
+    // GB0212 is no leak: failOnLeak does not govern it, only allowGlassBoxInMain does (which has
+    // turned the findings into warnings above).
+    LeakOutcome outcome = LeakOutcome.of(findings, failOnLeak);
+    List<String> messages = new ArrayList<>(outcome.messages());
     // A coverage translation failure of this project is not a leak, so failOnLeak does not excuse
     // it.
     Object coverage = project.getContextValue(ContextKeys.COVERAGE_FAILURE);
@@ -152,13 +136,10 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       messages.add(coverage.toString());
     }
     if (!messages.isEmpty()) {
-      // Both messages are built before either is logged or thrown, so a leak that fails the
-      // build never hides a not-checked artifact reported in the same run, or the other way
-      // around.
+      // All messages are built before any is logged or thrown, so a leak that fails the build
+      // never hides a not-checked artifact reported in the same run, or the other way around.
       String message = String.join("\n", messages);
-      if (coverage != null
-          || testApi.stream().anyMatch(d -> d.severity() == Severity.ERROR)
-          || (failOnLeak && leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR))) {
+      if (coverage != null || outcome.fails()) {
         throw new MojoFailureException(message);
       }
       getLog().warn(message);

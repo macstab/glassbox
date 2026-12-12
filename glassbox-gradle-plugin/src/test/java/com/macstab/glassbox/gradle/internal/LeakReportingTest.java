@@ -48,6 +48,16 @@ class LeakReportingTest {
   }
 
   @Test
+  void theEngineInTheMainCodeFailsTheBuildEvenWithFailOnLeakOff() {
+    List<Diagnostic> findings = List.of(finding(RuleId.GB0212, Severity.ERROR));
+
+    assertThatThrownBy(() -> LeakReporting.reportOrFail(logger, false, findings))
+        .isInstanceOf(GradleException.class)
+        .hasMessageContaining("test API or engine is in the main code")
+        .hasMessageContaining("GB0212");
+  }
+
+  @Test
   void anArtifactThatWasNotCheckedIsNamedAndIsNotALeak() {
     List<Diagnostic> leaks = List.of(finding(RuleId.GB0603, Severity.WARN));
 

@@ -889,6 +889,53 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void theEngineInTheMainCodeFailsTheBuildWithFailOnLeakOffAndOnlyAllowGlassBoxInMainAcceptsIt() {
+    String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
+    String build =
+        """
+        repositories { maven { url = uri("%s") } }
+        dependencies { implementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}") }
+
+        glassbox {
+            javacPlugin = false
+            failOnLeak = false
+            allowGlassBoxInMain = %s
+        }
+        """;
+    String misuse =
+        """
+        package com.acme.shop;
+        public class Misuse {
+          com.macstab.glassbox.api.Visibility level = com.macstab.glassbox.api.Visibility.PUBLIC;
+        }
+        """;
+    FixtureProject refused =
+        FixtureProject.in(dir)
+            .build(build.formatted(localRepo, "false"))
+            .file("src/main/java/com/acme/shop/Misuse.java", misuse)
+            .write();
+
+    // GB0212 is no leak: failOnLeak = false is announced (GB0602), but does not govern it.
+    BuildResult result = refused.runner(CURRENT_GRADLE, "build").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("[GB0602] leak verification is disabled")
+        .contains("GlassBox: GlassBox's test API or engine is in the main code:")
+        .contains("GB0212")
+        .doesNotContain("opened classes leaked into produced artifacts");
+
+    FixtureProject allowed =
+        FixtureProject.in(dir)
+            .build(build.formatted(localRepo, "true"))
+            .file("src/main/java/com/acme/shop/Misuse.java", misuse)
+            .write();
+
+    BuildResult accepted = allowed.runner(CURRENT_GRADLE, "build").build();
+
+    assertThat(accepted.getOutput()).contains("[GB0212] the check that GlassBox's test API");
+  }
+
+  @Test
   void turningFailOnLeakBackOnReRunsTheSelfCheckOfAnUnchangedLeakingJar() throws IOException {
     FixtureProject project = leakyJarFixture().build("glassbox { failOnLeak = false }").write();
 
