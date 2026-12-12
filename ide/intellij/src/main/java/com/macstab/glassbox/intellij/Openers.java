@@ -236,7 +236,7 @@ final class Openers {
     Policy policy = OpenedMembers.policy(place);
     boolean framework = hasFrameworkConflict(target, policy);
     boolean reasonRequired =
-        OpeningSuggestions.requiredAttributes(policy, framework).contains("value");
+        OpeningSuggestions.requiredAttributesForGlassBoxFor().contains("value");
     if (existing != null) {
       read(existing, lists, others);
       if (lists.isEmpty() && pattern != null) {

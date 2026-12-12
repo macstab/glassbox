@@ -158,8 +158,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
     Diagnostics diagnostics = new Diagnostics(policy);
     GlassBoxForSpec spec = GlassBoxForSpec.parse(values, "@GlassBoxFor", diagnostics);
     // The reason of @GlassBoxFor is its reason attribute; it has no until yet.
-    boolean reason =
-        OpeningSuggestions.requiredAttributes(policy, !spec.accept().isEmpty()).contains("value");
+    boolean reason = OpeningSuggestions.requiredAttributesForGlassBoxFor().contains("value");
     register(
         annotation,
         holder,

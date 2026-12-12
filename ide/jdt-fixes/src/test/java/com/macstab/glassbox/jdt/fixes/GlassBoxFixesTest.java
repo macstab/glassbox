@@ -842,6 +842,42 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void aPolicyRequiringUntilAddsNoUntilToAGlassBoxForButStillToAGlassBox() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(LIBRARY)
+            .test(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+                import com.acme.sdk.Client;
+                import com.macstab.glassbox.GlassBox;
+                import com.macstab.glassbox.api.GlassBoxFor;
+                class ClientTest {
+                  @GlassBoxFor(type = Client.class) Client client;
+                  @GlassBox("why") int state;
+                }
+                """)
+            .parse();
+    String test = "test/com/acme/ClientTest.java";
+    Policy untilOnly = Policy.builder().requiredAttributes(List.of("until")).build();
+
+    GlassBoxFixes.Fix forFix =
+        GlassBoxFixes.forMissingAttributes(
+                workspace.unit(test), workspace.offset(test, "@GlassBoxFor"), untilOnly)
+            .get(0);
+    GlassBoxFixes.Fix boxFix =
+        GlassBoxFixes.forMissingAttributes(
+                workspace.unit(test), workspace.offset(test, "@GlassBox(\"why"), untilOnly)
+            .get(0);
+
+    assertThat(workspace.apply(forFix).get(test))
+        .contains("@GlassBoxFor(type = Client.class, reason = \"\")")
+        .doesNotContain("until");
+    assertThat(workspace.apply(boxFix).get(test)).contains("until = \"\"");
+  }
+
+  @Test
   void addsAnAuditToAnOpenedElementWithTheCaretInTheTicket() {
     Workspace workspace =
         new Workspace(dir)

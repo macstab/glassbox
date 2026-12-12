@@ -25,8 +25,9 @@ import com.sun.source.util.TreePath;
  * Adds the attributes a declaration lacks for the rules and the project's policy (GB0110, GB0112)
  * as empty placeholders, with the caret in the first: the author fills them in, nothing is
  * invented. The same fix as in the IntelliJ, Eclipse and VS Code plugins: the missing attributes go
- * to the end, {@code value} before {@code until}, and a lone reason gets its name
- * ({@code @GlassBox("why")} becomes {@code @GlassBox(value = "why", until = "")}). On
+ * to the end, {@code value} before {@code until}, and a lone reason gets its name once another
+ * attribute joins it ({@code @GlassBox("why")} becomes {@code @GlassBox(value = "why", until =
+ * "")}); a bare {@code @GlassBox} becomes the short form {@code @GlassBox("")}. On
  * {@code @GlassBoxFor} the reason is {@code reason}, and there is no {@code until} yet.
  */
 final class AddMissingAttributes implements Fix {

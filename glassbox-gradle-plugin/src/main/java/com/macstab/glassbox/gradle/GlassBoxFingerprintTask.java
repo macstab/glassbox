@@ -13,8 +13,10 @@ import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
@@ -65,6 +67,17 @@ public abstract class GlassBoxFingerprintTask extends DefaultTask {
   public abstract RegularFileProperty getSnapshotFile();
 
   /**
+   * The build directory, relative to the project directory (absolute when it lies outside): a
+   * source root below it is generated and left out of the fingerprint, as {@code OpenedCopies}
+   * leaves it out when it reads the marker. An input because it decides which roots are recorded;
+   * relative, so the cache entry stays relocatable.
+   *
+   * @return the build directory path
+   */
+  @Input
+  public abstract Property<String> getBuildDirectoryPath();
+
+  /**
    * The project directory, to make {@link #getSourceRoots()} and {@link #getPolicyFile()} relative
    * in the fingerprint. Not an input: only the relative paths it produces are, so the cache entry
    * stays relocatable.
@@ -79,10 +92,11 @@ public abstract class GlassBoxFingerprintTask extends DefaultTask {
   public void snapshot() {
     List<Path> sourceRoots = getSourceRoots().getFiles().stream().map(File::toPath).toList();
     Path projectDir = getProjectDirectory().get().getAsFile().toPath();
+    Path buildDir = projectDir.resolve(getBuildDirectoryPath().get());
     try {
       byte[] policy = Files.readAllBytes(getPolicyFile().get().getAsFile().toPath());
       SourceFingerprint.Fingerprint fingerprint =
-          SourceFingerprint.of(projectDir, sourceRoots, policy);
+          SourceFingerprint.of(projectDir, buildDir, sourceRoots, policy);
       Path snapshot = getSnapshotFile().get().getAsFile().toPath();
       Files.createDirectories(snapshot.getParent());
       // No location to record here: GlassBoxClassesTask owns the marker's location line, this

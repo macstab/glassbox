@@ -184,7 +184,7 @@ public class DeclarationHintTest extends NbTestCase {
     assertNull("nothing is missing", compute(file, "@GlassBox(value", strict));
     // The reason is always required now, whatever the policy.
     assertEquals(
-        "@GlassBox(value = \"\") int a;",
+        "@GlassBox(\"\") int a;",
         line(compute(file, "@GlassBox int a", Policy.defaults()), "int a"));
     assertNull("nothing is required", compute(file, "@GlassBox(\"pricing", Policy.defaults()));
   }

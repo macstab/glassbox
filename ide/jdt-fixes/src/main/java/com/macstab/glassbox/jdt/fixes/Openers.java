@@ -376,7 +376,7 @@ public final class Openers {
     // A framework conflict is accepted right away, with a reason left for the author to fill.
     boolean framework = group.stream().anyMatch(target -> Conflicts.framework(target, policy));
     boolean reasonRequired =
-        OpeningSuggestions.requiredAttributes(policy, framework).contains("value");
+        OpeningSuggestions.requiredAttributesForGlassBoxFor().contains("value");
     GlassBoxForSource.Declaration declaration = new GlassBoxForSource.Declaration();
     if (existing != null) {
       read(existing, declaration, session);
