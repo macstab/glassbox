@@ -87,10 +87,17 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
   protected boolean closeExpired;
 
   /**
-   * Attributes every {@code @GlassBox} must carry non-blank: {@code value} (the reason, also the
-   * {@code reason} of {@code @GlassBoxFor}) and {@code until}. Empty requires none.
+   * Attributes every {@code @GlassBox} must carry besides the reason, which is always required:
+   * {@code until}. {@code value} is accepted and changes nothing. Empty requires none.
    */
   @Parameter protected List<String> requiredAttributes = List.of();
+
+  /**
+   * Audit data every {@code @GlassBox} element must carry in its own {@code @GlassBoxAudit}:
+   * {@code risk} (a level above {@code UNRATED}) and {@code ticket} (non-blank). Checked by the
+   * javac plugin only. Empty requires none.
+   */
+  @Parameter protected List<String> requiredAudit = List.of();
 
   /** Creates the mojo; Maven instantiates it. */
   protected AbstractGlassBoxMojo() {}
@@ -119,6 +126,7 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
                   allowAccept,
                   closeExpired,
                   nonNull(requiredAttributes),
+                  nonNull(requiredAudit),
                   project.getArtifactId(),
                   project.getVersion())
               .toPolicy();

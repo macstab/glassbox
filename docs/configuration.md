@@ -21,6 +21,7 @@ the [placeholders](semantics.md#test-access); `{module}` is the Gradle project n
 | `allowAccept` | `<allowAccept>` | `true` | `false` makes every `accept` a `GB0104` |
 | `closeExpired` | `<closeExpired>` | `false` | `true`: an expired `until` stops opening instead of only reporting `GB0502` |
 | `requiredAttributes` | `<requiredAttributes><requiredAttribute>` | empty | attributes beyond the reason that every `@GlassBox` must carry: `until` (a version); missing is `GB0112`. The reason (`value`, `reason` on `@GlassBoxFor`) is always required and needs no entry; `value` is accepted here for older configurations and changes nothing. The IDE fixes insert the missing ones as empty placeholders |
+| `requiredAudit` | `<requiredAudit><requiredAuditItem>` | empty | audit data every `@GlassBox` element must carry in its own `@GlassBoxAudit`: `risk` (a level above `UNRATED`), `ticket` (non-blank); missing is `GB0108`. Checked by the javac plugin only, since the annotation is not in the class files |
 | `javacPlugin` | `<javacPlugin>`, `glassbox.javacPlugin` | `true` | `false` removes the javac plugin: no compile-time checks, no [test access](semantics.md#test-access) rules |
 | `failOnLeak` | `<failOnLeak>`, `glassbox.failOnLeak` (`verify`) | `true` | `false` reports leaks as warnings and logs `GB0602` on every build; the only way to turn off the leak check, since on Gradle every archive checks itself regardless of whether `verifyGlassBoxNoLeak` runs. Also the only way to go on when the check itself would not run: a missing, skipped or unbound `glassbox:verify` (Maven), or `verifyGlassBoxNoLeak` excluded or disabled while something is published (Gradle) |
 | `allowGlassBoxInMain`, `-Pglassbox.allowGlassBoxInMain` | `<allowGlassBoxInMain>`, `glassbox.allowGlassBoxInMain` | `false` | `true` downgrades `GB0212` to warnings, logged on every build; also env `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN=true` |
@@ -39,6 +40,7 @@ glassbox {
     members { deny("(?i).*(password|secret|token|privateKey).*"); denyTypes("char\\[\\]", "javax\\.crypto\\..*") }
     access { testClasses.add("{outer}Test"); denyTestPackages.add(".*\\.legacy") }
     requiredAttributes = listOf("until")
+    requiredAudit = listOf("risk", "ticket")
     severity("GB0301", "warn")
 }
 ```
@@ -53,6 +55,7 @@ glassbox {
     <denyTargets><denyTarget>.*\.api\..*</denyTarget></denyTargets>
     <testClasses><testClass>{outer}Test</testClass></testClasses>
     <requiredAttributes><requiredAttribute>until</requiredAttribute></requiredAttributes>
+    <requiredAudit><requiredAuditItem>risk</requiredAuditItem><requiredAuditItem>ticket</requiredAuditItem></requiredAudit>
     <severities><GB0301>warn</GB0301></severities>
   </configuration>
   <executions>

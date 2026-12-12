@@ -1064,6 +1064,22 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void requiredAuditDataIsCheckedByTheJavacPluginAndOptionalOtherwise() {
+    FixtureProject required =
+        FixtureProject.in(dir.resolve("required"))
+            .build("glassbox { requiredAudit = listOf(\"risk\") }")
+            .write();
+    FixtureProject optional = FixtureProject.in(dir.resolve("optional")).write();
+
+    BuildResult failed = required.runner(CURRENT_GRADLE, "compileJava").buildAndFail();
+    BuildResult ok = optional.runner(CURRENT_GRADLE, "compileJava").build();
+
+    assertThat(failed.getOutput())
+        .contains("[GB0108] the project's GlassBox policy requires audit data: risk;");
+    assertThat(ok.getOutput()).doesNotContain("GB0108");
+  }
+
+  @Test
   void aDispatchConflictFailsTheBuildAtTheSourceLines() throws IOException {
     FixtureProject project =
         FixtureProject.in(dir)

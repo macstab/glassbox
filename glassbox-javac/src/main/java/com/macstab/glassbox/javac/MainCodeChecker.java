@@ -22,6 +22,7 @@ import com.macstab.glassbox.rules.DeclarationValidator;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.GlassBoxAuditSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
@@ -95,7 +96,7 @@ final class MainCodeChecker {
       if (element == null) {
         return;
       }
-      AnnotationMirror annotation = glassBox(element);
+      AnnotationMirror annotation = annotation(element, GlassBoxSpec.ANNOTATION_TYPE);
       if (annotation == null) {
         return;
       }
@@ -106,6 +107,12 @@ final class MainCodeChecker {
       Diagnostics diagnostics = new Diagnostics(policy);
       GlassBoxSpec spec = GlassBoxSpec.parse(values(annotation), info, diagnostics);
       boolean openable = DeclarationValidator.validate(info, spec, diagnostics);
+      if (DeclarationValidator.unsupportedReason(info).isEmpty()) {
+        // The audit sits on the element itself; a type's audit does not cover its members.
+        AnnotationMirror audit = annotation(element, GlassBoxAuditSpec.ANNOTATION_TYPE);
+        DeclarationValidator.checkAudit(
+            info, audit == null ? null : GlassBoxAuditSpec.parse(values(audit)), diagnostics);
+      }
       if (openable && element instanceof TypeElement type && !spec.selectsMembers()) {
         hintImplicitConstructor(type, spec, info, diagnostics);
       }
@@ -143,11 +150,11 @@ final class MainCodeChecker {
     }
   }
 
-  private static @Nullable AnnotationMirror glassBox(Element element) {
+  private static @Nullable AnnotationMirror annotation(Element element, String name) {
     for (AnnotationMirror mirror : element.getAnnotationMirrors()) {
       Element type = mirror.getAnnotationType().asElement();
       if (type instanceof TypeElement typeElement
-          && typeElement.getQualifiedName().contentEquals(GlassBoxSpec.ANNOTATION_TYPE)) {
+          && typeElement.getQualifiedName().contentEquals(name)) {
         return mirror;
       }
     }

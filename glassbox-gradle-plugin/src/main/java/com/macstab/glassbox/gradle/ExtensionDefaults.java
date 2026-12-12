@@ -32,6 +32,7 @@ final class ExtensionDefaults {
     extension.getAllowAccept().convention(true);
     extension.getCloseExpired().convention(false);
     extension.getRequiredAttributes().convention(List.of());
+    extension.getRequiredAudit().convention(List.of());
     extension.getFrameworkPackages().convention(Policy.DEFAULT_FRAMEWORK_PACKAGES);
   }
 }

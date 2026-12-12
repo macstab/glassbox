@@ -328,6 +328,114 @@ class GlassBoxPluginTest {
         .doesNotContain(org.assertj.core.groups.Tuple.tuple("GB0112", Kind.ERROR));
   }
 
+  private static final Map<String, String> AUDITED =
+      Map.of(
+          "com/acme/Calc.java",
+          """
+          package com.acme;
+          import com.macstab.glassbox.GlassBox;
+          import com.macstab.glassbox.GlassBoxAudit;
+          class Calc {
+            @GlassBox("bare") private int bare;
+            @GlassBox("rated") @GlassBoxAudit(risk = GlassBoxAudit.HIGH) private int rated;
+            @GlassBox("ticketed") @GlassBoxAudit(ticket = "PAY-1") private int ticketed;
+            @GlassBox("blank ticket") @GlassBoxAudit(risk = 1, ticket = " ") private int blankTicket;
+            @GlassBox("complete") @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "PAY-2") private int complete;
+            @GlassBoxAudit(ticket = "PAY-3") private int notOpened;
+            @GlassBox(value = "type", all = true) @GlassBoxAudit(risk = 2, ticket = "PAY-4")
+            private static class Nested { private int covered; }
+          }
+          """);
+
+  @Test
+  void auditDataIsOptionalByDefault(@TempDir Path dir) {
+    PluginCompiler.Result result = PluginCompiler.compile(dir, 17, AUDITED, true);
+
+    assertThat(result.success()).isTrue();
+    assertThat(result.glassBox())
+        .extracting(f -> f.message().substring(1, 7))
+        .doesNotContain("GB0108");
+  }
+
+  @Test
+  void theAuditDataThePolicyFileRequiresIsReportedAtTheAnnotation(@TempDir Path dir)
+      throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(
+        policyFile,
+        PolicyJson.write(Policy.builder().requiredAudit(List.of("risk", "ticket")).build()));
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("build"), 17, AUDITED, true, "policy=" + policyFile.toUri());
+
+    assertThat(result.success()).isFalse();
+    assertThat(result.glassBox())
+        .extracting(
+            PluginCompiler.Finding::line,
+            f -> f.message().substring(1, 7),
+            PluginCompiler.Finding::kind)
+        .containsExactlyInAnyOrder(
+            org.assertj.core.groups.Tuple.tuple(5L, "GB0108", Kind.ERROR),
+            org.assertj.core.groups.Tuple.tuple(6L, "GB0108", Kind.ERROR),
+            org.assertj.core.groups.Tuple.tuple(7L, "GB0108", Kind.ERROR),
+            org.assertj.core.groups.Tuple.tuple(8L, "GB0108", Kind.ERROR));
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .contains(
+            org.assertj.core.groups.Tuple.tuple(
+                5L,
+                "[GB0108] the project's GlassBox policy requires audit data: risk, ticket;"
+                    + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"...\")"),
+            org.assertj.core.groups.Tuple.tuple(
+                6L,
+                "[GB0108] the project's GlassBox policy requires audit data: ticket;"
+                    + " add @GlassBoxAudit(ticket = \"...\")"),
+            org.assertj.core.groups.Tuple.tuple(
+                7L,
+                "[GB0108] the project's GlassBox policy requires audit data: risk;"
+                    + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW)"));
+  }
+
+  @Test
+  void aRequiredRiskAloneIgnoresTheTicket(@TempDir Path dir) throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(
+        policyFile, PolicyJson.write(Policy.builder().requiredAudit(List.of("risk")).build()));
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("build"), 17, AUDITED, true, "policy=" + policyFile.toUri());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(1, 7))
+        .containsExactlyInAnyOrder(
+            org.assertj.core.groups.Tuple.tuple(5L, "GB0108"),
+            org.assertj.core.groups.Tuple.tuple(7L, "GB0108"));
+  }
+
+  @Test
+  void theMissingAuditCanBeLoweredToAWarning(@TempDir Path dir) throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(
+        policyFile,
+        PolicyJson.write(
+            Policy.builder()
+                .requiredAudit(List.of("risk", "ticket"))
+                .severity(RuleId.GB0108, Severity.WARN)
+                .build()));
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("build"), 17, AUDITED, true, "policy=" + policyFile.toUri());
+
+    assertThat(result.success()).isTrue();
+    assertThat(result.glassBox())
+        .extracting(f -> f.message().substring(1, 7), PluginCompiler.Finding::kind)
+        .contains(org.assertj.core.groups.Tuple.tuple("GB0108", Kind.WARNING))
+        .doesNotContain(org.assertj.core.groups.Tuple.tuple("GB0108", Kind.ERROR));
+  }
+
   @Test
   void rejectsUnknownPluginArguments() {
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> GlassBoxPlugin.readPolicy("verbose"))

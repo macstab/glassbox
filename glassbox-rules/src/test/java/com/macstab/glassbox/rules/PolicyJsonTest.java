@@ -30,6 +30,7 @@ class PolicyJsonTest {
             .allowAccept(false)
             .closeExpired(true)
             .requiredAttributes(List.of("value", "until"))
+            .requiredAudit(List.of("risk", "ticket"))
             .moduleName("pricing \"core\"")
             .projectVersion("1.2.3-SNAPSHOT")
             .build();
@@ -72,6 +73,8 @@ class PolicyJsonTest {
         .hasMessageContaining("Invalid pattern \"(x\" in denyTargets");
     assertThatThrownBy(() -> PolicyJson.read("{\"requiredAttributes\": [\"risk\"]}"))
         .hasMessageContaining("Unknown required attribute \"risk\"; use value or until");
+    assertThatThrownBy(() -> PolicyJson.read("{\"requiredAudit\": [\"owner\"]}"))
+        .hasMessageContaining("Unknown required audit item \"owner\"; use risk or ticket");
     assertThatThrownBy(() -> PolicyJson.read("{\"denyTargets\": \"x\"}"))
         .hasMessageContaining("denyTargets must be an array of strings");
   }

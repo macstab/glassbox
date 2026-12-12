@@ -233,6 +233,87 @@ class DeclarationValidatorTest {
   }
 
   @Test
+  void auditDataIsOptionalUnlessThePolicyRequiresIt() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, null, diagnostics);
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(0, ""), diagnostics);
+
+    assertThat(diagnostics.all()).isEmpty();
+  }
+
+  @Test
+  void aRequiredRiskNeedsAnAuditThatRatesTheElement() {
+    Policy policy = Policy.builder().requiredAudit(List.of("risk")).build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, null, diagnostics);
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(0, "PAY-1"), diagnostics);
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(2, ""), diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity, Diagnostic::message)
+        .containsExactly(
+            tuple(
+                RuleId.GB0108,
+                Severity.ERROR,
+                "the project's GlassBox policy requires audit data: risk;"
+                    + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW)"),
+            tuple(
+                RuleId.GB0108,
+                Severity.ERROR,
+                "the project's GlassBox policy requires audit data: risk;"
+                    + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW)"));
+  }
+
+  @Test
+  void aRequiredTicketNeedsANonBlankTicket() {
+    Policy policy = Policy.builder().requiredAudit(List.of("ticket")).build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(3, " "), diagnostics);
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(0, "PAY-1"), diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::message)
+        .containsExactly(
+            "the project's GlassBox policy requires audit data: ticket;"
+                + " add @GlassBoxAudit(ticket = \"...\")");
+  }
+
+  @Test
+  void bothRequiredItemsAreReportedInOneFinding() {
+    Policy policy = Policy.builder().requiredAudit(List.of("ticket", "risk")).build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, null, diagnostics);
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(1, "PAY-1"), diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::message)
+        .containsExactly(
+            "the project's GlassBox policy requires audit data: risk, ticket;"
+                + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"...\")");
+  }
+
+  @Test
+  void theMissingAuditCanBeLoweredToAWarning() {
+    Policy policy =
+        Policy.builder()
+            .requiredAudit(List.of("risk"))
+            .severity(RuleId.GB0108, Severity.WARN)
+            .build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, null, diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity)
+        .containsExactly(tuple(RuleId.GB0108, Severity.WARN));
+    assertThat(diagnostics.hasErrors()).isFalse();
+  }
+
+  @Test
   void appliesDenyListsOfThePolicy() {
     Policy policy =
         Policy.builder()
