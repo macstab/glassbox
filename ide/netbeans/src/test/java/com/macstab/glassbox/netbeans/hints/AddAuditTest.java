@@ -2,7 +2,11 @@
 package com.macstab.glassbox.netbeans.hints;
 
 import java.io.File;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.BiConsumer;
 
+import org.netbeans.api.java.source.CompilationController;
 import org.netbeans.api.java.source.JavaSource;
 import org.netbeans.junit.NbTestCase;
 import org.netbeans.modules.java.hints.test.api.HintTest;
@@ -93,13 +97,45 @@ public class AddAuditTest extends NbTestCase {
             Positions.span(CALC, "step") + ":hint:Add @GlassBoxAudit");
   }
 
+  public void testTheLazyFixComputesTheEditWhenItIsApplied() throws Exception {
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", CALC, false)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .input("src/main/java/com/macstab/glassbox/GlassBoxAudit.java", GLASSBOX_AUDIT)
+        .run(AddAudit.class);
+
+    Map<FileObject, String> changes = changes("state");
+
+    assertEquals(1, changes.size());
+    String text = changes.values().iterator().next();
+    assertTrue(
+        text,
+        text.contains(
+            "@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"\")"
+                + " @GlassBox(\"why\") private int state;"));
+    assertTrue("an audit exists already", changes("audited").isEmpty());
+  }
+
+  /** What the lazy fix would write for the field or method named {@code name}. */
+  private Map<FileObject, String> changes(String name) throws Exception {
+    Map<FileObject, String> result = new HashMap<>();
+    onElement(name, (controller, path) -> result.putAll(LazyAuditFix.changes(controller, path)));
+    return result;
+  }
+
   /** The edit for the field or method named {@code name}, from its tree. */
   private AddMissingAttributes.Edit compute(String name) throws Exception {
+    AddMissingAttributes.Edit[] result = new AddMissingAttributes.Edit[1];
+    onElement(name, (controller, path) -> result[0] = AddAudit.compute(controller, path));
+    return result[0];
+  }
+
+  private void onElement(String name, BiConsumer<CompilationController, TreePath> action)
+      throws Exception {
     File file = new File(new File(getWorkDir(), "src"), "src/main/java/com/acme/Calc.java");
     FileUtil.refreshFor(file.getParentFile());
     FileObject fileObject = FileUtil.toFileObject(FileUtil.normalizeFile(file));
     assertNotNull("no FileObject for " + file, fileObject);
-    AddMissingAttributes.Edit[] result = new AddMissingAttributes.Edit[1];
     JavaSource.forFileObject(fileObject)
         .runUserActionTask(
             controller -> {
@@ -124,12 +160,11 @@ public class AddAuditTest extends NbTestCase {
 
                 private void pick(String found, TreePath path) {
                   if (found.equals(name)) {
-                    result[0] = AddAudit.compute(controller, path);
+                    action.accept(controller, path);
                   }
                 }
               }.scan(controller.getCompilationUnit(), null);
             },
             true);
-    return result[0];
   }
 }
