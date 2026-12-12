@@ -124,7 +124,7 @@ class AgentCheckTest {
 
     assertThat(Files.readString(conf))
         .contains("-J-javaagent:")
-        .contains(home.resolve(".glassbox/agents").toString().replace('\\', '/'));
+        .contains(home.resolve(".glassbox").resolve("agents").toString());
   }
 
   @Test
@@ -214,14 +214,16 @@ class AgentCheckTest {
         conf,
         "netbeans_default_options=\"-J-Xmx2g -J-javaagent:/h/.glassbox/agents/glassbox-javac-agent-aaaaaaaaaaaa.jar\"\n");
 
-    boolean added =
-        AgentCheck.addToConf(
-            conf.toFile(), new File("/h/.glassbox/agents/glassbox-javac-agent-bbbbbbbbbbbb.jar"));
+    // The conf takes the path as the platform writes it (D:\\h\\... on Windows).
+    File updated = new File("/h/.glassbox/agents/glassbox-javac-agent-bbbbbbbbbbbb.jar");
+    boolean added = AgentCheck.addToConf(conf.toFile(), updated);
 
     assertThat(added).isTrue();
     assertThat(Files.readString(conf))
         .isEqualTo(
-            "netbeans_default_options=\"-J-Xmx2g -J-javaagent:/h/.glassbox/agents/glassbox-javac-agent-bbbbbbbbbbbb.jar\"\n");
+            "netbeans_default_options=\"-J-Xmx2g -J-javaagent:"
+                + updated.getAbsolutePath()
+                + "\"\n");
   }
 
   private Path agent(String content) throws IOException {
