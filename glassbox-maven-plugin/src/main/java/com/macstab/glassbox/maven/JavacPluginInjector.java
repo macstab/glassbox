@@ -48,14 +48,17 @@ final class JavacPluginInjector {
     // Maven has already merged the plugin-level configuration into every execution while building
     // the model, so the executions are changed; the plugin level only if there are none. Changing
     // both would pass the argument twice.
-    boolean processorPaths = false;
+    // javac reads only the processor paths of an execution that has them and the class path of one
+    // that has none, so each execution is decided on its own: the dependency is needed as soon as
+    // one execution lacks paths.
+    boolean classPathNeeded = false;
     if (compiler.getExecutions().isEmpty()) {
-      processorPaths = addTo(configuration(compiler), argument, version);
+      classPathNeeded = !addTo(configuration(compiler), argument, version);
     }
     for (PluginExecution execution : compiler.getExecutions()) {
-      processorPaths |= addTo(configuration(execution), argument, version);
+      classPathNeeded |= !addTo(configuration(execution), argument, version);
     }
-    if (!processorPaths) {
+    if (classPathNeeded) {
       Dependency dependency = new Dependency();
       dependency.setGroupId(GROUP);
       dependency.setArtifactId(ARTIFACT);
