@@ -123,17 +123,21 @@ final class VerificationWiring {
                       "Verifies that no GlassBox-opened class reached a produced archive.");
                   task.getOriginalClasses().from(main.getOutput().getClassesDirs());
                   task.getOpenedClasses().set(opened);
-                  // Task outputs one by one; a provider of providers does not survive the
-                  // configuration cache of Gradle 8.
-                  for (String suite : extension.getSuites().get()) {
-                    SourceSet sourceSet = sourceSets.findByName(suite);
-                    if (sourceSet != null) {
-                      task.getLibraryClasses()
-                          .from(
-                              LibrariesWiring.librariesTask(project, suite)
-                                  .flatMap(GlassBoxLibrariesTask::getOutputDirectory));
-                    }
-                  }
+                  // Task outputs one by one, resolved lazily: this task may be realized (tasks.all
+                  // {}) before the glassbox block sets the suites. A provider of providers does not
+                  // survive the configuration cache of Gradle 8, a files(Callable) does.
+                  task.getLibraryClasses()
+                      .from(
+                          project.files(
+                              (Callable<List<Provider<Directory>>>)
+                                  () ->
+                                      extension.getSuites().get().stream()
+                                          .filter(suite -> sourceSets.findByName(suite) != null)
+                                          .map(suite ->
+                                              LibrariesWiring.librariesTask(project, suite)
+                                                  .flatMap(
+                                                      GlassBoxLibrariesTask::getOutputDirectory))
+                                          .toList()));
                   // A plain File per archive, never the task's own archiveFile Provider: that
                   // would make verifyGlassBoxNoLeak depend on every archive task, forcing it to
                   // build (and, for one that depends on build in turn, cycle through check). Only

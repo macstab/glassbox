@@ -10,7 +10,8 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>17</maven.compiler.release>
-    <!-- compile is skipped, so it never sets the project artifact's file. -->
+    <!-- compile is skipped, so it never sets the project artifact's file; setup.groovy puts a class
+         in the output directory instead. -->
     <maven.main.skip>true</maven.main.skip>
   </properties>
   <build>

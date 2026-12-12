@@ -131,7 +131,8 @@ public class TransformMojo extends AbstractGlassBoxMojo {
     File file = project.getArtifact() == null ? null : project.getArtifact().getFile();
     if (!"concurrent".equals(request.getBuilderId())
         || threads < 2
-        || (file != null && file.exists())) {
+        || (file != null && file.exists())
+        || !hasClasses()) {
       return;
     }
     String message =
@@ -147,6 +148,23 @@ public class TransformMojo extends AbstractGlassBoxMojo {
           "GlassBox: " + message + ", or set glassbox.allowConcurrentBuilder=true to accept it.");
     }
     getLog().warn("GlassBox: " + message + "; accepted by glassbox.allowConcurrentBuilder.");
+  }
+
+  /**
+   * Whether other modules could read classes of this project: not for pom packaging (the parent
+   * that declares the plugin), and not while the output directory holds no class (a test-only
+   * module).
+   */
+  private boolean hasClasses() {
+    Path classes = Path.of(project.getBuild().getOutputDirectory());
+    if ("pom".equals(project.getPackaging()) || !Files.isDirectory(classes)) {
+      return false;
+    }
+    try (Stream<Path> files = Files.walk(classes)) {
+      return files.anyMatch(file -> file.getFileName().toString().endsWith(".class"));
+    } catch (IOException e) {
+      return true;
+    }
   }
 
   /**

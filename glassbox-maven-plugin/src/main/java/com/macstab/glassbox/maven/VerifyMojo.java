@@ -86,11 +86,16 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
           .forEach(artifacts::add);
     }
     Path libraries = workDirectory.toPath().resolve("libraries");
+    // The location transform recorded wins: openedClasses may be set on its execution only.
+    Path opened =
+        project.getContextValue(GlassBoxExtension.OPENED_CLASSES) instanceof String recorded
+            ? Path.of(recorded)
+            : openedClasses.toPath();
     List<Diagnostic> leaks =
         LeakVerifier.verify(
             List.of(
                 Path.of(project.getBuild().getOutputDirectory()), libraries.resolve("original")),
-            List.of(openedClasses.toPath(), libraries.resolve("opened")),
+            List.of(opened, libraries.resolve("opened")),
             artifacts,
             main,
             policy());
