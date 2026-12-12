@@ -115,7 +115,7 @@ int state = calc.state;                                          // after; Calc 
 - IntelliJ IDEA (*Tools*, *Find Action*): runs the inspection over the project; the results view rewrites one place
   or, with *Fix all*, every place.
 - Eclipse (*Search*, *Quick Access*): problem markers in the workspace's test code, shown in the *Problems* view;
-  *Quick Fix* (Ctrl+1) rewrites. Markers stay until the next search or their quick fix.
+  *Quick Fix* (Ctrl+1) rewrites. Markers stay until the next search or their quick fix; they also vanish on restart (they are not persistent).
 - VS Code (*GlassBox: Find reflection usages* in the Command Palette): diagnostics in the *Problems* view with the
   rewrite as quick fix; a changed file is checked again.
 - NetBeans (*Source*): the places in the open projects in the *Output* window; a click opens one, where the hint
