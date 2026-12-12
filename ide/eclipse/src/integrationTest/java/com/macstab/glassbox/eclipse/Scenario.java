@@ -2,6 +2,7 @@
 package com.macstab.glassbox.eclipse;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.lang.reflect.Proxy;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
@@ -541,6 +543,35 @@ public final class Scenario implements IApplication {
         bareJava.getProject().getFullPath().append("bin"),
         MONITOR);
     check(!GlassBoxProjects.usesGlassBox(bareJava), "a project without the annotations does not");
+    // The documented setup for @GlassBoxFor has only glassbox-api; the jar's name does not matter.
+    IJavaProject apiOnly = javaProject(workspace, "apionly");
+    Path apiJar =
+        Stream.of(System.getProperty("glassbox.it.libraries").split(File.pathSeparator))
+            .filter(jar -> Path.of(jar).getFileName().toString().startsWith("glassbox-api"))
+            .map(Path::of)
+            .findFirst()
+            .orElseThrow();
+    Path renamedApi = Files.copy(apiJar, Files.createTempDirectory("api").resolve("shaded.jar"));
+    apiOnly.setRawClasspath(
+        new IClasspathEntry[] {
+          JavaCore.newLibraryEntry(IPath.fromOSString(renamedApi.toString()), null, null)
+        },
+        apiOnly.getProject().getFullPath().append("bin"),
+        MONITOR);
+    check(GlassBoxProjects.usesGlassBox(apiOnly), "a project with only the api jar uses GlassBox");
+    // A project that builds the annotation itself has it as source, not as an entry of a jar.
+    IJavaProject ownApi = javaProject(workspace, "ownapi");
+    ownApi.setRawClasspath(
+        new IClasspathEntry[] {
+          JavaCore.newSourceEntry(ownApi.getProject().getFullPath().append("src"))
+        },
+        ownApi.getProject().getFullPath().append("bin"),
+        MONITOR);
+    write(
+        ownApi.getProject(),
+        "src/com/macstab/glassbox/api/GlassBoxFor.java",
+        "package com.macstab.glassbox.api; public @interface GlassBoxFor {}");
+    check(GlassBoxProjects.usesGlassBox(ownApi), "a project with the api as source uses GlassBox");
     check(!GlassBoxProjects.usesGlassBox(null), "a launch without a project does not");
     check(
         !GlassBoxProjects.usesGlassBox(JavaCore.create(workspace.getRoot().getProject("ghost"))),

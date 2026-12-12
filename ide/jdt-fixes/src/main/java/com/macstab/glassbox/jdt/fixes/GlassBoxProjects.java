@@ -1,17 +1,11 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.jdt.fixes;
 
-import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
-import org.eclipse.core.runtime.IPath;
-import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaModelException;
 import org.jspecify.annotations.Nullable;
-
-import com.macstab.glassbox.rules.OpenedCopies;
 
 /**
  * What the Eclipse and VS Code plugins ask of a Java project about GlassBox: the one guard that
@@ -21,8 +15,12 @@ public final class GlassBoxProjects {
 
   private GlassBoxProjects() {}
 
+  private static final List<String> ANNOTATIONS =
+      List.of("com.macstab.glassbox.GlassBox", "com.macstab.glassbox.api.GlassBoxFor");
+
   /**
-   * Tells whether GlassBox's annotations are on a project's resolved classpath.
+   * Tells whether one of GlassBox's annotations ({@code glassbox-annotation}, {@code glassbox-api})
+   * resolves in a project, as a library of any name or as source of the project itself.
    *
    * @param project the project, or {@code null}
    * @return {@code true} if the project uses GlassBox
@@ -32,12 +30,12 @@ public final class GlassBoxProjects {
       return false;
     }
     try {
-      List<Path> classpath = new ArrayList<>();
-      for (IClasspathEntry entry : project.getResolvedClasspath(true)) {
-        IPath path = entry.getPath();
-        classpath.add(Path.of(path.toOSString()));
+      for (String annotation : ANNOTATIONS) {
+        if (project.findType(annotation) != null) {
+          return true;
+        }
       }
-      return OpenedCopies.usesGlassBox(classpath);
+      return false;
     } catch (JavaModelException e) {
       return false;
     }
