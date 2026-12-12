@@ -24,7 +24,7 @@ import com.sun.source.util.TreePath;
 /** The declaration checks of the build as NetBeans hints, through the real hints engine. */
 public class DeclarationHintTest extends NbTestCase {
 
-  private static final String GLASSBOX =
+  static final String GLASSBOX =
       """
       package com.macstab.glassbox;
       public @interface GlassBox {
@@ -35,7 +35,7 @@ public class DeclarationHintTest extends NbTestCase {
       }
       """;
 
-  private static final String GLASSBOX_AUDIT =
+  static final String GLASSBOX_AUDIT =
       """
       package com.macstab.glassbox;
       public @interface GlassBoxAudit {
@@ -45,7 +45,7 @@ public class DeclarationHintTest extends NbTestCase {
       }
       """;
 
-  private static final String GLASSBOX_FOR =
+  static final String GLASSBOX_FOR =
       """
       package com.macstab.glassbox.api;
       public @interface GlassBoxFor {
@@ -58,7 +58,7 @@ public class DeclarationHintTest extends NbTestCase {
       }
       """;
 
-  private static final String CONFLICT =
+  static final String CONFLICT =
       """
       package com.macstab.glassbox.api;
       public enum Conflict { OVERRIDE, FRAMEWORK }
@@ -135,7 +135,7 @@ public class DeclarationHintTest extends NbTestCase {
         .run(DeclarationHint.class)
         .assertWarnings(
             Positions.span(test, "@GlassBoxFor(reason = \"why\", methods = \"missing\")")
-                + ":error:[GB0203] methods pattern \"missing\" matches nothing in Client");
+                + ":error:[GB0203] @GlassBoxFor: methods pattern \"missing\" matches nothing in Client");
   }
 
   public void testAttributesTheProjectPolicyRequiresAreCheckedWithAFix() throws Exception {

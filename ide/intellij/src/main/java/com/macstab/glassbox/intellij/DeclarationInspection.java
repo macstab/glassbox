@@ -41,6 +41,7 @@ import com.macstab.glassbox.rules.OpeningSuggestions;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.TestCodeMessages;
 
 /**
  * The declaration checks of the build, in the editor, with their rule ids: {@code @GlassBox} in
@@ -172,7 +173,8 @@ public final class DeclarationInspection extends LocalInspectionTool {
     if (values == null || !literalSyntax(annotation)) {
       holder.registerProblem(
           annotation,
-          "[GB0205] @GlassBoxFor attribute values must be literals: GlassBox reads them before the tests compile",
+          TestCodeMessages.format(
+              RuleId.GB0205, TestCodeMessages.ANNOTATION, TestCodeMessages.literals()),
           ProblemHighlightType.GENERIC_ERROR);
       return;
     }
@@ -258,16 +260,18 @@ public final class DeclarationInspection extends LocalInspectionTool {
       if (typeElement != null && typeElement.isInferredType()) {
         holder.registerProblem(
             annotation,
-            "[GB0204] @GlassBoxFor needs the declared type; write the type instead of var",
+            TestCodeMessages.format(
+                RuleId.GB0204, variable.getName(), TestCodeMessages.declaredType()),
             ProblemHighlightType.GENERIC_ERROR);
         return null;
       }
       if (!(variable.getType() instanceof PsiClassType classType) || classType.resolve() == null) {
         holder.registerProblem(
             annotation,
-            "[GB0204] @GlassBoxFor opens classes; "
-                + variable.getType().getPresentableText()
-                + " is not a class type",
+            TestCodeMessages.format(
+                RuleId.GB0204,
+                variable.getName(),
+                TestCodeMessages.notAClassType(variable.getType().getPresentableText())),
             ProblemHighlightType.GENERIC_ERROR);
         return null;
       }
@@ -280,7 +284,10 @@ public final class DeclarationInspection extends LocalInspectionTool {
       if (found == null) {
         holder.registerProblem(
             annotation,
-            "[GB0204] " + binary + " is not on the test classpath",
+            TestCodeMessages.format(
+                RuleId.GB0204,
+                TestCodeMessages.ANNOTATION,
+                TestCodeMessages.notOnClasspath(binary)),
             ProblemHighlightType.GENERIC_ERROR);
       }
       return found == null ? null : jdkCheck(found, annotation, holder);
@@ -290,9 +297,18 @@ public final class DeclarationInspection extends LocalInspectionTool {
     }
     holder.registerProblem(
         annotation,
-        "[GB0103] @GlassBoxFor on a test class needs type = X.class or typeName = \"...\"",
+        TestCodeMessages.format(
+            RuleId.GB0103, TestCodeMessages.ANNOTATION, TestCodeMessages.needsTarget()),
         ProblemHighlightType.GENERIC_ERROR);
     return null;
+  }
+
+  /** The element of a finding: the annotated variable, else the annotation itself. */
+  private static String elementName(PsiAnnotation annotation) {
+    return annotation.getOwner() instanceof com.intellij.psi.PsiModifierList modifiers
+            && modifiers.getParent() instanceof PsiVariable variable
+        ? String.valueOf(variable.getName())
+        : TestCodeMessages.ANNOTATION;
   }
 
   private static @org.jetbrains.annotations.Nullable PsiClass jdkCheck(
@@ -302,7 +318,8 @@ public final class DeclarationInspection extends LocalInspectionTool {
         && (name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("jdk."))) {
       holder.registerProblem(
           annotation,
-          "[GB0204] " + name + " is a JDK class; JDK classes cannot be opened",
+          TestCodeMessages.format(
+              RuleId.GB0204, elementName(annotation), TestCodeMessages.jdkClass(name)),
           ProblemHighlightType.GENERIC_ERROR);
       return null;
     }
@@ -326,13 +343,11 @@ public final class DeclarationInspection extends LocalInspectionTool {
           && inherited.stream().anyMatch(name -> pattern.matcher(name).matches())) {
         holder.registerProblem(
             annotation,
-            "[GB0207] "
-                + attribute
-                + " pattern \""
-                + pattern.pattern()
-                + "\" matches only members of a superclass of "
-                + target.getName()
-                + "; add inherited = true",
+            TestCodeMessages.format(
+                RuleId.GB0207,
+                TestCodeMessages.ANNOTATION,
+                TestCodeMessages.patternMatchesInheritedOnly(
+                    attribute, pattern.pattern(), target.getName())),
             ProblemHighlightType.GENERIC_ERROR,
             LocalQuickFix.from(new AddInheritedFix(annotation)));
       } else if (spec.inherited()
@@ -341,12 +356,11 @@ public final class DeclarationInspection extends LocalInspectionTool {
       } else {
         holder.registerProblem(
             annotation,
-            "[GB0203] "
-                + attribute
-                + " pattern \""
-                + pattern.pattern()
-                + "\" matches nothing in "
-                + target.getName(),
+            TestCodeMessages.format(
+                RuleId.GB0203,
+                TestCodeMessages.ANNOTATION,
+                TestCodeMessages.patternMatchesNothing(
+                    attribute, pattern.pattern(), target.getName())),
             ProblemHighlightType.GENERIC_ERROR);
       }
     }

@@ -4,12 +4,14 @@ package com.macstab.glassbox.intellij;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Reads {@code expected.txt} of a golden case: one line per implementation ({@code javac:}, {@code
- * jdt:}, {@code intellij:}), listing {@code RULEID@file:line} entries, or {@code n/a: <reason>}
- * where the implementation does not check the rule at all.
+ * Reads {@code expected.txt} of a golden case: the findings every implementation must report, one
+ * per line, {@code RULEID@file:line message}, the same text for javac, jdt-fixes and IntelliJ. A
+ * line {@code n/a <implementation>: <reason>} says that one implementation does not check the case
+ * at all.
  */
 final class GoldenCases {
 
@@ -20,17 +22,18 @@ final class GoldenCases {
    *
    * @param file the case's {@code expected.txt}
    * @param implementation {@code javac}, {@code jdt} or {@code intellij}
-   * @return the expected {@code RULEID@file:line} entries, empty if the line is {@code n/a}
+   * @return the expected {@code RULEID@file:line message} entries, empty if it is {@code n/a}
    */
   static List<String> expected(Path file, String implementation) throws IOException {
+    List<String> entries = new ArrayList<>();
     for (String line : Files.readAllLines(file)) {
-      int colon = line.indexOf(':');
-      if (colon < 0 || !line.substring(0, colon).strip().equals(implementation)) {
-        continue;
+      if (line.startsWith("n/a " + implementation + ":")) {
+        return List.of();
       }
-      String rest = line.substring(colon + 1).strip();
-      return rest.startsWith("n/a") ? List.of() : List.of(rest.split("\\s+"));
+      if (!line.isBlank() && !line.startsWith("n/a ")) {
+        entries.add(line.strip());
+      }
     }
-    throw new AssertionError("no '" + implementation + ":' line in " + file);
+    return entries;
   }
 }

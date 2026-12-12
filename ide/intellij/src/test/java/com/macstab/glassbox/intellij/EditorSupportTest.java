@@ -221,15 +221,16 @@ public class EditorSupportTest extends GlassBoxTestCase {
 
     assertTrue(
         problems.toString(),
-        problems.contains("[GB0203] methods pattern \"rest\" matches nothing in Client"));
+        problems.contains(
+            "[GB0203] @GlassBoxFor: methods pattern \"rest\" matches nothing in Client"));
     assertTrue(
         problems.toString(),
         problems.contains(
-            "[GB0204] java.lang.String is a JDK class; JDK classes cannot be opened"));
+            "[GB0204] text: java.lang.String is a JDK class; JDK classes cannot be opened"));
     assertTrue(
         problems.toString(),
         problems.contains(
-            "[GB0204] @GlassBoxFor needs the declared type; write the type instead of var"));
+            "[GB0204] inferred: @GlassBoxFor needs the declared type; write the type instead of var"));
   }
 
   public void testTheTestApiIsAnErrorInMainCode() {
@@ -248,7 +249,8 @@ public class EditorSupportTest extends GlassBoxTestCase {
     assertTrue(
         problems.toString(),
         problems.contains(
-            "[GB0212] GlassBoxFor is GlassBox's test API; it belongs in test code only"));
+            "[GB0212] com.macstab.glassbox.api.GlassBoxFor: is GlassBox's test API; use it in test"
+                + " code only, main code ships with the product"));
   }
 
   private static List<String> messages(List<HighlightInfo> infos) {

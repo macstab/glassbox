@@ -103,6 +103,7 @@ tasks.named<Test>("test") {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(27) }
     jvmArgs(javacExports)
     jvmArgs(javacOpens)
+    systemProperty("glassbox.goldenDeclarations", rootDir.resolve("ide/golden/declarations").absolutePath)
 }
 tasks.matching { it.name in setOf("testJdk17", "testJdk21", "testJdk27", "testJdkEa") }.configureEach {
     enabled = false

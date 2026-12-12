@@ -70,9 +70,9 @@ public class GoldenDeclarationsTest extends GlassBoxTestCase {
         continue;
       }
       int line = myFixture.getEditor().getDocument().getLineNumber(info.getStartOffset()) + 1;
-      actual.add(matcher.group(1) + "@" + file + ":" + line);
+      actual.add(matcher.group(1) + "@" + file + ":" + line + " " + description);
     }
-    assertEquals(id, String.join(",", sorted(expected)), String.join(",", sorted(actual)));
+    assertEquals(id, String.join("\n", sorted(expected)), String.join("\n", sorted(actual)));
   }
 
   private static List<String> sorted(List<String> values) {

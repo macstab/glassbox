@@ -1,3 +1,1 @@
-javac: GB0205@Test.java:9
-jdt: GB0205@Test.java:9
-intellij: GB0205@Test.java:9
+GB0205@Test.java:9 [GB0205] @GlassBoxFor: attribute values must be literals: GlassBox reads the declarations before the tests compile

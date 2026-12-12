@@ -39,6 +39,7 @@ import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.TestCodeMessages;
 import com.macstab.glassbox.rules.Visibility;
 
 /**
@@ -166,8 +167,8 @@ final class AnnotationChecks {
           DeclarationChecks.problem(
               annotation,
               Severity.ERROR,
-              "[GB0205] @GlassBoxFor attribute values must be literals: GlassBox reads them before"
-                  + " the tests compile"));
+              TestCodeMessages.format(
+                  RuleId.GB0205, TestCodeMessages.ANNOTATION, TestCodeMessages.literals())));
       return;
     }
     ITypeBinding target = target(annotation, values, types, problems);
@@ -252,6 +253,26 @@ final class AnnotationChecks {
         && variable.isEnumConstant();
   }
 
+  /** The element of a finding: the annotated variable, else the annotation itself. */
+  private static String elementName(Annotation annotation) {
+    org.eclipse.jdt.core.dom.ASTNode parent = annotation.getParent();
+    List<?> fragments =
+        parent instanceof FieldDeclaration field
+            ? field.fragments()
+            : parent instanceof VariableDeclarationStatement statement
+                ? statement.fragments()
+                : parent instanceof VariableDeclarationExpression expression
+                    ? expression.fragments()
+                    : List.of();
+    if (!fragments.isEmpty()
+        && fragments.get(0) instanceof org.eclipse.jdt.core.dom.VariableDeclarationFragment first) {
+      return first.getName().getIdentifier();
+    }
+    return parent instanceof SingleVariableDeclaration variable
+        ? variable.getName().getIdentifier()
+        : TestCodeMessages.ANNOTATION;
+  }
+
   private static @Nullable ITypeBinding target(
       Annotation annotation,
       Map<String, Object> values,
@@ -264,7 +285,8 @@ final class AnnotationChecks {
             DeclarationChecks.problem(
                 annotation,
                 Severity.ERROR,
-                "[GB0204] @GlassBoxFor needs the declared type; write the type instead of var"));
+                TestCodeMessages.format(
+                    RuleId.GB0204, elementName(annotation), TestCodeMessages.declaredType())));
         return null;
       }
       ITypeBinding type = declared.resolveBinding();
@@ -274,7 +296,10 @@ final class AnnotationChecks {
             DeclarationChecks.problem(
                 annotation,
                 Severity.ERROR,
-                "[GB0204] @GlassBoxFor opens classes; " + declared + " is not a class type"));
+                TestCodeMessages.format(
+                    RuleId.GB0204,
+                    elementName(annotation),
+                    TestCodeMessages.notAClassType(declared.toString()))));
         return null;
       }
       return jdk(type.getErasure(), annotation, problems);
@@ -286,7 +311,10 @@ final class AnnotationChecks {
             DeclarationChecks.problem(
                 annotation,
                 Severity.ERROR,
-                "[GB0204] " + binary + " is not on the test classpath"));
+                TestCodeMessages.format(
+                    RuleId.GB0204,
+                    TestCodeMessages.ANNOTATION,
+                    TestCodeMessages.notOnClasspath(binary))));
         return null;
       }
       return jdk(found, annotation, problems);
@@ -299,7 +327,8 @@ final class AnnotationChecks {
         DeclarationChecks.problem(
             annotation,
             Severity.ERROR,
-            "[GB0103] @GlassBoxFor on a test class needs type = X.class or typeName = \"...\""));
+            TestCodeMessages.format(
+                RuleId.GB0103, TestCodeMessages.ANNOTATION, TestCodeMessages.needsTarget())));
     return null;
   }
 
@@ -321,7 +350,8 @@ final class AnnotationChecks {
           DeclarationChecks.problem(
               annotation,
               Severity.ERROR,
-              "[GB0204] " + name + " is a JDK class; JDK classes cannot be opened"));
+              TestCodeMessages.format(
+                  RuleId.GB0204, elementName(annotation), TestCodeMessages.jdkClass(name))));
       return null;
     }
     return type;
@@ -349,19 +379,16 @@ final class AnnotationChecks {
               annotation,
               Severity.ERROR,
               inSuperclass
-                  ? "[GB0207] "
-                      + attribute
-                      + " pattern \""
-                      + pattern.pattern()
-                      + "\" matches only members of a superclass of "
-                      + target.getName()
-                      + "; add inherited = true"
-                  : "[GB0203] "
-                      + attribute
-                      + " pattern \""
-                      + pattern.pattern()
-                      + "\" matches nothing in "
-                      + target.getName()));
+                  ? TestCodeMessages.format(
+                      RuleId.GB0207,
+                      TestCodeMessages.ANNOTATION,
+                      TestCodeMessages.patternMatchesInheritedOnly(
+                          attribute, pattern.pattern(), target.getName()))
+                  : TestCodeMessages.format(
+                      RuleId.GB0203,
+                      TestCodeMessages.ANNOTATION,
+                      TestCodeMessages.patternMatchesNothing(
+                          attribute, pattern.pattern(), target.getName()))));
     }
   }
 

@@ -21,8 +21,10 @@ import org.netbeans.spi.java.hints.TriggerTreeKind;
 import org.openide.filesystems.FileObject;
 
 import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
+import com.macstab.glassbox.rules.TestApi;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 
 /**
@@ -74,6 +76,44 @@ public final class DeclarationHint {
   @TriggerTreeKind(Tree.Kind.ANNOTATION)
   public static List<ErrorDescription> run(HintContext ctx) {
     return describe(ctx.getInfo(), ctx.getPath());
+  }
+
+  /**
+   * GB0212: a use of the test API in main code, at the name that refers to it.
+   *
+   * @param ctx the hint context, at a name
+   * @return the problem the rules report for exactly this name
+   */
+  @TriggerTreeKind({Tree.Kind.IDENTIFIER, Tree.Kind.MEMBER_SELECT})
+  public static List<ErrorDescription> testApi(HintContext ctx) {
+    return describeTestApi(ctx.getInfo(), ctx.getPath());
+  }
+
+  static List<ErrorDescription> describeTestApi(CompilationInfo info, TreePath path) {
+    // A cheap test first: every name of every file comes here, and only a file that mentions the
+    // package can use it.
+    if (!info.getText().contains(TestApi.PACKAGE) || TestCode.isTestFile(info.getFileObject())) {
+      return List.of();
+    }
+    SourcePositions positions = info.getTrees().getSourcePositions();
+    long start = positions.getStartPosition(info.getCompilationUnit(), path.getLeaf());
+    long length = positions.getEndPosition(info.getCompilationUnit(), path.getLeaf()) - start;
+    List<ErrorDescription> result = new ArrayList<>();
+    for (DeclarationChecks.Problem problem : problems(info)) {
+      if (problem.message().startsWith("[GB0212]")
+          && problem.start() == start
+          && problem.length() == length) {
+        result.add(
+            ErrorDescriptionFactory.createErrorDescription(
+                severity(problem.severity()),
+                problem.message(),
+                List.of(),
+                info.getFileObject(),
+                problem.start(),
+                problem.start() + problem.length()));
+      }
+    }
+    return result;
   }
 
   static List<ErrorDescription> describe(CompilationInfo info, TreePath path) {

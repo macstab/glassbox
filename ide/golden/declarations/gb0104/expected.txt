@@ -1,3 +1,1 @@
-javac: GB0104@Main.java:7
-jdt: GB0104@Main.java:7
-intellij: GB0104@Main.java:7
+GB0104@Main.java:7 [GB0104] all, fields, methods, constructors and types only apply to a @GlassBox on a type

@@ -77,7 +77,14 @@ class GoldenDeclarationsTest {
       if (!matcher.find()) {
         throw new AssertionError("no rule id in " + problem.message());
       }
-      lines.add(matcher.group(1) + "@" + file + ":" + unit.getLineNumber(problem.start()));
+      lines.add(
+          matcher.group(1)
+              + "@"
+              + file
+              + ":"
+              + unit.getLineNumber(problem.start())
+              + " "
+              + problem.message());
     }
     return lines;
   }

@@ -1,3 +1,1 @@
-javac: GB0111@Main.java:5
-jdt: GB0111@Main.java:5
-intellij: GB0111@Main.java:5
+GB0111@Main.java:5 [GB0111] the implicit constructor stays package-private; add constructors = true to open it as well

@@ -1,3 +1,1 @@
-javac: GB0204@Test.java:7
-jdt: GB0204@Test.java:7
-intellij: GB0204@Test.java:7
+GB0204@Test.java:7 [GB0204] text: java.lang.String is a JDK class; JDK classes cannot be opened
