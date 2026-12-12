@@ -244,6 +244,83 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void aVerifyExecutionWithFailOnLeakOffOnlyWarnsAboutAMissingBinding() throws Exception {
+    PluginExecution verify = execution("verify", "none");
+    verify.setConfiguration(configuration("failOnLeak", "false"));
+    MavenProject project = project(plugin(execution("transform", null), verify));
+
+    new GlassBoxExtension().afterProjectsRead(session(project, "verify"));
+  }
+
+  @Test
+  void aVerifyExecutionWithFailOnLeakOnStillFailsAMissingBinding() {
+    PluginExecution verify = execution("verify", "none");
+    verify.setConfiguration(configuration("failOnLeak", "true"));
+    Plugin plugin = plugin(execution("transform", null), verify);
+    ((Xpp3Dom) plugin.getConfiguration()).addChild(configuration("failOnLeak", "false"));
+    MavenProject project = project(plugin);
+
+    assertThrows(
+        MavenExecutionException.class,
+        () -> new GlassBoxExtension().afterProjectsRead(session(project, "verify")));
+  }
+
+  @Test
+  void theExecutionsFailOnLeakWinsOverThePluginLevelOne() {
+    PluginExecution off = execution("verify", null);
+    off.setConfiguration(configuration("failOnLeak", "false"));
+    PluginExecution on = execution("verify", "verify");
+    on.setConfiguration(configuration("failOnLeak", "true"));
+    Plugin plugin = plugin(off, on);
+    Xpp3Dom pluginLevel = new Xpp3Dom("failOnLeak");
+    pluginLevel.setValue("true");
+    ((Xpp3Dom) plugin.getConfiguration()).addChild(pluginLevel);
+    MavenProject project = project(plugin);
+    MavenSession session = session(project);
+
+    assertTrue(GlassBoxExtension.failOnLeakOff(session, project, plugin, off));
+    assertFalse(GlassBoxExtension.failOnLeakOff(session, project, plugin, on));
+    // Several executions: a single strict one keeps the check strict.
+    assertFalse(GlassBoxExtension.failOnLeakOff(session, project, plugin));
+  }
+
+  @Test
+  void failOnLeakFollowsMavensPrecedenceForAParameter() {
+    PluginExecution execution = execution("verify", null);
+    Plugin plugin = plugin(execution);
+    MavenProject project = project(plugin);
+    MavenSession session = session(project);
+
+    assertFalse(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    // Unset in the POM: the project property, then the system property, then the command line.
+    project.getProperties().setProperty("glassbox.failOnLeak", "false");
+    assertTrue(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    session.getSystemProperties().setProperty("glassbox.failOnLeak", "true");
+    assertFalse(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    session.getUserProperties().setProperty("glassbox.failOnLeak", "false");
+    assertTrue(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    // Set in the POM, -D does not apply: the plugin-level value, then the execution's.
+    ((Xpp3Dom) plugin.getConfiguration()).addChild(configuration("failOnLeak", "true").getChild(0));
+    assertFalse(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    execution.setConfiguration(configuration("failOnLeak", "false"));
+    assertTrue(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    // No verify execution at all: the plugin level, then the properties.
+    assertTrue(GlassBoxExtension.failOnLeakOff(session, project, plugin(), null));
+  }
+
+  @Test
+  void anExplicitPhaseOnlyWarnsUnderTheConcurrentBuildWithFailOnLeakOffOnTheExecution()
+      throws Exception {
+    PluginExecution verify = execution("verify", "verify");
+    verify.setConfiguration(configuration("failOnLeak", "false"));
+    MavenProject project = project(plugin(execution("transform", null), verify));
+
+    maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "install"));
+
+    assertEquals("verify", verify.getPhase());
+  }
+
+  @Test
   void anExplicitPhaseIsLeftAloneWhereItIsHarmless() throws Exception {
     // after:package is what the rebinding itself uses; none is a deliberate off switch, caught by
     // the binding check.

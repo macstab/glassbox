@@ -139,8 +139,12 @@ also required to actually run, not only to pass:
   not at the phase it runs in: `mvn package` and `mvn integration-test` pass it although the build stops before
   the phase `glassbox:verify` runs in (`verify` by default), and an execution bound to an earlier phase counts as
   bound. A goal that names no such phase
-  (`mvn clean`, `validate`, ...) is never affected. Again unless `glassbox.failOnLeak = false`, which warns
-  instead. A project with `glassbox.skip = true` logs a warning that its leak check is off too.
+  (`mvn clean`, `validate`, ...) is never affected. Again unless `failOnLeak = false`, which warns
+  instead; the extension reads it the way Maven hands it to the `verify` goal: `<failOnLeak>` of the `verify`
+  execution (or, if there is none, of the plugin), and only where the POM leaves it unset
+  `-Dglassbox.failOnLeak` (command line, then system properties) and the project property. A value in the POM
+  is not overridden by `-D`, as for any Maven parameter. With several `verify` executions, every one of them must
+  have `failOnLeak = false` for the build to go on with a warning. A project with `glassbox.skip = true` logs a warning that its leak check is off too.
 - Maven 4 with the concurrent builder (`-b concurrent`, on the command line or in `.mvn/maven.config`; Maven 4 rc-7
   takes the builder id from `-b` only, not from a property): that builder runs `install` and `deploy` without
   passing through the phase `verify`, and runs the
@@ -151,7 +155,7 @@ also required to actually run, not only to pass:
   `GlassBox: Maven 4 concurrent builder: leak check bound to after:package`. An execution with a phase of its own
   other than `none` or `after:package` fails the build at project read when the requested goals could build an
   archive, because the concurrent builder would not run it after the jar; remove the phase, use `after:package`, or
-  build without `-b concurrent` (`glassbox.failOnLeak = false` warns instead). Maven 3 and Maven 4's other builders
+  build without `-b concurrent` (`failOnLeak = false`, read per execution as above, warns instead). Maven 3 and Maven 4's other builders
   are unchanged. The Maven version is read from `RuntimeInformation` (major version 4 or later, any qualifier).
 
   Known limit: `after:package` runs before Failsafe's `integration-test`. If the JaCoCo execution data of the
