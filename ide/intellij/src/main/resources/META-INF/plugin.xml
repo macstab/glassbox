@@ -96,6 +96,21 @@ the opened classes the tests run against.</p>
   ]]></description>
 
   <change-notes><![CDATA[
+<h3>2.0.0</h3>
+<ul>
+  <li>A reason is mandatory: a blank or missing one is an error (GB0112), and the fix <i>Add missing GlassBox
+      attributes</i> adds it, and <code>until</code> where the project requires it (GB0113). With a GlassBox 1.x
+      build these errors appear although the old build does not produce them; update the build to match.</li>
+  <li>GB0108 (missing <code>@GlassBoxAudit</code> where the policy requires it) is checked, with the fix.</li>
+  <li>Optional intention <i>Add @GlassBoxAudit</i> on an opened element.</li>
+  <li>Completion of <code>accept</code> (<code>FRAMEWORK</code>, <code>OVERRIDE</code>), of <code>risk</code> and of
+      <code>until</code> in GlassBox annotations.</li>
+  <li><i>Find Reflection Usages</i> rewritten: lists the reflection in test code that GlassBox replaces, with the
+      rewrite for one place or all.</li>
+  <li>Tests run by the IDE (JUnit and TestNG, Gradle or Maven delegated) get the opened classes of the last build and
+      the <code>@GlassBoxFor</code> library copies; a missing or stale copy (checked by a fingerprint of the
+      sources) warns and starts on the IDE's own classpath.</li>
+</ul>
 <h3>1.0.0</h3>
 <ul>
   <li>Tests use members opened with <code>@GlassBox</code> and <code>@GlassBoxFor</code> without access errors.</li>

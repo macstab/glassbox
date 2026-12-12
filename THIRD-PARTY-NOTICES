@@ -14,8 +14,6 @@ never collides with a user project's own ASM, in:
   - the Gradle plugin (glassbox-gradle-plugin-*.jar)
   - the Maven plugin (glassbox-maven-plugin-*.jar)
   - the javac agent (glassbox-javac-agent.jar), bundled by the NetBeans module
-    and by the VS Code extension (as agent/glassbox-jdt.jar and
-    agent/glassbox-javac-agent.jar respectively)
   - the Eclipse JDT agent (glassbox-jdt.jar), bundled by the Eclipse plugin
     and by the VS Code extension (as agent/glassbox-jdt.jar)
 
@@ -80,3 +78,16 @@ https://git.eclipse.org/c/jdt/eclipse.jdt.core.git and
 https://github.com/eclipse-platform/eclipse.platform (unmodified from those
 releases; GlassBox does not patch them). No warranty is provided for this
 redistribution beyond what EPL-2.0 itself grants.
+
+
+OSGi Preferences Service (org.osgi:org.osgi.service.prefs, version 1.1.2) -- Apache-2.0
+----------------------------------------------------------------------------------------
+Copyright (c) OSGi Alliance (2000, 2018). https://www.osgi.org/
+
+Bundled unmodified in netbeans/modules/ext of the NetBeans module (the NBM):
+the Equinox preferences bundle above imports its API. The Eclipse plugin and
+the VS Code extension do not bundle it.
+
+Licensed under the Apache License, Version 2.0; the license text is in the
+LICENSE file of this distribution and at
+https://www.apache.org/licenses/LICENSE-2.0.

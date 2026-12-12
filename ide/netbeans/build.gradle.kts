@@ -34,6 +34,8 @@ val jdtBundled: Configuration = configurations.create("jdtBundled") {
     exclude(group = "org.eclipse.platform", module = "org.eclipse.equinox.app")
     exclude(group = "org.eclipse.platform", module = "org.eclipse.equinox.registry")
     exclude(group = "org.eclipse.platform", module = "org.eclipse.core.jobs")
+    // Only annotations for building bundles; nothing loads them at run time.
+    exclude(group = "org.osgi", module = "osgi.annotation")
 }
 
 dependencies {
@@ -214,7 +216,8 @@ val infoXml = tasks.register("nbmInfoXml") {
                     http://www.apache.org/licenses/LICENSE-2.0
 
                 This module bundles the Eclipse JDT compiler (org.eclipse.jdt.core, ecj and their
-                runtime dependencies) under the Eclipse Public License 2.0, unmodified; see
+                runtime dependencies) under the Eclipse Public License 2.0, unmodified, and the
+                OSGi Preferences Service API under the Apache License 2.0; see
                 https://www.eclipse.org/legal/epl-2.0/ and THIRD-PARTY-NOTICES in this NBM.
                     </license>
                 </module>

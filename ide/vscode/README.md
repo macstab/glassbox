@@ -46,8 +46,8 @@ assertEquals(new BigDecimal("9.00"), calculator.applyDiscount(BigDecimal.TEN)); 
 ```
 
 Only the build plugins produce the opened classes. Tests run with Gradle or Maven use them; the Test Runner for Java
-uses those of the last build (`./gradlew glassboxClasses` or `mvn process-classes`) and refuses to start when they
-are missing or older than your code.
+uses those of the last build (`./gradlew glassboxClasses` or `mvn process-classes`); when they are missing or older
+than your code it warns and starts on the IDE's own classpath, where a test that uses an opened member fails.
 
 Requires VS Code 1.90+, [Language Support for Java by Red Hat](https://marketplace.visualstudio.com/items?itemName=redhat.java),
 and projects on Java 17+ built with Gradle 8.13+ or Maven 3.9+.
