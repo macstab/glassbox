@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.gradle;
 
+import java.io.File;
 import java.util.concurrent.Callable;
 
 import org.gradle.api.Project;
@@ -50,6 +51,10 @@ final class LibrariesWiring {
                   task.getClasspath().from(project.files(compileClasspath));
                   task.getDeclarationsFile()
                       .set(buildDir.map(dir -> dir.file("declarations/" + name + ".json")));
+                  task.getSnapshotFile()
+                      .set(buildDir.map(dir -> dir.file("declarations/" + name + ".sources")));
+                  task.getBuildDirectoryPath().set(relativeBuildDirectory(project));
+                  task.getProjectDirectory().set(project.getLayout().getProjectDirectory());
                 });
     project
         .getTasks()
@@ -66,6 +71,9 @@ final class LibrariesWiring {
                   "the " + name + " source set is a configured suite",
                   t -> extension.getSuites().get().contains(name));
               task.getDeclarationsFile().set(scan.flatMap(GlassBoxScanTask::getDeclarationsFile));
+              task.getSourcesSnapshotFile().set(scan.flatMap(GlassBoxScanTask::getSnapshotFile));
+              task.getBuildDirectoryPath().set(relativeBuildDirectory(project));
+              task.getProjectDirectory().set(project.getLayout().getProjectDirectory());
               // The dependencies of compile and test runtime: a project dependency is a class
               // directory for compilation and a jar at runtime. The source-set classpaths are not
               // used, the runtime classpath holds the suite's own output.
@@ -83,11 +91,35 @@ final class LibrariesWiring {
               task.getOutputDirectory().set(buildDir.map(dir -> dir.dir("libraries/" + name)));
               task.getReplacementsFile()
                   .set(buildDir.map(dir -> dir.file("libraries/" + name + ".replaced")));
+              task.getFingerprintFile()
+                  .set(buildDir.map(dir -> dir.file("libraries/" + name + ".fingerprint")));
               task.getAccessFile()
                   .set(buildDir.map(dir -> dir.file("access/opened-" + name + ".json")));
               task.getReportFile()
                   .set(buildDir.map(dir -> dir.file("reports/" + name + "-libraries.json")));
             });
+  }
+
+  /**
+   * The build directory, relative to the project directory (absolute outside it), as {@code
+   * glassboxFingerprint} records it: a source root below it is generated and not fingerprinted.
+   */
+  private static Provider<String> relativeBuildDirectory(Project project) {
+    File projectDir = project.getProjectDir();
+    return project
+        .getLayout()
+        .getBuildDirectory()
+        .map(dir -> {
+          try {
+            return projectDir
+                .toPath()
+                .relativize(dir.getAsFile().toPath())
+                .toString()
+                .replace('\\', '/');
+          } catch (IllegalArgumentException e) {
+            return dir.getAsFile().getAbsolutePath().replace('\\', '/');
+          }
+        });
   }
 
   /**

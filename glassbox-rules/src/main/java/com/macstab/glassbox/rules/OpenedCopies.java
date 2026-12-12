@@ -32,6 +32,13 @@ import com.macstab.glassbox.rules.SourceFingerprint.Marker;
  * there. A marker from before this check existed (location only, no fingerprint) is always stale,
  * with a message to rebuild once.
  *
+ * <p>The library copies have a decision of their own, independent of the main one: they depend on
+ * the test sources (any test file can gain a {@code @GlassBoxFor}), the library artifacts they were
+ * copied from and the policy, none of which the main fingerprint covers. The library step records
+ * them as a {@link LibraryFingerprint} next to the copies; a copy is swapped in only if that record
+ * matches the files now. A record that does not match, is missing or is in an older format keeps
+ * the original libraries and sets {@link Result#warning()}; the opened main classes stay in front.
+ *
  * <p>A test run must never start against stale code, but it must also never be blocked: on a
  * missing or stale copy the run starts on the classpath the IDE computed, and {@link
  * Result#warning()} carries the message a plugin shows instead. The same for a failure to even
@@ -169,7 +176,9 @@ public final class OpenedCopies {
               + " or run the tests through "
               + (maven ? "Maven." : "Gradle."));
     }
-    Map<Path, Path> copies = libraries(projectDir, opened.workDir(), maven, classpath);
+    Libraries libraries = libraries(projectDir, opened.workDir(), maven);
+    String libraryWarning = libraryWarning(projectDir, opened, libraries, maven, classpath);
+    Map<Path, Path> copies = libraryWarning == null ? libraries.resolve(classpath) : Map.of();
     List<Path> result = new ArrayList<>();
     result.add(opened.classes());
     for (Path entry : classpath) {
@@ -177,7 +186,51 @@ public final class OpenedCopies {
         result.add(copies.getOrDefault(entry, entry));
       }
     }
-    return new Result(List.copyOf(result), null);
+    return new Result(List.copyOf(result), libraryWarning);
+  }
+
+  /**
+   * Why the library copies must not be used, as a message, {@code null} if they may be: nothing was
+   * copied and nothing recorded, or the {@link LibraryFingerprint} the library step wrote matches
+   * the test sources, the originals and the policy now.
+   */
+  private static @Nullable String libraryWarning(
+      Path projectDir, Opened opened, Libraries libraries, boolean maven, List<Path> classpath) {
+    Path file = libraries.directory().resolve(LibraryFingerprint.FILE_NAME);
+    String text = Files.isRegularFile(file) ? read(file) : null;
+    if (text == null && !libraries.exist()) {
+      return null;
+    }
+    LibraryFingerprint recorded = text == null ? null : LibraryFingerprint.read(text);
+    String prefix = "GlassBox: the library copies of " + projectDir;
+    String rebuild =
+        (maven ? "Maven (`mvn process-classes`)" : "Gradle (`./gradlew glassboxLibrariesTest`)")
+            + " or run the tests through "
+            + (maven ? "Maven." : "Gradle.");
+    if (recorded == null) {
+      return prefix
+          + " were built without a record of the test sources and libraries they come from, so"
+          + " they are not used. Rebuild them with "
+          + rebuild;
+    }
+    byte[] policy = SourceFingerprint.policyBytes(opened.workDir().resolve("policy.json"));
+    return recorded
+        .staleReason(projectDir, opened.workDir().getParent(), policy, classpath, HASH_CACHE)
+        .map(reason ->
+            prefix
+                + " are older than your test code or dependencies ("
+                + reason
+                + "), so they are not used. Rebuild them with "
+                + rebuild)
+        .orElse(null);
+  }
+
+  private static @Nullable String read(Path file) {
+    try {
+      return Files.readString(file, StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   /** The message of a failure to decide: the cause of an {@link UncheckedIOException}, else it. */
@@ -349,24 +402,58 @@ public final class OpenedCopies {
   }
 
   /**
-   * The library copies by the classpath entry they replace. Gradle lists original and copy; Maven
-   * keeps only the copies, under the original's file name. An entry is replaced if it is a listed
-   * original, or if a copy has its file name and no other entry does (the IDE may resolve the same
-   * library at another path).
+   * The library copies, as the library step left them: Gradle lists original and copy; Maven keeps
+   * only the copies, under the original's file name.
    *
-   * <p>Read from {@code workDir}, the work directory the opened classes came from, so a custom
-   * build directory is found too; falls back to the fixed {@link #GRADLE_LIBRARIES} / {@link
-   * #MAVEN_LIBRARIES} paths if that work directory has none.
+   * @param directory the directory that holds them and their {@link LibraryFingerprint}
+   * @param byPath the copy of each listed original (Gradle)
+   * @param byName the copy by the file name of its original
    */
-  private static Map<Path, Path> libraries(
-      Path projectDir, Path workDir, boolean maven, List<Path> classpath) {
+  private record Libraries(Path directory, Map<Path, Path> byPath, Map<Path, Path> byName) {
+
+    boolean exist() {
+      return !byName.isEmpty();
+    }
+
+    /**
+     * The copies by the classpath entry they replace. An entry is replaced if it is a listed
+     * original, or if a copy has its file name and no other entry does (the IDE may resolve the
+     * same library at another path).
+     */
+    Map<Path, Path> resolve(List<Path> classpath) {
+      Map<Path, Integer> names = new HashMap<>();
+      for (Path entry : classpath) {
+        names.merge(entry.getFileName(), 1, Integer::sum);
+      }
+      Map<Path, Path> result = new HashMap<>();
+      for (Path entry : classpath) {
+        Path copy = byPath.get(entry);
+        if (copy == null && names.get(entry.getFileName()) == 1) {
+          copy = byName.get(entry.getFileName());
+        }
+        if (copy != null && Files.exists(copy)) {
+          result.put(entry, copy);
+        }
+      }
+      return result;
+    }
+  }
+
+  /**
+   * Reads the library copies from {@code workDir}, the work directory the opened classes came from,
+   * so a custom build directory is found too; falls back to the fixed {@link #GRADLE_LIBRARIES} /
+   * {@link #MAVEN_LIBRARIES} paths if that work directory has none.
+   */
+  private static Libraries libraries(Path projectDir, Path workDir, boolean maven) {
     Map<Path, Path> byPath = new HashMap<>();
     Map<Path, Path> byName = new HashMap<>();
+    Path directory = workDir.resolve("libraries");
     try {
       if (maven) {
-        Path entries = workDir.resolve("libraries/entries");
+        Path entries = directory.resolve("entries");
         if (!Files.isDirectory(entries)) {
           entries = projectDir.resolve(MAVEN_LIBRARIES);
+          directory = entries.getParent();
         }
         if (Files.isDirectory(entries)) {
           try (Stream<Path> positions = Files.list(entries)) {
@@ -378,9 +465,10 @@ public final class OpenedCopies {
           }
         }
       } else {
-        Path list = workDir.resolve("libraries/test.replaced");
+        Path list = directory.resolve("test.replaced");
         if (!Files.isRegularFile(list)) {
           list = projectDir.resolve(GRADLE_LIBRARIES);
+          directory = list.getParent();
         }
         if (Files.isRegularFile(list)) {
           for (String line : Files.readAllLines(list, StandardCharsets.UTF_8)) {
@@ -397,20 +485,6 @@ public final class OpenedCopies {
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-    Map<Path, Integer> names = new HashMap<>();
-    for (Path entry : classpath) {
-      names.merge(entry.getFileName(), 1, Integer::sum);
-    }
-    Map<Path, Path> result = new HashMap<>();
-    for (Path entry : classpath) {
-      Path copy = byPath.get(entry);
-      if (copy == null && names.get(entry.getFileName()) == 1) {
-        copy = byName.get(entry.getFileName());
-      }
-      if (copy != null && Files.exists(copy)) {
-        result.put(entry, copy);
-      }
-    }
-    return result;
+    return new Libraries(directory, byPath, byName);
   }
 }

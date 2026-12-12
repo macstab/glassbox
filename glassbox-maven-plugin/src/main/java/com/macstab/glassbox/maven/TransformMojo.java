@@ -10,6 +10,7 @@ import com.macstab.glassbox.core.Widening;
 import com.macstab.glassbox.javac.DeclarationScanner;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.LibraryFingerprint;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.Severity;
 import com.macstab.glassbox.rules.SourceFingerprint;
@@ -144,9 +145,22 @@ public class TransformMojo extends AbstractGlassBoxMojo {
     getLog().warn("GlassBox: " + message + "; accepted by glassbox.allowConcurrentBuilder.");
   }
 
-  /** Opens the classes the test sources declare with {@code @GlassBoxFor}. */
+  /**
+   * Opens the classes the test sources declare with {@code @GlassBoxFor}, and records what the
+   * copies were made from ({@link LibraryFingerprint}) next to them, for the IDE support to check.
+   *
+   * <p>The test sources are hashed first, before the scan reads them: a save in between shows up
+   * as stale, never as fresh. Everything runs inside this one goal, after {@code
+   * generate-test-sources}, so no test source root can be added later.
+   */
   private void openLibraries(Path mainClasses) throws IOException, MojoExecutionException,
       MojoFailureException {
+    Path basedir = project.getBasedir().toPath();
+    SourceFingerprint.Fingerprint testSources =
+        LibraryFingerprint.testSources(
+            basedir,
+            Path.of(project.getBuild().getDirectory()),
+            paths(project.getTestCompileSourceRoots()));
     List<Path> roots = new ArrayList<>();
     List<Path> sources = new ArrayList<>();
     for (String root : project.getTestCompileSourceRoots()) {
@@ -193,6 +207,18 @@ public class TransformMojo extends AbstractGlassBoxMojo {
           replacement.original().toAbsolutePath().toString(),
           replacement.copy().toAbsolutePath().toString());
     }
+    Path fingerprint =
+        workDirectory.toPath().resolve("libraries").resolve(LibraryFingerprint.FILE_NAME);
+    Files.createDirectories(fingerprint.getParent());
+    Files.writeString(
+        fingerprint,
+        LibraryFingerprint.of(
+                basedir,
+                testSources,
+                SourceFingerprint.policyBytes(policyFile().toPath()),
+                result.replacements().stream().map(LibraryReport.Replacement::original).toList())
+            .write(),
+        StandardCharsets.UTF_8);
     project.setContextValue(GlassBoxExtension.REPLACED_ENTRIES, replaced);
     project.setContextValue(
         GlassBoxExtension.LIBRARIES,

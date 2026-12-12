@@ -7,11 +7,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.OpenedCopies;
 
 /**
  * {@code @GlassBoxFor} end to end: a test suite opens private members of a class in another project
@@ -126,6 +129,42 @@ class GlassBoxForFunctionalTest {
     BuildResult again = project.runner(CURRENT_GRADLE, "build").build();
     assertThat(again.task(":glassboxLibrariesTest").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
     assertThat(again.task(":test").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+  }
+
+  @Test
+  void anIdeSwapsLibraryCopiesOnlyWhileTheyMatchTheTestSources() throws IOException {
+    FixtureProject project = project().write();
+    project.runner(CURRENT_GRADLE, "glassboxClasses", "glassboxLibrariesTest").build();
+    Path replaced = dir.resolve("build/glassbox/libraries/test.replaced");
+    String[] pair = Files.readAllLines(replaced).get(0).split("\t");
+    Path original = Path.of(pair[0]);
+    Path copy = Path.of(pair[1]);
+    Path annotation = Path.of(System.getProperty("glassbox.annotationJar"));
+    List<Path> classpath = List.of(original, annotation);
+
+    OpenedCopies.Result fresh = OpenedCopies.testClasspath(dir, classpath);
+
+    assertThat(fresh.warning()).isNull();
+    assertThat(fresh.classpath()).contains(copy).doesNotContain(original);
+
+    Path test = dir.resolve("src/test/java/com/acme/shop/ClientTest.java");
+    Files.writeString(
+        test,
+        Files.readString(test)
+            .replace("reason = \"retry logic\"", "reason = \"retry logic, reworded\""));
+    OpenedCopies.Result stale = OpenedCopies.testClasspath(dir, classpath);
+
+    assertThat(stale.classpath()).contains(original).doesNotContain(copy);
+    assertThat(stale.warning())
+        .contains("the library copies of " + dir)
+        .contains("src/test/java/com/acme/shop/ClientTest.java changed since the last build")
+        .contains("`./gradlew glassboxLibrariesTest`");
+
+    project.runner(CURRENT_GRADLE, "glassboxLibrariesTest").build();
+    OpenedCopies.Result rebuilt = OpenedCopies.testClasspath(dir, classpath);
+
+    assertThat(rebuilt.warning()).isNull();
+    assertThat(rebuilt.classpath()).contains(copy).doesNotContain(original);
   }
 
   @Test
