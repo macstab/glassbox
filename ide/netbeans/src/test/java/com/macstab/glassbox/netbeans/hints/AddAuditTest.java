@@ -96,6 +96,24 @@ public class AddAuditTest extends NbTestCase {
             Positions.span(CALC, "step") + ":hint:Add @GlassBoxAudit");
   }
 
+  public void testNothingIsOfferedInTestCode() throws Exception {
+    String test =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        class CalcTest {
+          @GlassBox("why") private int state;
+        }
+        """;
+
+    HintTest.create()
+        .input("src/test/java/com/acme/CalcTest.java", test)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .input("src/main/java/com/macstab/glassbox/GlassBoxAudit.java", GLASSBOX_AUDIT)
+        .run(AddAudit.class)
+        .assertWarnings();
+  }
+
   public void testTheLazyFixComputesTheEditWhenItIsApplied() throws Exception {
     HintTest.create()
         .input("src/main/java/com/acme/Calc.java", CALC, false)

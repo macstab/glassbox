@@ -125,6 +125,24 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void theConcurrentBuilderOfMavenFourIsRememberedForTheProject() throws Exception {
+    MavenProject concurrent =
+        project(plugin(execution("transform", null), execution("verify", null)));
+    MavenProject multithreaded =
+        project(plugin(execution("transform", null), execution("verify", null)));
+    MavenProject mavenThree =
+        project(plugin(execution("transform", null), execution("verify", null)));
+
+    maven("4.0.0").afterProjectsRead(sessionOf(concurrent, "concurrent", "install"));
+    maven("4.0.0").afterProjectsRead(sessionOf(multithreaded, "multithreaded", "install"));
+    maven("3.9.16").afterProjectsRead(sessionOf(mavenThree, "concurrent", "install"));
+
+    assertEquals(Boolean.TRUE, concurrent.getContextValue(GlassBoxExtension.CONCURRENT_SESSION));
+    assertNull(multithreaded.getContextValue(GlassBoxExtension.CONCURRENT_SESSION));
+    assertNull(mavenThree.getContextValue(GlassBoxExtension.CONCURRENT_SESSION));
+  }
+
+  @Test
   void aVerifyGoalSharingItsExecutionMovesToAnExecutionOfItsOwn() throws Exception {
     PluginExecution shared = new PluginExecution();
     shared.setId("default");
@@ -207,6 +225,22 @@ class GlassBoxExtensionTest {
     assertTrue(e.getMessage().contains("concurrent builder"), e.getMessage());
     assertTrue(e.getMessage().contains("after:package"), e.getMessage());
     assertTrue(e.getMessage().contains("without -b concurrent"), e.getMessage());
+  }
+
+  @Test
+  void anExplicitPhaseOnlyWarnsUnderTheConcurrentBuildWithFailOnLeakOff() throws Exception {
+    PluginExecution verify = execution("verify", "verify");
+    Plugin plugin = plugin(execution("transform", null), verify);
+    Xpp3Dom failOnLeak = new Xpp3Dom("failOnLeak");
+    failOnLeak.setValue("false");
+    ((Xpp3Dom) plugin.getConfiguration()).addChild(failOnLeak);
+    MavenProject project = project(plugin);
+
+    maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "install"));
+
+    // The same project fails without the switch (see the test above); here the phase is left as
+    // written, and the leak check is the author's to take care of.
+    assertEquals("verify", verify.getPhase());
   }
 
   @Test

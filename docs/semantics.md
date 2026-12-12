@@ -55,8 +55,8 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
   is `GB0502`, and with `closeExpired` the element is no longer opened.
 - `testPackages`, `testClasses`, `denyTestPackages`, `denyTestClasses`, `allow`, `deny`: see
   [test access](#test-access).
-- `@GlassBoxAudit(risk, ticket)` has `SOURCE` retention, so no class file carries it. The javac plugin reads it
-  only when the policy lists `requiredAudit`: then every `@GlassBox` element needs its own `@GlassBoxAudit` with
+- `@GlassBoxAudit(risk, ticket)` has `SOURCE` retention, so no class file carries it. The javac plugin and the
+  IDEs read it from the source, only when the policy lists `requiredAudit`: then every `@GlassBox` element needs its own `@GlassBoxAudit` with
   a `risk` above `UNRATED` and/or a non-blank `ticket`, else `GB0108`. Without `requiredAudit` the audit stays
   optional and unevaluated.
 

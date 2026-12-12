@@ -44,6 +44,8 @@ public class GoldenDeclarationsTest extends GlassBoxTestCase {
 
   private void checkCase(String id, Path caseDir) throws IOException {
     List<String> expected = GoldenCases.expected(caseDir.resolve("expected.txt"), "intellij");
+    Path policy = caseDir.resolve("policy.json");
+    policy(Files.exists(policy) ? Files.readString(policy) : "{}");
     String main = Files.readString(caseDir.resolve("Main.java"));
     myFixture.addFileToProject("acme/" + id + "/Main.java", main);
     Path testFile = caseDir.resolve("Test.java");

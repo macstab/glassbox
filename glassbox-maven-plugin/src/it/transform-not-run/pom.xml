@@ -46,6 +46,13 @@
         </configuration>
       </plugin>
       <plugin>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <version>3.6.1</version>
+        <configuration>
+          <argLine>-XX:+EnableDynamicAgentLoading -Xshare:off</argLine>
+        </configuration>
+      </plugin>
+      <plugin>
         <groupId>com.macstab.glassbox</groupId>
         <artifactId>glassbox-maven-plugin</artifactId>
         <version>@project.version@</version>

@@ -54,7 +54,7 @@ every access error.
 | Completion of opened members | yes | yes | yes | yes |
 | Completion of members not opened yet, opened when chosen | yes | no | yes | yes |
 | Opened members marked | gutter icon, click lists tests | code mining `N uses in tests`, info marker | CodeLens `N uses in tests` | glyph, `N uses in tests` as tooltip |
-| Declaration checks with rule ids (GB0101 to GB0212) | inspections | problem markers | diagnostics | hints |
+| Declaration checks with rule ids (GB0101 to GB0212, including GB0108 when the policy lists `requiredAudit`) | inspections | problem markers | diagnostics | hints |
 
 The fixes read *Open 'Calc.state' for tests with @GlassBox*, *Open 'Calc.state' only for CalcTest with @GlassBox*
 (adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. A `@GlassBoxFor` on a name
@@ -100,7 +100,10 @@ be expired at once. A pre-release such as `1.2.3.4-SNAPSHOT` offers its release 
 @GlassBoxAudit* (IntelliJ intention, Eclipse Ctrl+1, VS Code refactoring, NetBeans hint). It inserts
 `@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "")`, the risk the build's GB0108 suggests (`UNRATED` does not
 satisfy a policy that requires audit data), with the ticket to fill. IntelliJ also offers the other risks as the
-choices of its template; the other IDEs change the risk with the completion above.
+choices of its template; the other IDEs change the risk with the completion above. Where the policy requires audit
+data and the element has none (GB0108, reported at the `@GlassBox`), IntelliJ and NetBeans attach the same fix to the
+problem; Eclipse and VS Code offer it at the problem as well, since the annotation is in the header. An audit that
+exists but lacks the risk or the ticket is completed by hand.
 
 The rewrite handles Spring `ReflectionTestUtils` (`setField`, `getField`, `invokeMethod`), commons-lang3
 `FieldUtils`, `MethodUtils`, `ConstructorUtils`, Mockito's and PowerMock's `Whitebox`, and `getDeclaredField` /
@@ -191,9 +194,11 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
 With a build delegated to Gradle or Maven (IntelliJ), the IDE's build before the run already rewrites the copy. In
 VS Code and Eclipse the IDE compiles itself, so run the Gradle or Maven command after changing main code. The run's
 project is the Gradle or Maven project of the run configuration's module (IntelliJ) or of the launch's project
-(VS Code); a run without a module is left alone. The library copies are matched by path (Gradle,
-`build/glassbox/libraries/test.replaced`) or by file name if exactly one classpath entry has it (Maven). Only the
-`test` suite's copies are used. Main classes on the module path are not replaced.
+(VS Code); a run without a module is left alone. The library copies are matched by path
+(Gradle lists original and copy in `build/glassbox/libraries/test.replaced`; an entry that is a listed original is
+replaced), and, for Gradle and Maven alike, by file name if exactly one classpath entry has the name of a copy's
+original (Maven keeps only the copies, under the original's name; the IDE may also resolve the same library at
+another path than the build did). Only the `test` suite's copies are used. Main classes on the module path are not replaced.
 
 The library copies have a check of their own, independent of the opened main classes: they depend on the test sources
 (any test file can gain a `@GlassBoxFor`), on the library artifacts they were copied from and on the policy, and the
@@ -226,6 +231,16 @@ and `glassboxLibrariesTest` takes that snapshot as an input; Maven's `transform`
 library step, in `process-classes` by default, which is before `generate-test-sources` (a test source root another
 plugin adds in a later phase is not scanned). A save between the snapshot and the scan shows up as stale, never as
 fresh. Only `.java` files below the roots count, as the scan reads only those.
+
+IntelliJ checks the opened classes against the main sources when a test run starts, on the EDT and inside a read
+action (`OpenedClassesRunExtension`), and that check hashes every main source file. To keep the first run of a session
+from paying that, IntelliJ warms the hash cache in the background: when the project opens and whenever the module
+roots change (for example a Gradle or Maven import that adds GlassBox), on a pooled thread, for the Gradle or Maven
+projects of the modules that use GlassBox. It asks the same question a run asks and drops the answer, so the hashes
+are cached; only the lookup of the modules' classpaths is a read action, and it needs no index, so it does not wait
+for smart mode. There is no timing rule: a run that starts before the warm-up has finished hashes what is still
+missing itself, on the EDT, as it did before the warm-up existed, so on a large project a run right after opening or
+importing can hold the UI for as long as hashing the main sources takes.
 
 A custom Gradle build directory (`layout.buildDirectory`), Maven `project.build.directory` or `glassbox.openedClasses`
 is found too, as long as it is a direct subdirectory of the project (one outside the project, for example an

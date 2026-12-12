@@ -36,6 +36,11 @@ public final class AddAuditAction extends PsiUpdateModCommandAction<PsiMember> {
     super(PsiMember.class);
   }
 
+  /** Creates the quick fix of GB0108 for {@code member}. */
+  AddAuditAction(PsiMember member) {
+    super(member);
+  }
+
   @Override
   public String getFamilyName() {
     return "Add @GlassBoxAudit";

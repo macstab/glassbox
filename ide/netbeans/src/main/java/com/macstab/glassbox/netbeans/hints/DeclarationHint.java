@@ -102,6 +102,8 @@ public final class DeclarationHint {
             addMissing = addMissing(info, path);
           }
           fixes = addMissing;
+        } else if (problem.message().startsWith("[GB0108]")) {
+          fixes = addAudit(info, path);
         }
         result.add(
             ErrorDescriptionFactory.createErrorDescription(
@@ -123,6 +125,17 @@ public final class DeclarationHint {
     return edit == null
         ? List.of()
         : List.of(new AddMissingAttributes(info.getFileObject(), info.getText(), edit));
+  }
+
+  /**
+   * The fix for a missing audit the policy requires: only where the element has none, an incomplete
+   * one is completed by hand.
+   */
+  private static List<Fix> addAudit(CompilationInfo info, TreePath annotation) {
+    TreePath declaration = annotation.getParentPath().getParentPath();
+    return AddAudit.applies(info, declaration)
+        ? List.of(new LazyAuditFix(info, declaration).toEditorFix())
+        : List.of();
   }
 
   private static List<DeclarationChecks.Problem> problems(CompilationInfo info) {

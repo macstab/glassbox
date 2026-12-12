@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -49,7 +50,14 @@ class GoldenDeclarationsTest {
   private static List<String> run(String id, Path dir, Path work) throws IOException {
     String main = Files.readString(dir.resolve("Main.java"));
     Path testFile = dir.resolve("Test.java");
-    String[] args = id.equals("gb0212") ? new String[] {"scope=main"} : new String[0];
+    List<String> pluginArgs = new ArrayList<>();
+    if (id.equals("gb0212")) {
+      pluginArgs.add("scope=main");
+    }
+    if (Files.exists(dir.resolve("policy.json"))) {
+      pluginArgs.add("policy=" + dir.resolve("policy.json").toUri());
+    }
+    String[] args = pluginArgs.toArray(String[]::new);
     if (Files.exists(testFile)) {
       Path library =
           PluginCompiler.compile(work.resolve("main"), 17, Map.of("acme/Main.java", main), false)

@@ -1,0 +1,3 @@
+javac: GB0108@Main.java:7 GB0108@Main.java:10 GB0108@Main.java:14
+jdt: GB0108@Main.java:7 GB0108@Main.java:10 GB0108@Main.java:14
+intellij: GB0108@Main.java:7 GB0108@Main.java:10 GB0108@Main.java:14

@@ -111,6 +111,12 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   static final String COVERAGE_FAILURE = "glassbox.coverage.failure";
 
   /**
+   * Project context key: the session uses Maven 4's concurrent builder; set with {@link #ACTIVE}
+   * and read by {@link CoverageTranslation} to explain what it can only know from the builder.
+   */
+  static final String CONCURRENT_SESSION = "glassbox.concurrentBuilder";
+
+  /**
    * Project context key: {@link VerifyMojo} has run for this project. A coverage translation
    * failure that follows (Failsafe's {@code integration-test}, after the concurrent builder's
    * {@code after:package} leak check) can no longer fail the build and is logged as such.
@@ -197,6 +203,9 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       }
       used = true;
       project.setContextValue(ACTIVE, Boolean.TRUE);
+      if (concurrent) {
+        project.setContextValue(CONCURRENT_SESSION, Boolean.TRUE);
+      }
       addFingerprintExecution(plugin);
       if (concurrent) {
         rebound |= bindVerifyAfterPackage(session, project, plugin, verifyMustBeBound);

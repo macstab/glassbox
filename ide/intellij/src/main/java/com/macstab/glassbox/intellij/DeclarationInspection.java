@@ -34,6 +34,7 @@ import com.macstab.glassbox.rules.DeclarationValidator;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.GlassBoxAuditSpec;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.OpeningSuggestions;
@@ -82,6 +83,9 @@ public final class DeclarationInspection extends LocalInspectionTool {
     Diagnostics diagnostics = new Diagnostics(policy);
     GlassBoxSpec spec = GlassBoxSpec.parse(values, element, diagnostics);
     boolean openable = DeclarationValidator.validate(element, spec, diagnostics);
+    if (DeclarationValidator.unsupportedReason(element).isEmpty()) {
+      checkAudit(modifiers, element, diagnostics);
+    }
     if (openable
         && member instanceof PsiClass type
         && !spec.selectsMembers()
@@ -102,6 +106,20 @@ public final class DeclarationInspection extends LocalInspectionTool {
         missing(
             annotation, OpeningSuggestions.requiredAttributes(policy, !spec.accept().isEmpty()));
     register(annotation, holder, diagnostics, missing);
+  }
+
+  /**
+   * GB0108: the audit sits on the element itself, a type's audit does not cover its members. An
+   * audit whose values cannot be read is left alone rather than reported as missing.
+   */
+  private static void checkAudit(
+      com.intellij.psi.PsiModifierList modifiers, ElementInfo element, Diagnostics diagnostics) {
+    PsiAnnotation audit = modifiers.findAnnotation(GlassBoxAuditSpec.ANNOTATION_TYPE);
+    Map<String, Object> values = OpenedMembers.values(audit);
+    if (audit == null || values != null) {
+      DeclarationValidator.checkAudit(
+          element, values == null ? null : GlassBoxAuditSpec.parse(values), diagnostics);
+    }
   }
 
   /**
@@ -126,6 +144,11 @@ public final class DeclarationInspection extends LocalInspectionTool {
               LocalQuickFix.from(new AddMissingAttributesFix(annotation, missing))
             };
         offered = true;
+      }
+      if (diagnostic.rule() == RuleId.GB0108
+          && annotation.getOwner() instanceof com.intellij.psi.PsiModifierList modifiers
+          && modifiers.getParent() instanceof PsiMember member) {
+        fixes = new LocalQuickFix[] {LocalQuickFix.from(new AddAuditAction(member))};
       }
       holder.registerProblem(
           annotation,

@@ -60,7 +60,7 @@ public final class AddAudit {
   }
 
   /** Whether the audit can be offered: an opened element in main code without an audit. */
-  private static boolean applies(CompilationInfo info, TreePath path) {
+  static boolean applies(CompilationInfo info, TreePath path) {
     if (TestCode.isTestFile(info)) {
       return false;
     }

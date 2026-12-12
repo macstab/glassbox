@@ -15,6 +15,7 @@ import org.netbeans.modules.java.hints.test.api.HintTest;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
+import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.PolicyJson;
 import com.sun.source.tree.AnnotationTree;
@@ -31,6 +32,16 @@ public class DeclarationHintTest extends NbTestCase {
         String value() default "";
         String until() default "";
         String[] accept() default {};
+      }
+      """;
+
+  private static final String GLASSBOX_AUDIT =
+      """
+      package com.macstab.glassbox;
+      public @interface GlassBoxAudit {
+        int LOW = 1;
+        int risk() default 0;
+        String ticket() default "";
       }
       """;
 
@@ -55,6 +66,9 @@ public class DeclarationHintTest extends NbTestCase {
 
   private static final String REQUIRE_REASON_AND_EXPIRY =
       PolicyJson.write(Policy.builder().requiredAttributes(List.of("value", "until")).build());
+
+  private static final String REQUIRE_AUDIT =
+      PolicyJson.write(Policy.builder().requiredAudit(List.of("risk", "ticket")).build());
 
   public DeclarationHintTest(String name) {
     super(name);
@@ -167,6 +181,63 @@ public class DeclarationHintTest extends NbTestCase {
             Positions.span(calc, "@GlassBox(\"why\")")
                 + ":error:[GB0113] the project's GlassBox policy requires a version in until")
         .assertFixes(AddMissingAttributes.LABEL);
+  }
+
+  public void testAnAuditTheProjectPolicyRequiresIsCheckedWithAFixToAddIt() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        import com.macstab.glassbox.GlassBoxAudit;
+        class Calc {
+          @GlassBox("bare") private int bare;
+          @GlassBoxAudit(ticket = "PAY-1") @GlassBox("unrated") private int unrated;
+          @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "PAY-2") @GlassBox("complete") int c;
+        }
+        """;
+    String bare =
+        Positions.span(calc, "@GlassBox(\"bare\")")
+            + ":error:[GB0108] the project's GlassBox policy requires audit data: risk, ticket;"
+            + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"...\")";
+    String unrated =
+        Positions.span(calc, "@GlassBox(\"unrated\")")
+            + ":error:[GB0108] the project's GlassBox policy requires audit data: risk; add"
+            + " @GlassBoxAudit(risk = GlassBoxAudit.LOW)";
+
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", calc)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .input("src/main/java/com/macstab/glassbox/GlassBoxAudit.java", GLASSBOX_AUDIT)
+        .input("build/glassbox/policy.json", REQUIRE_AUDIT, false)
+        .run(DeclarationHint.class)
+        .assertWarnings(bare, unrated)
+        .findWarning(bare)
+        .assertFixes(GlassBoxFixes.ADD_AUDIT);
+  }
+
+  public void testAnIncompleteAuditIsCompletedByHandNoSecondOneIsOffered() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        import com.macstab.glassbox.GlassBoxAudit;
+        class Calc {
+          @GlassBoxAudit(ticket = "PAY-1") @GlassBox("unrated") private int unrated;
+        }
+        """;
+    String unrated =
+        Positions.span(calc, "@GlassBox(\"unrated\")")
+            + ":error:[GB0108] the project's GlassBox policy requires audit data: risk; add"
+            + " @GlassBoxAudit(risk = GlassBoxAudit.LOW)";
+
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", calc)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .input("src/main/java/com/macstab/glassbox/GlassBoxAudit.java", GLASSBOX_AUDIT)
+        .input("build/glassbox/policy.json", REQUIRE_AUDIT, false)
+        .run(DeclarationHint.class)
+        .findWarning(unrated)
+        .assertFixes();
   }
 
   public void testAddsTheMissingAttributesAsPlaceholders() throws Exception {

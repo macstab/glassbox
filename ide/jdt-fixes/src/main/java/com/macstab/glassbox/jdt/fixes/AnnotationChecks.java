@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
 import org.eclipse.jdt.core.dom.Annotation;
+import org.eclipse.jdt.core.dom.BodyDeclaration;
 import org.eclipse.jdt.core.dom.FieldDeclaration;
 import org.eclipse.jdt.core.dom.IAnnotationBinding;
 import org.eclipse.jdt.core.dom.IBinding;
@@ -32,6 +33,7 @@ import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.ElementKind;
+import com.macstab.glassbox.rules.GlassBoxAuditSpec;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.Policy;
@@ -67,6 +69,10 @@ final class AnnotationChecks {
     Diagnostics diagnostics = new Diagnostics(policy);
     GlassBoxSpec spec = GlassBoxSpec.parse(values, element, diagnostics);
     boolean openable = DeclarationValidator.validate(element, spec, diagnostics);
+    if (DeclarationValidator.unsupportedReason(element).isEmpty()) {
+      // The audit sits on the element itself; a type's audit does not cover its members.
+      DeclarationValidator.checkAudit(element, audit(annotation), diagnostics);
+    }
     if (openable
         && annotated instanceof ITypeBinding type
         && annotation.getParent() instanceof AbstractTypeDeclaration declaration
@@ -88,6 +94,33 @@ final class AnnotationChecks {
               diagnostic.severity(),
               "[" + diagnostic.rule() + "] " + diagnostic.message()));
     }
+  }
+
+  /**
+   * The {@code @GlassBoxAudit} on the declaration {@code annotation} is on, read from the source:
+   * the annotation has source retention, so only the declaration's own modifiers have it.
+   */
+  private static @Nullable GlassBoxAuditSpec audit(Annotation annotation) {
+    List<?> modifiers =
+        switch (annotation.getParent()) {
+          case BodyDeclaration declaration -> declaration.modifiers();
+          case SingleVariableDeclaration component -> component.modifiers();
+          default -> List.of();
+        };
+    for (Object modifier : modifiers) {
+      if (modifier instanceof Annotation candidate
+          && candidate.resolveAnnotationBinding() instanceof IAnnotationBinding binding
+          && binding.getAnnotationType() != null
+          && GlassBoxAuditSpec.ANNOTATION_TYPE.equals(
+              binding.getAnnotationType().getQualifiedName())) {
+        Map<String, Object> raw = new LinkedHashMap<>();
+        for (IMemberValuePairBinding pair : binding.getDeclaredMemberValuePairs()) {
+          raw.put(pair.getName(), pair.getValue());
+        }
+        return GlassBoxAuditSpec.parse(raw);
+      }
+    }
+    return null;
   }
 
   /**
