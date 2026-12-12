@@ -75,7 +75,8 @@ public record LibraryReport(
 
   /**
    * Writes the report as deterministic JSON. Replaced entries are named by file name only, so the
-   * report does not depend on where the build runs.
+   * report does not depend on where the build runs. A finding with a source location carries {@code
+   * file} and {@code line}; a {@code line} of {@code 0} means no line is known, only the file.
    *
    * @return the JSON document
    */

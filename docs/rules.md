@@ -29,7 +29,7 @@ constructor) at its type. An `L` finding about a library class names the
 `@GlassBoxFor` annotation in the test sources (the line where it starts), a `GB0301` also the declaration of
 the conflicting subclass method. A source in
 another language than Java is named without line; without the source, a finding names the element only. The
-JSON reports carry the location as `file` and `line`. Leak findings (`V`) name the archive entry instead.
+JSON reports carry the location as `file` and `line`; `line` is `0` when only the file is known (no line), and both are absent when there is no source. Leak findings (`V`) name the archive entry instead.
 
 ## Declarations
 
