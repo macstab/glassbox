@@ -36,7 +36,13 @@ import com.macstab.glassbox.rules.Severity;
     threadSafe = true)
 public class VerifyMojo extends AbstractGlassBoxMojo {
 
-  /** Whether a leak fails the build. */
+  private static final String TEST_API_HEADER =
+      "GlassBox: GlassBox's test API or engine is in the main code:";
+
+  /**
+   * Whether a leak fails the build; GB0212 is not a leak, only {@code allowGlassBoxInMain} governs
+   * it.
+   */
   @Parameter(property = "glassbox.failOnLeak", defaultValue = "true")
   private boolean failOnLeak;
 
@@ -117,10 +123,6 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
                   + " disabled (glassbox.allowGlassBoxInMain = true)");
       testApi = TestApiVerifier.asWarnings(testApi);
     }
-    if (!testApi.isEmpty()) {
-      leaks = new ArrayList<>(leaks);
-      leaks.addAll(testApi);
-    }
     // Files that are no zip archive (the Maven 4 consumer POM, signatures) were looked at, not
     // verified.
     long archives = artifacts.stream().filter(VerifyMojo::isVerifiedArchive).count();
@@ -136,6 +138,13 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
           "GlassBox: artifacts not checked:\n  "
               + notChecked.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
     }
+    // GB0212 is no leak either: failOnLeak does not govern it, only allowGlassBoxInMain does (which
+    // has turned the findings into warnings above).
+    if (!testApi.isEmpty()) {
+      messages.add(
+          TEST_API_HEADER
+              + testApi.stream().map(d -> "\n  " + d.format()).collect(Collectors.joining()));
+    }
     // A coverage translation failure of this project is not a leak, so failOnLeak does not excuse
     // it.
     Object coverage = project.getContextValue(GlassBoxExtension.COVERAGE_FAILURE);
@@ -148,6 +157,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       // around.
       String message = String.join("\n", messages);
       if (coverage != null
+          || testApi.stream().anyMatch(d -> d.severity() == Severity.ERROR)
           || (failOnLeak && leaks.stream().anyMatch(d -> d.severity() == Severity.ERROR))) {
         throw new MojoFailureException(message);
       }
