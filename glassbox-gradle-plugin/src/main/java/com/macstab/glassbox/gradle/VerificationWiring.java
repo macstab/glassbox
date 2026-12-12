@@ -49,25 +49,25 @@ import com.macstab.glassbox.rules.RuleId;
  * self-check only ever compares against this project's own classes, not the per-suite
  * {@code @GlassBoxFor} library directories {@link GlassBoxVerifyNoLeakTask} also checks (see {@link
  * #register} for why); the aggregate task still covers those, at check/publish time, for every
- * archive except the ones described next. The aggregate task never depends on an archive task to
- * build it: it only runs after whichever archive tasks are already in the graph ({@code
- * mustRunAfter}) and then checks the output file of every one of them that exists on disk, built in
- * this build or an earlier one; a {@code Zip} the build script makes depend on {@code build} is
- * therefore never a cycle through that ordering alone. An archive whose own {@code dependsOn}
- * closure already reaches {@code verifyGlassBoxNoLeak} itself (exactly such a {@code Zip}: it
- * depends on {@code build}, which depends on {@code check}, which depends on {@code
- * verifyGlassBoxNoLeak}) would still be a genuine cycle if ordered after it too, so it is excluded
- * from both the ordering and the aggregate task's inputs instead ({@code
- * archivesNotDependingOnVerify}); it is checked only by its own {@link ArchiveSelfCheck}, never by
- * the aggregate task, in that build or any later one, for as long as the build script keeps that
- * dependency. Its self-check still proves no opened class of this project reached it; only the
- * aggregate task's wider checks (a {@code @GlassBoxFor} library's opened classes, GB0212 on the
- * main runtime classpath) are not available for it. This exclusion is never an input of {@code
- * verifyGlassBoxNoLeak} in the formal, {@code @InputFiles} sense: Gradle's validation of a task's
- * implicit dependencies accepts only {@code dependsOn} and {@code mustRunAfter} for a task ordered
- * after one of its own inputs' producers, and {@code mustRunAfter} is exactly what would make this
- * a cycle; there is no third option that declares the file as an input without also requiring one
- * of those two orderings.
+ * archive except the ones described next. The aggregate task depends on no archive task but the
+ * main {@code jar} (its {@code mainArtifact} input), and builds no other one: it only runs after
+ * whichever archive tasks are already in the graph ({@code mustRunAfter}) and then checks the
+ * output file of every one of them that exists on disk, built in this build or an earlier one; a
+ * {@code Zip} the build script makes depend on {@code build} is therefore never a cycle through
+ * that ordering alone. An archive whose own {@code dependsOn} closure already reaches {@code
+ * verifyGlassBoxNoLeak} itself (exactly such a {@code Zip}: it depends on {@code build}, which
+ * depends on {@code check}, which depends on {@code verifyGlassBoxNoLeak}) would still be a genuine
+ * cycle if ordered after it too, so it is excluded from both the ordering and the aggregate task's
+ * inputs instead ({@code archivesNotDependingOnVerify}); it is checked only by its own {@link
+ * ArchiveSelfCheck}, never by the aggregate task, in that build or any later one, for as long as
+ * the build script keeps that dependency. Its self-check still proves no opened class of this
+ * project reached it; only the aggregate task's wider checks (a {@code @GlassBoxFor} library's
+ * opened classes, GB0212 on the main runtime classpath) are not available for it. This exclusion is
+ * never an input of {@code verifyGlassBoxNoLeak} in the formal, {@code @InputFiles} sense: Gradle's
+ * validation of a task's implicit dependencies accepts only {@code dependsOn} and {@code
+ * mustRunAfter} for a task ordered after one of its own inputs' producers, and {@code mustRunAfter}
+ * is exactly what would make this a cycle; there is no third option that declares the file as an
+ * input without also requiring one of those two orderings.
  */
 final class VerificationWiring {
 

@@ -91,7 +91,9 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
   /**
    * The output file of every archive task of the project, whether or not it exists yet; {@link
    * #verify()} checks only the ones that exist on disk when it runs, built in this build or an
-   * earlier one. This task never builds one itself, so it has no dependency on any of them.
+   * earlier one. This task builds none of them itself, so it has no dependency on any of them, with
+   * one exception: {@link #getMainArtifact()}, the main {@code jar}, is wired as an input and so is
+   * built before this task runs.
    *
    * @return the archives
    */
