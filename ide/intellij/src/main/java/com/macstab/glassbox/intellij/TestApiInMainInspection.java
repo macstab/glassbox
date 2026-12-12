@@ -58,7 +58,7 @@ public final class TestApiInMainInspection extends LocalInspectionTool {
           Severity severity = OpenedMembers.policy(reference).severityOf(RuleId.GB0212);
           if (severity != Severity.NONE) {
             Diagnostic diagnostic =
-                new Diagnostic(RuleId.GB0212, severity, type.getQualifiedName(), TestApi.MESSAGE);
+                new Diagnostic(RuleId.GB0212, severity, type.getQualifiedName(), TestApi.message());
             holder.registerProblem(
                 reference, diagnostic.format(), DeclarationInspection.type(diagnostic));
           }

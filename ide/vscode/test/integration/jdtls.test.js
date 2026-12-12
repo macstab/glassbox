@@ -174,8 +174,8 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       arguments: [badFile],
     });
     assert.deepStrictEqual(
-      declared.map((d) => [d.severity, d.range.start.line, d.message.slice(0, 48)]),
-      [[1, 6, '[GB0203] @GlassBoxFor: methods pattern "missing"']]);
+      declared.map((d) => [d.severity, d.range.start.line, d.message.slice(0, 59)]),
+      [[1, 6, '[GB0203] com.acme.BadTest.client: methods pattern "missing"']]);
     server.notify('textDocument/didClose', { textDocument: { uri: badFile } });
 
     // Completion inside the arguments of GlassBox's annotations: the versions for until come from the
