@@ -119,6 +119,17 @@ also required to actually run, not only to pass:
   configuration cache reuses a cached graph, so the `GB0602` warning then only appears on the build that stores
   the cache entry, not on one that reuses it.
 
+  Isolated Projects (`-Dorg.gradle.unsafe.isolated-projects=true`, Gradle 8.5 and later) is supported: under it a
+  project may neither read the task dependencies of a task nor the tasks of the task graph that other projects
+  created, so `VerificationWiring` asks the project's own tasks (the publishing ones, whether the graph holds them)
+  instead of `graph.getAllTasks()`, and reads `BuildFeatures` to see that the feature is active. What is lost
+  under it: the exclusion of an archive that depends on `verifyGlassBoxNoLeak` (above) needs to walk task
+  dependencies, so it is off, and every archive is ordered before `verifyGlassBoxNoLeak`; an archive that the build
+  script makes depend on `build` then closes a dependency cycle, which Gradle reports and names. Break it (an
+  archive that `build` needs must not depend on `build`) or run without Isolated Projects. Everything else, the
+  self-check of every archive, the aggregate task and the publishing guard, behaves as without it. Without the
+  feature the behaviour is unchanged.
+
   Archives of an earlier build, left on disk, are checked less than the ones this build wrote. An archive that
   no task of this build produced was written from other classes than the current compiler output: a class in it
   that has been narrowed since looks exactly like a widened one, so the full check would report a leak that is
