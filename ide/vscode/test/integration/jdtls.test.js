@@ -206,8 +206,10 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
     });
     assert.deepStrictEqual(accepts.items.map((i) => i.text), [
       'com.macstab.glassbox.GlassBox.OVERRIDE', 'com.macstab.glassbox.GlassBox.FRAMEWORK']);
+    // The file stays: one removed behind the server's back is still in its resource tree until the
+    // refresh notices, and an incremental build in that window stops with "source file could not be
+    // read" without compiling anything, so the tests below would keep their old errors.
     server.notify('textDocument/didClose', { textDocument: { uri: probeFile } });
-    fs.rmSync(new URL(probeFile));
 
     // With the agent the opened members compile. Closed, the files get the diagnostics of the build
     // (markers); open, those of the editor buffer, which the server does not revalidate after a
