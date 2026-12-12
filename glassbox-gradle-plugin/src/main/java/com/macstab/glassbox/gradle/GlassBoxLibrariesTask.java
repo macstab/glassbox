@@ -20,10 +20,8 @@ import org.gradle.api.GradleException;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
-import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
-import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
@@ -81,15 +79,6 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
   @InputFile
   @PathSensitive(PathSensitivity.NONE)
   public abstract RegularFileProperty getSourcesSnapshotFile();
-
-  /**
-   * The build directory, relative to the project directory (absolute when it lies outside), as the
-   * scan task used it for its snapshot.
-   *
-   * @return the build directory path
-   */
-  @Input
-  public abstract Property<String> getBuildDirectoryPath();
 
   /**
    * The project directory, to make the originals relative in the record. Not an input.
@@ -196,12 +185,6 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
               options);
       Path report = write(getReportFile(), result.toJson());
       write(getAccessFile(), result.opened().toJson());
-      write(
-          getReplacementsFile(),
-          result.replacements().stream()
-              .map(r -> r.original().toAbsolutePath() + "\t" + r.copy().toAbsolutePath() + "\n")
-              .collect(Collectors.joining()));
-      writeFingerprint(result);
       for (Diagnostic warning : result.diagnostics(Severity.WARN)) {
         getLogger().warn("GlassBox: {}", warning.format());
       }
@@ -225,6 +208,14 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
                 + "\nReport: "
                 + report.toUri());
       }
+      // Only after the error check: a failed step must not leave a replaced list and a record
+      // that the IDE support would take for fresh copies.
+      write(
+          getReplacementsFile(),
+          result.replacements().stream()
+              .map(r -> r.original().toAbsolutePath() + "\t" + r.copy().toAbsolutePath() + "\n")
+              .collect(Collectors.joining()));
+      writeFingerprint(result);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

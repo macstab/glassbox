@@ -93,7 +93,6 @@ final class LibrariesWiring {
                   t -> extension.getSuites().get().contains(name));
               task.getDeclarationsFile().set(scan.flatMap(GlassBoxScanTask::getDeclarationsFile));
               task.getSourcesSnapshotFile().set(scan.flatMap(GlassBoxScanTask::getSnapshotFile));
-              task.getBuildDirectoryPath().set(relativeBuildDirectory(project));
               task.getProjectDirectory().set(project.getLayout().getProjectDirectory());
               // The dependencies of compile and test runtime: a project dependency is a class
               // directory for compilation and a jar at runtime. The source-set classpaths are not
