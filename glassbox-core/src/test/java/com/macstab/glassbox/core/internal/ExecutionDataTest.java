@@ -200,6 +200,43 @@ class ExecutionDataTest {
         .hasMessage("probe count does not fit into 32 bits");
   }
 
+  @Test
+  void rejectsANegativeProbeCountAsAnIoExceptionNotANegativeArraySize() throws IOException {
+    // FF FF FF FF 0F: five bytes that decode to -1 in 32 bits.
+    byte[] data = classBlockWithCount(0xFF, 0xFF, 0xFF, 0xFF, 0x0F);
+
+    assertThatThrownBy(() -> ExecutionData.read(new ByteArrayInputStream(data)))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("probe count")
+        .hasMessageContaining("negative");
+  }
+
+  @Test
+  void aHugeProbeCountWithoutTheProbesIsAnIoExceptionAndAllocatesNothingForIt() throws IOException {
+    // FF FF FF FF 07: 2^31 - 1 probes announced, none of them there.
+    byte[] data = classBlockWithCount(0xFF, 0xFF, 0xFF, 0xFF, 0x07);
+
+    assertThatThrownBy(() -> ExecutionData.read(new ByteArrayInputStream(data)))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("ends in the middle of block 2");
+  }
+
+  private static byte[] classBlockWithCount(int... count) throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    java.io.DataOutputStream data = new java.io.DataOutputStream(out);
+    data.writeByte(0x01); // header
+    data.writeChar(0xC0C0);
+    data.writeChar(0x1007);
+    data.writeByte(0x11); // class: id, name, then the probe count
+    data.writeLong(OPENED);
+    data.writeUTF("com/acme/Calc");
+    for (int b : count) {
+      data.writeByte(b);
+    }
+    data.flush();
+    return out.toByteArray();
+  }
+
   private record Dump(String session, List<org.jacoco.core.data.ExecutionData> classes) {}
 
   private static Dump dump(String session, org.jacoco.core.data.ExecutionData... classes) {
