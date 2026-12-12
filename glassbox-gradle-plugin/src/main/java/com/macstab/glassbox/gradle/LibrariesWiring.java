@@ -10,6 +10,7 @@ import org.gradle.api.Project;
 import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
+import org.gradle.api.file.FileTree;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
@@ -58,13 +59,18 @@ final class LibrariesWiring {
                           suite.getJava().getSourceDirectories().getFiles().stream()
                               .sorted()
                               .toList();
+                  // A files(Callable), not a provider of file trees: Gradle 8's configuration cache
+                  // cannot load the latter back.
                   task.getSnapshotSources()
                       .from(
-                          project.provider(() ->
-                              roots.get().stream()
-                                  .map(root ->
-                                      project.fileTree(root, tree -> tree.include("**/*.java")))
-                                  .toList()));
+                          project.files(
+                              (Callable<List<FileTree>>)
+                                  () ->
+                                      roots.get().stream()
+                                          .<FileTree>map(root ->
+                                              project.fileTree(
+                                                  root, tree -> tree.include("**/*.java")))
+                                          .toList()));
                   task.getSourceRootPaths()
                       .set(
                           project.provider(
