@@ -22,6 +22,7 @@ import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.specs.Spec;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
@@ -96,6 +97,12 @@ final class VerificationWiring {
         project.files(main.getOutput().getClassesDirs());
     ConfigurableFileCollection selfCheckOpened = project.files(opened);
 
+    Provider<ArchivesBuiltInThisBuild> builtArchives =
+        project
+            .getGradle()
+            .getSharedServices()
+            .registerIfAbsent("glassboxArchivesBuilt", ArchivesBuiltInThisBuild.class, spec -> {});
+
     TaskProvider<GlassBoxVerifyNoLeakTask> verify =
         project
             .getTasks()
@@ -144,6 +151,8 @@ final class VerificationWiring {
                   task.getMainRuntimeClasspath()
                       .from(project.files((Callable<FileCollection>) main::getRuntimeClasspath));
                   task.getMainArtifact().set(mainJar);
+                  task.getBuiltArchives().set(builtArchives);
+                  task.usesService(builtArchives);
                   task.getPolicyFile().set(policyFile);
                   task.getFailOnLeak().set(extension.getFailOnLeak());
                   task.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
@@ -188,13 +197,20 @@ final class VerificationWiring {
           // compilation), the self-check must not run before it has written the opened classes it
           // is about to read.
           task.mustRunAfter(opened);
+          // Which archives belong to this build, for verifyGlassBoxNoLeak: recorded by the self-
+          // check for an archive that executes, and by the (always satisfied) up-to-date check for
+          // one found UP-TO-DATE or FROM-CACHE, which runs no action. Gradle evaluates that check
+          // for every enabled task of the graph, before it is skipped or restored.
+          task.usesService(builtArchives);
+          task.getOutputs().upToDateWhen(new RecordArchive(builtArchives));
           task.doLast(
               new ArchiveSelfCheck(
                   selfCheckOriginals,
                   selfCheckOpened,
                   policyFile,
                   extension.getFailOnLeak(),
-                  mainJar));
+                  mainJar,
+                  builtArchives));
         });
     // Publishing tasks: by category (Gradle's own convention for every publish plugin, not only
     // its own PublishToMaven*/PublishToIvy* types) rather than by the task's own name, which a
@@ -398,6 +414,26 @@ final class VerificationWiring {
   }
 
   /**
+   * Records an archive task as part of the current build, from the up-to-date check Gradle makes
+   * for every task of the graph; never vetoes it. A class, for the same reason as {@link
+   * ArchiveSelfCheck}.
+   */
+  private static final class RecordArchive implements Spec<Task> {
+
+    private final Provider<ArchivesBuiltInThisBuild> builtArchives;
+
+    RecordArchive(Provider<ArchivesBuiltInThisBuild> builtArchives) {
+      this.builtArchives = builtArchives;
+    }
+
+    @Override
+    public boolean isSatisfiedBy(Task task) {
+      builtArchives.get().record(((AbstractArchiveTask) task).getArchiveFile().get().getAsFile());
+      return true;
+    }
+  }
+
+  /**
    * The last action of every archive task: checks exactly the file that task just wrote, with
    * {@link LeakVerifier}, the same way {@link GlassBoxVerifyNoLeakTask} checks every archive at
    * once. A class, so the configuration cache can store it (it must capture only providers and file
@@ -410,23 +446,27 @@ final class VerificationWiring {
     private final Provider<RegularFile> policyFile;
     private final Provider<Boolean> failOnLeak;
     private final Provider<RegularFile> mainJar;
+    private final Provider<ArchivesBuiltInThisBuild> builtArchives;
 
     ArchiveSelfCheck(
         FileCollection originals,
         FileCollection opened,
         Provider<RegularFile> policyFile,
         Provider<Boolean> failOnLeak,
-        Provider<RegularFile> mainJar) {
+        Provider<RegularFile> mainJar,
+        Provider<ArchivesBuiltInThisBuild> builtArchives) {
       this.originals = originals;
       this.opened = opened;
       this.policyFile = policyFile;
       this.failOnLeak = failOnLeak;
       this.mainJar = mainJar;
+      this.builtArchives = builtArchives;
     }
 
     @Override
     public void execute(Task task) {
       File archive = ((AbstractArchiveTask) task).getArchiveFile().get().getAsFile();
+      builtArchives.get().record(archive);
       if (!archive.isFile()) {
         return;
       }

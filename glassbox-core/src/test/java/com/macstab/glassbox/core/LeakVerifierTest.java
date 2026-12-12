@@ -705,6 +705,59 @@ class LeakVerifierTest {
     assertThat(verify(List.of(main), main)).isEmpty();
   }
 
+  @Test
+  void exactCopiesOnlyFindsTheOpenedClassAtAnyPathAndDepth() throws IOException {
+    Path inner = jar("inner.jar", Map.of("com/acme/Calc.class", openedCalc));
+    Path outer =
+        jar(
+            "outer.jar",
+            Map.of(
+                "BOOT-INF/lib/inner.jar",
+                Files.readAllBytes(inner),
+                "other/Calc.class",
+                openedCalc));
+
+    assertThat(verifyExactCopies(List.of(outer)))
+        .extracting(Diagnostic::element)
+        .containsExactly(
+            "outer.jar!/BOOT-INF/lib/inner.jar!/com/acme/Calc.class",
+            "outer.jar!/other/Calc.class");
+  }
+
+  @Test
+  void exactCopiesOnlyIgnoresACopyWiderThanTheCompilerOutputThatIsNoOpenedClass()
+      throws IOException {
+    // An older, wider build of a class that has been narrowed since: not the opened class itself.
+    Path stale = jar("stale.jar", Map.of("com/acme/Calc.class", withSourceAttribute(openedCalc)));
+
+    assertThat(verify(List.of(stale), null)).hasSize(1);
+    assertThat(verifyExactCopies(List.of(stale))).isEmpty();
+  }
+
+  @Test
+  void exactCopiesOnlyIgnoresARelocatedWiderCopy() throws IOException {
+    Path shaded =
+        jar(
+            "shaded.jar",
+            Map.of("shaded/com/acme/Calc.class", relocate(openedCalc, "shaded/com/acme/Calc")));
+
+    assertThat(verify(List.of(shaded), null)).hasSize(1);
+    assertThat(verifyExactCopies(List.of(shaded))).isEmpty();
+  }
+
+  @Test
+  void exactCopiesOnlyDoesNotRequireTheCompilerOutputUnchanged() throws IOException {
+    Path changed =
+        jar("changed.jar", Map.of("com/acme/Calc.class", withSourceAttribute(originalCalc)));
+
+    assertThat(verifyExactCopies(List.of(changed))).isEmpty();
+  }
+
+  private List<Diagnostic> verifyExactCopies(List<Path> artifacts) {
+    return LeakVerifier.verifyExactCopies(
+        List.of(classes), List.of(transformed), artifacts, Policy.defaults());
+  }
+
   private List<Diagnostic> verify(List<Path> artifacts, Path main) {
     return LeakVerifier.verify(List.of(classes), transformed, artifacts, main, Policy.defaults());
   }

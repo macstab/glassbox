@@ -103,6 +103,36 @@ public final class LeakVerifier {
       List<Path> artifacts,
       @Nullable Path mainArtifact,
       Policy policy) {
+    return verify(originalDirs, openedDirs, artifacts, mainArtifact, policy, false);
+  }
+
+  /**
+   * Verifies artifacts only for an exact opened class: an entry whose bytes are identical to an
+   * opened class, at any path and nesting depth. The widening rule and the byte-identity rule of
+   * the main artifact are not applied. For an artifact that was not produced from the classes given
+   * here, for example one left over from an earlier build: its copy of a class that has been
+   * narrowed since is no leak of the current opened class, but looks exactly like a widened one. A
+   * relocated copy of an opened class is not found either, for the same reason: it is
+   * indistinguishable from a relocated copy of an older, wider original.
+   *
+   * @param originalDirs the original classes: the compiler output and the original library classes
+   * @param openedDirs the opened classes
+   * @param artifacts the jar, war or zip files to check; missing files are skipped
+   * @param policy the policy that decides the severity of {@link RuleId#GB0601}
+   * @return the leaks found, ordered by artifact and entry
+   */
+  public static List<Diagnostic> verifyExactCopies(
+      List<Path> originalDirs, List<Path> openedDirs, List<Path> artifacts, Policy policy) {
+    return verify(originalDirs, openedDirs, artifacts, null, policy, true);
+  }
+
+  private static List<Diagnostic> verify(
+      List<Path> originalDirs,
+      List<Path> openedDirs,
+      List<Path> artifacts,
+      @Nullable Path mainArtifact,
+      Policy policy,
+      boolean exactCopiesOnly) {
     Map<String, byte[]> originals = new TreeMap<>();
     for (Path dir : originalDirs) {
       originals.putAll(classes(dir));
@@ -117,7 +147,7 @@ public final class LeakVerifier {
             }
           });
     }
-    Catalog catalog = Catalog.of(originals, opened);
+    Catalog catalog = Catalog.of(originals, opened, exactCopiesOnly);
     Diagnostics diagnostics = new Diagnostics(policy);
     for (Path artifact : artifacts.stream().sorted().distinct().toList()) {
       if (!Files.isRegularFile(artifact)) {
@@ -149,16 +179,18 @@ public final class LeakVerifier {
       Map<String, byte[]> originals,
       Map<String, byte[]> opened,
       Map<String, String> openedByHash,
-      Map<String, String> openedByIdentity) {
+      Map<String, String> openedByIdentity,
+      boolean exactCopiesOnly) {
 
-    static Catalog of(Map<String, byte[]> originals, Map<String, byte[]> opened) {
+    static Catalog of(
+        Map<String, byte[]> originals, Map<String, byte[]> opened, boolean exactCopiesOnly) {
       Map<String, String> byHash = new HashMap<>();
       Map<String, String> byIdentity = new HashMap<>();
       opened.forEach((name, bytes) -> {
         byHash.put(sha256(bytes), name);
         byIdentity.put(AccessSummary.of(bytes).relocationIdentity(), name);
       });
-      return new Catalog(originals, opened, byHash, byIdentity);
+      return new Catalog(originals, opened, byHash, byIdentity, exactCopiesOnly);
     }
   }
 
@@ -357,6 +389,8 @@ public final class LeakVerifier {
           "the artifact contains the GlassBox-opened version of "
               + openedMatch
               + "; opened classes must only be used by tests");
+    } else if (catalog.exactCopiesOnly()) {
+      return;
     } else if (original != null) {
       if (catalog.opened().containsKey(name)
           && !Arrays.equals(original, bytes)
