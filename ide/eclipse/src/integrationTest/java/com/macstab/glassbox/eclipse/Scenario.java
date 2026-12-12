@@ -298,6 +298,63 @@ public final class Scenario implements IApplication {
     check(
         reconciled.stream().anyMatch(m -> m.startsWith("[GB0203] methods pattern \"missing\"")),
         "the declaration problem is reported while typing: " + reconciled);
+    // Quick assists on a declaration: the attributes that lack, the optional audit, and no audit in
+    // test code.
+    IFile assisted =
+        write(
+            project,
+            "src/main/java/com/acme/assist/Attributes.java",
+            """
+            package com.acme.assist;
+
+            import com.macstab.glassbox.GlassBox;
+
+            class Attributes {
+              @GlassBox private int bare;
+              @GlassBox("why") private int plain;
+            }
+            """);
+    List<String> bareAssists = assists(assisted, "@GlassBox private");
+    check(
+        bareAssists.equals(List.of("Add missing GlassBox attributes", "Add @GlassBoxAudit")),
+        "the bare declaration offers the attributes and the audit: " + bareAssists);
+    apply(
+        assist(assisted, "@GlassBox private", "Add missing GlassBox attributes"),
+        "Add missing GlassBox attributes");
+    check(
+        read(assisted).contains("@GlassBox(\"\") private int bare;"),
+        "the missing reason is added:\n" + read(assisted));
+    List<String> plainAssists = assists(assisted, "@GlassBox(\"why\")");
+    check(
+        plainAssists.equals(List.of("Add @GlassBoxAudit")),
+        "a complete declaration offers only the audit: " + plainAssists);
+    apply(assist(assisted, "@GlassBox(\"why\")", "Add @GlassBoxAudit"), "Add @GlassBoxAudit");
+    check(
+        read(assisted).contains("import com.macstab.glassbox.GlassBoxAudit;")
+            && read(assisted)
+                .contains(
+                    "@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"\") @GlassBox(\"why\")"
+                        + " private int plain;"),
+        "the audit is added:\n" + read(assisted));
+    check(
+        assists(assisted, "@GlassBoxAudit(risk").isEmpty(),
+        "an element with an audit is offered none: " + assists(assisted, "@GlassBoxAudit(risk"));
+    IFile inTest =
+        write(
+            project,
+            "src/test/java/com/acme/assist/InTest.java",
+            """
+            package com.acme.assist;
+
+            import com.macstab.glassbox.GlassBox;
+
+            class InTest {
+              @GlassBox("why") private int state;
+            }
+            """);
+    check(
+        assists(inTest, "@GlassBox(\"why\")").isEmpty(),
+        "test code is offered no audit: " + assists(inTest, "@GlassBox(\"why\")"));
     // Find References from the opened field reaches its use in a test, as an exact match.
     List<String> references = references(calc, "state;");
     check(
@@ -689,6 +746,30 @@ public final class Scenario implements IApplication {
     change.initializeValidationData(MONITOR);
     check(change.isValid(MONITOR).isOK(), "the change is valid");
     change.perform(MONITOR);
+  }
+
+  /** The quick assists at the first place of {@code marker} in the file, as proposals. */
+  private static IJavaCompletionProposal[] assistsAt(IFile file, String marker) throws Exception {
+    ICompilationUnit unit = JavaCore.createCompilationUnitFrom(file);
+    int offset = read(file).indexOf(marker);
+    check(offset >= 0, "marker " + marker + " in " + file.getName());
+    return new GlassBoxQuickAssistProcessor()
+        .getAssists(context(unit, offset, 0), new IProblemLocation[0]);
+  }
+
+  /** The labels of the quick assists at {@code marker}. */
+  private static List<String> assists(IFile file, String marker) throws Exception {
+    return Arrays.stream(assistsAt(file, marker))
+        .map(proposal -> ((ChangeCorrectionProposal) proposal).getName())
+        .toList();
+  }
+
+  /** The quick assist labelled {@code label} at {@code marker}, alone, to apply. */
+  private static IJavaCompletionProposal[] assist(IFile file, String marker, String label)
+      throws Exception {
+    return Arrays.stream(assistsAt(file, marker))
+        .filter(proposal -> ((ChangeCorrectionProposal) proposal).getName().equals(label))
+        .toArray(IJavaCompletionProposal[]::new);
   }
 
   private static IInvocationContext context(ICompilationUnit unit, int offset, int length) {

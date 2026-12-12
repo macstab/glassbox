@@ -210,6 +210,22 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void anExplicitPhaseOnlyWarnsUnderTheConcurrentBuildWithFailOnLeakOff() throws Exception {
+    PluginExecution verify = execution("verify", "verify");
+    Plugin plugin = plugin(execution("transform", null), verify);
+    Xpp3Dom failOnLeak = new Xpp3Dom("failOnLeak");
+    failOnLeak.setValue("false");
+    ((Xpp3Dom) plugin.getConfiguration()).addChild(failOnLeak);
+    MavenProject project = project(plugin);
+
+    maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "install"));
+
+    // The same project fails without the switch (see the test above); here the phase is left as
+    // written, and the leak check is the author's to take care of.
+    assertEquals("verify", verify.getPhase());
+  }
+
+  @Test
   void anExplicitPhaseIsLeftAloneWhereItIsHarmless() throws Exception {
     // after:package is what the rebinding itself uses; none is a deliberate off switch, caught by
     // the binding check.
