@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
+
 import com.macstab.glassbox.rules.ConflictKind;
 import com.macstab.glassbox.rules.OpeningSuggestions;
 import com.macstab.glassbox.rules.Policy;
@@ -28,6 +30,17 @@ public final class AnnotationCompletions {
       Pattern.compile(
           "@((?:[A-Za-z_$][\\w$]*\\s*\\.\\s*)*)(GlassBoxFor|GlassBoxAudit|GlassBox)\\s*\\(");
 
+  /** An import of a {@code Conflict}, or the declaration of one: not GlassBox's own. */
+  private static final Pattern OTHER_CONFLICT =
+      Pattern.compile(
+          "(?m)^\\s*import\\s+(?:static\\s+)?[\\w.]*\\.Conflict\\s*;|\\b(?:class|interface|enum|record)\\s+Conflict\\b");
+
+  /** An import declaration, with the rest of its line. */
+  private static final Pattern IMPORT = Pattern.compile("(?m)^[ \\t]*import\\s[^;]*;[^\\n]*\\n?");
+
+  /** The package declaration, with the rest of its line. */
+  private static final Pattern PACKAGE = Pattern.compile("(?m)^[ \\t]*package\\s[^;]*;[^\\n]*\\n?");
+
   /** How far back an annotation's opening parenthesis is looked for. */
   private static final int WINDOW = 4000;
 
@@ -35,9 +48,38 @@ public final class AnnotationCompletions {
    * One suggestion.
    *
    * @param label what the list shows
-   * @param text what replaces the text from {@link Completions#replaceStart()} to the cursor
+   * @param text what replaces the text from {@link Completions#replaceStart()} to the cursor; it
+   *     compiles with no other edit
+   * @param shortText the same with the simple name of the type that {@code importName} brings in,
+   *     or {@code null} where {@code text} is as short as it gets
+   * @param importName the type to import for {@code shortText} to compile, or {@code null}; a
+   *     client that can edit elsewhere than at the cursor inserts {@code shortText} and the import
+   *     (see {@link #importInsertion}), any other inserts {@code text}
    */
-  public record Item(String label, String text) {}
+  public record Item(
+      String label, String text, @Nullable String shortText, @Nullable String importName) {
+
+    /**
+     * A suggestion that needs no import.
+     *
+     * @param label what the list shows
+     * @param text what replaces the text up to the cursor
+     */
+    public Item(String label, String text) {
+      this(label, text, null, null);
+    }
+  }
+
+  /**
+   * A text to insert into the unit.
+   *
+   * @param offset where
+   * @param text what
+   */
+  public record Insertion(int offset, String text) {}
+
+  /** A conflict constant: how it is written, and the import that lets it be written shorter. */
+  private record Constant(String text, @Nullable String shortText, @Nullable String importName) {}
 
   /**
    * The suggestions at a place.
@@ -114,8 +156,8 @@ public final class AnnotationCompletions {
       String typed) {
     List<Item> items = new ArrayList<>();
     if (attribute.equals("accept") && !annotation.equals("GlassBoxAudit")) {
-      for (String constant : conflicts(source, annotation, qualifier)) {
-        add(items, constant, typed);
+      for (Constant constant : conflicts(source, annotation, qualifier)) {
+        add(items, "", constant, typed);
       }
     } else if (attribute.equals("risk") && annotation.equals("GlassBoxAudit")) {
       for (String risk : OpeningSuggestions.RISKS) {
@@ -130,27 +172,63 @@ public final class AnnotationCompletions {
       String source, int open, String annotation, String qualifier, int tokenStart, String typed) {
     List<Item> items = new ArrayList<>();
     if (!annotation.equals("GlassBoxAudit") && !declares(source, open, "accept")) {
-      for (String constant : conflicts(source, annotation, qualifier)) {
-        String text = "accept = " + constant;
-        if (text.startsWith(typed)) {
-          items.add(new Item(text, text));
-        }
+      for (Constant constant : conflicts(source, annotation, qualifier)) {
+        add(items, "accept = ", constant, typed);
       }
     }
     return new Completions(tokenStart, items);
   }
 
   /** {@code GlassBox.OVERRIDE}, {@code GlassBox.FRAMEWORK}, or the {@code Conflict} constants. */
-  private static List<String> conflicts(String source, String annotation, String qualifier) {
-    String owner =
-        annotation.equals("GlassBox") ? qualifier + "GlassBox" : conflictName(source, qualifier);
-    List<String> constants = new ArrayList<>();
+  private static List<Constant> conflicts(String source, String annotation, String qualifier) {
+    boolean glassBox = annotation.equals("GlassBox");
+    String owner = glassBox ? qualifier + "GlassBox" : conflictName(source, qualifier);
+    // Written in full, the simple name can be imported, unless the unit has another Conflict.
+    boolean importable = owner.equals(CONFLICT) && !hasOtherConflict(source);
+    List<Constant> constants = new ArrayList<>();
     for (ConflictKind kind : ConflictKind.values()) {
       if (kind == ConflictKind.OVERRIDE || kind == ConflictKind.FRAMEWORK) {
-        constants.add(owner + "." + kind.name());
+        String name = kind.name();
+        constants.add(
+            importable
+                ? new Constant(owner + "." + name, "Conflict." + name, CONFLICT)
+                : new Constant(owner + "." + name, null, null));
       }
     }
     return constants;
+  }
+
+  /** Whether the unit imports or declares a {@code Conflict} that is not GlassBox's. */
+  private static boolean hasOtherConflict(String source) {
+    return OTHER_CONFLICT.matcher(source).find();
+  }
+
+  /**
+   * Where the import of a type goes: after the last import, else after the package declaration,
+   * else to the top of the unit.
+   *
+   * @param source the text of the unit
+   * @param qualifiedName the type to import
+   * @return the insertion
+   */
+  public static Insertion importInsertion(String source, String qualifiedName) {
+    String line = "import " + qualifiedName + ";\n";
+    int end = lastEnd(IMPORT, source);
+    if (end >= 0) {
+      return new Insertion(end, line);
+    }
+    end = lastEnd(PACKAGE, source);
+    return end >= 0 ? new Insertion(end, "\n" + line) : new Insertion(0, line + "\n");
+  }
+
+  /** The offset after the line of the last match, or -1 if there is none. */
+  private static int lastEnd(Pattern pattern, String source) {
+    int end = -1;
+    Matcher matcher = pattern.matcher(source);
+    while (matcher.find()) {
+      end = matcher.end();
+    }
+    return end;
   }
 
   /** How {@code Conflict} is written here: simple if imported or next to the annotation. */
@@ -168,6 +246,20 @@ public final class AnnotationCompletions {
   private static void add(List<Item> items, String text, String typed) {
     if (text.startsWith(typed)) {
       items.add(new Item(text, text));
+    }
+  }
+
+  /** A conflict constant after {@code prefix}: short, with its import, where one can be made. */
+  private static void add(List<Item> items, String prefix, Constant constant, String typed) {
+    String text = prefix + constant.text();
+    if (!text.startsWith(typed)) {
+      return;
+    }
+    if (constant.importName() == null) {
+      items.add(new Item(text, text));
+    } else {
+      String shortText = prefix + constant.shortText();
+      items.add(new Item(shortText, text, shortText, constant.importName()));
     }
   }
 

@@ -21,6 +21,7 @@ import com.intellij.openapi.module.ModuleUtilCore;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.project.ProjectUtil;
 import com.intellij.openapi.roots.ModuleRootManager;
+import com.intellij.openapi.util.Key;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaPsiFacade;
@@ -510,10 +511,22 @@ final class OpenedMembers {
    * it was found among and their own modification stamps at the time: unchanged, the cached policy
    * is still current, whatever else changed on the virtual file system meanwhile.
    */
-  private record VirtualPolicy(
-      List<VirtualFile> files, List<Long> stamps, @Nullable Policy policy) {}
+  record VirtualPolicy(List<VirtualFile> files, List<Long> stamps, @Nullable Policy policy) {}
 
-  private static final Map<VirtualFile, VirtualPolicy> VIRTUAL_POLICIES = new ConcurrentHashMap<>();
+  /** Held by the project, so a closed project takes its entries with it. */
+  private static final Key<Map<VirtualFile, VirtualPolicy>> VIRTUAL_POLICIES =
+      Key.create("glassbox.virtualPolicies");
+
+  /** The virtual-only lookups of a project's content roots. Visible for tests. */
+  static Map<VirtualFile, VirtualPolicy> virtualPolicies(Project project) {
+    Map<VirtualFile, VirtualPolicy> policies = project.getUserData(VIRTUAL_POLICIES);
+    if (policies == null) {
+      // Two threads may each make one; the later wins and the other lookup is repeated once.
+      policies = new ConcurrentHashMap<>();
+      project.putUserData(VIRTUAL_POLICIES, policies);
+    }
+    return policies;
+  }
 
   /**
    * The policy the build wrote, or the defaults before the first build. A content root backed by a
@@ -569,7 +582,8 @@ final class OpenedMembers {
       }
     }
     List<Long> stamps = files.stream().map(VirtualFile::getModificationStamp).toList();
-    VirtualPolicy cached = VIRTUAL_POLICIES.get(root);
+    Map<VirtualFile, VirtualPolicy> policies = virtualPolicies(project);
+    VirtualPolicy cached = policies.get(root);
     if (cached != null && cached.files().equals(files) && cached.stamps().equals(stamps)) {
       return cached.policy();
     }
@@ -580,7 +594,7 @@ final class OpenedMembers {
         break;
       }
     }
-    VIRTUAL_POLICIES.put(root, new VirtualPolicy(files, stamps, found));
+    policies.put(root, new VirtualPolicy(files, stamps, found));
     return found;
   }
 

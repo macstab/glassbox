@@ -22,7 +22,7 @@ const MISSING_ATTRIBUTES = /^\[GB01(10|12)\]/;
 // An element that @GlassBox opens (not @GlassBoxFor or @GlassBoxAudit), near the cursor: it may get an
 // optional @GlassBoxAudit.
 const OPENED_ELEMENT = /@(?:[\w$]+\s*\.\s*)*GlassBox\b/g;
-const AUDIT_ANNOTATION = /@(?:[\w$]+\s*\.\s*)*GlassBoxAudit\b/;
+const AUDIT_START = /@(?:[\w$]+\s*\.\s*)*GlassBoxAudit\b/g;
 
 // The arguments of one of GlassBox's annotations, still open before the cursor.
 const GLASSBOX_ARGUMENTS = /@(?:[\w$]+\s*\.\s*)*GlassBox(?:For|Audit)?\s*\(/g;
@@ -83,29 +83,41 @@ function requests(diagnostics, offset, text) {
 function auditRequest(text, offset) {
   const from = Math.max(0, lineStart(text, offset, 3));
   const near = text.slice(from, offset + 'GlassBox'.length);
-  if (AUDIT_ANNOTATION.test(around(text, offset, 3))) return null;
   let opened = -1;
   OPENED_ELEMENT.lastIndex = 0;
   for (let m = OPENED_ELEMENT.exec(near); m; m = OPENED_ELEMENT.exec(near)) {
     if (from + m.index <= offset) opened = from + m.index + m[0].length;
   }
-  if (opened < 0) return null;
-  // From the annotation to the cursor: a brace or semicolon outside of parentheses ends the header.
+  if (opened < 0 || endsHeader(text, opened, offset)) return null;
+  // An audit counts only if its element's header reaches the cursor: the one of a neighbour does not.
+  const window = text.slice(from, offset);
+  AUDIT_START.lastIndex = 0;
+  for (let m = AUDIT_START.exec(window); m; m = AUDIT_START.exec(window)) {
+    if (!endsHeader(text, from + m.index, offset)) return null;
+  }
+  return { kind: 'audit', start: offset, length: 0 };
+}
+
+/**
+ * Whether a brace or semicolon outside of parentheses and strings lies between two offsets: it
+ * ends the header of the element that the text before it opens.
+ */
+function endsHeader(text, start, end) {
   let depth = 0;
-  for (let i = opened; i < offset; ) {
+  for (let i = start; i < end; ) {
     const c = text[i];
     if (c === '"') {
-      const end = endOfString(text, i, offset);
-      if (end < 0) break;
-      i = end;
+      const stop = endOfString(text, i, end);
+      if (stop < 0) break;
+      i = stop;
       continue;
     }
     if (c === '(') depth++;
     else if (c === ')') depth--;
-    else if (depth === 0 && (c === '{' || c === '}' || c === ';')) return null;
+    else if (depth === 0 && (c === '{' || c === '}' || c === ';')) return true;
     i++;
   }
-  return { kind: 'audit', start: offset, length: 0 };
+  return false;
 }
 
 /**

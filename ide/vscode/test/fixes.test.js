@@ -44,6 +44,10 @@ test('offers the optional audit in the header of an element that @GlassBox opens
     '@GlassBox("why") @Other(a = {1}) int |state;',
     '@GlassBox("a ; { b") int |state;',
     '@GlassBox("why") class Calc extends |Base {',
+    // The audit of the neighbour element is no audit of this one.
+    '@GlassBoxAudit(risk = 1) @GlassBox("a") int a;\n@GlassBox("b") int |b;',
+    '@GlassBox("a") @GlassBoxAudit(risk = 1) int a;\n@GlassBox("b") int |b;',
+    '@GlassBoxAudit(risk = 1)\n@GlassBox("a") int a;\n@GlassBox("b")\nint |b;',
   ]) {
     assert.deepStrictEqual(audit(text), request(text), text);
   }

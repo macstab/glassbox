@@ -85,7 +85,17 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
         },
       }),
     },
+    ProgressLocation: { Notification: 15 },
     window: {
+      withProgress: async function (options, task) {
+        const listeners = [];
+        const token = {
+          isCancellationRequested: false,
+          onCancellationRequested: (fn) => listeners.push(fn),
+        };
+        state.progress = { options, cancel: () => { token.isCancellationRequested = true; listeners.forEach((fn) => fn()); } };
+        return task({ report() {} }, token);
+      },
       showErrorMessage: async (message) => {
         state.errors.push(message);
       },
@@ -425,6 +435,8 @@ test(
     assert.strictEqual(actions[0].kind, 'quickfix');
     assert.deepStrictEqual(actions[0].diagnostics, [diagnostic]);
     assert.strictEqual(actions[0].edit.entries[0].snippet.value, '(value = "$1")');
+    // VS Code would indent the later lines of a multi-line snippet by the line the edit starts on.
+    assert.strictEqual(actions[0].edit.entries[0].keepWhitespace, true);
   }),
 );
 
@@ -504,6 +516,67 @@ test(
     assert.strictEqual(resolved, actions[0]);
     assert.ok(resolved.edit.entries[0].snippet.value.includes('ticket = "$1"'));
     assert.strictEqual(resolved.edit.entries[0].snippet.value, '@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "$1") ');
+  }),
+);
+
+test(
+  'a suggestion that needs an import is inserted short, with the import as an additional edit',
+  withHome(async () => {
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd) => {
+        if (cmd !== 'glassbox.annotationCompletions') return [];
+        return {
+          start: { line: 2, character: 22 },
+          items: [
+            {
+              label: 'Conflict.FRAMEWORK',
+              text: 'com.macstab.glassbox.api.Conflict.FRAMEWORK',
+              shortText: 'Conflict.FRAMEWORK',
+              importEdit: {
+                start: { line: 1, character: 0 },
+                newText: 'import com.macstab.glassbox.api.Conflict;\n',
+              },
+            },
+            { label: '1.3.0', text: '1.3.0' },
+          ],
+        };
+      },
+    });
+    Object.assign(api, {
+      CompletionItem: class {
+        constructor(label, kind) {
+          this.label = label;
+          this.kind = kind;
+        }
+      },
+      CompletionItemKind: { EnumMember: 19 },
+      Position: class {
+        constructor(line, character) {
+          this.line = line;
+          this.character = character;
+        }
+      },
+      TextEdit: { insert: (position, newText) => ({ position, newText }) },
+    });
+    await load(api).activate(context());
+    const provider = handlers.completions[handlers.completions.length - 1];
+    const text = 'package a;\n\n@GlassBoxFor(accept = ) class A {}';
+    const document = {
+      uri: { toString: () => 'file:///A.java' },
+      getText: () => text,
+      offsetAt: () => 34,
+    };
+
+    const [short, plain] = await provider.provideCompletionItems(document, { line: 2, character: 22 });
+
+    assert.strictEqual(short.insertText, 'Conflict.FRAMEWORK');
+    assert.strictEqual(short.additionalTextEdits.length, 1);
+    const [edit] = short.additionalTextEdits;
+    assert.deepStrictEqual([edit.position.line, edit.position.character], [1, 0]);
+    assert.strictEqual(edit.newText, 'import com.macstab.glassbox.api.Conflict;\n');
+    assert.strictEqual(plain.insertText, '1.3.0');
+    assert.strictEqual(plain.additionalTextEdits, undefined);
   }),
 );
 
@@ -670,6 +743,49 @@ test(
     assert.strictEqual(
       state.messages.at(-1).message,
       'GlassBox: 3 reflection usages in test code can be plain Java; see the Problems view.');
+  }),
+);
+
+test(
+  'GlassBox: Find reflection usages runs with a cancellable progress and stops when cancelled',
+  withHome(async () => {
+    let answer;
+    const { api, state, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: (command, cmd) =>
+        cmd === 'glassbox.reflectionUsages' ? new Promise((resolve) => { answer = resolve; }) : undefined,
+    });
+    await load(api).activate(context());
+
+    const running = handlers['glassbox.findReflectionUsages']();
+    assert.strictEqual(state.progress.options.cancellable, true);
+    assert.strictEqual(state.progress.options.location, 15);
+    state.progress.cancel();
+    await running;
+    answer([{ uri: 'file:///ATest.java', range: range(4, 4, 4, 30), message: USAGE }]);
+
+    assert.strictEqual(state.diagnostics.size, 0);
+    assert.ok(!state.messages.some((m) => m.message.includes('reflection')));
+  }),
+);
+
+test(
+  'GlassBox: Find reflection usages names no cause it does not know when the command fails',
+  withHome(async () => {
+    const { api, state, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd) => {
+        if (cmd === 'glassbox.reflectionUsages') throw new Error('command not found');
+        return undefined;
+      },
+    });
+    await load(api).activate(context());
+
+    await handlers['glassbox.findReflectionUsages']();
+
+    assert.strictEqual(
+      state.messages.at(-1).message,
+      'GlassBox: the reflection usages could not be listed; the Java language server did not answer the command.');
   }),
 );
 

@@ -73,6 +73,32 @@ class ReflectionUsagesTest {
   }
 
   @Test
+  void aLookupOnAClassVariableIsListedLikeOneOnTheClassLiteral() {
+    Workspace workspace =
+        workspace(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void test(Calc calc) throws Exception {
+                Class<Calc> type = Calc.class;
+                var inferred = Calc.class;
+                Field first = type.getDeclaredField("state");
+                Field second = inferred.getDeclaredField("state");
+                first.setInt(calc, 1);
+                second.setInt(calc, 2);
+              }
+            }
+            """);
+    String source = workspace.source(TEST);
+
+    assertThat(ReflectionUsages.in(workspace.unit(TEST), source, workspace))
+        .extracting(usage -> source.substring(usage.offset(), usage.offset() + usage.length()))
+        .containsExactly(
+            "type.getDeclaredField(\"state\")", "inferred.getDeclaredField(\"state\")");
+  }
+
+  @Test
   void eachUsageIsWhereTheFixApplies() {
     Workspace workspace =
         workspace(

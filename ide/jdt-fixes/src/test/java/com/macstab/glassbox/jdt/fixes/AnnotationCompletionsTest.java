@@ -77,6 +77,59 @@ class AnnotationCompletionsTest {
   }
 
   @Test
+  void anUnimportedConflictIsOfferedShortWithItsImportAndQualifiedForClientsWithoutOne() {
+    String qualified = "com.macstab.glassbox.api.Conflict";
+
+    assertThat(at("@GlassBoxFor(accept = |) int x;", Policy.defaults()).items())
+        .containsExactly(
+            new AnnotationCompletions.Item(
+                "Conflict.OVERRIDE", qualified + ".OVERRIDE", "Conflict.OVERRIDE", qualified),
+            new AnnotationCompletions.Item(
+                "Conflict.FRAMEWORK", qualified + ".FRAMEWORK", "Conflict.FRAMEWORK", qualified));
+    assertThat(at("@GlassBoxFor(|) int x;", Policy.defaults()).items())
+        .containsExactly(
+            new AnnotationCompletions.Item(
+                "accept = Conflict.OVERRIDE",
+                "accept = " + qualified + ".OVERRIDE",
+                "accept = Conflict.OVERRIDE",
+                qualified),
+            new AnnotationCompletions.Item(
+                "accept = Conflict.FRAMEWORK",
+                "accept = " + qualified + ".FRAMEWORK",
+                "accept = Conflict.FRAMEWORK",
+                qualified));
+  }
+
+  @Test
+  void aConflictOfAnotherPackageKeepsTheQualifiedNameAndNeedsNoImport() {
+    assertThat(
+            at("import other.Conflict;\n@GlassBoxFor(accept = |) int x;", Policy.defaults())
+                .items())
+        .containsExactly(
+            new AnnotationCompletions.Item(
+                "com.macstab.glassbox.api.Conflict.OVERRIDE",
+                "com.macstab.glassbox.api.Conflict.OVERRIDE"),
+            new AnnotationCompletions.Item(
+                "com.macstab.glassbox.api.Conflict.FRAMEWORK",
+                "com.macstab.glassbox.api.Conflict.FRAMEWORK"));
+  }
+
+  @Test
+  void theImportGoesAfterTheLastImportElseAfterThePackageElseToTheTop() {
+    String name = "com.macstab.glassbox.api.Conflict";
+    String line = "import " + name + ";\n";
+
+    String afterImports = "package a;\n\nimport x.Y;\nimport z.W;\n\nclass A {}";
+    assertThat(AnnotationCompletions.importInsertion(afterImports, name))
+        .isEqualTo(new AnnotationCompletions.Insertion(afterImports.indexOf("\nclass"), line));
+    String afterPackage = "package a;\n\nclass A {}";
+    assertThat(AnnotationCompletions.importInsertion(afterPackage, name))
+        .isEqualTo(new AnnotationCompletions.Insertion("package a;\n".length(), "\n" + line));
+    assertThat(AnnotationCompletions.importInsertion("class A {}", name))
+        .isEqualTo(new AnnotationCompletions.Insertion(0, line + "\n"));
+  }
+
+  @Test
   void auditOffersTheRiskConstants() {
     assertThat(texts(at("@GlassBoxAudit(risk = |, ticket = \"\") int x;", Policy.defaults())))
         .containsExactly(

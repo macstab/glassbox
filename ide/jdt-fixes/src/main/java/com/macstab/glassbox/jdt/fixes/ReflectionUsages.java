@@ -73,7 +73,8 @@ public final class ReflectionUsages {
             if (call.getExpression() instanceof SimpleName name
                 && name.resolveBinding() instanceof IVariableBinding variable
                 && !variable.isField()
-                && !variable.isParameter()) {
+                && !variable.isParameter()
+                && isHandle(variable)) {
               return true;
             }
             ReflectionRewriter.Rewrite rewrite = rewriter.find(call);
@@ -90,6 +91,12 @@ public final class ReflectionUsages {
           }
         });
     return usages;
+  }
+
+  /** A local that holds a looked-up Field, Method or Constructor, not a Class that looks one up. */
+  private static boolean isHandle(IVariableBinding variable) {
+    String type = variable.getType().getErasure().getQualifiedName();
+    return ReflectionRewriter.HANDLES.contains(type) && !type.equals("java.lang.Class");
   }
 
   /**
