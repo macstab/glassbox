@@ -81,6 +81,12 @@ first, which `compiler:compile` sets to `target/classes`; only without it does i
 than one thread when the project artifact has no file (`glassbox.allowConcurrentBuilder=true` accepts it with a
 warning). The invoker tests `reactor-concurrent` and `concurrent-without-artifact-file` cover both.
 
+The same builder does not pass through the phase `verify` for `install` and `deploy`, and runs `verify` before
+`package` has produced a jar. `GlassBoxExtension.afterProjectsRead` therefore binds `glassbox:verify` to
+`after:package` when, and only when, it runs on Maven 4 and the request's builder id is `concurrent`; see
+[release safety](../release-safety.md). The invoker tests `concurrent-install-leak`, `concurrent-install-clean`,
+`concurrent-explicit-verify-phase` and `maven4-default-builder-unchanged` cover it.
+
 `glassbox:verify` (phase `verify`) runs `LeakVerifier` over the main and every attached artifact; see
 [release-safety.md](../release-safety.md).
 

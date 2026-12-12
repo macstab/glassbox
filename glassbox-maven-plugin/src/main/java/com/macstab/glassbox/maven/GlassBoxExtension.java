@@ -5,6 +5,7 @@ import com.macstab.glassbox.rules.RuleId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import javax.inject.Inject;
 import javax.inject.Named;
 import javax.inject.Singleton;
 import org.apache.maven.AbstractMavenLifecycleParticipant;
@@ -14,6 +15,7 @@ import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
 import org.apache.maven.project.MavenProject;
+import org.apache.maven.rtinfo.RuntimeInformation;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +43,12 @@ import org.slf4j.LoggerFactory;
  *       package}, {@code mvn integration-test}), or a {@code verify} execution bound to an
  *       earlier phase, passes the check without ever being verified. A goal that names no such
  *       phase ({@code mvn clean}, {@code validate}, ...) is left alone.
+ *   <li>On Maven 4 with the concurrent builder ({@code -b concurrent}, however it is selected) it
+ *       binds every {@code verify} execution without an explicit phase to {@code after:package}.
+ *       That builder runs {@code install} and {@code deploy} without passing through the phase
+ *       {@code verify}, so the default phase would let a leaking archive be installed unchecked, or
+ *       run the check before any archive exists. An explicit phase that does not run after the
+ *       archive is built is refused. Maven 3 and Maven 4's other builders are left as they are.
  *   <li>Once the requested goals name a phase at or after {@code test-compile}, it requires
  *       {@code glassbox:transform} to be bound to a real phase on some execution, because test
  *       compilation, Surefire and Failsafe need the opened classes it builds; an execution that
@@ -128,14 +136,36 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
           "install",
           "deploy");
 
-  /** Creates the extension; Maven instantiates it. */
-  public GlassBoxExtension() {}
+  /** Phase the concurrent builder runs the leak check in: after the archives are built. */
+  static final String AFTER_PACKAGE = "after:package";
+
+  /** Id of Maven 4's concurrent builder ({@code -b concurrent}). */
+  private static final String CONCURRENT_BUILDER = "concurrent";
+
+  private final RuntimeInformation runtime;
+
+  /** Creates the extension without knowing the Maven version; it then acts as on Maven 3. */
+  public GlassBoxExtension() {
+    this(null);
+  }
+
+  /**
+   * Creates the extension; Maven instantiates it.
+   *
+   * @param runtime tells the version of the running Maven
+   */
+  @Inject
+  public GlassBoxExtension(RuntimeInformation runtime) {
+    this.runtime = runtime;
+  }
 
   @Override
   public void afterProjectsRead(MavenSession session) throws MavenExecutionException {
     boolean used = false;
     boolean verifyMustBeBound = requestsAnyPhase(session, PACKAGE_OR_LATER_PHASES);
     boolean transformMustBeBound = requestsAnyPhase(session, TEST_COMPILE_OR_LATER_PHASES);
+    boolean concurrent = isMaven4ConcurrentBuild(session);
+    boolean rebound = false;
     for (MavenProject project : session.getProjects()) {
       Plugin plugin = project.getPlugin(PLUGIN_KEY);
       if (plugin == null) {
@@ -150,6 +180,9 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       used = true;
       project.setContextValue(ACTIVE, Boolean.TRUE);
       addFingerprintExecution(plugin);
+      if (concurrent) {
+        rebound |= bindVerifyAfterPackage(session, project, plugin, verifyMustBeBound);
+      }
       if (transformMustBeBound) {
         checkTransformBinding(project, plugin);
       }
@@ -164,12 +197,36 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
         JavacPluginInjector.inject(project, plugin.getVersion(), allowMain);
       }
     }
+    if (rebound) {
+      LOGGER.info("GlassBox: Maven 4 concurrent builder: leak check bound to {}", AFTER_PACKAGE);
+    }
     if (used) {
       ExecutionListener current = session.getRequest().getExecutionListener();
       if (!(current instanceof OutputDirectorySwitch)) {
         session.getRequest().setExecutionListener(new OutputDirectorySwitch(current));
       }
     }
+  }
+
+  /** @return whether this is Maven 4 and its concurrent builder was selected */
+  private boolean isMaven4ConcurrentBuild(MavenSession session) {
+    // The concurrent builder is Maven 4's; Maven 3 only knows builders of the same id if an
+    // extension adds one, which says nothing about where the phase verify runs.
+    return runtime != null
+        && isMaven4(runtime.getMavenVersion())
+        && CONCURRENT_BUILDER.equals(session.getRequest().getBuilderId());
+  }
+
+  /** @return whether {@code version}, such as {@code 4.0.0-rc-7}, belongs to Maven 4 or later */
+  static boolean isMaven4(String version) {
+    if (version == null) {
+      return false;
+    }
+    int end = 0;
+    while (end < version.length() && Character.isDigit(version.charAt(end))) {
+      end++;
+    }
+    return end > 0 && Integer.parseInt(version.substring(0, end)) >= 4;
   }
 
   /** @return whether the requested goals name one of {@code phases} */
@@ -309,6 +366,72 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       return;
     }
     throw new MavenExecutionException(message, project.getFile());
+  }
+
+  /**
+   * Under the concurrent builder, binds the {@code verify} goal of every execution without a phase
+   * to {@link #AFTER_PACKAGE}: that builder runs {@code install} and {@code deploy} without the
+   * phase {@code verify}, and the phase {@code verify} itself before any archive exists. A goal
+   * that shares its execution with other goals moves to an execution of its own, so those keep
+   * their default phases. An execution with a phase of its own that does not run after the archive
+   * is built fails the build (or warns with {@code failOnLeak = false}, like a missing binding),
+   * if the requested goals could build an archive at all.
+   *
+   * @return whether an execution was rebound
+   */
+  private boolean bindVerifyAfterPackage(
+      MavenSession session, MavenProject project, Plugin plugin, boolean archiveMayBeBuilt)
+      throws MavenExecutionException {
+    boolean rebound = false;
+    for (PluginExecution execution : new ArrayList<>(plugin.getExecutions())) {
+      if (!execution.getGoals().contains("verify")) {
+        continue;
+      }
+      String phase = execution.getPhase();
+      if (phase == null || phase.isBlank()) {
+        if (execution.getGoals().size() == 1) {
+          execution.setPhase(AFTER_PACKAGE);
+        } else {
+          execution.removeGoal("verify");
+          plugin.addExecution(verifyExecution(execution));
+        }
+        rebound = true;
+      } else if (archiveMayBeBuilt
+          && !"none".equals(phase)
+          && !AFTER_PACKAGE.equals(phase)) {
+        String message =
+            "GlassBox: the glassbox:verify execution "
+                + execution.getId()
+                + " is bound to phase "
+                + phase
+                + " for "
+                + project.getArtifactId()
+                + ", which Maven 4's concurrent builder (-b concurrent) does not run after the"
+                + " archive is built (install and deploy skip the phase verify), so a leaking"
+                + " archive would pass unnoticed. Remove the phase or use "
+                + AFTER_PACKAGE
+                + ", or build without -b concurrent.";
+        if ("false".equalsIgnoreCase(setting(session, project, plugin, "failOnLeak"))) {
+          LOGGER.warn(message);
+        } else {
+          throw new MavenExecutionException(message, project.getFile());
+        }
+      }
+    }
+    return rebound;
+  }
+
+  /** The {@code verify} goal of {@code source} as an execution of its own at {@link #AFTER_PACKAGE}. */
+  private static PluginExecution verifyExecution(PluginExecution source) {
+    PluginExecution execution = new PluginExecution();
+    execution.setId(source.getId() + "-verify");
+    execution.setPhase(AFTER_PACKAGE);
+    execution.setGoals(new ArrayList<>(List.of("verify")));
+    execution.setInherited(source.getInherited());
+    if (source.getConfiguration() instanceof Xpp3Dom configuration) {
+      execution.setConfiguration(new Xpp3Dom(configuration));
+    }
+    return execution;
   }
 
   /**

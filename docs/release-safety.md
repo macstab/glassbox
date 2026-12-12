@@ -119,6 +119,17 @@ also required to actually run, not only to pass:
   bound. A goal that names no such phase
   (`mvn clean`, `validate`, ...) is never affected. Again unless `glassbox.failOnLeak = false`, which warns
   instead. A project with `glassbox.skip = true` logs a warning that its leak check is off too.
+- Maven 4 with the concurrent builder (`-b concurrent`, however it is selected: command line, `.mvn/maven.config`,
+  property): that builder runs `install` and `deploy` without passing through the phase `verify`, and runs the
+  phase `verify` itself before any archive exists, so `glassbox:verify` in its default phase would either not run
+  at all (the archive is installed unchecked) or check nothing (`verified 0 archive(s)`). Only in that case, the
+  extension binds every `verify` execution without a `<phase>` to `after:package` (a `verify` goal that shares its
+  execution with `policy` or `transform` moves to an execution of its own; the others keep their phases) and logs
+  `GlassBox: Maven 4 concurrent builder: leak check bound to after:package`. An execution with a phase of its own
+  other than `none` or `after:package` fails the build at project read when the requested goals could build an
+  archive, because the concurrent builder would not run it after the jar; remove the phase, use `after:package`, or
+  build without `-b concurrent` (`glassbox.failOnLeak = false` warns instead). Maven 3 and Maven 4's other builders
+  are unchanged. The Maven version is read from `RuntimeInformation` (major version 4 or later, any qualifier).
 
 Once running, both call `LeakVerifier`. Originals are the compiler output plus the `original/` library classes;
 opened classes are those in the opened trees whose bytes differ from the original. For every `.class` entry of
