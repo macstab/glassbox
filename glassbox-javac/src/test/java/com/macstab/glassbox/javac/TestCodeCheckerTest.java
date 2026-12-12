@@ -185,29 +185,141 @@ class TestCodeCheckerTest {
     assertThat(accepted.glassBox()).isEmpty();
   }
 
+  @Test
+  void packagePrivateOpeningDoesNotOverrideAcrossPackages() throws IOException {
+    ElementInfo reset =
+        new ElementInfo(
+            ElementKind.METHOD,
+            "com.acme.sdk.Client",
+            "reset",
+            "()V",
+            Visibility.PRIVATE,
+            ElementKind.CLASS,
+            Set.of());
+    String source =
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+
+        class ClientTest {
+          static class Fake extends Client {
+            void reset() {}
+          }
+        }
+        """;
+
+    PluginCompiler.Result opened =
+        compile(Map.of("com/acme/ClientTest.java", source), reset, Visibility.PACKAGE, Set.of());
+
+    assertThat(opened.glassBox()).isEmpty();
+  }
+
+  @Test
+  void testClassesMustNotTakeOverOpenedInterfaceMethods() throws IOException {
+    ElementInfo reset =
+        new ElementInfo(
+            ElementKind.METHOD,
+            "com.acme.sdk.Session",
+            "reset",
+            "()V",
+            Visibility.PRIVATE,
+            ElementKind.INTERFACE,
+            Set.of());
+    Map<String, String> library =
+        Map.of(
+            "com/acme/sdk/Session.java",
+            """
+            package com.acme.sdk;
+
+            public interface Session {
+              private void reset() {}
+              default void run() { reset(); }
+            }
+            """,
+            "com/acme/sdk/Base.java",
+            "package com.acme.sdk;\npublic class Base implements Session {}\n");
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/SessionTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Base;
+            import com.acme.sdk.Session;
+
+            class SessionTest {
+              static class Direct implements Session {
+                public void reset() {}
+              }
+
+              static class Inherited extends Base {
+                public void reset() {}
+              }
+            }
+            """);
+
+    PluginCompiler.Result conflict = compile(sources, library, reset, Visibility.PUBLIC, Set.of());
+
+    assertThat(conflict.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                8L,
+                "[GB0301] com.acme.sdk.Session.reset(): opening this method changes virtual"
+                    + " dispatch: com.acme.SessionTest.Direct declares the same method and"
+                    + " overrides it once it is opened. Rename the test method or accept OVERRIDE"
+                    + " with a reason"),
+            tuple(
+                12L,
+                "[GB0301] com.acme.sdk.Session.reset(): opening this method changes virtual"
+                    + " dispatch: com.acme.SessionTest.Inherited declares the same method and"
+                    + " overrides it once it is opened. Rename the test method or accept OVERRIDE"
+                    + " with a reason"));
+  }
+
   private PluginCompiler.Result compile(
       Map<String, String> sources, ElementInfo method, Set<ConflictKind> accept)
+      throws IOException {
+    return compile(sources, method, Visibility.PUBLIC, accept);
+  }
+
+  private PluginCompiler.Result compile(
+      Map<String, String> sources, ElementInfo method, Visibility target, Set<ConflictKind> accept)
+      throws IOException {
+    return compile(sources, Map.of("com/acme/sdk/Client.java", CLIENT), method, target, accept);
+  }
+
+  private PluginCompiler.Result compile(
+      Map<String, String> sources,
+      Map<String, String> librarySources,
+      ElementInfo method,
+      Visibility target,
+      Set<ConflictKind> accept)
       throws IOException {
     OpenedElements opened =
         OpenedElements.of(
             List.of(
                 OpenedElement.glassBoxFor(
                     method,
-                    Visibility.PUBLIC,
+                    target,
                     List.of(new OpenedElement.Grant("com.acme.ClientTest", Set.of(), Set.of())),
                     accept)));
     Path work = Files.createDirectories(dir.resolve(accept.isEmpty() ? "conflict" : "accepted"));
     Path access = Files.writeString(work.resolve("access.json"), opened.toJson());
     return PluginCompiler.compile(
-        work, 17, sources, List.of(library()), true, "access=" + access.toUri());
+        work, 17, sources, List.of(library(librarySources)), true, "access=" + access.toUri());
+  }
+
+  private Path library() {
+    return library(Map.of("com/acme/sdk/Client.java", CLIENT));
   }
 
   /** The library as a separate classpath entry, as the tests see it. */
-  private Path library() {
+  private Path library(Map<String, String> sources) {
     Path classes = dir.resolve("library/classes");
     if (!Files.isDirectory(classes)) {
-      PluginCompiler.compile(
-          dir.resolve("library"), 17, Map.of("com/acme/sdk/Client.java", CLIENT), false);
+      PluginCompiler.compile(dir.resolve("library"), 17, sources, false);
     }
     return classes;
   }

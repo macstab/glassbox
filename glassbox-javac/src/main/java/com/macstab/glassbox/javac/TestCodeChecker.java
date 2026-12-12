@@ -2,9 +2,12 @@
 package com.macstab.glassbox.javac;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -31,9 +34,9 @@ import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.Names;
 import com.macstab.glassbox.rules.OpenedElement;
 import com.macstab.glassbox.rules.OpenedElements;
+import com.macstab.glassbox.rules.Overriding;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
-import com.macstab.glassbox.rules.Visibility;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
@@ -330,23 +333,17 @@ final class TestCodeChecker {
       }
       TypeElement owner = (TypeElement) method.getEnclosingElement();
       String descriptor = model.descriptor(method);
-      for (TypeElement superclass = superclass(owner);
-          superclass != null;
-          superclass = superclass(superclass)) {
-        String ownerName = elements.getBinaryName(superclass).toString();
+      for (TypeElement supertype : supertypes(owner)) {
+        String ownerName = elements.getBinaryName(supertype).toString();
         Optional<OpenedElement> target =
             opened.method(ownerName, method.getSimpleName().toString(), descriptor);
         if (target.isEmpty()) {
           continue;
         }
-        Visibility original = target.get().element().visibility();
-        boolean samePackage =
-            elements.getPackageOf(superclass).equals(elements.getPackageOf(owner));
-        boolean overridableBefore =
-            original == Visibility.PUBLIC
-                || original == Visibility.PROTECTED
-                || (original == Visibility.PACKAGE && samePackage);
-        if (!overridableBefore && !target.get().accept().contains(ConflictKind.OVERRIDE)) {
+        boolean samePackage = elements.getPackageOf(supertype).equals(elements.getPackageOf(owner));
+        if (Overriding.createdByOpening(
+                target.get().element().visibility(), target.get().target(), samePackage)
+            && !target.get().accept().contains(ConflictKind.OVERRIDE)) {
           report(
               RuleId.GB0301,
               target.get().element().displayName(),
@@ -360,11 +357,27 @@ final class TestCodeChecker {
       }
     }
 
-    private @Nullable TypeElement superclass(TypeElement type) {
-      TypeMirror superclass = type.getSuperclass();
-      return superclass.getKind() == TypeKind.DECLARED
-          ? (TypeElement) ((DeclaredType) superclass).asElement()
-          : null;
+    /** All superclasses and superinterfaces of a type, nearest first, each once. */
+    private List<TypeElement> supertypes(TypeElement type) {
+      Set<TypeElement> seen = new LinkedHashSet<>();
+      Deque<TypeElement> queue = new ArrayDeque<>(directSupertypes(type));
+      while (!queue.isEmpty()) {
+        TypeElement next = queue.removeFirst();
+        if (seen.add(next)) {
+          queue.addAll(directSupertypes(next));
+        }
+      }
+      return List.copyOf(seen);
+    }
+
+    private List<TypeElement> directSupertypes(TypeElement type) {
+      List<TypeElement> direct = new ArrayList<>();
+      for (TypeMirror mirror : types.directSupertypes(type.asType())) {
+        if (mirror.getKind() == TypeKind.DECLARED) {
+          direct.add((TypeElement) ((DeclaredType) mirror).asElement());
+        }
+      }
+      return direct;
     }
 
     private void report(RuleId rule, String element, String message, Tree tree) {

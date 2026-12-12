@@ -15,6 +15,7 @@ import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.Names;
+import com.macstab.glassbox.rules.Overriding;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Visibility;
 
@@ -211,9 +212,7 @@ public final class DispatchAnalyzer {
       return false;
     }
     boolean samePackage = owner.packageName().equals(subclass.packageName());
-    boolean before = change.element().visibility() == Visibility.PACKAGE && samePackage;
-    boolean after = change.target() != Visibility.PACKAGE || samePackage;
-    return after && !before;
+    return Overriding.createdByOpening(change.element().visibility(), change.target(), samePackage);
   }
 
   private boolean hasVirtualCallSites(ClassInfo owner, Plan.MemberKey key) {
