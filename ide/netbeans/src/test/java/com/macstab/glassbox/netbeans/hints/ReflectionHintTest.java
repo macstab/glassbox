@@ -123,6 +123,37 @@ public class ReflectionHintTest extends NbTestCase {
         .assertFixes("Replace reflection with direct access to 'Client.retries' (GlassBox)");
   }
 
+  public void testRewritesCommonsConstructorUtils() throws Exception {
+    String test =
+        """
+        package com.acme;
+        import org.apache.commons.lang3.reflect.ConstructorUtils;
+        class CalcTest {
+          Calc test() throws Exception {
+            return ConstructorUtils.invokeConstructor(Calc.class, 7);
+          }
+        }
+        """;
+    HintTest.create()
+        .input("src/test/java/com/acme/CalcTest.java", test)
+        .input(
+            "src/test/java/org/apache/commons/lang3/reflect/ConstructorUtils.java",
+            """
+            package org.apache.commons.lang3.reflect;
+            public class ConstructorUtils {
+              public static <T> T invokeConstructor(Class<T> type, Object... args) { return null; }
+            }
+            """)
+        .input("src/main/java/com/acme/Calc.java", CALC)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+
+    HintResult result =
+        compute(testFile("src/test/java/com/acme/CalcTest.java"), "invokeConstructor(Calc.class");
+
+    assertNotNull("ConstructorUtils.invokeConstructor is a shape the rewrite recognizes", result);
+    assertTrue(result.label(), result.label().contains("Calc"));
+  }
+
   public void testTheFixIsLazyAndCarriesNoPrecomputedEdits() throws Exception {
     // LazyReflectionFix only keeps the label computed when the hint was shown; unlike the old
     // ApplyFileEditsFix(info, path, newTexts, label) it has no field that could go stale between
@@ -188,6 +219,35 @@ public class ReflectionHintTest extends NbTestCase {
         "two triggers on the same unchanged text must share one Eclipse parse",
         before + 1,
         ReflectionHint.parseCount);
+  }
+
+  public void testTheCacheDropsTheParseOfADeletedFile() throws Exception {
+    String test =
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class %s {
+          void test(Calc calc) {
+            ReflectionTestUtils.setField(calc, "state", 3);
+          }
+        }
+        """;
+    HintTest.create()
+        .input("src/test/java/com/acme/FirstTest.java", test.formatted("FirstTest"))
+        .input("src/test/java/com/acme/SecondTest.java", test.formatted("SecondTest"))
+        .input("src/test/java/org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+        .input("src/main/java/com/acme/Calc.java", CALC)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+    FileObject first = testFile("src/test/java/com/acme/FirstTest.java");
+    FileObject second = testFile("src/test/java/com/acme/SecondTest.java");
+
+    assertNotNull(compute(first, "setField(calc"));
+    assertTrue(ReflectionHint.cached(first));
+    first.delete();
+    assertNotNull(compute(second, "setField(calc"));
+
+    assertFalse("the parse of a deleted file must not stay cached", ReflectionHint.cached(first));
+    assertTrue(ReflectionHint.cached(second));
   }
 
   /**
