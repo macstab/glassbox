@@ -167,6 +167,15 @@ class DeclarationValidatorTest {
   }
 
   @Test
+  void acceptWithoutReasonAndForbiddenReportsThePolicyAndTheMissingReason() {
+    Diagnostics forbidden = new Diagnostics(Policy.builder().allowAccept(false).build());
+
+    validateAsWritten(PRIVATE_METHOD, Map.of("accept", List.of("override")), forbidden);
+
+    assertThat(rules(forbidden)).containsExactly(RuleId.GB0104, RuleId.GB0110);
+  }
+
+  @Test
   void thePolicyCanRequireAnExpiryAndListingValueIsRedundant() {
     Policy policy = Policy.builder().requiredAttributes(List.of("value", "until")).build();
     Diagnostics missing = new Diagnostics(policy);

@@ -62,7 +62,8 @@ like `password`, `token` or `secret` also gets `risk = Risk.HIGH`. An existing `
 A new declaration always starts with an empty reason to fill, never an invented one: `@GlassBox("")` (`reason = ""`
 on `@GlassBoxFor`), with the caret between the quotes (IntelliJ template, Eclipse linked mode, VS Code snippet,
 NetBeans caret). The build rejects a blank reason, and so does the editor: the rules' GB0112 shows as an error on a
-blank or missing reason in every IDE. `until = ""` is added where the project's
+blank or missing reason in every IDE. An IDE plugin 2.x on a project still built with GlassBox 1.x shows these
+mandatory-reason errors, which the old build does not produce; update the build to match. `until = ""` is added where the project's
 [`requiredAttributes`](configuration.md) list `until`. A fix that annotates another file (an element of the main code opened from a test) leaves the caret in the test
 in Eclipse, VS Code and NetBeans, which cannot place a caret into a file they have not opened; IntelliJ follows into
 the file.
@@ -85,7 +86,8 @@ into the first placeholder.
 `until` takes the project version from the policy the build writes (`projectVersion`), so the IDE needs one build
 first. For `1.2.0-SNAPSHOT` it offers `1.2.0`, `1.3.0` and `2.0.0`; for a release such as `1.2.3` only `1.3.0` and
 `2.0.0`, because the build closes an opening once the project version reaches `until`, so the release itself would
-be expired at once.
+be expired at once. A pre-release such as `1.2.3.4-SNAPSHOT` offers its release `1.2.3.4`, build metadata
+(`1.2.0+build-5`) is ignored, and a version GlassBox cannot parse (`1.2.0.Final`, `1.2.0.RELEASE`) gets no suggestions.
 
 ### The optional audit
 

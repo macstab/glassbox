@@ -51,18 +51,11 @@ final class AddMissingAttributes implements Fix {
    */
   record Edit(String text, int caret) {}
 
-  private final String label;
   private final FileObject file;
   private final String before;
   private final Edit edit;
 
   AddMissingAttributes(FileObject file, String before, Edit edit) {
-    this(LABEL, file, before, edit);
-  }
-
-  /** The same fix under another label: it writes a computed text and puts the caret in it. */
-  AddMissingAttributes(String label, FileObject file, String before, Edit edit) {
-    this.label = label;
     this.file = file;
     this.before = before;
     this.edit = edit;
@@ -147,7 +140,7 @@ final class AddMissingAttributes implements Fix {
 
   @Override
   public String getText() {
-    return label;
+    return LABEL;
   }
 
   @Override

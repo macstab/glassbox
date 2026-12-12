@@ -49,16 +49,23 @@ public final class AddAudit {
    */
   @TriggerTreeKind({Tree.Kind.CLASS, Tree.Kind.METHOD, Tree.Kind.VARIABLE})
   public static @Nullable ErrorDescription run(HintContext ctx) {
-    AddMissingAttributes.Edit edit = compute(ctx.getInfo(), ctx.getPath());
-    if (edit == null) {
+    if (!applies(ctx.getInfo(), ctx.getPath())) {
       return null;
     }
     return ErrorDescriptionFactory.forName(
         ctx,
         ctx.getPath(),
         GlassBoxFixes.ADD_AUDIT,
-        new AddMissingAttributes(
-            GlassBoxFixes.ADD_AUDIT, ctx.getInfo().getFileObject(), ctx.getInfo().getText(), edit));
+        new LazyAuditFix(ctx.getInfo(), ctx.getPath()).toEditorFix());
+  }
+
+  /** Whether the audit can be offered: an opened element in main code without an audit. */
+  private static boolean applies(CompilationInfo info, TreePath path) {
+    if (TestCode.isTestFile(info)) {
+      return false;
+    }
+    Element element = info.getTrees().getElement(path);
+    return element != null && has(element, GLASSBOX) && !has(element, GLASSBOX_AUDIT);
   }
 
   /**
@@ -70,11 +77,7 @@ public final class AddAudit {
    *     code, or has an audit already
    */
   static AddMissingAttributes.@Nullable Edit compute(CompilationInfo info, TreePath path) {
-    if (TestCode.isTestFile(info)) {
-      return null;
-    }
-    Element element = info.getTrees().getElement(path);
-    if (element == null || !has(element, GLASSBOX) || has(element, GLASSBOX_AUDIT)) {
+    if (!applies(info, path)) {
       return null;
     }
     FileObject file = info.getFileObject();

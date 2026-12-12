@@ -98,6 +98,7 @@ class TestCodeCheckerTest {
         package com.acme;
 
         import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.Conflict;
         import com.macstab.glassbox.api.GlassBoxFor;
 
         class ClientTest {
@@ -105,6 +106,8 @@ class TestCodeCheckerTest {
           @GlassBoxFor(reason = "") Client empty;
           @GlassBoxFor(reason = "  ") Client blank;
           @GlassBoxFor(reason = "retry counter is internal") Client given;
+          @GlassBoxFor(accept = Conflict.OVERRIDE) Client accepted;
+          @GlassBoxFor(accept = {}) Client noAccept;
         }
         """);
 
@@ -116,14 +119,18 @@ class TestCodeCheckerTest {
         .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
         .containsExactly(
             tuple(
-                7L,
+                8L,
                 "[GB0112] missing: a reason is required: add reason = \"why the test needs this\""),
             tuple(
-                8L,
+                9L,
                 "[GB0112] empty: a reason is required: add reason = \"why the test needs this\""),
             tuple(
-                9L,
-                "[GB0112] blank: a reason is required: add reason = \"why the test needs this\""));
+                10L,
+                "[GB0112] blank: a reason is required: add reason = \"why the test needs this\""),
+            tuple(12L, "[GB0110] accepted: accept requires a reason; add reason = \"...\""),
+            tuple(
+                13L,
+                "[GB0112] noAccept: a reason is required: add reason = \"why the test needs this\""));
   }
 
   @Test

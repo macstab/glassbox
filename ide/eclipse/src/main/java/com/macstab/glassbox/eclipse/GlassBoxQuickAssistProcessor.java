@@ -42,10 +42,12 @@ public final class GlassBoxQuickAssistProcessor implements IQuickAssistProcessor
                   context.getASTRoot(),
                   context.getSelectionOffset(),
                   GlassBoxParticipant.policy(unit)));
-      // Optional: @GlassBoxAudit on an element that @GlassBox opens, in its header.
-      fixes.addAll(
-          GlassBoxFixes.forAudit(
-              context.getASTRoot(), unit.getSource(), context.getSelectionOffset()));
+      // Optional: @GlassBoxAudit on an element that @GlassBox opens, in its header, in main code.
+      if (!JavaModelProject.isTest(unit)) {
+        fixes.addAll(
+            GlassBoxFixes.forAudit(
+                context.getASTRoot(), unit.getSource(), context.getSelectionOffset()));
+      }
       // On a marker of GlassBox: Find Reflection Usages its resolution is the same rewrite.
       if (JavaModelProject.isTest(unit)
           && !ReflectionMarkers.covers(unit, context.getSelectionOffset())) {

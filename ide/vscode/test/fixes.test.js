@@ -31,17 +31,38 @@ test('asks about declarations that lack attributes their conflicts or the policy
   ]);
 });
 
-test('offers the optional audit only near an element that @GlassBox opens', () => {
-  assert.deepStrictEqual(requests([], 20, '@GlassBox("why") private int state;'), [
-    { kind: 'audit', start: 20, length: 0 },
-  ]);
-  assert.deepStrictEqual(requests([], 20, '@com.macstab.glassbox.GlassBox("why") int state;'), [
-    { kind: 'audit', start: 20, length: 0 },
-  ]);
-  // @GlassBoxFor and @GlassBoxAudit are not the opening of a member of the main code.
-  assert.deepStrictEqual(requests([], 20, '@GlassBoxFor(methods = "reset") Client client;'), []);
-  assert.deepStrictEqual(requests([], 20, '@GlassBoxAudit(risk = 1) int state;'), []);
-  assert.deepStrictEqual(requests([], 20, 'private int state;'), []);
+test('offers the optional audit in the header of an element that @GlassBox opens', () => {
+  const audit = (text) => fixes.auditRequest(text.replace('|', ''), text.indexOf('|'));
+  const request = (text) => ({ kind: 'audit', start: text.indexOf('|'), length: 0 });
+  for (const text of [
+    '@GlassBox("why") private int |state;',
+    '@GlassBox("why") private int state|;',
+    '@com.macstab.glassbox.GlassBox("why") int st|ate;',
+    '@Glass|Box("why") int state;',
+    '@GlassBox(accept = {GlassBox.OVERRIDE}, value = "x"|) private void step() { }',
+    '@GlassBox("why")\nprivate void st|ep() { }',
+    '@GlassBox("why") @Other(a = {1}) int |state;',
+    '@GlassBox("a ; { b") int |state;',
+    '@GlassBox("why") class Calc extends |Base {',
+  ]) {
+    assert.deepStrictEqual(audit(text), request(text), text);
+  }
+  for (const text of [
+    // The body of the element, and what comes after it.
+    '@GlassBox("why") void step() {\n  int |x;',
+    '@GlassBox("why") int state; int |other;',
+    '@GlassBox("why") class Calc {\n  int |x;',
+    // @GlassBoxFor and @GlassBoxAudit are not the opening of a member of the main code.
+    '@GlassBoxFor(methods = "reset") Client |client;',
+    '@GlassBoxAudit(risk = 1) int |state;',
+    '@GlassBoxAudit(risk = 1) @GlassBox("why") int |state;',
+    '@GlassBox("why") @GlassBoxAudit(risk = 1) int |state;',
+    'private int |state;',
+  ]) {
+    assert.strictEqual(audit(text), null, text);
+  }
+  // The audit is no part of the requests made on every code-action request.
+  assert.deepStrictEqual(requests([], 20, '@GlassBox("why") private int state;'), []);
 });
 
 test('asks for annotation completion only inside the open arguments of a GlassBox annotation', () => {
@@ -54,6 +75,20 @@ test('asks for annotation completion only inside the open arguments of a GlassBo
   assert.ok(!inside('@GlassBox("why") int |'));
   assert.ok(!inside('int x = foo(|'));
   assert.ok(!inside('@Other(accept = |'));
+});
+
+test('a string ending in an escaped backslash is closed, an escaped quote is not', () => {
+  const inside = (text) => fixes.inGlassBoxArguments(text.replace('|', ''), text.indexOf('|'));
+  assert.ok(inside('@GlassBox(value = "C:\\\\", |'));
+  assert.ok(!inside('@GlassBox(value = "C:\\\\") int |'));
+  assert.ok(inside('@GlassBox(value = "a\\" ) |'));
+});
+
+test('a text block with a lone quote stays one string', () => {
+  const inside = (text) => fixes.inGlassBoxArguments(text.replace('|', ''), text.indexOf('|'));
+  assert.ok(inside('@GlassBox(value = """\n  say " hi ) \n  """, |'));
+  assert.ok(!inside('@GlassBox(value = """\n  say " hi\n  """) int |'));
+  assert.ok(inside('@GlassBox(value = """\n  open " |'));
 });
 
 test('asks about reflection in documents that may hold it', () => {

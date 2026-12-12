@@ -4,8 +4,8 @@ package com.macstab.glassbox.rules;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
@@ -22,9 +22,6 @@ public final class OpeningSuggestions {
   private static final Pattern SECRET =
       Pattern.compile(
           "(?i).*(password|passwd|passphrase|secret|token|credential|apikey|api_key|privatekey|private_key).*");
-
-  /** The numeric core of a version: major, optional minor and patch. */
-  private static final Pattern CORE = Pattern.compile("(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?");
 
   /**
    * The risk constants of {@code @GlassBoxAudit}, in rising order: the choices when it is added.
@@ -110,27 +107,35 @@ public final class OpeningSuggestions {
    * The versions offered for {@code until}: the release of the project's pre-release version (for
    * {@code 1.2.0-SNAPSHOT} that is {@code 1.2.0}, the version the opening expires with), the next
    * minor and the next major. A release version is expired against itself (the build closes an
-   * opening once the project version reaches {@code until}), so it offers only the later two.
+   * opening once the project version reaches {@code until}), so it offers only the later two. No
+   * version at or below the project version is offered.
    *
    * @param projectVersion the project's version, empty or unparseable if unknown
    * @return the versions in ascending order, empty if the project version is unknown
    */
   public static List<String> untilVersions(String projectVersion) {
-    String text = projectVersion.trim();
-    Matcher matcher = CORE.matcher(text);
-    if (Version.parse(text).isEmpty() || !matcher.lookingAt()) {
+    Optional<Version> parsed = Version.parse(projectVersion);
+    if (parsed.isEmpty()) {
       return List.of();
     }
-    long major = Long.parseLong(matcher.group(1));
-    long minor = matcher.group(2) == null ? 0 : Long.parseLong(matcher.group(2));
-    String patch = matcher.group(3) == null ? "0" : matcher.group(3);
-    List<String> versions = new ArrayList<>();
-    if (text.contains("-")) {
-      versions.add(major + "." + minor + "." + patch);
+    Version project = parsed.get();
+    List<Long> numbers = project.numbers();
+    long major = numbers.get(0);
+    long minor = numbers.size() > 1 ? numbers.get(1) : 0;
+    List<String> candidates = new ArrayList<>();
+    if (project.isPreRelease()) {
+      List<String> release = new ArrayList<>();
+      numbers.forEach(number -> release.add(String.valueOf(number)));
+      while (release.size() < 3) {
+        release.add("0");
+      }
+      candidates.add(String.join(".", release));
     }
-    versions.add(major + "." + (minor + 1) + ".0");
-    versions.add((major + 1) + ".0.0");
-    return List.copyOf(versions);
+    candidates.add(major + "." + (minor + 1) + ".0");
+    candidates.add((major + 1) + ".0.0");
+    return candidates.stream()
+        .filter(candidate -> Version.parse(candidate).orElseThrow().compareTo(project) > 0)
+        .toList();
   }
 
   /**

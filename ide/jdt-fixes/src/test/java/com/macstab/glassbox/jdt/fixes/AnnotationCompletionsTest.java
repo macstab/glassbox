@@ -105,4 +105,36 @@ class AnnotationCompletionsTest {
     assertThat(texts(at("int x = |;", SNAPSHOT))).isEmpty();
     assertThat(texts(at("@GlassBox(until = \"1.0\") String s = \"|\";", SNAPSHOT))).isEmpty();
   }
+
+  @Test
+  void aStringEndingInAnEscapedBackslashIsClosed() {
+    assertThat(texts(at("@GlassBox(value = \"C:\\\\\", |) int x;", Policy.defaults())))
+        .containsExactly("accept = GlassBox.OVERRIDE", "accept = GlassBox.FRAMEWORK");
+    // An escaped quote does not close it.
+    assertThat(texts(at("@GlassBox(until = \"a\\\"|\") int x;", SNAPSHOT))).isEmpty();
+  }
+
+  @Test
+  void acceptInsideAReasonIsNotADeclaredAccept() {
+    assertThat(texts(at("@GlassBox(value = \"set accept = no\", |) int x;", Policy.defaults())))
+        .containsExactly("accept = GlassBox.OVERRIDE", "accept = GlassBox.FRAMEWORK");
+    assertThat(
+            texts(
+                at(
+                    "@GlassBox(value = \"\"\"\n  accept = no\n  \"\"\", |) int x;",
+                    Policy.defaults())))
+        .containsExactly("accept = GlassBox.OVERRIDE", "accept = GlassBox.FRAMEWORK");
+  }
+
+  @Test
+  void aTextBlockReasonWithALoneQuoteStaysOneString() {
+    assertThat(
+            texts(
+                at(
+                    "@GlassBox(value = \"\"\"\n  say \" hi\n  \"\"\", |) int x;",
+                    Policy.defaults())))
+        .containsExactly("accept = GlassBox.OVERRIDE", "accept = GlassBox.FRAMEWORK");
+    // Inside the text block nothing is offered, not even for until.
+    assertThat(texts(at("@GlassBox(until = \"\"\"\n  1.|\n  \"\"\") int x;", SNAPSHOT))).isEmpty();
+  }
 }

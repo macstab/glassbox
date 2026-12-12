@@ -21,10 +21,14 @@ const MISSING_ATTRIBUTES = /^\[GB01(10|12)\]/;
 
 // An element that @GlassBox opens (not @GlassBoxFor or @GlassBoxAudit), near the cursor: it may get an
 // optional @GlassBoxAudit.
-const OPENED_ELEMENT = /@(?:[\w$]+\s*\.\s*)*GlassBox\b/;
+const OPENED_ELEMENT = /@(?:[\w$]+\s*\.\s*)*GlassBox\b/g;
+const AUDIT_ANNOTATION = /@(?:[\w$]+\s*\.\s*)*GlassBoxAudit\b/;
 
 // The arguments of one of GlassBox's annotations, still open before the cursor.
 const GLASSBOX_ARGUMENTS = /@(?:[\w$]+\s*\.\s*)*GlassBox(?:For|Audit)?\s*\(/g;
+
+// The title of the optional audit (the language server answers with the same).
+const AUDIT_TITLE = 'Add @GlassBoxAudit';
 
 const COMMAND = 'glassbox.fixes';
 const ANNOTATION_COMPLETIONS = 'glassbox.annotationCompletions';
@@ -63,11 +67,78 @@ function requests(diagnostics, offset, text) {
   if (!result.some((r) => r.kind === 'reflection') && REFLECTION.test(near)) {
     result.push({ kind: 'reflection', start: offset, length: 0 });
   }
-  if (OPENED_ELEMENT.test(near)) {
-    // Optional: the server answers only for an opened element, in its header, without an audit.
-    result.push({ kind: 'audit', start: offset, length: 0 });
-  }
   return result;
+}
+
+/**
+ * The request for the optional {@code @GlassBoxAudit}, if the cursor is in the header of an element
+ * that {@code @GlassBox} opens and no audit is near: read from the text alone, so the language
+ * server is asked only when the action is resolved (chosen), not on every cursor move. The server
+ * still decides what the edit is, and nothing if the text misled this check.
+ *
+ * @param text the text of the document
+ * @param offset the offset of the cursor
+ * @returns the request, or null where the audit is not offered
+ */
+function auditRequest(text, offset) {
+  const from = Math.max(0, lineStart(text, offset, 3));
+  const near = text.slice(from, offset + 'GlassBox'.length);
+  if (AUDIT_ANNOTATION.test(around(text, offset, 3))) return null;
+  let opened = -1;
+  OPENED_ELEMENT.lastIndex = 0;
+  for (let m = OPENED_ELEMENT.exec(near); m; m = OPENED_ELEMENT.exec(near)) {
+    if (from + m.index <= offset) opened = from + m.index + m[0].length;
+  }
+  if (opened < 0) return null;
+  // From the annotation to the cursor: a brace or semicolon outside of parentheses ends the header.
+  let depth = 0;
+  for (let i = opened; i < offset; ) {
+    const c = text[i];
+    if (c === '"') {
+      const end = endOfString(text, i, offset);
+      if (end < 0) break;
+      i = end;
+      continue;
+    }
+    if (c === '(') depth++;
+    else if (c === ')') depth--;
+    else if (depth === 0 && (c === '{' || c === '}' || c === ';')) return null;
+    i++;
+  }
+  return { kind: 'audit', start: offset, length: 0 };
+}
+
+/**
+ * The end of the string or text block whose opening quote is at {@code start}.
+ *
+ * @param text the text
+ * @param start the offset of the opening quote
+ * @param limit the offset the text is read up to
+ * @returns the offset after the closing quote(s), or -1 if it is still open at the limit
+ */
+function endOfString(text, start, limit) {
+  const block = text.startsWith('"""', start);
+  const quotes = block ? 3 : 1;
+  for (let i = start + quotes; i < limit; i++) {
+    const c = text[i];
+    if (c === '\\') {
+      i++;
+    } else if (c === '"' && (!block || text.startsWith('"""', i))) {
+      return i + quotes;
+    } else if (c === '\n' && !block) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/** The offset of the start of the line {@code lines} lines above the one with {@code offset}. */
+function lineStart(text, offset, lines) {
+  let start = text.lastIndexOf('\n', offset - 1) + 1;
+  for (let i = 0; i < lines && start > 0; i++) {
+    start = text.lastIndexOf('\n', start - 2) + 1;
+  }
+  return start;
 }
 
 /**
@@ -178,13 +249,12 @@ function inGlassBoxArguments(text, offset) {
   }
   if (open < 0) return false;
   let depth = 1;
-  let inString = false;
   for (let i = open; i < before.length; i++) {
     const c = before[i];
-    if (inString) {
-      if (c === '"' && before[i - 1] !== '\\') inString = false;
-    } else if (c === '"') {
-      inString = true;
+    if (c === '"') {
+      const end = endOfString(before, i, before.length);
+      if (end < 0) return true;
+      i = end - 1;
     } else if (c === '(') {
       depth++;
     } else if (c === ')' && --depth === 0) {
@@ -221,4 +291,4 @@ function lensTitle(message, uses) {
   return `${message} · ${uses === 1 ? '1 use' : `${uses} uses`} in tests`;
 }
 
-module.exports = { NOT_VISIBLE, MISSING_ATTRIBUTES, COMMAND, ANNOTATION_COMPLETIONS, DECLARATIONS, OPENED, USES, COMPLETIONS, inGlassBoxArguments, REFLECTION_USAGES, REFLECTION_USAGE, dotBefore, completion, lensTitle, requests, commandArguments, apply, offsetAt };
+module.exports = { NOT_VISIBLE, MISSING_ATTRIBUTES, COMMAND, ANNOTATION_COMPLETIONS, DECLARATIONS, OPENED, USES, COMPLETIONS, inGlassBoxArguments, auditRequest, AUDIT_TITLE, REFLECTION_USAGES, REFLECTION_USAGE, dotBefore, completion, lensTitle, requests, commandArguments, apply, offsetAt };

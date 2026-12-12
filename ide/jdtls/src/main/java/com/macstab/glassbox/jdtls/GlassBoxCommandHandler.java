@@ -113,10 +113,12 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     }
     ICompilationUnit unit = unit(String.valueOf(arguments.get(0)));
     String kind = String.valueOf(arguments.get(3));
-    // Declarations lack attributes, and get an audit, in main code (@GlassBox) and test code
-    // (@GlassBoxFor) alike.
-    if (unit == null
-        || !ATTRIBUTES.equals(kind) && !AUDIT.equals(kind) && !JavaModelProject.isTest(unit)) {
+    // Declarations lack attributes in main code (@GlassBox) and test code (@GlassBoxFor) alike; the
+    // optional audit is for main code only, as in the other IDEs.
+    if (unit == null) {
+      return List.of();
+    }
+    if (!ATTRIBUTES.equals(kind) && JavaModelProject.isTest(unit) == AUDIT.equals(kind)) {
       return List.of();
     }
     int offset = ((Number) arguments.get(1)).intValue();

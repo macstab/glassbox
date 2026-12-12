@@ -72,6 +72,16 @@ class OpeningSuggestionsTest {
     // A release is expired against its own version: only the later two are useful.
     assertThat(OpeningSuggestions.untilVersions("1.2.3")).containsExactly("1.3.0", "2.0.0");
     assertThat(OpeningSuggestions.untilVersions("2")).containsExactly("2.1.0", "3.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2.0+build-5")).containsExactly("1.3.0", "2.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2.3.4-SNAPSHOT"))
+        .containsExactly("1.2.3.4", "1.3.0", "2.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2.0-rc-1"))
+        .containsExactly("1.2.0", "1.3.0", "2.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2")).containsExactly("1.3.0", "2.0.0");
+    assertThat(OpeningSuggestions.untilVersions("2-SNAPSHOT"))
+        .containsExactly("2.0.0", "2.1.0", "3.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2.0.Final")).isEmpty();
+    assertThat(OpeningSuggestions.untilVersions("1.2.0.RELEASE")).isEmpty();
     assertThat(OpeningSuggestions.untilVersions("")).isEmpty();
     assertThat(OpeningSuggestions.untilVersions("unspecified")).isEmpty();
   }

@@ -174,21 +174,48 @@ public final class AnnotationCompletions {
   /** Whether the argument list that opens at {@code open} names {@code attribute}. */
   private static boolean declares(String source, int open, String attribute) {
     int depth = 1;
-    boolean inString = false;
-    int end = source.length();
-    for (int i = open; i < source.length() && end == source.length(); i++) {
+    StringBuilder code = new StringBuilder();
+    for (int i = open; i < source.length(); i++) {
       char c = source.charAt(i);
-      if (inString) {
-        inString = !(c == '"' && source.charAt(i - 1) != '\\');
-      } else if (c == '"') {
-        inString = true;
-      } else if (c == '(') {
+      if (c == '"') {
+        // A string or text block names no attribute: leave its content out.
+        int end = endOfString(source, i, source.length());
+        if (end < 0) {
+          break;
+        }
+        i = end - 1;
+        code.append(' ');
+        continue;
+      }
+      if (c == '(') {
         depth++;
       } else if (c == ')' && --depth == 0) {
-        end = i;
+        break;
+      }
+      code.append(c);
+    }
+    return Pattern.compile("\\b" + attribute + "\\s*=").matcher(code).find();
+  }
+
+  /**
+   * The end of the string or text block whose opening quote is at {@code start}.
+   *
+   * @return the offset after its closing quote(s), or -1 if it is still open at {@code limit}
+   */
+  private static int endOfString(String source, int start, int limit) {
+    boolean block = source.startsWith("\"\"\"", start);
+    int quotes = block ? 3 : 1;
+    for (int i = start + quotes; i < limit; i++) {
+      char c = source.charAt(i);
+      if (c == '\\') {
+        i++;
+      } else if (c == '"' && (!block || source.startsWith("\"\"\"", i))) {
+        return i + quotes;
+      } else if (c == '\n' && !block) {
+        return i;
       }
     }
-    return Pattern.compile("\\b" + attribute + "\\s*=").matcher(source.substring(open, end)).find();
+    return -1;
   }
 
   /** The start of the identifier or qualified name that ends at {@code offset}. */
@@ -219,12 +246,6 @@ public final class AnnotationCompletions {
     StringBuilder word = new StringBuilder();
     for (int i = open; i < offset; i++) {
       char c = source.charAt(i);
-      if (stringStart >= 0) {
-        if (c == '"' && source.charAt(i - 1) != '\\') {
-          stringStart = -1;
-        }
-        continue;
-      }
       if (Character.isJavaIdentifierPart(c)) {
         word.append(c);
         continue;
@@ -234,7 +255,19 @@ public final class AnnotationCompletions {
         word.setLength(0);
       }
       switch (c) {
-        case '"' -> stringStart = i;
+        case '"' -> {
+          int end = endOfString(source, i, offset);
+          if (end < 0) {
+            stringStart = i;
+            if (source.startsWith("\"\"\"", i)) {
+              // Free text, never a value to complete.
+              attribute = null;
+            }
+            i = offset;
+          } else {
+            i = end - 1;
+          }
+        }
         case '(' -> depth++;
         case ')' -> {
           if (--depth == 0) {
