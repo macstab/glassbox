@@ -313,7 +313,11 @@ final class VerificationWiring {
   }
 
   private static boolean isPublishing(Task task) {
-    return task.getName().startsWith("publish") || "publishing".equalsIgnoreCase(task.getGroup());
+    // The publishing group also holds generatePomFileFor*Publication and
+    // generateMetadataFileFor*, which write a descriptor and publish nothing.
+    return task.getName().startsWith("publish")
+        || ("publishing".equalsIgnoreCase(task.getGroup())
+            && !task.getName().startsWith("generate"));
   }
 
   private static Object publishingDependency(

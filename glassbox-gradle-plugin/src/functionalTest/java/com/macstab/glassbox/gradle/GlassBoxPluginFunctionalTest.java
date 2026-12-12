@@ -1317,6 +1317,35 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void generatingAPomIsNoPublishingAndSchedulesNoVerification() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("`maven-publish`")
+            .build(
+                """
+                publishing {
+                    publications { create<MavenPublication>("maven") { from(components["java"]) } }
+                }
+                """)
+            .write();
+
+    BuildResult plain =
+        project.runner(CURRENT_GRADLE, "generatePomFileForMavenPublication", "--dry-run").build();
+    BuildResult excluded =
+        project
+            .runner(
+                CURRENT_GRADLE,
+                "generatePomFileForMavenPublication",
+                "-x",
+                "verifyGlassBoxNoLeak",
+                "--dry-run")
+            .build();
+
+    assertThat(plain.getOutput()).doesNotContain("verifyGlassBoxNoLeak");
+    assertThat(excluded.getOutput()).doesNotContain("excluded or disabled");
+  }
+
+  @Test
   void aGeneratorSourceDirectoryTaskFeedsTheFingerprintAndTheTestsRun() throws IOException {
     FixtureProject project =
         FixtureProject.in(dir)
