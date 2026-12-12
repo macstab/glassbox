@@ -279,18 +279,22 @@ public class TransformMojo extends AbstractGlassBoxMojo {
     // empty array if transform runs without policy bound (for example a test isolating this
     // goal): the one rule OpenedCopies applies to a missing file too.
     byte[] policyBytes = SourceFingerprint.policyBytes(policyFile().toPath());
-    return SourceFingerprint.of(basedir, sourceRoots, policyBytes);
+    return SourceFingerprint.of(
+        basedir, Path.of(project.getBuild().getDirectory()), sourceRoots, policyBytes);
   }
 
   /**
    * The current, non-generated roots of {@code sourceRoots} that {@code recordedRoots} (relative
    * to {@code basedir}, as {@link SourceFingerprint} records them) does not have.
    */
-  private static List<String> lateRoots(
+  private List<String> lateRoots(
       Path basedir, List<Path> sourceRoots, List<String> recordedRoots) {
+    Path buildDir = Path.of(project.getBuild().getDirectory());
     List<String> late = new ArrayList<>();
     for (Path root : sourceRoots) {
-      if (generated(basedir, root)) {
+      // The roots SourceFingerprint.of itself excludes, so a root legitimately absent from the
+      // snapshot for that reason is never mistaken for a late one.
+      if (SourceFingerprint.generated(basedir, buildDir, root)) {
         continue;
       }
       String relative = location(basedir, root);
@@ -299,20 +303,6 @@ public class TransformMojo extends AbstractGlassBoxMojo {
       }
     }
     return late;
-  }
-
-  /**
-   * Whether {@code root} is below the project's {@code build} or {@code target} directory: the
-   * same generated roots {@link SourceFingerprint#of} itself excludes, so a root legitimately
-   * absent from the snapshot for that reason is never mistaken for a late one.
-   */
-  private static boolean generated(Path basedir, Path root) {
-    for (String dir : List.of("build", "target")) {
-      if (root.toAbsolutePath().startsWith(basedir.toAbsolutePath().resolve(dir))) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /**

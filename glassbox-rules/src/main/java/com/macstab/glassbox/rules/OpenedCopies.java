@@ -199,7 +199,8 @@ public final class OpenedCopies {
     Fingerprint recorded = opened.recorded();
     List<Path> roots = recorded.roots().stream().map(projectDir::resolve).toList();
     byte[] policy = SourceFingerprint.policyBytes(opened.workDir().resolve("policy.json"));
-    Fingerprint current = SourceFingerprint.of(projectDir, roots, policy, HASH_CACHE);
+    Path buildDir = opened.workDir().getParent();
+    Fingerprint current = SourceFingerprint.of(projectDir, buildDir, roots, policy, HASH_CACHE);
     return SourceFingerprint.staleReason(recorded, current);
   }
 

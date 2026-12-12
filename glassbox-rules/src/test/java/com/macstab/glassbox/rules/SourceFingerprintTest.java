@@ -461,6 +461,35 @@ class SourceFingerprintTest {
         .hasCauseInstanceOf(java.nio.file.FileSystemLoopException.class);
   }
 
+  @Test
+  void aGeneratedRootBelowACustomBuildDirectoryIsNotFingerprinted() throws Exception {
+    Path project = project();
+    Path generated = project.resolve("out/generated-sources/annotations");
+    Files.createDirectories(generated);
+    Files.writeString(generated.resolve("Gen.java"), "class Gen {}");
+    List<Path> roots = List.of(project.resolve("src/main/java"), generated);
+
+    Fingerprint fingerprint = SourceFingerprint.of(project, project.resolve("out"), roots, POLICY);
+
+    assertThat(fingerprint.roots()).containsExactly("src/main/java");
+    assertThat(fingerprint.entries())
+        .extracting(Entry::path)
+        .containsExactly("src/main/java/a/Calc.java");
+  }
+
+  @Test
+  void theDefaultBuildDirectoriesStayGeneratedWhateverTheCustomOneIs() throws Exception {
+    Path project = project();
+    Path custom = project.resolve("out");
+
+    assertThat(SourceFingerprint.generated(project, custom, project.resolve("build/gen"))).isTrue();
+    assertThat(SourceFingerprint.generated(project, custom, project.resolve("target/gen")))
+        .isTrue();
+    assertThat(SourceFingerprint.generated(project, custom, project.resolve("out/gen"))).isTrue();
+    assertThat(SourceFingerprint.generated(project, custom, project.resolve("src/main/java")))
+        .isFalse();
+  }
+
   private static void symlink(Path link, Path target) throws Exception {
     try {
       Files.createDirectories(link.getParent());

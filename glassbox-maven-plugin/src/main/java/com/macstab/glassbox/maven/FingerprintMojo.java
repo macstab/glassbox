@@ -38,7 +38,9 @@ public class FingerprintMojo extends AbstractGlassBoxMojo {
     List<Path> sourceRoots =
         project.getCompileSourceRoots().stream().map(Path::of).toList();
     byte[] policy = SourceFingerprint.policyBytes(policyFile().toPath());
-    SourceFingerprint.Fingerprint fingerprint = SourceFingerprint.of(basedir, sourceRoots, policy);
+    SourceFingerprint.Fingerprint fingerprint =
+        SourceFingerprint.of(
+            basedir, Path.of(project.getBuild().getDirectory()), sourceRoots, policy);
     project.setContextValue(GlassBoxExtension.FINGERPRINT, fingerprint);
   }
 }
