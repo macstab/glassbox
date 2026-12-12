@@ -117,6 +117,15 @@ test('asks about reflection in documents that may hold it', () => {
   assert.deepStrictEqual(requests([], 7, 'int x = calc.state();'), []);
 });
 
+test('asks about reflection the three-line window shows only by method name', () => {
+  // The import that names the library is far from the cursor: the call alone must trigger it.
+  const ask = (text) => requests([], 3, text);
+  assert.strictEqual(ask('field.setAccessible(true);').length, 1);
+  assert.strictEqual(ask('invokeMethod(calc, "reset");').length, 1);
+  assert.strictEqual(ask('setInternalState(calc, "state", 3);').length, 1);
+  assert.strictEqual(ask('int s = getInternalState(calc, "state");').length, 1);
+});
+
 test('asks about the shapes the language server recognizes, constructors and forName too', () => {
   const ask = (text) => requests([], 3, text);
   assert.strictEqual(ask('ConstructorUtils.invokeConstructor(Calc.class, 1);').length, 1);

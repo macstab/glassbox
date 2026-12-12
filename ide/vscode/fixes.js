@@ -10,10 +10,12 @@ const NOT_VISIBLE = new Set([
 ]);
 
 // Text near the cursor that may hold reflective access GlassBox can rewrite; saves requests on all
-// else. The same names as ReflectionUsages.NAMES of the language server (ide/jdt-fixes): every
-// shape its rewrite recognizes names one of them.
+// else. The names of ReflectionUsages.NAMES of the language server (ide/jdt-fixes), which it looks
+// for in the whole unit, import included, and more: this sees only a window of three lines around
+// the cursor, where a static import or a variable has hidden the name of the library, so the
+// calls it leaves (setAccessible, invokeMethod, setInternalState, getInternalState) count too.
 const REFLECTION =
-  /ReflectionTestUtils|FieldUtils|MethodUtils|ConstructorUtils|Whitebox|getDeclared|getField|getMethod|getConstructor|forName/;
+  /ReflectionTestUtils|FieldUtils|MethodUtils|ConstructorUtils|Whitebox|getDeclared|getField|getMethod|getConstructor|forName|setAccessible|invokeMethod|setInternalState|getInternalState/;
 
 // GlassBox's own declaration problems (glassbox.declarations) for a declaration that lacks
 // attributes: a reason for an accepted conflict, or what the project's policy requires.
