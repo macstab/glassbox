@@ -18,6 +18,11 @@ The extension carries the GlassBox version; the full history is in the root
   classpath.
 - Adding the agent keeps the other JVM arguments of the Java language server, those of the Java extension's
   default too.
+- The agent goes into the user settings only, never the workspace's (its path is that of one machine); an agent that
+  older versions put into the workspace settings is offered a *Move* to the user settings.
+- The fixes no longer suggest `Risk.HIGH`: `@GlassBoxFor` has no risk attribute any more; the risk belongs to the
+  optional `@GlassBoxAudit`.
+- Removing the agent clears a user value that only repeats the default arguments of the Java extension.
 
 ## 1.0.0
 

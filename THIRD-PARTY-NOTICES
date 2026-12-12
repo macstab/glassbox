@@ -14,7 +14,7 @@ never collides with a user project's own ASM, in:
   - the Gradle plugin (glassbox-gradle-plugin-*.jar)
   - the Maven plugin (glassbox-maven-plugin-*.jar)
   - the javac agent (glassbox-javac-agent.jar), bundled by the NetBeans module
-  - the Eclipse JDT agent (glassbox-jdt.jar), bundled by the Eclipse plugin
+  - the JDT agent, bundled by the Eclipse plugin (as lib/glassbox-jdt-agent.jar)
     and by the VS Code extension (as agent/glassbox-jdt.jar)
 
 License text:

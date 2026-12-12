@@ -109,13 +109,15 @@ the opened classes the tests run against.</p>
   <li>Tests run by the IDE (JUnit and TestNG, Gradle or Maven delegated) get the opened classes of the last build and
       the <code>@GlassBoxFor</code> library copies; a missing or stale copy (checked by a fingerprint of the
       sources) warns and starts on the IDE's own classpath.</li>
+  <li>The fixes no longer suggest <code>Risk.HIGH</code>: <code>@GlassBoxFor</code> has no risk attribute any more;
+      the risk belongs to the optional <code>@GlassBoxAudit</code>.</li>
 </ul>
 <h3>1.0.0</h3>
 <ul>
   <li>Tests use members opened with <code>@GlassBox</code> and <code>@GlassBoxFor</code> without access errors.</li>
   <li>Completion of opened members, and of members not opened yet that it opens when chosen.</li>
   <li>Quick fixes to open a member for all tests, for one test class, or a library member with
-      <code>@GlassBoxFor</code>; the reason is left to fill in.</li>
+      <code>@GlassBoxFor</code>; suggested reason and risk.</li>
   <li>Reflection in tests rewritten into plain Java.</li>
   <li>Gutter icons with the tests that use an opened member; Find Usages and Rename reach the tests.</li>
   <li>Declaration checks with the build's rule ids.</li>
