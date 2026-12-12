@@ -83,6 +83,9 @@ into the first placeholder.
 | `risk = ` of `@GlassBoxAudit` offers the risk constants | yes | yes | yes | yes |
 | `until = "` offers the project version's release (for a pre-release), the next minor and the next major | yes | yes | yes | yes |
 
+NetBeans closes the quote you type, so after `until = "` press Ctrl+Space if the list does not open by itself; its own
+automatic popup after `=` and `"` appears only inside the arguments of a GlassBox annotation.
+
 `until` takes the project version from the policy the build writes (`projectVersion`), so the IDE needs one build
 first. For `1.2.0-SNAPSHOT` it offers `1.2.0`, `1.3.0` and `2.0.0`; for a release such as `1.2.3` only `1.3.0` and
 `2.0.0`, because the build closes an opening once the project version reaches `until`, so the release itself would

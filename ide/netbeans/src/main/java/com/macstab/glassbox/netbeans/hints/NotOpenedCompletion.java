@@ -48,6 +48,9 @@ import com.macstab.glassbox.rules.Policy;
 public final class NotOpenedCompletion implements CompletionProvider {
 
   private static final RequestProcessor OPENER = new RequestProcessor(NotOpenedCompletion.class);
+  /** How far back from the caret the start of an annotation's arguments is looked for. */
+  private static final int ARGUMENT_WINDOW = 4000;
+
   private static final Logger LOG = Logger.getLogger(NotOpenedCompletion.class.getName());
 
   /** Creates the provider; NetBeans instantiates it. */
@@ -87,10 +90,29 @@ public final class NotOpenedCompletion implements CompletionProvider {
 
   @Override
   public int getAutoQueryTypes(JTextComponent component, String typedText) {
-    // The quote and the equals sign open the arguments of GlassBox's annotations.
-    return typedText.endsWith(".") || typedText.endsWith("\"") || typedText.endsWith("=")
+    if (typedText.endsWith(".")) {
+      return COMPLETION_QUERY_TYPE;
+    }
+    // The quote and the equals sign open the arguments of GlassBox's annotations, and only
+    // there: anywhere else Java's own popup would open after every assignment.
+    return (typedText.endsWith("\"") || typedText.endsWith("=")) && inGlassBoxArguments(component)
         ? COMPLETION_QUERY_TYPE
         : 0;
+  }
+
+  /** Whether the caret stands where an annotation's argument offers something. */
+  private static boolean inGlassBoxArguments(JTextComponent component) {
+    Document document = component.getDocument();
+    int caret = component.getCaretPosition();
+    try {
+      int start = Math.max(0, caret - ARGUMENT_WINDOW);
+      String text = document.getText(start, caret - start);
+      FileObject file = fileOf(document);
+      Policy policy = file == null ? Policy.defaults() : TestCode.policy(file);
+      return !annotationItems(text, text.length(), policy).isEmpty();
+    } catch (BadLocationException e) {
+      return false;
+    }
   }
 
   /**

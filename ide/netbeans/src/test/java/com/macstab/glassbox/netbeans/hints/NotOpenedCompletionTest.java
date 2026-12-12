@@ -148,11 +148,27 @@ class NotOpenedCompletionTest {
 
     assertThat(provider.getAutoQueryTypes(editor, "calc."))
         .isEqualTo(CompletionProvider.COMPLETION_QUERY_TYPE);
-    // The quote and the equals sign open the arguments of GlassBox's annotations.
-    assertThat(provider.getAutoQueryTypes(editor, "until = \""))
+    assertThat(provider.getAutoQueryTypes(editor, "calc")).isZero();
+    // The equals sign and the quote start a query only inside the arguments of a GlassBox
+    // annotation, never in plain code, where Java's own popup would open for nothing.
+    editor.setText("class A { void f() { int total =");
+    editor.setCaretPosition(editor.getText().length());
+    assertThat(provider.getAutoQueryTypes(editor, "=")).isZero();
+    editor.setText("class A { @GlassBoxAudit(ticket = \"\") int total =");
+    editor.setCaretPosition(editor.getText().length());
+    assertThat(provider.getAutoQueryTypes(editor, "=")).isZero();
+    editor.setText("class A { @GlassBox(accept =");
+    editor.setCaretPosition(editor.getText().length());
+    assertThat(provider.getAutoQueryTypes(editor, "="))
         .isEqualTo(CompletionProvider.COMPLETION_QUERY_TYPE);
-    assertThat(provider.getAutoQueryTypes(editor, "accept ="))
+    editor.setText("class A { @GlassBoxAudit(risk =");
+    editor.setCaretPosition(editor.getText().length());
+    assertThat(provider.getAutoQueryTypes(editor, "="))
         .isEqualTo(CompletionProvider.COMPLETION_QUERY_TYPE);
+    // The editor closes the quote: the caret stands between the two.
+    editor.setText("class A { @GlassBox(reason = \"\")");
+    editor.setCaretPosition(editor.getText().length() - 1);
+    assertThat(provider.getAutoQueryTypes(editor, "\"")).isZero();
     assertThat(provider.getAutoQueryTypes(editor, "calc")).isZero();
     assertThat(provider.createTask(CompletionProvider.COMPLETION_QUERY_TYPE, editor)).isNotNull();
     assertThat(provider.createTask(CompletionProvider.DOCUMENTATION_QUERY_TYPE, editor)).isNull();
