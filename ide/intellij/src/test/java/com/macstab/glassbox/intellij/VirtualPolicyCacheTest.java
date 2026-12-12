@@ -33,6 +33,16 @@ public class VirtualPolicyCacheTest extends GlassBoxTestCase {
     assertFalse(first.equals(second));
   }
 
+  public void testTheCacheBelongsToTheProjectNotToTheClass() {
+    policy("{\"access\": {\"denyTestClasses\": [\".*Test\"]}}");
+
+    OpenedMembers.policy(place());
+
+    assertFalse(OpenedMembers.virtualPolicies(getProject()).isEmpty());
+    assertSame(
+        OpenedMembers.virtualPolicies(getProject()), OpenedMembers.virtualPolicies(getProject()));
+  }
+
   private PsiElement place() {
     myFixture.addFileToProject("com/acme/Calc.java", "package com.acme; public class Calc {}");
     myFixture.configureFromTempProjectFile("com/acme/Calc.java");
