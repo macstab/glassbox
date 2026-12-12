@@ -170,16 +170,34 @@ also required to actually run, not only to pass:
   build without `-b concurrent` (`failOnLeak = false`, read per execution as above, warns instead). Maven 3 and Maven 4's other builders
   are unchanged. The Maven version is read from `RuntimeInformation` (major version 4 or later, any qualifier).
 
-  Known limit: `after:package` runs before Failsafe's `integration-test`. If the JaCoCo execution data of the
-  integration tests cannot be translated to the original classes ([semantics](semantics.md#coverage)), that is
-  noticed only after `glassbox:verify` ran, which is where such a failure fails the build otherwise. Under the
-  concurrent builder it is therefore only a warning (*... The build does not fail on it because glassbox:verify
-  already ran: under Maven 4's concurrent builder the leak check runs before the integration tests ...*) and the
-  coverage of the integration tests is wrong while the build stays green. Unit tests (Surefire, before `package`)
-  and every other builder still fail the build, as long as `glassbox:verify` runs after `integration-test` (its
-  default phase `verify` does). A project that binds it earlier, for example to `package`, on another builder gets
-  the same limit, with a warning that does not name the concurrent builder (*... because glassbox:verify ran before
-  the integration tests ... bind glassbox:verify after integration-test ...*).
+  Failsafe under the concurrent builder: in 4.0.0-rc-7 that builder runs Failsafe's default phases
+  (`integration-test`, `verify`) right after `validate`, before the tests are compiled, so the integration tests
+  would find no test, or none of the opened classes. When the requested goals reach `integration-test` or later,
+  the extension therefore fails the build at project read if a Failsafe `integration-test` or `verify` execution
+  has no phase of its own or one the builder runs too early; `failOnLeak` does not soften this, it is a
+  correctness issue. Bind both goals after the tests:
+
+  ```xml
+  <execution>
+    <id>integration</id>
+    <phase>after:test</phase>
+    <goals><goal>integration-test</goal><goal>verify</goal></goals>
+  </execution>
+  ```
+
+  (`after:unit-test`, `after:package` and `none` are accepted too; `after:test` is the one verified to run after
+  Surefire with the opened classes, invoker test `failsafe-concurrent-after-test`; `failsafe-concurrent-default`
+  covers the refusal.) Note that the concurrent builder's `install` compiles no tests and its `verify` builds no
+  jar. Maven 3 and Maven 4's other builders are unchanged.
+
+  Known limit: the builder does not order `after:test` before `after:package`, where the leak check runs. If the
+  JaCoCo execution data of the integration tests cannot be translated to the original classes
+  ([semantics](semantics.md#coverage)) after `glassbox:verify` ran, that is only a warning (*... The build does not
+  fail on it because glassbox:verify already ran ...*) and the coverage of the integration tests is wrong while the
+  build stays green. Unit tests and every other builder still fail the build, as long as `glassbox:verify` runs after
+  `integration-test` (its default phase `verify` does). A project that binds it earlier, for example to `package`,
+  on another builder gets the same limit, with a warning that does not name the concurrent builder (*... because
+  glassbox:verify ran before the integration tests ... bind glassbox:verify after integration-test ...*).
 
 Once running, both call `LeakVerifier`. Originals are the compiler output plus the `original/` library classes;
 opened classes are those in the opened trees whose bytes differ from the original. For every `.class` entry of

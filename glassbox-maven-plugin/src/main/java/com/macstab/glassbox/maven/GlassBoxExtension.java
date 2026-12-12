@@ -3,6 +3,7 @@ package com.macstab.glassbox.maven;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import javax.inject.Inject;
 import javax.inject.Named;
@@ -126,6 +127,13 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   /** Phase the concurrent builder runs the leak check in: after the archives are built. */
   static final String AFTER_PACKAGE = "after:package";
 
+  /** Plugin key of Failsafe. */
+  private static final String FAILSAFE_KEY = "org.apache.maven.plugins:maven-failsafe-plugin";
+
+  /** Phases under which the concurrent builder runs Failsafe after the tests are compiled. */
+  private static final Set<String> FAILSAFE_CONCURRENT_PHASES =
+      Set.of("after:test", "after:unit-test", "after:package");
+
   /** Id of Maven 4's concurrent builder ({@code -b concurrent}). */
   private static final String CONCURRENT_BUILDER = "concurrent";
 
@@ -180,6 +188,9 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       }
       if (verifyMustBeBound) {
         checkVerifyBinding(session, project, plugin);
+      }
+      if (concurrent && requested.mayRunIntegrationTests()) {
+        checkFailsafeBinding(project);
       }
       if (Settings.javacPlugin(session, project, plugin)) {
         JavacPluginInjector.inject(
@@ -295,6 +306,48 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       return;
     }
     throw new MavenExecutionException(message, project.getFile());
+  }
+
+  /**
+   * Fails the build if Failsafe's {@code integration-test} or {@code verify} goal is bound to a
+   * phase that Maven 4's concurrent builder orders before the compilation. In 4.0.0-rc-7 that
+   * builder runs the default phases {@code integration-test} and {@code verify} right after {@code
+   * validate}, before the tests are compiled: Failsafe then finds no test, or none of the opened
+   * classes. It is a correctness issue, so {@code failOnLeak} does not soften it. Accepted are the
+   * phases the builder orders after the tests ({@code after:test}, {@code after:unit-test}) or
+   * after the packaging ({@code after:package}), and {@code none}.
+   */
+  private void checkFailsafeBinding(MavenProject project) throws MavenExecutionException {
+    Plugin failsafe = project.getPlugin(FAILSAFE_KEY);
+    if (failsafe == null) {
+      return;
+    }
+    for (PluginExecution execution : failsafe.getExecutions()) {
+      boolean failsafeGoal =
+          execution.getGoals().contains("integration-test")
+              || execution.getGoals().contains("verify");
+      String phase = execution.getPhase();
+      if (failsafeGoal && !"none".equals(phase) && !isAfterTests(phase)) {
+        throw new MavenExecutionException(
+            "GlassBox: under Maven 4's concurrent builder (-b concurrent) Failsafe's integration"
+                + " tests run before compilation (Maven 4.0.0-rc-7 lifecycle), so they would find"
+                + " no tests or none of the opened classes; the execution "
+                + execution.getId()
+                + " of "
+                + project.getArtifactId()
+                + " is bound to "
+                + (phase == null || phase.isBlank() ? "its default phase" : "phase " + phase)
+                + ". Bind failsafe:integration-test and failsafe:verify to after:test, for"
+                + " example <execution><id>integration</id><phase>after:test</phase><goals>"
+                + "<goal>integration-test</goal><goal>verify</goal></goals></execution>,"
+                + " or build without -b concurrent.",
+            project.getFile());
+      }
+    }
+  }
+
+  private static boolean isAfterTests(String phase) {
+    return phase != null && FAILSAFE_CONCURRENT_PHASES.contains(phase);
   }
 
   /**

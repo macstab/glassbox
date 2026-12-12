@@ -93,8 +93,13 @@ The same builder does not pass through the phase `verify` for `install` and `dep
 [release safety](../release-safety.md). The invoker tests `concurrent-install-leak`, `concurrent-install-clean`,
 `concurrent-explicit-verify-phase` and `maven4-default-builder-unchanged` cover it.
 
-A consequence, accepted as a known limit: `after:package` precedes Failsafe's `integration-test`. A JaCoCo
-translation failure of the Failsafe data (`CoverageTranslation`) is recorded in the project after `VerifyMojo`
+Failsafe under that builder runs at its default phases before the tests are compiled (4.0.0-rc-7), so the extension
+refuses a Failsafe `integration-test` or `verify` execution that is not bound after the tests (`after:test`), when
+the requested goals reach `integration-test`; `failOnLeak` does not apply. The invoker tests
+`failsafe-concurrent-default` and `failsafe-concurrent-after-test` cover it.
+
+A consequence, accepted as a known limit: the builder does not order Failsafe's `after:test` before `after:package`,
+so `glassbox:verify` may run first. A JaCoCo translation failure of the Failsafe data (`CoverageTranslation`) is recorded in the project after `VerifyMojo`
 ran (it sets `GlassBoxExtension.VERIFIED`), so nobody is left to fail the build with it. `CoverageTranslation`
 then logs a warning that says so: the coverage of the integration tests is wrong, and the build stays green
 because the leak check already ran, before the integration tests. Failing the build from the listener is not an

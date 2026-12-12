@@ -59,6 +59,10 @@ final class RequestedPhases {
           "install",
           "deploy");
 
+  /** Phases at or after {@code integration-test}, where Failsafe's tests run. */
+  private static final Set<String> INTEGRATION_TEST_OR_LATER =
+      Set.of("all", "integration-test", "post-integration-test", "verify", "install", "deploy");
+
   /** Selectors Maven 4 puts before a phase name. */
   private static final List<String> SELECTORS = List.of("before:", "after:", "at:");
 
@@ -95,6 +99,13 @@ final class RequestedPhases {
    */
   boolean mayCompileTests() {
     return phases.stream().anyMatch(TEST_COMPILE_OR_LATER::contains);
+  }
+
+  /**
+   * @return whether the goals could run the integration tests
+   */
+  boolean mayRunIntegrationTests() {
+    return phases.stream().anyMatch(INTEGRATION_TEST_OR_LATER::contains);
   }
 
   private static String phase(String goal) {

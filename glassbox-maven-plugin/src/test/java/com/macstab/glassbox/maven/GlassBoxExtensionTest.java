@@ -476,6 +476,77 @@ class GlassBoxExtensionTest {
                 "install"));
   }
 
+  @Test
+  void failsafeAtItsDefaultPhasesIsRefusedUnderTheConcurrentBuilder() {
+    for (String goal : List.of("verify", "install", "integration-test", "all")) {
+      MavenProject project = projectWithFailsafe(null, null);
+
+      MavenExecutionException e =
+          assertThrows(
+              MavenExecutionException.class,
+              () -> maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", goal)),
+              goal);
+
+      assertTrue(e.getMessage().contains("before compilation"), e.getMessage());
+      assertTrue(e.getMessage().contains("<phase>after:test</phase>"), e.getMessage());
+      assertTrue(e.getMessage().contains("-b concurrent"), e.getMessage());
+    }
+  }
+
+  @Test
+  void failOnLeakDoesNotSoftenTheFailsafeRefusal() {
+    MavenProject project = projectWithFailsafe("verify", null);
+    ((Xpp3Dom) project.getPlugin("com.macstab.glassbox:glassbox-maven-plugin").getConfiguration())
+        .addChild(configuration("failOnLeak", "false").getChild(0));
+
+    assertThrows(
+        MavenExecutionException.class,
+        () -> maven("4.0.0").afterProjectsRead(sessionOf(project, "concurrent", "verify")));
+  }
+
+  @Test
+  void failsafeBoundAfterTheTestsIsAcceptedUnderTheConcurrentBuilder() throws Exception {
+    for (String phase : List.of("after:test", "after:unit-test", "after:package", "none")) {
+      MavenProject project = projectWithFailsafe(phase, phase);
+
+      maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "verify"));
+    }
+  }
+
+  @Test
+  void aSingleFailsafeGoalAtADefaultPhaseIsRefusedToo() {
+    MavenProject project = projectWithFailsafe("after:test", "verify");
+
+    assertThrows(
+        MavenExecutionException.class,
+        () -> maven("4.0.0").afterProjectsRead(sessionOf(project, "concurrent", "verify")));
+  }
+
+  @Test
+  void failsafeIsLeftAloneWhereTheOrderIsRight() throws Exception {
+    // Goals that never reach the integration tests.
+    maven("4.0.0")
+        .afterProjectsRead(sessionOf(projectWithFailsafe(null, null), "concurrent", "test"));
+    // The default builder of Maven 4, and Maven 3.
+    maven("4.0.0")
+        .afterProjectsRead(sessionOf(projectWithFailsafe(null, null), "multithreaded", "verify"));
+    maven("3.9.16")
+        .afterProjectsRead(sessionOf(projectWithFailsafe(null, null), "concurrent", "verify"));
+  }
+
+  /** A project with GlassBox bound fully and Failsafe's two goals in the given phases. */
+  private static MavenProject projectWithFailsafe(String integrationTestPhase, String verifyPhase) {
+    MavenProject project =
+        project(plugin(execution("transform", null), execution("verify", "after:package")));
+    Plugin failsafe = new Plugin();
+    failsafe.setGroupId("org.apache.maven.plugins");
+    failsafe.setArtifactId("maven-failsafe-plugin");
+    failsafe.addExecution(execution("integration-test", integrationTestPhase));
+    failsafe.addExecution(execution("verify", verifyPhase));
+    project.getBuild().addPlugin(failsafe);
+    return project;
+  }
+
   private static GlassBoxExtension maven(String version) {
     return new GlassBoxExtension(
         new RuntimeInformation() {
