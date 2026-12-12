@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import javax.swing.SwingUtilities;
 import javax.swing.text.DefaultStyledDocument;
 import javax.swing.text.Document;
 import javax.swing.text.PlainDocument;
@@ -55,7 +56,31 @@ class ApplyFileEditsFixTest {
   }
 
   @Test
-  void aFileThatIsNotOpenIsWrittenInItsEncoding() throws Exception {
+  void theCaretCanBePlacedFromAnyThread() throws Exception {
+    HintTest.create();
+    Path path = dir.resolve("Calc.java");
+    Files.writeString(path, "class Calc {}\n");
+    FileObject file = FileUtil.toFileObject(FileUtil.normalizeFile(path.toFile()));
+    Throwable[] failure = new Throwable[1];
+    Thread worker =
+        new Thread(
+            () -> {
+              try {
+                ApplyFileEditsFix.placeCaret(file, 3);
+              } catch (Throwable t) {
+                failure[0] = t;
+              }
+            });
+
+    worker.start();
+    worker.join();
+    SwingUtilities.invokeAndWait(() -> {});
+
+    assertThat(failure[0]).isNull();
+  }
+
+  @Test
+  void aFileThatIsNotOpenIsWrittenInItsEncoding()throws Exception {
     HintTest.create(); // sets up the NetBeans file system mapping of local files
     Path path = dir.resolve("Calc.java");
     Files.writeString(path, "class Calc {}\n");
