@@ -257,9 +257,7 @@ public final class GlassBoxFixes {
     others.values().forEach(other -> changes.add(new Change(other.unit(), other.edit())));
     return List.of(
         new Fix(
-            "Replace reflection with direct access to "
-                + describe(rewrite.targets().get(0))
-                + " (GlassBox)",
+            reflectionLabel(describe(rewrite.targets().get(0))),
             changes,
             session.placeholders(edit)));
   }
@@ -474,6 +472,11 @@ public final class GlassBoxFixes {
       }
     }
     return false;
+  }
+
+  /** The label of the reflection rewrite for a target as {@link #describe} names it. */
+  static String reflectionLabel(String target) {
+    return "Replace reflection with direct access to " + target + " (GlassBox)";
   }
 
   static String describe(IBinding target) {

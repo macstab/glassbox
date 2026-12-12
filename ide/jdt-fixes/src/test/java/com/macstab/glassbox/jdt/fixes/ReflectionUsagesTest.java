@@ -73,6 +73,31 @@ class ReflectionUsagesTest {
   }
 
   @Test
+  void theResolutionIsNamedFromTheMarkerMessageWithoutComputingTheRewrite() {
+    Workspace workspace =
+        workspace(
+            """
+            package com.acme;
+            class CalcTest {
+              int test(Calc calc) throws Exception {
+                return (int) Calc.class.getDeclaredField("state").getInt(calc);
+              }
+            }
+            """);
+    String source = workspace.source(TEST);
+    ReflectionUsages.Usage usage =
+        ReflectionUsages.in(workspace.unit(TEST), source, workspace).get(0);
+
+    String label = ReflectionUsages.label(usage.message());
+
+    assertThat(label).isEqualTo("Replace reflection with direct access to 'Calc.state' (GlassBox)");
+    assertThat(GlassBoxFixes.forReflection(workspace.unit(TEST), source, usage.offset(), workspace))
+        .extracting(GlassBoxFixes.Fix::label)
+        .containsExactly(label);
+    assertThat(ReflectionUsages.label("something else")).isNull();
+  }
+
+  @Test
   void aLookupOnAClassVariableIsListedLikeOneOnTheClassLiteral() {
     Workspace workspace =
         workspace(
