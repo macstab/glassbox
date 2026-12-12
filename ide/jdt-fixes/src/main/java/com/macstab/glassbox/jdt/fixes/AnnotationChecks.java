@@ -71,7 +71,10 @@ final class AnnotationChecks {
     boolean openable = DeclarationValidator.validate(element, spec, diagnostics);
     if (DeclarationValidator.unsupportedReason(element).isEmpty()) {
       // The audit sits on the element itself; a type's audit does not cover its members.
-      DeclarationValidator.checkAudit(element, audit(annotation), diagnostics);
+      Audit audit = audit(annotation);
+      if (audit.readable()) {
+        DeclarationValidator.checkAudit(element, audit.spec(), diagnostics);
+      }
     }
     if (openable
         && annotated instanceof ITypeBinding type
@@ -97,10 +100,16 @@ final class AnnotationChecks {
   }
 
   /**
+   * The audit of a declaration: {@code spec} is {@code null} if it has none; an audit whose values
+   * cannot be resolved is not {@code readable} and is left alone rather than reported as missing.
+   */
+  private record Audit(@Nullable GlassBoxAuditSpec spec, boolean readable) {}
+
+  /**
    * The {@code @GlassBoxAudit} on the declaration {@code annotation} is on, read from the source:
    * the annotation has source retention, so only the declaration's own modifiers have it.
    */
-  private static @Nullable GlassBoxAuditSpec audit(Annotation annotation) {
+  private static Audit audit(Annotation annotation) {
     List<?> modifiers =
         switch (annotation.getParent()) {
           case BodyDeclaration declaration -> declaration.modifiers();
@@ -115,12 +124,15 @@ final class AnnotationChecks {
               binding.getAnnotationType().getQualifiedName())) {
         Map<String, Object> raw = new LinkedHashMap<>();
         for (IMemberValuePairBinding pair : binding.getDeclaredMemberValuePairs()) {
+          if (pair.getValue() == null) {
+            return new Audit(null, false);
+          }
           raw.put(pair.getName(), pair.getValue());
         }
-        return GlassBoxAuditSpec.parse(raw);
+        return new Audit(GlassBoxAuditSpec.parse(raw), true);
       }
     }
-    return null;
+    return new Audit(null, true);
   }
 
   /**

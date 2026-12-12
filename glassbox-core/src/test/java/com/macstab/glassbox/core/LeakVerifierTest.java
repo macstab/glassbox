@@ -844,6 +844,253 @@ class LeakVerifierTest {
     assertThat(verifyExactCopies(List.of(changed))).isEmpty();
   }
 
+  private static final Map<String, String> RELOCATABLE =
+      Map.of(
+          "org/dep/Dep.java",
+          "package org.dep; public class Dep {}",
+          "com/acme/Svc.java",
+          """
+          package com.acme;
+          import org.dep.Dep;
+          public class Svc { Dep field; void apply(Dep dep) {} void plain() {} }
+          """);
+
+  @Test
+  void anOpenedMemberWhoseDescriptorNamesARelocatedTypeIsReportedInTheMainArtifact()
+      throws IOException {
+    Path svcClasses = Fixtures.compile(dir.resolve("svc"), 17, RELOCATABLE);
+    byte[] svc = Files.readAllBytes(svcClasses.resolve("com/acme/Svc.class"));
+    Path opened = openedDir("svc-opened", rewrite(svc, new WidenMember("apply")));
+    Path main =
+        jar(
+            "main.jar",
+            Map.of("com/acme/Svc.class", relocateType(rewrite(svc, new WidenMember("apply")))));
+
+    assertThat(
+            LeakVerifier.verify(
+                List.of(svcClasses), List.of(opened), List.of(main), main, Policy.defaults()))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("access flags wider than the compiler output");
+  }
+
+  @Test
+  void aWidenedMemberWhoseDescriptorNamesARelocatedTypeIsReportedInTheMainArtifact()
+      throws IOException {
+    Path svcClasses = Fixtures.compile(dir.resolve("svc"), 17, RELOCATABLE);
+    byte[] svc = Files.readAllBytes(svcClasses.resolve("com/acme/Svc.class"));
+    Path main =
+        jar(
+            "main.jar",
+            Map.of("com/acme/Svc.class", relocateType(rewrite(svc, new WidenMember("apply")))));
+
+    assertThat(
+            LeakVerifier.verify(
+                List.of(svcClasses), List.of(transformed), List.of(main), main, Policy.defaults()))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .startsWith(LeakVerifier.MAIN_ARTIFACT_WIDENED);
+  }
+
+  @Test
+  void anOpenedMemberWhoseDescriptorNamesARelocatedTypeIsReportedInAnotherArchive()
+      throws IOException {
+    Path svcClasses = Fixtures.compile(dir.resolve("svc"), 17, RELOCATABLE);
+    byte[] svc = Files.readAllBytes(svcClasses.resolve("com/acme/Svc.class"));
+    Path opened = openedDir("svc-opened", rewrite(svc, new WidenMember("apply")));
+    Path shaded =
+        jar(
+            "shaded.jar",
+            Map.of("com/acme/Svc.class", relocateType(rewrite(svc, new WidenMember("apply")))));
+
+    assertThat(
+            LeakVerifier.verify(
+                List.of(svcClasses), List.of(opened), List.of(shaded), null, Policy.defaults()))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("access flags wider than the compiler output");
+  }
+
+  @Test
+  void aWidenedFieldOfARelocatedTypeIsReportedInTheMainArtifact() throws IOException {
+    Path svcClasses = Fixtures.compile(dir.resolve("svc"), 17, RELOCATABLE);
+    byte[] svc = Files.readAllBytes(svcClasses.resolve("com/acme/Svc.class"));
+    Path main =
+        jar(
+            "main.jar",
+            Map.of("com/acme/Svc.class", relocateType(rewrite(svc, new WidenMember("field")))));
+
+    assertThat(
+            LeakVerifier.verify(
+                List.of(svcClasses), List.of(transformed), List.of(main), main, Policy.defaults()))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .startsWith(LeakVerifier.MAIN_ARTIFACT_WIDENED);
+  }
+
+  @Test
+  void aRelocatedTypeInADescriptorWithoutWideningIsAcceptedInTheMainArtifact() throws IOException {
+    Path svcClasses = Fixtures.compile(dir.resolve("svc"), 17, RELOCATABLE);
+    byte[] svc = Files.readAllBytes(svcClasses.resolve("com/acme/Svc.class"));
+    Path main = jar("main.jar", Map.of("com/acme/Svc.class", relocateType(svc)));
+
+    assertThat(
+            LeakVerifier.verify(
+                List.of(svcClasses), List.of(transformed), List.of(main), main, Policy.defaults()))
+        .isEmpty();
+  }
+
+  @Test
+  void aDependencyClassThatLooksLikeAnOriginalIsNoRelocatedCopyWhileTheOriginalIsInTheArchive()
+      throws IOException {
+    Path lib =
+        Fixtures.compile(
+            dir.resolve("lib"),
+            17,
+            Map.of(
+                "org/lib/ParseException.java",
+                "package org.lib; public class ParseException extends RuntimeException {"
+                    + " public ParseException(String m) { super(m); } }"));
+    Path app =
+        Fixtures.compile(
+            dir.resolve("app"),
+            17,
+            Map.of(
+                "com/acme/ParseException.java",
+                "package com.acme; class ParseException extends RuntimeException {"
+                    + " ParseException(String m) { super(m); } }"));
+    byte[] original = Files.readAllBytes(app.resolve("com/acme/ParseException.class"));
+    byte[] dependency = Files.readAllBytes(lib.resolve("org/lib/ParseException.class"));
+    Path uber =
+        jar(
+            "uber.jar",
+            Map.of(
+                "com/acme/ParseException.class",
+                original,
+                "org/lib/ParseException.class",
+                dependency));
+    Path relocatedOnly = jar("relocated.jar", Map.of("org/lib/ParseException.class", dependency));
+
+    assertThat(
+            LeakVerifier.verify(
+                List.of(app), List.of(transformed), List.of(uber), uber, Policy.defaults()))
+        .isEmpty();
+    assertThat(
+            LeakVerifier.verify(
+                List.of(app),
+                List.of(transformed),
+                List.of(relocatedOnly),
+                relocatedOnly,
+                Policy.defaults()))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .startsWith(LeakVerifier.MAIN_ARTIFACT_WIDENED);
+  }
+
+  @Test
+  void aDependencyClassThatLooksLikeAnOpenedClassIsNoRelocatedCopyWhileTheOriginalIsInTheArchive()
+      throws IOException {
+    Path app =
+        Fixtures.compile(
+            dir.resolve("app"),
+            17,
+            Map.of("com/acme/Svc.java", "package com.acme; public class Svc { void apply() {} }"));
+    Path lib =
+        Fixtures.compile(
+            dir.resolve("lib"),
+            17,
+            Map.of(
+                "org/lib/Svc.java",
+                "package org.lib; public class Svc { public void apply() {} }"));
+    byte[] original = Files.readAllBytes(app.resolve("com/acme/Svc.class"));
+    byte[] dependency = Files.readAllBytes(lib.resolve("org/lib/Svc.class"));
+    Path opened = openedDir("svc-opened", rewrite(original, new WidenMember("apply")));
+    Path uber =
+        jar("uber.jar", Map.of("com/acme/Svc.class", original, "org/lib/Svc.class", dependency));
+    Path relocatedOnly = jar("relocated.jar", Map.of("org/lib/Svc.class", dependency));
+
+    assertThat(
+            LeakVerifier.verify(
+                List.of(app), List.of(opened), List.of(uber), null, Policy.defaults()))
+        .isEmpty();
+    assertThat(
+            LeakVerifier.verify(
+                List.of(app), List.of(opened), List.of(relocatedOnly), null, Policy.defaults()))
+        .singleElement()
+        .extracting(Diagnostic::message)
+        .asString()
+        .contains("access flags wider than the compiler output");
+  }
+
+  private Path openedDir(String name, byte[] svc) throws IOException {
+    Path opened = Files.createDirectories(dir.resolve(name).resolve("com/acme"));
+    Files.write(opened.resolve("Svc.class"), svc);
+    return dir.resolve(name);
+  }
+
+  /** Relocates {@code org.dep.Dep} to {@code shaded.Dep} in the member descriptors. */
+  private static byte[] relocateType(byte[] bytes) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(0);
+    reader.accept(
+        new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) {
+          @Override
+          public org.objectweb.asm.FieldVisitor visitField(
+              int access, String name, String descriptor, String signature, Object value) {
+            return super.visitField(
+                access, name, descriptor.replace("Lorg/dep/Dep;", "Lshaded/Dep;"), null, value);
+          }
+
+          @Override
+          public org.objectweb.asm.MethodVisitor visitMethod(
+              int access, String name, String descriptor, String signature, String[] exceptions) {
+            return super.visitMethod(
+                access,
+                name,
+                descriptor.replace("Lorg/dep/Dep;", "Lshaded/Dep;"),
+                null,
+                exceptions);
+          }
+        },
+        0);
+    return writer.toByteArray();
+  }
+
+  /** Makes the field or method with the given name public. */
+  private static final class WidenMember implements Edit {
+    private final String member;
+
+    WidenMember(String member) {
+      this.member = member;
+    }
+
+    @Override
+    public ClassVisitor visitor(ClassVisitor next) {
+      return new ClassVisitor(org.objectweb.asm.Opcodes.ASM9, next) {
+        @Override
+        public org.objectweb.asm.FieldVisitor visitField(
+            int access, String name, String descriptor, String signature, Object value) {
+          int widened =
+              name.equals(member) ? access | org.objectweb.asm.Opcodes.ACC_PUBLIC : access;
+          return super.visitField(widened, name, descriptor, signature, value);
+        }
+
+        @Override
+        public org.objectweb.asm.MethodVisitor visitMethod(
+            int access, String name, String descriptor, String signature, String[] exceptions) {
+          int widened =
+              name.equals(member) ? access | org.objectweb.asm.Opcodes.ACC_PUBLIC : access;
+          return super.visitMethod(widened, name, descriptor, signature, exceptions);
+        }
+      };
+    }
+  }
+
   private List<Diagnostic> verifyExactCopies(List<Path> artifacts) {
     return LeakVerifier.verifyExactCopies(
         List.of(classes), List.of(transformed), artifacts, Policy.defaults());
