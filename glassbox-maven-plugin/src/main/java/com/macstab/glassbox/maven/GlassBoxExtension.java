@@ -401,7 +401,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
           execution.setPhase(AFTER_PACKAGE);
         } else {
           execution.removeGoal("verify");
-          plugin.addExecution(verifyExecution(execution));
+          plugin.addExecution(verifyExecution(plugin, execution));
         }
         rebound = true;
       } else if (archiveMayBeBuilt
@@ -429,10 +429,18 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
     return rebound;
   }
 
-  /** The {@code verify} goal of {@code source} as an execution of its own at {@link #AFTER_PACKAGE}. */
-  private static PluginExecution verifyExecution(PluginExecution source) {
+  /**
+   * The {@code verify} goal of {@code source} as an execution of its own at {@link #AFTER_PACKAGE},
+   * under an id no other execution of {@code plugin} has.
+   */
+  private static PluginExecution verifyExecution(Plugin plugin, PluginExecution source) {
     PluginExecution execution = new PluginExecution();
-    execution.setId(source.getId() + "-verify");
+    // An execution of that id may already be in the POM: a clash, so count up to a free one.
+    String id = source.getId() + "-verify";
+    for (int counter = 2; plugin.getExecutionsAsMap().containsKey(id); counter++) {
+      id = source.getId() + "-verify-" + counter;
+    }
+    execution.setId(id);
     execution.setPhase(AFTER_PACKAGE);
     execution.setGoals(new ArrayList<>(List.of("verify")));
     execution.setInherited(source.getInherited());

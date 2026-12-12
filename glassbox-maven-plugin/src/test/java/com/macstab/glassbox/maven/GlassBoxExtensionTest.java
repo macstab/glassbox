@@ -147,6 +147,25 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void theExecutionOfAMovedVerifyGoalNeverClashesWithAnExistingId() throws Exception {
+    PluginExecution shared = new PluginExecution();
+    shared.setId("default");
+    shared.setGoals(new java.util.ArrayList<>(List.of("transform", "verify")));
+    PluginExecution taken = execution("transform", null);
+    taken.setId("default-verify");
+    Plugin plugin = plugin(shared, taken);
+    MavenProject project = project(plugin);
+
+    maven("4.0.0").afterProjectsRead(sessionOf(project, "concurrent", "install"));
+
+    List<String> ids = plugin.getExecutions().stream().map(PluginExecution::getId).toList();
+    assertEquals(ids.size(), ids.stream().distinct().count(), ids.toString());
+    assertTrue(
+        plugin.getExecutions().stream()
+            .anyMatch(e -> e.getGoals().equals(List.of("verify")) && e != taken));
+  }
+
+  @Test
   void mavenThreeAndTheOtherBuildersOfMavenFourKeepTheDefaultPhase() throws Exception {
     PluginExecution onMavenThree = execution("verify", null);
     maven("3.9.16")
