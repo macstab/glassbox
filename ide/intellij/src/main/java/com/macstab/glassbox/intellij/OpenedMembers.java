@@ -636,12 +636,15 @@ final class OpenedMembers {
     return null;
   }
 
-  /** The policy files, in the version of their content, that were already warned about. */
-  private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
+  /** The last version of the content of each policy file that was already warned about. */
+  private static final Map<String, Long> WARNED = new ConcurrentHashMap<>();
 
   /** Logs once per file and content: every content root and every reparse reads the file again. */
   private static void warnOnce(VirtualFile file, String warning) {
-    if (WARNED.add(file.getPath() + "@" + file.getModificationStamp())) {
+    // One entry per file, replaced by each new version: bounded by the number of policy files, not
+    // by the number of edits.
+    Long previous = WARNED.put(file.getPath(), file.getModificationStamp());
+    if (previous == null || previous != file.getModificationStamp()) {
       com.intellij.openapi.diagnostic.Logger.getInstance(OpenedMembers.class)
           .warn(file.getPath() + ": " + warning);
     }
