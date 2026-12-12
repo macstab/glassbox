@@ -246,6 +246,11 @@ lower `GB0601`: `PolicySettings` rejects `none`, `info` and `warn` for it, so th
   the requested goals naming a lifecycle phase at or after `package`, so only a lifecycle build (`mvn package`,
   `install`, `deploy`, also via `<defaultGoal>`) triggers it; a goal invoked on its own reaches no phase and is
   not checked.
+- Maven 4 phases the extension does not name: it knows `all`, `build`, `unit-test`, `prepare-package` (which
+  packages on Maven 4) and the `before:`, `after:` and `at:` forms of any phase it knows (checked against Maven
+  4.0.0-rc-7). A phase a later Maven 4 release adds, or a custom lifecycle's phase, is not recognised, so a build
+  that requests only that reaches no check even if it packages; `ready`, `sources`, `resources`, `test-sources`
+  and `test-resources` build no archive and need none.
 - On Gradle, an archive whose own `dependsOn` closure reaches `verifyGlassBoxNoLeak` (a `Zip` the build script
   makes depend, transitively, on `build`): never checked by the aggregate task, only by its own self-check, so a
   `@GlassBoxFor` library's opened classes packed into it and `GB0212` on the main runtime classpath are not

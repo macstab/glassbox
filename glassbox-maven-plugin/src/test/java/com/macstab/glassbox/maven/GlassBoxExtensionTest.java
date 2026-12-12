@@ -75,6 +75,58 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void mavenFourAggregatePhasesNeedTheVerifyBindingToo() {
+    for (String goal : List.of("all", "build", "before:all", "after:package", "at:deploy")) {
+      MavenProject project = project(plugin(execution("transform", null)));
+
+      MavenExecutionException e =
+          assertThrows(
+              MavenExecutionException.class,
+              () -> maven("4.0.0-rc-7").afterProjectsRead(session(project, goal)),
+              goal);
+
+      assertTrue(e.getMessage().contains("its verify goal is not bound to any phase"), goal);
+    }
+  }
+
+  @Test
+  void mavenFourAggregatePhasesNeedTheTransformBindingToo() {
+    for (String goal : List.of("all", "build", "unit-test", "after:test-compile")) {
+      MavenProject project = project(plugin(execution("verify", null)));
+
+      MavenExecutionException e =
+          assertThrows(
+              MavenExecutionException.class,
+              () -> maven("4.0.0-rc-7").afterProjectsRead(session(project, goal)),
+              goal);
+
+      assertTrue(e.getMessage().contains("its transform goal is not bound to any phase"), goal);
+    }
+  }
+
+  @Test
+  void mavenFourPhasesBeforeTheTestsAndThePackageNeedNothing() throws Exception {
+    for (String goal :
+        List.of(
+            "sources", "resources", "ready", "test-sources", "test-resources", "before:ready")) {
+      MavenProject project = project(plugin());
+
+      maven("4.0.0-rc-7").afterProjectsRead(session(project, goal));
+    }
+  }
+
+  @Test
+  void preparePackageBuildsAnArchiveOnMavenFourOnly() throws Exception {
+    MavenProject four = project(plugin(execution("transform", null)));
+    assertThrows(
+        MavenExecutionException.class,
+        () -> maven("4.0.0-rc-7").afterProjectsRead(session(four, "prepare-package")));
+
+    MavenProject three = project(plugin(execution("transform", null)));
+    maven("3.9.16").afterProjectsRead(session(three, "prepare-package"));
+  }
+
+  @Test
   void aBuildThatNeverCompilesTestsNeedsNoTransform() throws Exception {
     MavenProject project = project(plugin(execution("verify", null)));
 

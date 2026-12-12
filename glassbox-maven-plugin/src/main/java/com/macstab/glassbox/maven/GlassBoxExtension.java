@@ -3,7 +3,6 @@ package com.macstab.glassbox.maven;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import javax.inject.Inject;
 import javax.inject.Named;
@@ -123,43 +122,6 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
    */
   static final String VERIFIED = "glassbox.verify.ran";
 
-  /**
-   * Default-lifecycle phases at or after {@code package}, where an archive could first be produced;
-   * everything before it ({@code validate} .. {@code test}) never produces one. A direct plugin
-   * goal (for example {@code jar:jar}) is deliberately not treated the same way: matching that
-   * would need a maintained list of every packaging plugin's goals, for a path real builds rarely
-   * take alone, while these phases cover the way projects normally build, release and deploy.
-   * Naming one of them does not mean {@code verify} runs: {@code package} and {@code
-   * integration-test} stop before it.
-   */
-  private static final Set<String> PACKAGE_OR_LATER_PHASES =
-      Set.of(
-          "package",
-          "pre-integration-test",
-          "integration-test",
-          "post-integration-test",
-          "verify",
-          "install",
-          "deploy");
-
-  /**
-   * Default-lifecycle phases at or after {@code test-compile}, the first one that needs the opened
-   * classes {@code glassbox:transform} builds at {@code process-classes}.
-   */
-  private static final Set<String> TEST_COMPILE_OR_LATER_PHASES =
-      Set.of(
-          "test-compile",
-          "process-test-classes",
-          "test",
-          "prepare-package",
-          "package",
-          "pre-integration-test",
-          "integration-test",
-          "post-integration-test",
-          "verify",
-          "install",
-          "deploy");
-
   /** Phase the concurrent builder runs the leak check in: after the archives are built. */
   static final String AFTER_PACKAGE = "after:package";
 
@@ -186,8 +148,9 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   @Override
   public void afterProjectsRead(MavenSession session) throws MavenExecutionException {
     boolean used = false;
-    boolean verifyMustBeBound = requestsAnyPhase(session, PACKAGE_OR_LATER_PHASES);
-    boolean transformMustBeBound = requestsAnyPhase(session, TEST_COMPILE_OR_LATER_PHASES);
+    RequestedPhases requested = RequestedPhases.of(session);
+    boolean verifyMustBeBound = requested.mayBuildArchive(isMaven4());
+    boolean transformMustBeBound = requested.mayCompileTests();
     boolean concurrent = isMaven4ConcurrentBuild(session);
     boolean rebound = false;
     for (MavenProject project : session.getProjects()) {
@@ -238,9 +201,11 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   private boolean isMaven4ConcurrentBuild(MavenSession session) {
     // The concurrent builder is Maven 4's; Maven 3 only knows builders of the same id if an
     // extension adds one, which says nothing about where the phase verify runs.
-    return runtime != null
-        && isMaven4(runtime.getMavenVersion())
-        && CONCURRENT_BUILDER.equals(session.getRequest().getBuilderId());
+    return isMaven4() && CONCURRENT_BUILDER.equals(session.getRequest().getBuilderId());
+  }
+
+  private boolean isMaven4() {
+    return runtime != null && isMaven4(runtime.getMavenVersion());
   }
 
   /**
@@ -255,31 +220,6 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       end++;
     }
     return end > 0 && Integer.parseInt(version.substring(0, end)) >= 4;
-  }
-
-  /**
-   * @return whether the requested goals name one of {@code phases}
-   */
-  private static boolean requestsAnyPhase(MavenSession session, Set<String> phases) {
-    List<String> goals = session.getGoals();
-    if (goals.isEmpty()) {
-      // Maven applies the top-level project's defaultGoal itself once this hook returns; nothing
-      // in session.getGoals() reflects that yet, so a plain `mvn` would otherwise go unchecked.
-      String defaultGoal = session.getTopLevelProject().getDefaultGoal();
-      goals = defaultGoal == null ? List.of() : List.of(defaultGoal.trim().split("\\s+"));
-    }
-    for (String goal : goals) {
-      String phase = goal;
-      if (phase.startsWith("before:") || phase.startsWith("after:")) {
-        // Maven 4's phase selectors (`mvn before:package`, `mvn after:deploy`); the phase they
-        // name, not the selector, is what matters.
-        phase = phase.substring(phase.indexOf(':') + 1);
-      }
-      if (phases.contains(phase)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /**
