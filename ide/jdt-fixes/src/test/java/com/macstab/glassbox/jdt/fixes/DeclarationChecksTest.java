@@ -163,6 +163,34 @@ class DeclarationChecksTest {
             org.assertj.core.groups.Tuple.tuple("step", "Opened for tests by @GlassBox: why"));
   }
 
+  @Test
+  void anAuditWhoseValueCannotBeResolvedIsNotReportedAsMissing() {
+    Policy audited = Policy.builder().requiredAudit(List.of("risk", "ticket")).build();
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                import com.macstab.glassbox.GlassBoxAudit;
+                class Calc {
+                  @GlassBoxAudit(risk = Missing.LEVEL, ticket = "T-1") @GlassBox("why") private int unreadable;
+                  @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "T-1") @GlassBox("why") private int audited;
+                  @GlassBox("why") private int none;
+                }
+                """)
+            .parse();
+
+    assertThat(
+            DeclarationChecks.check(
+                    workspace.unit("main/com/acme/Calc.java"), false, workspace, audited)
+                .stream()
+                .filter(p -> p.message().startsWith("[GB0108]"))
+                .toList())
+        .hasSize(1);
+  }
+
   private static List<String> messages(Workspace workspace, String path, boolean test) {
     return DeclarationChecks.check(workspace.unit(path), test, workspace, Policy.defaults())
         .stream()
