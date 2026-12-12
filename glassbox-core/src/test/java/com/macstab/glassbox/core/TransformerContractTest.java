@@ -4,11 +4,13 @@ package com.macstab.glassbox.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
@@ -142,7 +144,7 @@ class TransformerContractTest {
     assertThat(report.diagnostics())
         .extracting(d -> d.rule(), d -> d.message())
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(
+            Tuple.tuple(
                 RuleId.GB0113, "the project's GlassBox policy requires a version in until"));
   }
 
@@ -178,7 +180,7 @@ class TransformerContractTest {
 
   @Test
   void typesTrueSkipsAnonymousInnerClassesEntriesWhileStillOpeningNamedOnes(@TempDir Path dir)
-      throws java.io.IOException {
+      throws IOException {
     Path classes =
         Fixtures.compile(
             dir.resolve("main"),

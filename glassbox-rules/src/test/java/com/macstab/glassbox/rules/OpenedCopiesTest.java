@@ -688,16 +688,14 @@ class OpenedCopiesTest {
         FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
         "no POSIX permissions on this file system");
     Path unreadable = Files.createDirectory(project.resolve("src/main/java/a/sub"));
-    Files.setPosixFilePermissions(
-        unreadable, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
+    Files.setPosixFilePermissions(unreadable, PosixFilePermissions.fromString("---------"));
     try {
       OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath());
 
       assertThat(result.classpath()).isEqualTo(classpath());
       assertThat(result.warning()).startsWith("GlassBox: could not check the opened classes:");
     } finally {
-      Files.setPosixFilePermissions(
-          unreadable, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+      Files.setPosixFilePermissions(unreadable, PosixFilePermissions.fromString("rwx------"));
     }
   }
 

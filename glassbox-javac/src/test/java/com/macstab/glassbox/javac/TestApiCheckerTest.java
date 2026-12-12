@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.nio.file.Path;
 import java.util.Map;
 
+import javax.tools.Diagnostic;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -67,7 +69,7 @@ class TestApiCheckerTest {
     assertThat(result.glassBox())
         .filteredOn(f -> f.message().startsWith("[GB0212]"))
         .isNotEmpty()
-        .allMatch(f -> f.kind() == javax.tools.Diagnostic.Kind.WARNING);
+        .allMatch(f -> f.kind() == Diagnostic.Kind.WARNING);
   }
 
   @Test

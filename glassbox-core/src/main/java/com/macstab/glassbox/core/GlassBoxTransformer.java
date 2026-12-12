@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -160,7 +161,7 @@ public final class GlassBoxTransformer {
                         : read(file.getValue()),
                     plan)));
     // Blackbox test modules read the module like any other: the opened packages are exported.
-    java.util.SortedSet<String> packages = plan.packages();
+    SortedSet<String> packages = plan.packages();
     List<Map.Entry<String, Path>> descriptors =
         packages.isEmpty()
             ? List.of()

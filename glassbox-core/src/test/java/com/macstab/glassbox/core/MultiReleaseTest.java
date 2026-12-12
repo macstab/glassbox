@@ -10,7 +10,9 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Test;
@@ -81,16 +83,15 @@ class MultiReleaseTest {
 
     LibraryReport report =
         LibraryTransformer.transform(
-            java.util.List.of(
+            List.of(
                 new Declaration(
                     "com.acme.ClientTest",
                     "com.acme.sdk.Client",
-                    Map.of(
-                        "reason", "exercised by the test", "fields", java.util.List.of("retries")),
+                    Map.of("reason", "exercised by the test", "fields", List.of("retries")),
                     "com/acme/ClientTest.java",
                     3)),
-            java.util.List.of(jar),
-            java.util.List.of(),
+            List.of(jar),
+            List.of(),
             dir.resolve("out"),
             Options.defaults());
 
@@ -151,16 +152,15 @@ class MultiReleaseTest {
 
     LibraryReport report =
         LibraryTransformer.transform(
-            java.util.List.of(
+            List.of(
                 new Declaration(
                     "com.acme.ClientTest",
                     "com.acme.sdk.Client",
-                    Map.of(
-                        "reason", "exercised by the test", "fields", java.util.List.of("retries")),
+                    Map.of("reason", "exercised by the test", "fields", List.of("retries")),
                     "com/acme/ClientTest.java",
                     3)),
-            java.util.List.of(jar),
-            java.util.List.of(),
+            List.of(jar),
+            List.of(),
             dir.resolve("out"),
             Options.defaults());
 
@@ -183,9 +183,9 @@ class MultiReleaseTest {
     return copy;
   }
 
-  private static java.util.List<Path> files(Path dir) throws IOException {
+  private static List<Path> files(Path dir) throws IOException {
     if (!Files.isDirectory(dir)) {
-      return java.util.List.of();
+      return List.of();
     }
     try (var stream = Files.walk(dir)) {
       return stream.filter(Files::isRegularFile).toList();
@@ -211,7 +211,7 @@ class MultiReleaseTest {
 
   private static void put(ZipOutputStream zip, String name, byte[] bytes) throws IOException {
     try {
-      zip.putNextEntry(new java.util.zip.ZipEntry(name));
+      zip.putNextEntry(new ZipEntry(name));
       zip.write(bytes);
       zip.closeEntry();
     } catch (IOException e) {

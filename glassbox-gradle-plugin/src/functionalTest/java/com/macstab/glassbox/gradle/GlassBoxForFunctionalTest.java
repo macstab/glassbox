@@ -7,7 +7,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
@@ -511,7 +515,7 @@ class GlassBoxForFunctionalTest {
         misused
             .runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak", "-Pglassbox.allowGlassBoxInMain=true")
             .build();
-    java.util.Map<String, String> environment = new java.util.HashMap<>(System.getenv());
+    Map<String, String> environment = new HashMap<>(System.getenv());
     environment.put("GLASSBOX_ALLOW_GLASSBOX_IN_MAIN", "true");
     BuildResult byVariable =
         misused
@@ -519,7 +523,7 @@ class GlassBoxForFunctionalTest {
             .withEnvironment(environment)
             .build();
 
-    for (BuildResult result : java.util.List.of(byProperty, byVariable)) {
+    for (BuildResult result : List.of(byProperty, byVariable)) {
       assertThat(result.getOutput())
           .contains("[GB0212] the check that GlassBox's test API and engine stay out of the main")
           .contains("glassbox-core is on the runtime classpath of the main code");
@@ -715,9 +719,8 @@ class GlassBoxForFunctionalTest {
     String xml =
         Files.readString(
             dir.resolve("build/reports/jacoco/testCodeCoverageReport/testCodeCoverageReport.xml"));
-    java.util.regex.Matcher client =
-        java.util.regex.Pattern.compile(
-                "<class name=\"com/acme/sdk/Client\".*?</class>", java.util.regex.Pattern.DOTALL)
+    Matcher client =
+        Pattern.compile("<class name=\"com/acme/sdk/Client\".*?</class>", Pattern.DOTALL)
             .matcher(xml);
     assertThat(client.find()).as("Client in the aggregated report").isTrue();
     assertThat(client.group())

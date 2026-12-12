@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
+import javax.lang.model.element.Modifier;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -342,7 +343,7 @@ public final class SourceLocator {
       }
       if (type.getKind() != Tree.Kind.CLASS
           || types.size() < 2
-          || type.getModifiers().getFlags().contains(javax.lang.model.element.Modifier.STATIC)) {
+          || type.getModifiers().getFlags().contains(Modifier.STATIC)) {
         return 0;
       }
       // A class nested in an interface is implicitly static.

@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
@@ -139,8 +140,7 @@ public final class GlassBoxPlugin implements Plugin {
             opened.add(OpenedElements.read(read(file, "list of opened elements")));
           }
         } else if (arg.startsWith("scope=")) {
-          scope =
-              Scope.valueOf(arg.substring("scope=".length()).toUpperCase(java.util.Locale.ROOT));
+          scope = Scope.valueOf(arg.substring("scope=".length()).toUpperCase(Locale.ROOT));
         } else if (arg.startsWith("allowMain=")) {
           allowMain = Boolean.parseBoolean(arg.substring("allowMain=".length()));
         } else if (!arg.isBlank()) {

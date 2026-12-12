@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
@@ -52,8 +54,7 @@ class LibraryFingerprintTest {
                 dir, dir.resolve("build"), List.of(dir.resolve("src/test/java"))),
             POLICY,
             List.of(),
-            List.of(
-                new Declaration("a.CalcTest", "a.X", java.util.Map.of(), "a/CalcTest.java", 3)));
+            List.of(new Declaration("a.CalcTest", "a.X", Map.of(), "a/CalcTest.java", 3)));
 
     assertThat(record.declaring()).containsExactly("src/test/java/a/CalcTest.java");
     assertThat(LibraryFingerprint.read(record.write())).isEqualTo(record);
@@ -168,7 +169,7 @@ class LibraryFingerprintTest {
         List.of());
   }
 
-  private java.util.Optional<String> stale(LibraryFingerprint record, List<Path> classpath) {
+  private Optional<String> stale(LibraryFingerprint record, List<Path> classpath) {
     return record.staleReason(dir, dir.resolve("build"), POLICY, classpath, new HashMap<>());
   }
 }

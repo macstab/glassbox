@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -93,7 +94,7 @@ public final class TestApiVerifier {
   }
 
   private static List<Library> found(Path entry, boolean nested) {
-    List<Library> result = new java.util.ArrayList<>();
+    List<Library> result = new ArrayList<>();
     for (Library library : LIBRARIES) {
       if (contains(entry, library, nested)) {
         result.add(library);

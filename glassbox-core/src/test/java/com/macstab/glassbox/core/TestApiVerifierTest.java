@@ -7,11 +7,14 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -82,16 +85,13 @@ class TestApiVerifierTest {
     assertThat(findings)
         .extracting(Diagnostic::element, d -> d.message().substring(0, d.message().indexOf(';')))
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(
-                "shop-1.0.0.jar", "the artifact contains glassbox-core"),
-            org.assertj.core.groups.Tuple.tuple(
-                "shop-boot-1.0.0.jar", "the artifact contains glassbox-javac"),
-            org.assertj.core.groups.Tuple.tuple(
-                "shop-1.0.0.war", "the artifact contains glassbox-rules"));
+            Tuple.tuple("shop-1.0.0.jar", "the artifact contains glassbox-core"),
+            Tuple.tuple("shop-boot-1.0.0.jar", "the artifact contains glassbox-javac"),
+            Tuple.tuple("shop-1.0.0.war", "the artifact contains glassbox-rules"));
   }
 
   private Path jar(String name, String... classes) throws IOException {
-    Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+    Map<String, byte[]> entries = new LinkedHashMap<>();
     for (String type : classes) {
       entries.put(type, new byte[] {(byte) 0xCA, (byte) 0xFE});
     }
@@ -102,7 +102,7 @@ class TestApiVerifierTest {
     Path file = dir.resolve(name);
     try (OutputStream out = Files.newOutputStream(file);
         ZipOutputStream zip = new ZipOutputStream(out)) {
-      for (Map.Entry<String, byte[]> entry : new java.util.TreeMap<>(entries).entrySet()) {
+      for (Map.Entry<String, byte[]> entry : new TreeMap<>(entries).entrySet()) {
         zip.putNextEntry(new ZipEntry(entry.getKey()));
         zip.write(entry.getValue());
         zip.closeEntry();

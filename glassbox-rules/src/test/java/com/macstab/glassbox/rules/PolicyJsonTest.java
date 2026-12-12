@@ -4,6 +4,8 @@ package com.macstab.glassbox.rules;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -77,7 +79,7 @@ class PolicyJsonTest {
 
   @Test
   void unknownRulesAndRequiredItemsAreIgnoredWithOneWarningAndTheRestApplies() {
-    List<String> warnings = new java.util.ArrayList<>();
+    List<String> warnings = new ArrayList<>();
 
     Policy policy =
         PolicyJson.read(
@@ -101,7 +103,7 @@ class PolicyJsonTest {
 
   @Test
   void aPolicyWithOnlyKnownEntriesWarnsAboutNothing() {
-    List<String> warnings = new java.util.ArrayList<>();
+    List<String> warnings = new ArrayList<>();
 
     PolicyJson.read(PolicyJson.write(Policy.defaults()), warnings::add);
 
@@ -117,7 +119,7 @@ class PolicyJsonTest {
 
     assertThat(parsed)
         .isEqualTo(
-            new java.util.LinkedHashMap<>(
+            new LinkedHashMap<>(
                 Map.of(
                     "s",
                     "a\"bä\n",

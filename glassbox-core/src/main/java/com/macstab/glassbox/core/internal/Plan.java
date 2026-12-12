@@ -5,7 +5,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 import com.macstab.glassbox.core.Widening;
 import com.macstab.glassbox.rules.ElementInfo;
@@ -100,7 +103,7 @@ public final class Plan {
   private final Map<MemberKey, Change> fields = new TreeMap<>();
   private final Map<MemberKey, Change> methods = new TreeMap<>();
 
-  private final java.util.Set<String> unsealed = new java.util.TreeSet<>();
+  private final Set<String> unsealed = new TreeSet<>();
 
   /** Creates an empty plan. */
   public Plan() {}
@@ -190,8 +193,8 @@ public final class Plan {
    *
    * @return the packages, sorted
    */
-  public java.util.SortedSet<String> packages() {
-    java.util.SortedSet<String> result = new java.util.TreeSet<>();
+  public SortedSet<String> packages() {
+    SortedSet<String> result = new TreeSet<>();
     types.keySet().forEach(name -> result.add(packageOf(name)));
     fields.keySet().forEach(key -> result.add(packageOf(key.owner())));
     methods.keySet().forEach(key -> result.add(packageOf(key.owner())));

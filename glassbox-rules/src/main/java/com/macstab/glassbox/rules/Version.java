@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.rules;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -91,7 +92,7 @@ public final class Version implements Comparable<Version> {
     boolean aNumeric = a.chars().allMatch(Character::isDigit);
     boolean bNumeric = b.chars().allMatch(Character::isDigit);
     if (aNumeric && bNumeric) {
-      return new java.math.BigInteger(a).compareTo(new java.math.BigInteger(b));
+      return new BigInteger(a).compareTo(new BigInteger(b));
     }
     if (aNumeric != bNumeric) {
       return aNumeric ? -1 : 1;
@@ -121,7 +122,7 @@ public final class Version implements Comparable<Version> {
 
   private static int preReleasePartHashCode(String part) {
     return part.chars().allMatch(Character::isDigit)
-        ? new java.math.BigInteger(part).hashCode()
+        ? new BigInteger(part).hashCode()
         : part.hashCode();
   }
 

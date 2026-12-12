@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -254,7 +255,7 @@ final class AccessChecker {
       diagnostics.report(
           RuleId.GB0206,
           element,
-          kind.name().toLowerCase(java.util.Locale.ROOT)
+          kind.name().toLowerCase(Locale.ROOT)
               + " access is not allowed by the @GlassBoxFor of "
               + covering.stream()
                   .map(grant -> Names.sourceName(grant.testClass()))
