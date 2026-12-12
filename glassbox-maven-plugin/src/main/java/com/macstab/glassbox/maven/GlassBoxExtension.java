@@ -195,7 +195,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       if (plugin == null) {
         continue;
       }
-      if (isTrue(setting(session, project, plugin, "skip"))) {
+      if (Settings.skip(session, project, plugin)) {
         LOGGER.warn(
             "GlassBox: skipped for {} (glassbox.skip = true); its leak check does not run either.",
             project.getArtifactId());
@@ -216,12 +216,9 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       if (verifyMustBeBound) {
         checkVerifyBinding(session, project, plugin);
       }
-      if (!"false".equalsIgnoreCase(setting(session, project, plugin, "javacPlugin"))) {
-        boolean allowMain =
-            isTrue(setting(session, project, plugin, "allowGlassBoxInMain"))
-                || Boolean.parseBoolean(
-                    String.valueOf(System.getenv("GLASSBOX_ALLOW_GLASSBOX_IN_MAIN")).trim());
-        JavacPluginInjector.inject(project, plugin.getVersion(), allowMain);
+      if (Settings.javacPlugin(session, project, plugin)) {
+        JavacPluginInjector.inject(
+            project, plugin.getVersion(), Settings.allowGlassBoxInMain(session, project, plugin));
       }
     }
     if (rebound) {
@@ -283,91 +280,6 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       }
     }
     return false;
-  }
-
-  /**
-   * Maven's own reading of a boolean parameter: {@code true} in any case, anything else (including
-   * {@code null}) is {@code false}.
-   */
-  static boolean isTrue(String value) {
-    return Boolean.parseBoolean(value);
-  }
-
-  /**
-   * A setting of the plugin as its mojos see it: {@code -Dglassbox.<name>} on the command line, the
-   * project property {@code glassbox.<name>}, or {@code <name>} in the plugin's configuration, in
-   * this order of precedence.
-   *
-   * @return the value, or {@code null} if it is not set
-   */
-  static String setting(MavenSession session, MavenProject project, Plugin plugin, String name) {
-    String property = "glassbox." + name;
-    for (String value :
-        new String[] {
-          session.getUserProperties().getProperty(property),
-          session.getSystemProperties().getProperty(property),
-          project.getProperties().getProperty(property),
-          configValue(plugin, name),
-        }) {
-      if (value != null && !value.isBlank()) {
-        return value.trim();
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Whether {@code failOnLeak} is {@code false} for the {@code verify} goal as a whole: for every
-   * execution of it, or, if none is declared, at plugin level.
-   */
-  static boolean failOnLeakOff(MavenSession session, MavenProject project, Plugin plugin) {
-    List<PluginExecution> verifies =
-        plugin.getExecutions().stream().filter(e -> e.getGoals().contains("verify")).toList();
-    if (verifies.isEmpty()) {
-      return failOnLeakOff(session, project, plugin, null);
-    }
-    return verifies.stream().allMatch(e -> failOnLeakOff(session, project, plugin, e));
-  }
-
-  /**
-   * Whether {@code failOnLeak} is {@code false} for one {@code verify} execution, the way Maven
-   * hands it to the mojo's {@code failOnLeak} parameter: the execution's own {@code
-   * <configuration>} wins (Maven's model builder has already merged the plugin-level one into it,
-   * and interpolated it), then the plugin-level one; only a parameter the POM leaves unset reads
-   * {@code -Dglassbox.failOnLeak} (command line, then system properties) and the project property
-   * of the same name. Unlike {@link #setting}, a value in the POM is not overridden by {@code -D},
-   * exactly as it is not for the mojo itself.
-   *
-   * @param execution the {@code verify} execution, or {@code null} to read the plugin level only
-   */
-  static boolean failOnLeakOff(
-      MavenSession session, MavenProject project, Plugin plugin, PluginExecution execution) {
-    String property = "glassbox.failOnLeak";
-    for (String value :
-        new String[] {
-          execution == null ? null : configValue(execution.getConfiguration(), "failOnLeak"),
-          configValue(plugin, "failOnLeak"),
-          session.getUserProperties().getProperty(property),
-          session.getSystemProperties().getProperty(property),
-          project.getProperties().getProperty(property),
-        }) {
-      if (value != null && !value.isBlank()) {
-        return "false".equalsIgnoreCase(value.trim());
-      }
-    }
-    return false;
-  }
-
-  static String configValue(Plugin plugin, String name) {
-    return configValue(plugin.getConfiguration(), name);
-  }
-
-  private static String configValue(Object configuration, String name) {
-    if (configuration instanceof Xpp3Dom dom) {
-      Xpp3Dom child = dom.getChild(name);
-      return child == null ? null : child.getValue();
-    }
-    return null;
   }
 
   /**
@@ -436,7 +348,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
             + " risk with -Dglassbox.failOnLeak=false (then every build logs ["
             + RuleId.GB0602
             + "]).";
-    if (failOnLeakOff(session, project, plugin)) {
+    if (Settings.failOnLeakOff(session, project, plugin)) {
       LOGGER.warn(message);
       return;
     }
@@ -484,7 +396,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
                 + " archive would pass unnoticed. Remove the phase or use "
                 + AFTER_PACKAGE
                 + ", or build without -b concurrent.";
-        if (failOnLeakOff(session, project, plugin, execution)) {
+        if (Settings.failOnLeakOff(session, project, plugin, execution)) {
           LOGGER.warn(message);
         } else {
           throw new MavenExecutionException(message, project.getFile());
@@ -532,7 +444,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       if ("none".equals(execution.getPhase())) {
         continue;
       }
-      if (isTrue(configValue(execution.getConfiguration(), "skip"))) {
+      if (Settings.isTrue(Settings.configValue(execution.getConfiguration(), "skip"))) {
         continue;
       }
       return null;

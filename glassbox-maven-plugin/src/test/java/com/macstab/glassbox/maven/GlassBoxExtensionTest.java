@@ -24,12 +24,12 @@ class GlassBoxExtensionTest {
 
   @Test
   void booleansAreReadTheWayMavenReadsThem() {
-    assertTrue(GlassBoxExtension.isTrue("true"));
-    assertTrue(GlassBoxExtension.isTrue("TRUE"));
-    assertTrue(GlassBoxExtension.isTrue("True"));
-    assertFalse(GlassBoxExtension.isTrue("false"));
-    assertFalse(GlassBoxExtension.isTrue("yes"));
-    assertFalse(GlassBoxExtension.isTrue(null));
+    assertTrue(Settings.isTrue("true"));
+    assertTrue(Settings.isTrue("TRUE"));
+    assertTrue(Settings.isTrue("True"));
+    assertFalse(Settings.isTrue("false"));
+    assertFalse(Settings.isTrue("yes"));
+    assertFalse(Settings.isTrue(null));
   }
 
   @Test
@@ -94,13 +94,38 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void aSkipSetInThePomBeatsTheCommandLine() throws Exception {
+    Plugin plugin = plugin(execution("verify", null));
+    plugin.setConfiguration(configuration("skip", "false"));
+    MavenProject project = project(plugin);
+    MavenSession session = session(project, "compile");
+    session.getUserProperties().setProperty("glassbox.skip", "true");
+
+    new GlassBoxExtension().afterProjectsRead(session);
+
+    // Maven hands the mojo the POM's false too, so the extension must not treat GlassBox as off.
+    assertEquals(Boolean.TRUE, project.getContextValue(GlassBoxExtension.ACTIVE));
+  }
+
+  @Test
+  void aSkipOnTheCommandLineAppliesWhereThePomLeavesItUnset() throws Exception {
+    MavenProject project = project(plugin(execution("verify", null)));
+    MavenSession session = session(project, "compile");
+    session.getUserProperties().setProperty("glassbox.skip", "true");
+
+    new GlassBoxExtension().afterProjectsRead(session);
+
+    assertNull(project.getContextValue(GlassBoxExtension.ACTIVE));
+  }
+
+  @Test
   void settingsComeFromSystemPropertiesToo() {
     Plugin plugin = plugin();
     MavenProject project = project(plugin);
     MavenSession session = session(project);
     session.getSystemProperties().setProperty("glassbox.skip", "true");
 
-    assertEquals("true", GlassBoxExtension.setting(session, project, plugin, "skip"));
+    assertEquals("true", Settings.value(session, project, plugin, null, "skip"));
   }
 
   @Test
@@ -278,10 +303,10 @@ class GlassBoxExtensionTest {
     MavenProject project = project(plugin);
     MavenSession session = session(project);
 
-    assertTrue(GlassBoxExtension.failOnLeakOff(session, project, plugin, off));
-    assertFalse(GlassBoxExtension.failOnLeakOff(session, project, plugin, on));
+    assertTrue(Settings.failOnLeakOff(session, project, plugin, off));
+    assertFalse(Settings.failOnLeakOff(session, project, plugin, on));
     // Several executions: a single strict one keeps the check strict.
-    assertFalse(GlassBoxExtension.failOnLeakOff(session, project, plugin));
+    assertFalse(Settings.failOnLeakOff(session, project, plugin));
   }
 
   @Test
@@ -291,21 +316,21 @@ class GlassBoxExtensionTest {
     MavenProject project = project(plugin);
     MavenSession session = session(project);
 
-    assertFalse(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    assertFalse(Settings.failOnLeakOff(session, project, plugin, execution));
     // Unset in the POM: the project property, then the system property, then the command line.
     project.getProperties().setProperty("glassbox.failOnLeak", "false");
-    assertTrue(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    assertTrue(Settings.failOnLeakOff(session, project, plugin, execution));
     session.getSystemProperties().setProperty("glassbox.failOnLeak", "true");
-    assertFalse(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    assertFalse(Settings.failOnLeakOff(session, project, plugin, execution));
     session.getUserProperties().setProperty("glassbox.failOnLeak", "false");
-    assertTrue(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    assertTrue(Settings.failOnLeakOff(session, project, plugin, execution));
     // Set in the POM, -D does not apply: the plugin-level value, then the execution's.
     ((Xpp3Dom) plugin.getConfiguration()).addChild(configuration("failOnLeak", "true").getChild(0));
-    assertFalse(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    assertFalse(Settings.failOnLeakOff(session, project, plugin, execution));
     execution.setConfiguration(configuration("failOnLeak", "false"));
-    assertTrue(GlassBoxExtension.failOnLeakOff(session, project, plugin, execution));
+    assertTrue(Settings.failOnLeakOff(session, project, plugin, execution));
     // No verify execution at all: the plugin level, then the properties.
-    assertTrue(GlassBoxExtension.failOnLeakOff(session, project, plugin(), null));
+    assertTrue(Settings.failOnLeakOff(session, project, plugin(), null));
   }
 
   @Test

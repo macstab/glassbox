@@ -167,50 +167,37 @@ final class OutputDirectorySwitch implements ExecutionListener {
 
   /**
    * Whether the goal itself would do nothing, the way its own plugin decides it (surefire and
-   * failsafe: {@code skip}, {@code skipTests}, {@code maven.test.skip.exec}; failsafe also {@code
-   * skipITs}; the compiler plugin's {@code testCompile}: {@code maven.test.skip} only). Read the
-   * way Maven resolves {@code ${...}} for a mojo parameter: the command line before the project's
-   * own properties.
+   * failsafe: {@code skip}, {@code skipTests}, {@code skipExec}; failsafe also {@code skipITs}; the
+   * compiler plugin's {@code testCompile}: {@code skip} only). Each parameter is read the way Maven
+   * reads it for the mojo ({@link Settings#resolve}): a value the POM sets wins, and only an unset
+   * parameter follows its user property.
    */
-  private static boolean isTestExecutionSkipped(
+  static boolean isTestExecutionSkipped(
       MavenSession session, MavenProject project, MojoExecution execution) {
-    if (property(session, project, "maven.test.skip") || configured(execution, "skip")) {
+    if (flag(session, project, execution, "skip", "maven.test.skip")) {
       return true;
     }
     if (execution.getGoal().equals("testCompile")) {
       return false;
     }
-    if (property(session, project, "skipTests")
-        || property(session, project, "maven.test.skip.exec")
-        || configured(execution, "skipTests")
-        || configured(execution, "skipExec")) {
+    if (flag(session, project, execution, "skipTests", "skipTests")
+        || flag(session, project, execution, "skipExec", "maven.test.skip.exec")) {
       return true;
     }
     return execution.getGoal().equals("integration-test")
-        && (property(session, project, "skipITs") || configured(execution, "skipITs"));
+        && flag(session, project, execution, "skipITs", "skipITs");
   }
 
-  /** A parameter the POM sets to {@code true} literally, such as {@code <skip>true</skip>}. */
-  private static boolean configured(MojoExecution execution, String parameter) {
+  private static boolean flag(
+      MavenSession session,
+      MavenProject project,
+      MojoExecution execution,
+      String parameter,
+      String property) {
     Xpp3Dom configuration = execution.getConfiguration();
     Xpp3Dom child = configuration == null ? null : configuration.getChild(parameter);
-    return child != null && "true".equalsIgnoreCase(child.getValue());
-  }
-
-  /**
-   * A boolean property the way Maven resolves it for a mojo parameter: the command line, then
-   * system properties ({@code MAVEN_OPTS}, {@code .mvn/jvm.config}), then the project's own
-   * properties; {@code true} in any case, like Maven's own conversion.
-   */
-  static boolean property(MavenSession session, MavenProject project, String name) {
-    String value = session.getUserProperties().getProperty(name);
-    if (value == null) {
-      value = session.getSystemProperties().getProperty(name);
-    }
-    if (value == null) {
-      value = project.getProperties().getProperty(name);
-    }
-    return GlassBoxExtension.isTrue(value);
+    return Settings.isTrue(
+        Settings.resolve(session, project, property, child == null ? null : child.getValue()));
   }
 
   private static String goalKey(MojoExecution execution) {

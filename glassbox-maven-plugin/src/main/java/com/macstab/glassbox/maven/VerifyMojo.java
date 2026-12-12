@@ -108,9 +108,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       }
     }
     List<Diagnostic> testApi = TestApiVerifier.verify(mainRuntime, artifacts, policy());
-    if (allowGlassBoxInMain
-        || Boolean.parseBoolean(
-            String.valueOf(System.getenv("GLASSBOX_ALLOW_GLASSBOX_IN_MAIN")).trim())) {
+    if (allowGlassBoxInMain || Settings.allowedByEnvironment()) {
       getLog()
           .warn(
               "GlassBox: ["
