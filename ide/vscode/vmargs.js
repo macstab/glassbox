@@ -17,4 +17,11 @@ function withAgent(vmargs, agentPath) {
   return rest ? `${rest} ${argument}` : argument;
 }
 
-module.exports = { withAgent, withoutAgent };
+/** The arguments of {@code base}, then those of {@code extra} it does not have yet. */
+function merge(base, extra) {
+  const tokens = (vmargs) => (vmargs || '').match(/"[^"]*"|\S+/g) || [];
+  const have = new Set(tokens(base));
+  return [...tokens(base), ...tokens(extra).filter((token) => !have.has(token))].join(' ');
+}
+
+module.exports = { withAgent, withoutAgent, merge };

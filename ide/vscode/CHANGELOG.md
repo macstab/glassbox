@@ -20,6 +20,11 @@ The extension carries the GlassBox version; the full history is in the root
   default too.
 - The agent goes into the user settings only, never the workspace's (its path is that of one machine); an agent that
   older versions put into the workspace settings is offered a *Move* to the user settings.
+- A workspace value of `java.jdt.ls.vmargs` (for example a committed `.vscode/settings.json`) replaces the user value
+  completely, so the Java language server started without the agent and nothing said so. The extension now notices
+  it and offers to *Move* the workspace arguments into the user settings (merged, without repeats, with the agent);
+  declining warns that GlassBox is not active in the workspace, and *Don't Ask Again* is remembered per workspace.
+  The *Move* of an agent from older versions also ends with the agent in the effective value.
 - The fixes no longer suggest `Risk.HIGH`: `@GlassBoxFor` has no risk attribute any more; the risk belongs to the
   optional `@GlassBoxAudit`.
 - Removing the agent clears a user value that only repeats the default arguments of the Java extension.

@@ -16,12 +16,15 @@ function range(l1, c1, l2, c2) {
 }
 
 function fakeVscode(
-  { answers = [], global, workspace, defaultValue, folders = true, executeCommand } = {}) {
+  { answers = [], global, workspace, folder, defaultValue, folders = true, executeCommand } = {}) {
   const state =
-    { global, workspace, messages: [], errors: [], warnings: [], reloads: 0, diagnostics: new Map() };
+    { global, workspace, folder, messages: [], errors: [], warnings: [], reloads: 0, diagnostics: new Map() };
+  // What the Java language server gets: the narrowest scope that is set replaces the others.
+  state.effective = () => [state.folder, state.workspace, state.global, defaultValue]
+    .find((value) => value !== undefined);
   const handlers = {};
   const api = {
-    ConfigurationTarget: { Global: 1, Workspace: 2 },
+    ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
     CodeActionKind: { QuickFix: 'quickfix', RefactorRewrite: 'refactor.rewrite' },
     DiagnosticSeverity: { Error: 1, Warning: 2, Information: 3 },
     Diagnostic: class {
@@ -80,10 +83,14 @@ function fakeVscode(
       },
       getConfiguration: () => ({
         inspect: () => ({
-          defaultValue, globalValue: state.global, workspaceValue: state.workspace,
+          defaultValue,
+          globalValue: state.global,
+          workspaceValue: state.workspace,
+          workspaceFolderValue: state.folder,
         }),
         update: async (key, value, target) => {
           if (target === 1) state.global = value;
+          else if (target === 3) state.folder = value;
           else state.workspace = value;
         },
       }),
@@ -176,6 +183,7 @@ function load(api) {
 
 function context() {
   const values = new Map();
+  const workspaceValues = new Map();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glassbox-ext-'));
   fs.mkdirSync(path.join(root, 'agent'), { recursive: true });
   fs.writeFileSync(path.join(root, 'agent', 'glassbox-jdt.jar'), 'agent bytes');
@@ -186,7 +194,12 @@ function context() {
       get: (k, d) => (values.has(k) ? values.get(k) : d),
       update: async (k, v) => values.set(k, v),
     },
+    workspaceState: {
+      get: (k, d) => (workspaceValues.has(k) ? workspaceValues.get(k) : d),
+      update: async (k, v) => workspaceValues.set(k, v),
+    },
     values,
+    workspaceValues,
   };
 }
 
@@ -206,15 +219,19 @@ function withHome(fn) {
   };
 }
 
+const OVERRIDE_QUESTION =
+  'GlassBox: this workspace sets java.jdt.ls.vmargs, which replaces your user settings, so the'
+  + ' GlassBox agent is not used here. Move the workspace arguments into your user settings?';
+
 function stablePath(home) {
   return path.join(home, '.glassbox', 'agents', `glassbox-jdt-${version}.jar`);
 }
 
 test(
-  'asks before adding the agent and adds it to the user settings only',
+  'asks before adding the agent; a workspace value that replaces the user value is offered a move',
   withHome(async (home) => {
     const { api, state } = fakeVscode({
-      answers: ['Add', 'Reload Window'],
+      answers: ['Add', 'Move', 'Reload Window'],
       global: '-Xmx2G',
       workspace: '-Xmx1G',
     });
@@ -222,8 +239,10 @@ test(
     await delay(0); // the prompt is not awaited by activate(); let it run
 
     assert.deepStrictEqual(state.messages[0].choices, ['Add', 'Not Now', "Don't Ask Again"]);
-    assert.strictEqual(state.global, `-Xmx2G -javaagent:${stablePath(home)}`);
-    assert.strictEqual(state.workspace, '-Xmx1G');
+    assert.strictEqual(state.messages[1].message, OVERRIDE_QUESTION);
+    assert.deepStrictEqual(state.messages[1].choices, ['Move', 'Not Now', "Don't Ask Again"]);
+    assert.strictEqual(state.effective(), `-Xmx2G -Xmx1G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.workspace, undefined);
     assert.strictEqual(state.reloads, 1);
   }),
 );
@@ -243,7 +262,7 @@ test(
 );
 
 test(
-  'an agent in the workspace settings is moved to the user settings, other arguments stay',
+  'an old agent in the workspace settings is moved: the effective value has the new agent and the other arguments',
   withHome(async (home) => {
     const { api, state } = fakeVscode({
       answers: ['Move', 'Reload Window'],
@@ -253,8 +272,8 @@ test(
     await load(api).activate(context());
     await delay(0);
 
-    assert.strictEqual(state.workspace, '-Xmx2G');
-    assert.strictEqual(state.global, `-Xmx4G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.workspace, undefined);
+    assert.strictEqual(state.effective(), `-Xmx4G -Xmx2G -javaagent:${stablePath(home)}`);
     assert.strictEqual(state.reloads, 1);
   }),
 );
@@ -271,7 +290,97 @@ test(
     await delay(0);
 
     assert.strictEqual(state.workspace, undefined);
-    assert.strictEqual(state.global, `-Xmx1G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.effective(), `-Xmx1G -javaagent:${stablePath(home)}`);
+  }),
+);
+
+test(
+  'a workspace value without the agent, the agent in the user value: offer, and the move merges',
+  withHome(async (home) => {
+    const agent = `-javaagent:${stablePath(home)}`;
+    const { api, state } = fakeVscode({
+      answers: ['Move', 'Reload Window'],
+      global: `-Xmx4G ${agent}`,
+      workspace: '-Xmx2G -Xmx4G',
+    });
+    await load(api).activate(context());
+    await delay(0);
+
+    assert.strictEqual(state.messages[0].message, OVERRIDE_QUESTION);
+    assert.strictEqual(state.workspace, undefined);
+    assert.strictEqual(state.effective(), `-Xmx4G -Xmx2G ${agent}`);
+    assert.strictEqual(state.reloads, 1);
+  }),
+);
+
+test(
+  'a workspace folder value that replaces the user value is moved too',
+  withHome(async (home) => {
+    const agent = `-javaagent:${stablePath(home)}`;
+    const { api, state } = fakeVscode({
+      answers: ['Move', 'Reload Window'],
+      global: agent,
+      folder: '-Xmx2G',
+    });
+    await load(api).activate(context());
+    await delay(0);
+
+    assert.strictEqual(state.folder, undefined);
+    assert.strictEqual(state.effective(), `-Xmx2G ${agent}`);
+  }),
+);
+
+test(
+  'declining the override move warns once that GlassBox is not active here, and asks again next time',
+  withHome(async (home) => {
+    const agent = `-javaagent:${stablePath(home)}`;
+    const ctx = context();
+    const { api, state } = fakeVscode({ answers: ['Not Now'], global: agent, workspace: '-Xmx2G' });
+    await load(api).activate(ctx);
+    await delay(0);
+
+    assert.strictEqual(state.warnings.length, 1);
+    assert.match(state.warnings[0], /GlassBox is not active in this workspace/);
+    assert.strictEqual(state.workspace, '-Xmx2G');
+    assert.strictEqual(state.global, agent);
+
+    const again = fakeVscode({ answers: ['Not Now'], global: agent, workspace: '-Xmx2G' });
+    await load(again.api).activate(ctx);
+    await delay(0);
+    assert.strictEqual(again.state.messages.length, 1);
+  }),
+);
+
+test(
+  "\"Don't Ask Again\" on the override is remembered for this workspace only: warned once, then silent",
+  withHome(async (home) => {
+    const agent = `-javaagent:${stablePath(home)}`;
+    const ctx = context();
+    const first = fakeVscode({
+      answers: ["Don't Ask Again"], global: agent, workspace: '-Xmx2G' });
+    await load(first.api).activate(ctx);
+    await delay(0);
+    assert.strictEqual(first.state.warnings.length, 1);
+    assert.strictEqual(ctx.workspaceValues.get('glassbox.overrideDeclined'), true);
+    assert.strictEqual(ctx.values.has('glassbox.overrideDeclined'), false);
+
+    const second = fakeVscode({ answers: [], global: agent, workspace: '-Xmx2G' });
+    await load(second.api).activate(ctx);
+    await delay(0);
+    assert.strictEqual(second.state.messages.length, 0);
+    assert.strictEqual(second.state.warnings.length, 0);
+  }),
+);
+
+test(
+  'without a workspace value the agent in the user settings needs no prompt',
+  withHome(async (home) => {
+    const { api, state } = fakeVscode({ answers: [], global: `-javaagent:${stablePath(home)}` });
+    await load(api).activate(context());
+    await delay(0);
+
+    assert.strictEqual(state.messages.length, 0);
+    assert.strictEqual(state.warnings.length, 0);
   }),
 );
 

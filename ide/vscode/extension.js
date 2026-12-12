@@ -6,7 +6,7 @@
 const os = require('os');
 const vscode = require('vscode');
 const { version } = require('./package.json');
-const { withAgent, withoutAgent } = require('./vmargs');
+const { withAgent, withoutAgent, merge } = require('./vmargs');
 const fixes = require('./fixes');
 const setup = require('./setup');
 const { debounce, cancel, retry } = require('./schedule');
@@ -15,6 +15,7 @@ const testClasspath = require('./testclasspath');
 const SECTION = 'java.jdt.ls';
 const KEY = 'vmargs';
 const DECLINED = 'glassbox.agentDeclined';
+const OVERRIDE_DECLINED = 'glassbox.overrideDeclined';
 
 const ADD = 'Add';
 const MOVE = 'Move';
@@ -24,6 +25,8 @@ const NEVER = 'Don\'t Ask Again';
 function target(scope) {
   return scope === 'workspace'
     ? vscode.ConfigurationTarget.Workspace
+    : scope === 'workspaceFolder'
+    ? vscode.ConfigurationTarget.WorkspaceFolder
     : vscode.ConfigurationTarget.Global;
 }
 
@@ -36,6 +39,7 @@ function settings() {
   return {
     global: inspected.globalValue,
     workspace: inspected.workspaceValue,
+    workspaceFolder: inspected.workspaceFolderValue,
     default: inspected.defaultValue,
   };
 }
@@ -74,12 +78,13 @@ async function enable(agent, context, question) {
   }
   await context.globalState.update(DECLINED, false);
   await write('global', withAgent(effective(), agent));
-  await offerReload(
+  await offerReloadOrOverride(
+    agent, context,
     'GlassBox: the agent was added to the Java language server. Reload the window to use it.');
 }
 
 /** Asks whether to update an already configured, older GlassBox agent in the user settings. */
-async function updateAgent(agent) {
+async function updateAgent(agent, context) {
   const update = 'Update';
   const choice = await vscode.window.showInformationMessage(
     'GlassBox: the Java language server still points to an older GlassBox agent. Update it to'
@@ -89,13 +94,35 @@ async function updateAgent(agent) {
     return;
   }
   await write('global', withAgent(effective(), agent));
-  await offerReload(
+  await offerReloadOrOverride(
+    agent, context,
     'GlassBox: the agent of the updated extension is in place. Reload the window to use it.');
+}
+
+const WORKSPACE_SCOPES = ['workspace', 'workspaceFolder'];
+
+/**
+ * Puts the arguments of the workspace scopes, which replace the user value, into the user value
+ * together with the agent, and removes them from the workspace: the effective value keeps every
+ * argument and has the agent.
+ */
+async function moveToUser(agent) {
+  const current = settings();
+  let merged = effective();
+  for (const scope of WORKSPACE_SCOPES) {
+    merged = merge(merged, withoutAgent(current[scope]));
+  }
+  await write('global', withAgent(merged, agent));
+  for (const scope of WORKSPACE_SCOPES) {
+    if (current[scope] !== undefined) {
+      await write(scope, undefined);
+    }
+  }
 }
 
 /**
  * Asks whether to move the agent from the workspace settings, where older versions added it, to the
- * user settings: the other arguments of the workspace stay.
+ * user settings: the other arguments of the workspace move with it.
  */
 async function moveAgent(agent) {
   const choice = await vscode.window.showInformationMessage(
@@ -105,11 +132,45 @@ async function moveAgent(agent) {
   if (choice !== MOVE) {
     return;
   }
-  const rest = withoutAgent(settings().workspace);
-  await write('workspace', rest || undefined);
-  await write('global', withAgent(effective(), agent));
+  await moveToUser(agent);
   await offerReload(
     'GlassBox: the agent is in your user settings now. Reload the window to use it.');
+}
+
+const NOT_ACTIVE =
+  'GlassBox is not active in this workspace: its java.jdt.ls.vmargs replaces your user settings,'
+  + ' which hold the agent. Move the workspace arguments into your user settings to use GlassBox here.';
+
+/**
+ * A workspace value of the vmargs replaces the user value, and so the agent: asks whether to move
+ * its arguments into the user settings. Declining says that GlassBox is not active here.
+ */
+async function offerOverride(agent, context) {
+  const choice = await vscode.window.showInformationMessage(
+    'GlassBox: this workspace sets java.jdt.ls.vmargs, which replaces your user settings, so the'
+      + ' GlassBox agent is not used here. Move the workspace arguments into your user settings?',
+    MOVE, NOT_NOW, NEVER);
+  if (choice === MOVE) {
+    await moveToUser(agent);
+    await offerReload(
+      'GlassBox: the agent is in your user settings now. Reload the window to use it.');
+    return;
+  }
+  if (choice === NEVER) {
+    await context.workspaceState.update(OVERRIDE_DECLINED, true);
+  }
+  vscode.window.showWarningMessage(NOT_ACTIVE);
+}
+
+/** After the agent was put into the user value: reload, unless a workspace value replaces it. */
+async function offerReloadOrOverride(agent, context, message) {
+  if (!setup.overrides(settings())) {
+    await offerReload(message);
+  } else if (context.workspaceState.get(OVERRIDE_DECLINED, false)) {
+    vscode.window.showWarningMessage(NOT_ACTIVE);
+  } else {
+    await offerOverride(agent, context);
+  }
 }
 
 /** Removes the agent from both scopes. */
@@ -584,14 +645,18 @@ async function activate(context) {
           config, vscode.commands.executeCommand, (m) => vscode.window.showWarningMessage(m)),
     }));
   const decision = agent
-    ? setup.plan(settings(), agent, context.globalState.get(DECLINED, false))
+    ? setup.plan(
+      settings(), agent, context.globalState.get(DECLINED, false),
+      context.workspaceState.get(OVERRIDE_DECLINED, false))
     : { action: 'none' };
   if (decision.action === 'ask') {
     // Not awaited: activation must not stay pending until the user answers the prompt.
     const prompt = decision.move
       ? moveAgent(agent)
       : decision.outdated
-      ? updateAgent(agent)
+      ? updateAgent(agent, context)
+      : decision.override
+      ? offerOverride(agent, context)
       : enable(agent, context, ADD_QUESTION);
     prompt.catch((e) => console.error('GlassBox:', e));
   }

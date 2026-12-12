@@ -342,7 +342,12 @@ On activation the extension copies its agent to `~/.glassbox/agents/glassbox-jdt
 `java.jdt.ls.vmargs` names it, asks *Add*, *Not Now* or *Don't Ask Again*; the agent always goes into the user settings, never into the
 workspace's (a path that exists on one machine only, in a file that is often committed). For an older GlassBox agent in the user
 settings it asks *Update* / *Not Now*, and for one an older extension put into the workspace settings *Move* / *Not Now*:
-the agent leaves the workspace value, its other arguments stay, and it is set in the user settings. *GlassBox: Add the agent to the Java language server*
+the agent and the other arguments of the workspace value move into the user settings. A workspace value of
+`java.jdt.ls.vmargs` (for example a committed `.vscode/settings.json` with `-Xmx2G`) replaces the user value
+completely, VS Code does not merge them, so the language server would start without the agent: the extension asks
+*Move* / *Not Now* / *Don't Ask Again* to merge the workspace arguments into the user value (without repeats, with the
+agent) and remove the workspace value. Declining warns that GlassBox is not active in this workspace; *Don't Ask Again*
+is remembered per workspace. *GlassBox: Add the agent to the Java language server*
 and *GlassBox: Remove the agent from the Java language server* change it later, also after *Don't Ask Again*; removing
 it clears the user value again if only the default arguments of the Java extension are left. By hand, appended:
 

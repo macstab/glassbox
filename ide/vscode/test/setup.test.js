@@ -45,6 +45,26 @@ test('offers to move an agent from the workspace settings, whatever its path', (
   });
 });
 
+test('offers to move a workspace value that replaces the user value with the agent', () => {
+  const user = `-Xmx4G -javaagent:${AGENT}`;
+  assert.deepStrictEqual(plan({ global: user, workspace: '-Xmx2G' }, AGENT, false), {
+    action: 'ask',
+    override: true,
+  });
+  assert.deepStrictEqual(plan({ global: user, workspaceFolder: '-Xmx2G' }, AGENT, true), {
+    action: 'ask',
+    override: true,
+  });
+  // The narrowest scope wins: a folder value with the agent is not an override.
+  assert.deepStrictEqual(plan({ global: user, workspace: '-Xmx2G', workspaceFolder: user }, AGENT, false), {
+    action: 'ask',
+    move: true,
+  });
+  assert.deepStrictEqual(plan({ global: user, workspace: '-Xmx2G' }, AGENT, false, true), {
+    action: 'none',
+  });
+});
+
 test('finds quoted agent paths', () => {
   assert.strictEqual(
     agentIn('-Xmx2G "-javaagent:C:/Users/Jane Doe/glassbox-jdt.jar"'),
