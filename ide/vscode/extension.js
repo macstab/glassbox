@@ -19,7 +19,7 @@ const DECLINED = 'glassbox.agentDeclined';
 const ADD = 'Add';
 const MOVE = 'Move';
 const NOT_NOW = 'Not Now';
-const NEVER = 'Never';
+const NEVER = 'Don\'t Ask Again';
 
 function target(scope) {
   return scope === 'workspace'
@@ -56,6 +56,11 @@ async function offerReload(message) {
     await vscode.commands.executeCommand('workbench.action.reloadWindow');
   }
 }
+
+// What the first offer and the enable command ask; the buttons answer it.
+const ADD_QUESTION =
+  'GlassBox: add the agent to the Java language server, so test code sees opened members'
+  + ' without errors?';
 
 /** Asks whether to add the agent; adds it to the user settings, which apply to every project. */
 async function enable(agent, context, question) {
@@ -94,7 +99,7 @@ async function updateAgent(agent) {
  */
 async function moveAgent(agent) {
   const choice = await vscode.window.showInformationMessage(
-    'GlassBox: the agent is configured in this workspace\'s settings, with a path of one machine.'
+    'GlassBox: the agent is configured in this workspace\'s settings, with a path that exists on one machine only.'
       + ' Move it to your user settings?',
     MOVE, NOT_NOW);
   if (choice !== MOVE) {
@@ -113,7 +118,11 @@ async function disable() {
   let changed = false;
   for (const scope of ['global', 'workspace']) {
     if (current[scope] !== undefined && withoutAgent(current[scope]) !== current[scope]) {
-      await write(scope, withoutAgent(current[scope]) || undefined);
+      const rest = withoutAgent(current[scope]);
+      // Adding the agent copied the Java extension's default arguments into the user value; what
+      // is left of them is the default again, which needs no value of its own.
+      const isDefault = scope === 'global' && rest === withoutAgent(current.default);
+      await write(scope, rest && !isDefault ? rest : undefined);
       changed = true;
     }
   }
@@ -525,6 +534,11 @@ function toAction(fix, kind, diagnostics) {
   return action;
 }
 
+function agentCopyFailed() {
+  return `GlassBox: the agent could not be copied to ${os.homedir()}; the Java language server is`
+    + ' left as it is. The other GlassBox features work without it.';
+}
+
 /** The stable location of the agent, or null (and a warning) if it cannot be put there. */
 function stableAgent(context) {
   const bundled = context.asAbsolutePath('agent/glassbox-jdt.jar');
@@ -535,9 +549,7 @@ function stableAgent(context) {
     return setup.stableAgentPath(bundled, `glassbox-jdt-${version}.jar`, os.homedir());
   } catch (e) {
     console.error('GlassBox:', e);
-    vscode.window.showWarningMessage(
-      `GlassBox: the agent could not be copied to ${os.homedir()}; the Java language server is`
-        + ' left as it is. The other GlassBox features work without it.');
+    vscode.window.showWarningMessage(agentCopyFailed());
     return null;
   }
 }
@@ -546,7 +558,8 @@ async function activate(context) {
   const agent = stableAgent(context);
   context.subscriptions.push(
     vscode.commands.registerCommand('glassbox.enable', () => agent
-      && enable(agent, context, 'GlassBox: where should the agent be added to the Java language server?')),
+      ? enable(agent, context, ADD_QUESTION)
+      : vscode.window.showWarningMessage(agentCopyFailed())),
     vscode.commands.registerCommand('glassbox.disable', disable),
     vscode.languages.registerCodeActionsProvider(
       { language: 'java', scheme: 'file' },
@@ -579,11 +592,7 @@ async function activate(context) {
       ? moveAgent(agent)
       : decision.outdated
       ? updateAgent(agent)
-      : enable(
-          agent,
-          context,
-          'GlassBox: test code sees members opened by @GlassBox and @GlassBoxFor without errors'
-            + ' once the GlassBox agent runs in the Java language server. Add it?');
+      : enable(agent, context, ADD_QUESTION);
     prompt.catch((e) => console.error('GlassBox:', e));
   }
 }

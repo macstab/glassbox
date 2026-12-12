@@ -221,7 +221,7 @@ test(
     await load(api).activate(context());
     await delay(0); // the prompt is not awaited by activate(); let it run
 
-    assert.deepStrictEqual(state.messages[0].choices, ['Add', 'Not Now', 'Never']);
+    assert.deepStrictEqual(state.messages[0].choices, ['Add', 'Not Now', "Don't Ask Again"]);
     assert.strictEqual(state.global, `-Xmx2G -javaagent:${stablePath(home)}`);
     assert.strictEqual(state.workspace, '-Xmx1G');
     assert.strictEqual(state.reloads, 1);
@@ -305,7 +305,67 @@ test(
 );
 
 test(
-  '"Not Now" changes nothing and asks again next time; "Never" stops asking',
+  'the enable command asks what the buttons answer, and says when the agent copy failed',
+  withHome(async () => {
+    const asked = fakeVscode({ answers: [], global: '-Xmx2G' });
+    await load(asked.api).activate(context());
+    await delay(0);
+    asked.state.messages.length = 0;
+    await asked.handlers['glassbox.enable']();
+
+    assert.strictEqual(
+      asked.state.messages[0].message,
+      'GlassBox: add the agent to the Java language server, so test code sees opened members'
+        + ' without errors?');
+    assert.deepStrictEqual(asked.state.messages[0].choices, ['Add', 'Not Now', "Don't Ask Again"]);
+
+    const ctx = context();
+    fs.rmSync(ctx.asAbsolutePath('agent/glassbox-jdt.jar'));
+    const failed = fakeVscode({ answers: [] });
+    await load(failed.api).activate(ctx);
+    await delay(0);
+    failed.state.warnings.length = 0;
+    await failed.handlers['glassbox.enable']();
+
+    assert.strictEqual(failed.state.messages.length, 0);
+    assert.strictEqual(failed.state.warnings.length, 1);
+  }),
+);
+
+test(
+  'removing the agent clears a user value that is only the Java extension default again',
+  withHome(async (home) => {
+    const { api, state, handlers } = fakeVscode({
+      answers: ['Reload Window'],
+      defaultValue: '-XX:+UseParallelGC -Xmx1G',
+      global: `-XX:+UseParallelGC -Xmx1G -javaagent:${stablePath(home)}`,
+    });
+    await load(api).activate(context());
+    await delay(0);
+    await handlers['glassbox.disable']();
+
+    assert.strictEqual(state.global, undefined);
+  }),
+);
+
+test(
+  'removing the agent keeps the other arguments the user has set',
+  withHome(async (home) => {
+    const { api, state, handlers } = fakeVscode({
+      answers: ['Reload Window'],
+      defaultValue: '-Xmx1G',
+      global: `-Xmx4G -javaagent:${stablePath(home)}`,
+    });
+    await load(api).activate(context());
+    await delay(0);
+    await handlers['glassbox.disable']();
+
+    assert.strictEqual(state.global, '-Xmx4G');
+  }),
+);
+
+test(
+  '"Not Now" changes nothing and asks again next time; "Don\'t Ask Again" stops asking',
   withHome(async () => {
     const ctx = context();
     const first = fakeVscode({ answers: ['Not Now'], global: undefined });
@@ -313,7 +373,7 @@ test(
     await delay(0);
     assert.strictEqual(first.state.global, undefined);
 
-    const second = fakeVscode({ answers: ['Never'], global: undefined });
+    const second = fakeVscode({ answers: ["Don't Ask Again"], global: undefined });
     await load(second.api).activate(ctx);
     await delay(0);
     const third = fakeVscode({ answers: [], global: undefined });
@@ -335,7 +395,7 @@ test(
     await load(api).activate(context());
     await delay(0);
 
-    assert.ok(state.messages.every((m) => !m.choices.includes('Never')));
+    assert.ok(state.messages.every((m) => !m.choices.includes("Don't Ask Again")));
     assert.strictEqual(state.global, `-Xmx2G -javaagent:${stablePath(home)}`);
     assert.strictEqual(state.reloads, 1);
   }),

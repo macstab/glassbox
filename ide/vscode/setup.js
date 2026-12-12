@@ -47,7 +47,7 @@ function stableAgentPath(agentJar, name, home) {
  *
  * @param settings {global, workspace}: the vmargs of both scopes (undefined if not set there)
  * @param agent the stable path of the agent
- * @param declined whether the user chose "Never"
+ * @param declined whether the user chose "Don't Ask Again"
  * @returns {action: 'none'} | {action: 'ask', move: true} | {action: 'ask', outdated: true}
  *     | {action: 'ask'}
  */

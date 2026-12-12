@@ -347,7 +347,7 @@ failure the field stays `null` and the compiler runs unmodified. The system prop
 plugins, which offer to update an agent older than their own.
 
 The agents run with the IDE's permissions. After consent (Eclipse dialog, NetBeans notification, VS Code prompt
-with workspace/global choice and a persisted "Never"), the plugins copy the agent to `~/.glassbox/agents/`
+with workspace/global choice and a persisted "Don't Ask Again"), the plugins copy the agent to `~/.glassbox/agents/`
 (atomic move) and add `-javaagent` to `eclipse.ini`, `java.jdt.ls.vmargs` or `netbeans_default_options` in
 `netbeans.conf`. IntelliJ uses `JavaErrorFilter` and needs no agent.
 

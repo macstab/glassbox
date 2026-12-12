@@ -15,7 +15,7 @@ test('asks when no scope has the agent', () => {
   });
 });
 
-test('does not ask again after "Never"', () => {
+test('does not ask again after "Don\'t Ask Again"', () => {
   assert.deepStrictEqual(plan({ global: '', workspace: '' }, AGENT, true), { action: 'none' });
 });
 
@@ -29,7 +29,7 @@ test('does nothing when the agent is in the user settings already', () => {
 test('asks before updating an older GlassBox agent in the user settings', () => {
   const old = '-Xmx2G -javaagent:/ext/glassbox-0.1.0/agent/glassbox-jdt.jar';
   assert.deepStrictEqual(plan({ global: old }, AGENT, false), { action: 'ask', outdated: true });
-  // "Never" only silences the initial offer, not an update of an agent already configured.
+  // "Don't Ask Again" only silences the initial offer, not an update of an agent already configured.
   assert.deepStrictEqual(plan({ global: old }, AGENT, true), { action: 'ask', outdated: true });
 });
 
