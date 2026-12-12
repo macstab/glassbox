@@ -78,10 +78,37 @@ class LibraryFingerprintTest {
   }
 
   @Test
+  void aSameNamedLibraryWithOtherContentIsNotTheRecordedOne() throws Exception {
+    Path recordedJar = file("old/sdk-1.0-SNAPSHOT.jar", "old");
+    LibraryFingerprint record = record(recordedJar);
+    Path newer = file("new/sdk-1.0-SNAPSHOT.jar", "newer");
+
+    assertThat(stale(record, List.of(newer)))
+        .hasValueSatisfying(r -> assertThat(r).contains("sdk-1.0-SNAPSHOT.jar"));
+    // With the recorded one next to it the name is not unique: only the recorded path is replaced.
+    assertThat(stale(record, List.of(recordedJar, newer))).isEmpty();
+  }
+
+  @Test
+  void aSameNamedLibraryWithTheRecordedContentAtAnotherPathIsFresh() throws Exception {
+    Path recordedJar = file("old/sdk.jar", "same");
+    LibraryFingerprint record = record(recordedJar);
+    Path elsewhere = file("ide/sdk.jar", "same");
+
+    assertThat(stale(record, List.of(elsewhere))).isEmpty();
+  }
+
+  @Test
   void textInAnotherFormatOrBlankReadsAsNothing() {
     assertThat(LibraryFingerprint.read("")).isNull();
     assertThat(LibraryFingerprint.read("library-copies\nformat=3\n")).isNull();
     assertThat(LibraryFingerprint.read("library-copies")).isNull();
+  }
+
+  private Path file(String relative, String content) throws IOException {
+    Path file = dir.resolve(relative);
+    Files.createDirectories(file.getParent());
+    return Files.writeString(file, content);
   }
 
   private LibraryFingerprint record(Path... originals) throws IOException {
