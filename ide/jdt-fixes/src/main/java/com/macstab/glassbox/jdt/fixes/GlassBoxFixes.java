@@ -182,7 +182,7 @@ public final class GlassBoxFixes {
     }
     if (way == Openers.Way.GLASSBOX_FOR) {
       Session session = new Session(unit, source);
-      if (!Openers.openWithGlassBoxForSuggested(session, node, target, project.policy())) {
+      if (!Openers.openWithGlassBoxFor(session, node, target, project.policy())) {
         return List.of();
       }
       TextEdit edit = session.edit();

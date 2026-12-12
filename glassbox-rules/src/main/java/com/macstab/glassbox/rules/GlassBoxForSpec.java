@@ -46,9 +46,6 @@ public record GlassBoxForSpec(
   /** Binary name of the container annotation for repeated declarations. */
   public static final String CONTAINER_TYPE = "com.macstab.glassbox.api.GlassBoxFor$List";
 
-  /** Attributes that are declared, but have no effect in this release. */
-  private static final List<String> NOT_SUPPORTED = List.of("mutable", "until");
-
   /**
    * Creates a spec, copying the collections.
    *
@@ -91,12 +88,6 @@ public record GlassBoxForSpec(
    * @return the parsed spec
    */
   public static GlassBoxForSpec parse(Map<String, ?> raw, String element, Diagnostics diagnostics) {
-    for (String name : NOT_SUPPORTED) {
-      if (!list(raw, name).isEmpty() && !list(raw, name).equals(List.of(""))) {
-        diagnostics.report(
-            RuleId.GB0103, element, name + " is not supported by @GlassBoxFor yet; remove it");
-      }
-    }
     Visibility visibility = Visibility.PUBLIC;
     if (raw.get("visibility") instanceof String value) {
       Optional<Visibility> parsed = Visibility.parseTarget(value);

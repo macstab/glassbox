@@ -57,8 +57,7 @@ every access error.
 | Declaration checks with rule ids (GB0101 to GB0212, including GB0108 when the policy lists `requiredAudit`) | inspections | problem markers | diagnostics | hints |
 
 The fixes read *Open 'Calc.state' for tests with @GlassBox*, *Open 'Calc.state' only for CalcTest with @GlassBox*
-(adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. A `@GlassBoxFor` on a name
-like `password`, `token` or `secret` also gets `risk = Risk.HIGH`. An existing `@GlassBoxFor` is extended. JDK types
+(adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. An existing `@GlassBoxFor` is extended. JDK types
 (`java.*`, `javax.*`, `jdk.*`) get no fix.
 
 A new declaration always starts with an empty reason to fill, never an invented one: `@GlassBox("")` (`reason = ""`

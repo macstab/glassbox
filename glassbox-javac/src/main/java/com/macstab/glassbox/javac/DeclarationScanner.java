@@ -65,7 +65,7 @@ public final class DeclarationScanner {
 
   /** Attributes whose values are enum constants; all others must be literals. */
   private static final Set<String> ENUM_ATTRIBUTES =
-      Set.of("visibility", "allow", "deny", "accept", "risk");
+      Set.of("visibility", "allow", "deny", "accept");
 
   private DeclarationScanner() {}
 

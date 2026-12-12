@@ -118,14 +118,6 @@ public @interface GlassBoxFor {
   Visibility visibility() default Visibility.PUBLIC;
 
   /**
-   * Regular expressions on instance field names whose {@code final} modifier is removed in the test
-   * copy, so tests can assign them.
-   *
-   * @return mutable field patterns
-   */
-  String[] mutable() default {};
-
-  /**
    * Access kinds this test class may use. Empty means all.
    *
    * @return allowed access kinds
@@ -140,41 +132,12 @@ public @interface GlassBoxFor {
   Access[] deny() default {};
 
   /**
-   * Replace a dependency-injection proxy in the annotated field by its target before the test runs.
-   * A field that does not hold a proxy is left alone.
-   *
-   * @return whether proxies are unwrapped
-   */
-  boolean unwrap() default true;
-
-  /**
    * Why the test needs access. Required: a missing or blank reason fails the build (GB0112, GB0110
    * with {@code accept}).
    *
    * @return the reason
    */
   String reason() default "";
-
-  /**
-   * The risk level.
-   *
-   * @return the risk level
-   */
-  Risk risk() default Risk.UNRATED;
-
-  /**
-   * A ticket id for traceability.
-   *
-   * @return the ticket id, or an empty string
-   */
-  String ticket() default "";
-
-  /**
-   * The project version from which this declaration is no longer allowed.
-   *
-   * @return the expiry version, or an empty string
-   */
-  String until() default "";
 
   /**
    * Conflicts accepted for this declaration. Requires a {@link #reason()}.

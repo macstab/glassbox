@@ -189,32 +189,11 @@ final class Openers {
   }
 
   /**
-   * A suggested risk for opening a library member: {@code HIGH} for what looks like a secret (its
-   * name, or a {@code char[]} field), otherwise none, leaving it {@code UNRATED}.
-   */
-  static @Nullable String riskFor(PsiMember target) {
-    boolean secret =
-        target.getName() != null && OpeningSuggestions.looksSecret(target.getName())
-            || target instanceof PsiField field
-                && "char[]".equals(field.getType().getCanonicalText());
-    return secret ? "com.macstab.glassbox.api.Risk.HIGH" : null;
-  }
-
-  /**
    * Declares {@code @GlassBoxFor} for a member or class of a library, used at {@code place} in test
    * code. The declaration goes on the field the member is reached through, if it belongs to the
    * test class; otherwise on the test class, with {@code type = X.class}.
    */
   static @Nullable PsiAnnotation openWithGlassBoxFor(PsiMember target, PsiElement place) {
-    return openWithGlassBoxFor(target, place, false);
-  }
-
-  /**
-   * As {@link #openWithGlassBoxFor(PsiMember, PsiElement)}; with {@code suggest}, a new declaration
-   * also gets, for what looks like a secret, the risk {@code HIGH}.
-   */
-  static @Nullable PsiAnnotation openWithGlassBoxFor(
-      PsiMember target, PsiElement place, boolean suggest) {
     PsiClass owner =
         target instanceof PsiClass type ? ownerForType(type) : target.getContainingClass();
     PsiClass testClass = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
@@ -251,10 +230,6 @@ final class Openers {
         others.put("type", owner.getQualifiedName() + ".class");
       }
       others.put("reason", "\"\"");
-      String risk = suggest ? riskFor(target) : null;
-      if (risk != null) {
-        others.put("risk", risk);
-      }
     }
     if (framework) {
       others.put("accept", withFramework(others.get("accept")));

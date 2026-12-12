@@ -176,8 +176,7 @@ class SessionTest { ... }
   `"\\(java\\.lang\\.String\\)"`) are full-match regexes; none given opens all declared members and nested
   types. No match is `GB0203`, superclass-only match `GB0207`; `inherited = true` adds superclasses from the
   same classpath entry. The type and its enclosing types are opened as well.
-- `reason` is required, non-blank (`GB0112`). `visibility`, `allow`/`deny`, `accept` as for `@GlassBox`, as enums. `mutable` and `until`
-  are `GB0103`; `unwrap`, `risk`, `ticket` have no effect.
+- `reason` is required, non-blank (`GB0112`). `visibility`, `allow`/`deny`, `accept` as for `@GlassBox`, as enums.
 - Not openable (`GB0204`): annotation types, local or anonymous classes, JDK classes, project or test classes,
   `var`, primitives, arrays.
 

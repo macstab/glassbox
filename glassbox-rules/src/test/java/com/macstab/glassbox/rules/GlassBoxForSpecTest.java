@@ -58,35 +58,32 @@ class GlassBoxForSpecTest {
   }
 
   @Test
-  void reportsInvalidAndUnsupportedValues() {
+  void reportsInvalidValues() {
     GlassBoxForSpec spec =
         GlassBoxForSpec.parse(
             Map.of(
                 "methods", List.of("(unclosed"),
                 "visibility", "PRIVATE",
                 "allow", List.of("SMELL"),
-                "accept", List.of("OVERRIDE"),
-                "mutable", List.of("retries"),
-                "until", "2.0.0"),
+                "accept", List.of("OVERRIDE")),
             "decl",
             diagnostics);
 
     assertThat(diagnostics.all())
         .extracting(Diagnostic::rule)
-        .containsExactlyInAnyOrder(
-            RuleId.GB0103,
-            RuleId.GB0103,
-            RuleId.GB0105,
-            RuleId.GB0103,
-            RuleId.GB0110,
-            RuleId.GB0103);
+        .containsExactlyInAnyOrder(RuleId.GB0103, RuleId.GB0103, RuleId.GB0105, RuleId.GB0110);
     assertThat(spec.methods()).isEmpty();
     assertThat(spec.visibility()).isEqualTo(Visibility.PUBLIC);
-    assertThat(diagnostics.all())
-        .extracting(Diagnostic::message)
-        .contains(
-            "mutable is not supported by @GlassBoxFor yet; remove it",
-            "until is not supported by @GlassBoxFor yet; remove it");
+  }
+
+  @Test
+  void ignoresAttributesTheAnnotationDoesNotDeclare() {
+    GlassBoxForSpec.parse(
+        Map.of("reason", "why", "mutable", List.of("retries"), "until", "2.0.0", "unwrap", false),
+        "decl",
+        diagnostics);
+
+    assertThat(diagnostics.all()).isEmpty();
   }
 
   @Test
