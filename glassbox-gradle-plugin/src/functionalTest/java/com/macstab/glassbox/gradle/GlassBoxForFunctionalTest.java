@@ -281,6 +281,69 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void aSuiteConfiguredAfterEagerTaskRealizationStillChecksItsLibraryCopies() {
+    // tasks.all { } realizes verifyGlassBoxNoLeak before the glassbox block below sets the suites;
+    // the library copies of integrationTest, the only suite declaring Other, must still be checked.
+    FixtureProject project =
+        project()
+            .file(
+                "sdk/src/main/java/com/acme/sdk/Other.java",
+                """
+                package com.acme.sdk;
+
+                public class Other {
+                  private int secret() { return 1; }
+                }
+                """)
+            .file(
+                "src/integrationTest/java/com/acme/shop/OtherIT.java",
+                """
+                package com.acme.shop;
+
+                import com.acme.sdk.Other;
+                import com.macstab.glassbox.api.GlassBoxFor;
+
+                class OtherIT {
+                  @GlassBoxFor(methods = "secret", reason = "exercised by the integration suite")
+                  Other other = new Other();
+                }
+                """)
+            .build(
+                """
+                tasks.all { }
+
+                testing {
+                    suites {
+                        register<JvmTestSuite>("integrationTest") {
+                            useJUnitJupiter("6.1.3")
+                            dependencies {
+                                implementation(project(":sdk"))
+                                implementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}")
+                            }
+                        }
+                    }
+                }
+
+                glassbox {
+                    suites = listOf("test", "integrationTest")
+                }
+
+                tasks.register<Zip>("leakyLibraryZip") {
+                    archiveClassifier = "leaky"
+                    dependsOn("glassboxLibrariesIntegrationTest")
+                    from(layout.buildDirectory.dir("glassbox/libraries/integrationTest/opened"))
+                }
+                """)
+            .write();
+
+    BuildResult result =
+        project.runner(CURRENT_GRADLE, "leakyLibraryZip", "verifyGlassBoxNoLeak").buildAndFail();
+
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput()).contains("[GB0601]").contains("leaky.zip");
+  }
+
+  @Test
   void publishingALeakyLibraryZipArtifactFailsThePublish() {
     FixtureProject project =
         project()
