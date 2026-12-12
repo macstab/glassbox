@@ -6,7 +6,9 @@ import java.awt.event.ActionListener;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.project.Project;
 import org.netbeans.api.project.ui.OpenProjects;
 import org.openide.awt.ActionID;
@@ -48,10 +50,21 @@ public final class FindReflectionUsages implements ActionListener {
 
   private static void run() {
     List<ReflectionUsageSearch.Found> found = new ArrayList<>();
-    for (Project project : OpenProjects.getDefault().getOpenProjects()) {
-      found.addAll(
-          ReflectionUsageSearch.in(
-              ReflectionUsageSearch.sourceRoots(project), StandaloneProject::new));
+    AtomicBoolean cancelled = new AtomicBoolean();
+    ProgressHandle progress = ProgressHandle.createHandle(TITLE, () -> cancelled.compareAndSet(false, true));
+    progress.start();
+    progress.switchToIndeterminate();
+    try {
+      for (Project project : OpenProjects.getDefault().getOpenProjects()) {
+        found.addAll(
+            ReflectionUsageSearch.in(
+                ReflectionUsageSearch.sourceRoots(project),
+                StandaloneProject::new,
+                cancelled::get,
+                file -> progress.progress(file.getNameExt())));
+      }
+    } finally {
+      progress.finish();
     }
     InputOutput io = IOProvider.getDefault().getIO(TITLE, false);
     io.select();

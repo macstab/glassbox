@@ -118,6 +118,59 @@ class ReflectionUsageSearchTest {
   }
 
   @Test
+  void aFileThatFailsToParseDoesNotStopTheSearch() throws Exception {
+    HintTest.create();
+    write(
+        "src/main/java/com/acme/Calc.java",
+        "package com.acme;\npublic class Calc { private int state; }\n");
+    write(
+        "src/test/java/org/springframework/test/util/ReflectionTestUtils.java",
+        """
+        package org.springframework.test.util;
+        public abstract class ReflectionTestUtils {
+          public static void setField(Object target, String name, Object value) {}
+        }
+        """);
+    write("src/test/java/com/acme/BrokenTest.java", REFLECTION.formatted("BrokenTest"));
+    write("src/test/java/com/acme/CalcTest.java", REFLECTION.formatted("CalcTest"));
+    FileObject mainRoot = toFileObject(dir.resolve("src/main/java"));
+    FileObject testRoot = toFileObject(dir.resolve("src/test/java"));
+
+    List<ReflectionUsageSearch.Found> found =
+        ReflectionUsageSearch.in(
+            List.of(testRoot),
+            file -> {
+              if (file.getNameExt().equals("BrokenTest.java")) {
+                throw new IllegalStateException("cannot parse");
+              }
+              return new StandaloneProject(
+                  ClassPathSupport.createClassPath(mainRoot, testRoot), null);
+            });
+
+    assertThat(found).extracting(f -> f.file().getNameExt()).containsExactly("CalcTest.java");
+  }
+
+  @Test
+  void aCancelledSearchStopsAndKeepsWhatItFound() throws Exception {
+    HintTest.create();
+    write("src/test/java/com/acme/ATest.java", REFLECTION.formatted("ATest"));
+    FileObject testRoot = toFileObject(dir.resolve("src/test/java"));
+    List<String> visited = new java.util.ArrayList<>();
+
+    List<ReflectionUsageSearch.Found> found =
+        ReflectionUsageSearch.in(
+            List.of(testRoot),
+            file -> {
+              throw new AssertionError("a cancelled search parses nothing");
+            },
+            () -> true,
+            file -> visited.add(file.getNameExt()));
+
+    assertThat(found).isEmpty();
+    assertThat(visited).isEmpty();
+  }
+
+  @Test
   void theSourceRootsOfAProjectAreItsJavaSourceGroups() throws Exception {
     HintTest.create();
     write("src/main/java/com/acme/Calc.java", "package com.acme;\nclass Calc {}\n");

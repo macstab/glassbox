@@ -6,7 +6,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.jspecify.annotations.Nullable;
@@ -31,6 +35,8 @@ final class ReflectionUsageSearch {
    * @param message what the hint says about it
    */
   record Found(FileObject file, int line, String message) {}
+
+  private static final Logger LOG = Logger.getLogger(ReflectionUsageSearch.class.getName());
 
   private ReflectionUsageSearch() {}
 
@@ -59,32 +65,62 @@ final class ReflectionUsageSearch {
    * @return the usages
    */
   static List<Found> in(List<FileObject> roots, Function<FileObject, StandaloneProject> projects) {
+    return in(roots, projects, () -> false, file -> {});
+  }
+
+  /**
+   * The same, until {@code cancelled} says stop; a file that cannot be parsed is logged and left
+   * out, it does not end the search.
+   *
+   * @param roots source roots; the ones that do not hold test code are skipped
+   * @param projects the compiler environment of a file, as {@link ReflectionHint} builds it
+   * @param cancelled asked before each file
+   * @param visiting told which file is searched next, for a progress display
+   * @return the usages found so far
+   */
+  static List<Found> in(
+      List<FileObject> roots,
+      Function<FileObject, StandaloneProject> projects,
+      BooleanSupplier cancelled,
+      Consumer<FileObject> visiting) {
     List<Found> found = new ArrayList<>();
     for (FileObject root : roots) {
-      if (TestCode.isTestFolder(root)) {
-        collect(root, projects, found);
+      if (!cancelled.getAsBoolean() && TestCode.isTestFolder(root)) {
+        collect(root, projects, cancelled, visiting, found);
       }
     }
     return found;
   }
 
   private static void collect(
-      FileObject folder, Function<FileObject, StandaloneProject> projects, List<Found> found) {
+      FileObject folder,
+      Function<FileObject, StandaloneProject> projects,
+      BooleanSupplier cancelled,
+      Consumer<FileObject> visiting,
+      List<Found> found) {
     FileObject[] children = folder.getChildren();
     Arrays.sort(children, Comparator.comparing(FileObject::getNameExt));
     for (FileObject child : children) {
+      if (cancelled.getAsBoolean()) {
+        return;
+      }
       if (child.isFolder()) {
-        collect(child, projects, found);
+        collect(child, projects, cancelled, visiting, found);
         continue;
       }
       String source = "java".equals(child.getExt()) ? textOf(child) : null;
       if (source == null || !ReflectionUsages.mayContain(source)) {
         continue;
       }
-      StandaloneProject project = projects.apply(child);
-      CompilationUnit unit = project.parse(source, StandaloneProject.unitName(child));
-      for (ReflectionUsages.Usage usage : ReflectionUsages.in(unit, source, project)) {
-        found.add(new Found(child, unit.getLineNumber(usage.offset()), usage.message()));
+      visiting.accept(child);
+      try {
+        StandaloneProject project = projects.apply(child);
+        CompilationUnit unit = project.parse(source, StandaloneProject.unitName(child));
+        for (ReflectionUsages.Usage usage : ReflectionUsages.in(unit, source, project)) {
+          found.add(new Found(child, unit.getLineNumber(usage.offset()), usage.message()));
+        }
+      } catch (RuntimeException e) {
+        LOG.log(Level.INFO, "GlassBox: cannot search " + child.getPath(), e);
       }
     }
   }

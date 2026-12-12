@@ -52,6 +52,7 @@ dependencies {
     compileOnly(netbeans("org-netbeans-libs-javacapi"))
     compileOnly(netbeans("org-netbeans-modules-java-source-base"))
     compileOnly(netbeans("org-netbeans-api-java-classpath"))
+    compileOnly(netbeans("org-netbeans-api-progress"))
     compileOnly(netbeans("org-netbeans-modules-projectapi"))
     compileOnly(netbeans("org-netbeans-modules-queries"))
     compileOnly(netbeans("org-openide-filesystems"))
@@ -115,6 +116,7 @@ val moduleDependencies = listOf(
     "org.netbeans.libs.javacapi > 8.58.0.3",
     "org.netbeans.modules.java.source.base > 2.85.0.6.4.3.8.1",
     "org.netbeans.api.java.classpath/1 > 1.88",
+    "org.netbeans.api.progress/1 > 1.82",
     "org.netbeans.modules.projectapi/1 > 1.106",
     "org.netbeans.modules.queries/1 > 1.77",
     "org.openide.filesystems > 9.47",
