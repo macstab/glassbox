@@ -1,6 +1,6 @@
 def log = new File(basedir, 'build.log').text
 
-// invoker appends every run of this IT to one shared build.log (see missing-verify): check each
+// invoker appends every run of this IT to one shared build.log (see verify-not-bound): check each
 // run's own part.
 def runs = log.split(java.util.regex.Pattern.quote('[INFO] Scanning for projects...'))
 assert runs.length == 4 : "expected 3 Maven invocations, found ${runs.length - 1}"

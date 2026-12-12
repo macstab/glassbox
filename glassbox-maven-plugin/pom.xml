@@ -266,7 +266,7 @@
         <version>3.10.1</version>
         <configuration>
           <!-- Empty, not the "package" default: every IT run states its own goals, and
-               missing-verify run 6 needs an empty invoker.goals.N to mean no goals at all. -->
+               verify-not-bound run 6 needs an empty invoker.goals.N to mean no goals at all. -->
           <goals></goals>
           <mavenHome>${glassbox.itMavenHome}</mavenHome>
           <javaHome>${glassbox.itJavaHome}</javaHome>

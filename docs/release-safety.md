@@ -288,7 +288,7 @@ upstream member is still `private`. Invoker tests `basic` and `leak` cover the m
 that no phase runs (the build fails naming the binding, once the requested goals name `test-compile` or later, instead of the
 single-goal message), `skip-transform-execution`
 that a transform execution skipped on its own leaves `OutputDirectorySwitch` silent, not the "did not run"
-message; `missing-verify`, `skip-verify-execution` and `verify-phase-none` that a `verify` goal which would not
+message; `verify-not-bound`, `skip-verify-execution` and `verify-phase-none` that a `verify` goal which would not
 run fails the build, that `failOnLeak = false` still accepts it, that a goal before `package` is never affected,
 and that a `${...}`-expressed `skip` or `phase` is resolved rather than taken literally; `skip-in-pom` the warning
 for a globally skipped project; `LeakVerifierTest` the rules above. On Gradle, `GlassBoxPluginFunctionalTest`

@@ -1,7 +1,7 @@
 def log = new File(basedir, 'build.log').text
 
 // maven-invoker-plugin appends every run of this IT to one shared build.log; split it back into
-// its 2 runs, so each assertion checks the run it is meant for (see missing-verify).
+// its 2 runs, so each assertion checks the run it is meant for (see verify-not-bound).
 def runs = log.split(java.util.regex.Pattern.quote('[INFO] Scanning for projects...'))
 assert runs.length == 3 : "expected 2 Maven invocations, found ${runs.length - 1}"
 
