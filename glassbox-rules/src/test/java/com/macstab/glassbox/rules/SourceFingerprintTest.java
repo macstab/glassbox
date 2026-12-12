@@ -417,6 +417,59 @@ class SourceFingerprintTest {
                 .hasCauseInstanceOf(java.nio.file.AccessDeniedException.class));
   }
 
+  @Test
+  void aSymlinkedSourceRootIsFingerprintedThroughTheLink() throws Exception {
+    Path project = project();
+    Path shared = Files.createDirectories(dir.resolve("shared/java"));
+    Files.writeString(shared.resolve("Shared.java"), "class Shared {}");
+    Path link = project.resolve("src/linked");
+    symlink(link, shared);
+
+    Fingerprint fingerprint = SourceFingerprint.of(project, List.of(link), POLICY);
+
+    assertThat(fingerprint.entries())
+        .extracting(Entry::path)
+        .containsExactly("src/linked/Shared.java");
+  }
+
+  @Test
+  void aSymlinkedSubfolderOfARootIsFingerprintedThroughTheLink() throws Exception {
+    Path project = project();
+    Path shared = Files.createDirectories(dir.resolve("shared/pkg"));
+    Files.writeString(shared.resolve("Shared.java"), "class Shared {}");
+    symlink(project.resolve("src/main/java/linked"), shared);
+    Fingerprint built = SourceFingerprint.of(project, mainSources(project), POLICY);
+    Files.writeString(shared.resolve("Shared.java"), "class Shared { int edited; }");
+
+    Fingerprint now = SourceFingerprint.of(project, mainSources(project), POLICY);
+
+    assertThat(built.entries())
+        .extracting(Entry::path)
+        .contains("src/main/java/linked/Shared.java");
+    assertThat(SourceFingerprint.staleReason(built, now))
+        .contains("src/main/java/linked/Shared.java changed since the last build");
+  }
+
+  @Test
+  void aSymlinkLoopMakesTheFingerprintFailInsteadOfRecordingAPartialTree() throws Exception {
+    Path project = project();
+    Path root = project.resolve("src/main/java");
+    symlink(root.resolve("a/loop"), root);
+
+    assertThatThrownBy(() -> SourceFingerprint.of(project, List.of(root), POLICY))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasCauseInstanceOf(java.nio.file.FileSystemLoopException.class);
+  }
+
+  private static void symlink(Path link, Path target) throws Exception {
+    try {
+      Files.createDirectories(link.getParent());
+      Files.createSymbolicLink(link, target);
+    } catch (UnsupportedOperationException | java.io.IOException | SecurityException e) {
+      assumeTrue(false, "symbolic links are not supported here: " + e);
+    }
+  }
+
   /**
    * Runs the check with every permission of the path removed, skipping where that does not bind.
    */

@@ -3,6 +3,7 @@ package com.macstab.glassbox.rules;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.FileVisitOption;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -180,7 +181,11 @@ public final class SourceFingerprint {
         configured.stream().map(root -> relative(projectDir, root)).sorted().toList();
     List<Entry> entries = new ArrayList<>();
     for (Path root : existing) {
-      try (Stream<Path> files = Files.walk(root)) {
+      // Follows links: a source root or folder may be a symlink to shared sources, and the compiler
+      // reads through it. A link loop surfaces as an UncheckedIOException
+      // (FileSystemLoopException),
+      // the same "cannot decide" as any other unreadable tree.
+      try (Stream<Path> files = Files.walk(root, FileVisitOption.FOLLOW_LINKS)) {
         for (Path file :
             files.filter(Files::isRegularFile).filter(file -> !excluded(root, file)).toList()) {
           fileEntry(projectDir, file, hashCache).ifPresent(entries::add);
