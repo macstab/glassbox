@@ -1,2 +1,2 @@
-GB0203@Test.java:7 [GB0203] @GlassBoxFor: methods pattern "nope" matches nothing in Main
+GB0203@Test.java:7 [GB0203] acme.gb0203.Test.m: methods pattern "nope" matches nothing in Main
 n/a javac: checked by glassbox-core's ForPlanner (the glassboxLibraries<Suite> task / transform goal), not the javac compiler plugin

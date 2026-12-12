@@ -172,7 +172,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
           annotation,
           TestCodeMessages.format(
               RuleId.GB0205,
-              TestCodeMessages.ANNOTATION,
+              elementName(annotation),
               TestCodeMessages.literal(nonLiteral == null ? "value" : nonLiteral)),
           ProblemHighlightType.GENERIC_ERROR);
       return;
@@ -286,9 +286,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
         holder.registerProblem(
             annotation,
             TestCodeMessages.format(
-                RuleId.GB0204,
-                TestCodeMessages.ANNOTATION,
-                TestCodeMessages.notOnClasspath(binary)),
+                RuleId.GB0204, elementName(annotation), TestCodeMessages.notOnClasspath(binary)),
             ProblemHighlightType.GENERIC_ERROR);
       }
       return found == null ? null : jdkCheck(found, annotation, holder);
@@ -299,17 +297,25 @@ public final class DeclarationInspection extends LocalInspectionTool {
     holder.registerProblem(
         annotation,
         TestCodeMessages.format(
-            RuleId.GB0103, TestCodeMessages.ANNOTATION, TestCodeMessages.needsTarget()),
+            RuleId.GB0103, elementName(annotation), TestCodeMessages.needsTarget()),
         ProblemHighlightType.GENERIC_ERROR);
     return null;
   }
 
-  /** The element of a finding: the annotated variable, else the annotation itself. */
+  /**
+   * The element of a finding: the annotated variable, else the annotated test class, as the javac
+   * plugin names them.
+   */
   private static String elementName(PsiAnnotation annotation) {
-    return annotation.getOwner() instanceof com.intellij.psi.PsiModifierList modifiers
-            && modifiers.getParent() instanceof PsiVariable variable
-        ? declarationName(variable)
-        : TestCodeMessages.ANNOTATION;
+    if (annotation.getOwner() instanceof com.intellij.psi.PsiModifierList modifiers) {
+      if (modifiers.getParent() instanceof PsiVariable variable) {
+        return declarationName(variable);
+      }
+      if (modifiers.getParent() instanceof PsiClass type && type.getQualifiedName() != null) {
+        return type.getQualifiedName();
+      }
+    }
+    return TestCodeMessages.ANNOTATION;
   }
 
   /** The variable qualified by its enclosing class, as the javac plugin names it. */
@@ -355,7 +361,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
             annotation,
             TestCodeMessages.format(
                 RuleId.GB0207,
-                TestCodeMessages.ANNOTATION,
+                elementName(annotation),
                 TestCodeMessages.patternMatchesInheritedOnly(
                     attribute, pattern.pattern(), target.getName(), null)),
             ProblemHighlightType.GENERIC_ERROR,
@@ -368,7 +374,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
             annotation,
             TestCodeMessages.format(
                 RuleId.GB0203,
-                TestCodeMessages.ANNOTATION,
+                elementName(annotation),
                 TestCodeMessages.patternMatchesNothing(
                     attribute, pattern.pattern(), target.getName())),
             ProblemHighlightType.GENERIC_ERROR);

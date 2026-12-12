@@ -156,11 +156,12 @@ class DeclarationChecksTest {
             m ->
                 assertThat(m)
                     .isEqualTo(
-                        "ERROR [GB0203] @GlassBoxFor: methods pattern \"missing\" matches nothing in"
+                        "ERROR [GB0203] com.acme.ClientTest.nothing: methods pattern \"missing\" matches nothing in"
                             + " Client"),
             m ->
                 assertThat(m)
-                    .startsWith("ERROR [GB0207] @GlassBoxFor: fields pattern \"inheritedOnly\""),
+                    .startsWith(
+                        "ERROR [GB0207] com.acme.ClientTest.parent: fields pattern \"inheritedOnly\""),
             m ->
                 assertThat(m)
                     .isEqualTo(

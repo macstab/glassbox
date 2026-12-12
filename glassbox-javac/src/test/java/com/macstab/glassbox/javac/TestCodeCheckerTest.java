@@ -80,7 +80,7 @@ class TestCodeCheckerTest {
     assertThat(result.glassBox())
         .extracting(PluginCompiler.Finding::message)
         .contains(
-            "[GB0205] @GlassBoxFor: methods must be a literal: GlassBox reads the declarations"
+            "[GB0205] com.acme.ClientTest.constant: methods must be a literal: GlassBox reads the declarations"
                 + " before the tests compile",
             "[GB0204] com.acme.ClientTest.jdk: java.util.HashMap is a JDK class; JDK classes cannot be opened",
             "[GB0204] com.acme.ClientTest.own: com.acme.ClientTest is compiled together with the tests; @GlassBoxFor"

@@ -108,7 +108,7 @@ final class TestCodeChecker {
     public Void visitClass(ClassTree tree, Void unused) {
       if (checked.add(tree) && trees.getElement(getCurrentPath()) instanceof TypeElement type) {
         for (AnnotationTree annotation : declarations(tree.getModifiers().getAnnotations())) {
-          checkLiterals(annotation);
+          checkLiterals(annotation, Names.sourceName(elements.getBinaryName(type).toString()));
           checkReason(annotation, Names.sourceName(elements.getBinaryName(type).toString()));
           if (!hasTarget(annotation)) {
             report(
@@ -126,8 +126,8 @@ final class TestCodeChecker {
     public Void visitVariable(VariableTree tree, Void unused) {
       if (checked.add(tree)) {
         for (AnnotationTree annotation : declarations(tree.getModifiers().getAnnotations())) {
-          checkLiterals(annotation);
           String declaration = declarationName(tree);
+          checkLiterals(annotation, declaration);
           checkReason(annotation, declaration);
           checkVariableType(tree, declaration, annotation);
         }
@@ -179,13 +179,13 @@ final class TestCodeChecker {
           : null;
     }
 
-    private void checkLiterals(AnnotationTree annotation) {
+    private void checkLiterals(AnnotationTree annotation, String declaration) {
       for (ExpressionTree argument : annotation.getArguments()) {
         if (argument instanceof AssignmentTree assignment
             && !isLiteral(assignment.getVariable().toString(), assignment.getExpression())) {
           report(
               RuleId.GB0205,
-              TestCodeMessages.ANNOTATION,
+              declaration,
               TestCodeMessages.literal(assignment.getVariable().toString()),
               assignment.getExpression());
         }

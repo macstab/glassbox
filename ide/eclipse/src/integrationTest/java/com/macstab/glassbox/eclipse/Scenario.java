@@ -309,7 +309,8 @@ public final class Scenario implements IApplication {
     List<String> reconciled = reconcile(badDeclaration);
     check(
         reconciled.stream()
-            .anyMatch(m -> m.startsWith("[GB0203] @GlassBoxFor: methods pattern \"missing\"")),
+            .anyMatch(
+                m -> m.startsWith("[GB0203] com.acme.BadTest.client: methods pattern \"missing\"")),
         "the declaration problem is reported while typing: " + reconciled);
     // Quick assists on a declaration: the attributes that lack, the optional audit, and no audit in
     // test code.
