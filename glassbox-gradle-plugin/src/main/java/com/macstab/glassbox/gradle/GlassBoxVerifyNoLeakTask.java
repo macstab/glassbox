@@ -200,8 +200,10 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
         leaks.addAll(LeakVerifier.verifyExactCopies(originals, opened, leftOver, policy));
         leaks.sort(Diagnostic.ORDER);
       }
+      // Like the full leak check, only for what this build produced: an old jar left behind may
+      // hold anything and must not fail a build that never made it.
       List<Diagnostic> testApi =
-          TestApiVerifier.verify(paths(getMainRuntimeClasspath()), artifacts, policy);
+          TestApiVerifier.verify(paths(getMainRuntimeClasspath()), builtThisBuild, policy);
       if (getAllowGlassBoxInMain().get()) {
         getLogger()
             .warn(

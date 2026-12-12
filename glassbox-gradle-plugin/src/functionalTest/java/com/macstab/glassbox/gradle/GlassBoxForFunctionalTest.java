@@ -193,6 +193,36 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void theTestApiInsideAnArchiveFailsOnlyWhenThisBuildProducedIt() {
+    FixtureProject project =
+        project()
+            .build(
+                """
+                tasks.register<Jar>("apiJar") {
+                    archiveClassifier = "api"
+                    from({
+                        configurations.testRuntimeClasspath.get()
+                            .filter { it.name.startsWith("glassbox-api") }
+                            .map { zipTree(it) }
+                    })
+                }
+                """)
+            .write();
+    project.runner(CURRENT_GRADLE, "apiJar").build();
+
+    // A jar an earlier build left behind may be anything by now: only what this build produced is
+    // held to GB0212.
+    BuildResult leftOver = project.runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak").build();
+
+    assertThat(leftOver.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+
+    BuildResult built =
+        project.runner(CURRENT_GRADLE, "apiJar", "verifyGlassBoxNoLeak").buildAndFail();
+
+    assertThat(built.getOutput()).contains("[GB0212]").contains("the artifact contains");
+  }
+
+  @Test
   void aZipPackingAnOpenedLibraryCopyFailsTheAggregateVerification() {
     FixtureProject project =
         project()
