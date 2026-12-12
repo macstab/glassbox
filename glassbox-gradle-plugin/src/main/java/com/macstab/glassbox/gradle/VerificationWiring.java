@@ -97,11 +97,19 @@ final class VerificationWiring {
         project.files(main.getOutput().getClassesDirs());
     ConfigurableFileCollection selfCheckOpened = project.files(opened);
 
+    // One service per class loader of the plugin: registerIfAbsent returns an existing registration
+    // of the same name without checking its type, and sibling projects that load the plugin in
+    // different class loaders (another plugin applied in one of them) would be handed a service
+    // of a class that is not their own. Recording and reading in one project share the loader.
+    String serviceName =
+        "glassboxArchivesBuilt-"
+            + Integer.toHexString(
+                System.identityHashCode(ArchivesBuiltInThisBuild.class.getClassLoader()));
     Provider<ArchivesBuiltInThisBuild> builtArchives =
         project
             .getGradle()
             .getSharedServices()
-            .registerIfAbsent("glassboxArchivesBuilt", ArchivesBuiltInThisBuild.class, spec -> {});
+            .registerIfAbsent(serviceName, ArchivesBuiltInThisBuild.class, spec -> {});
 
     TaskProvider<GlassBoxVerifyNoLeakTask> verify =
         project
