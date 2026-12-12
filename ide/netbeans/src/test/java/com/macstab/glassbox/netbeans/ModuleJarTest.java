@@ -64,6 +64,7 @@ class ModuleJarTest {
       assertThat(layer)
           .contains("com-macstab-glassbox-netbeans-hints-OpenForTests.class")
           .contains("com-macstab-glassbox-netbeans-hints-ReflectionHint.class")
+          .contains("com-macstab-glassbox-netbeans-hints-AddAudit.class")
           .contains("org-netbeans-spi-java-hints-TriggerTreeKind.annotation");
       assertThat(jar.getEntry("com/macstab/glassbox/netbeans/hints/OpenForTests.class"))
           .isNotNull();

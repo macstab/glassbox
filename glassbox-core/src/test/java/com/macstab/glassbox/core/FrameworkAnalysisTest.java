@@ -54,8 +54,8 @@ class FrameworkAnalysisTest {
             import org.springframework.transaction.annotation.Transactional;
             @Service
             public class Billing {
-              @GlassBox @Transactional private void pay() {}
-              @GlassBox private int retries;
+              @GlassBox("exercised by the test") @Transactional private void pay() {}
+              @GlassBox("exercised by the test") private int retries;
             }
             """);
 
@@ -104,7 +104,7 @@ class FrameworkAnalysisTest {
             package com.acme;
             import com.macstab.glassbox.GlassBox;
             @org.springframework.stereotype.Service
-            public class Billing { @GlassBox private void pay() {} }
+            public class Billing { @GlassBox("exercised by the test") private void pay() {} }
             """);
     Options none =
         Options.defaults().withPolicy(Policy.builder().frameworkPackages(List.of()).build());

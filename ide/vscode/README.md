@@ -18,6 +18,12 @@ Hat* accept those accesses in tests; main code keeps every access check.
   ([agent limits](https://github.com/macstab/glassbox/blob/main/docs/ide.md#agent-limits)).
 - Quick fixes (Ctrl+.) on *"is not visible"*: *Open 'Calc.state' for tests with @GlassBox*, *... only for
   CalcTest with @GlassBox*, and *Open 'Client.reset()' for this test class with @GlassBoxFor* for libraries.
+- A new declaration starts with an empty reason, `@GlassBox("")`, the caret between the quotes; `accept` is added
+  only for a framework annotation, never `OVERRIDE` on its own.
+- Completion inside `@GlassBox(...)`, `@GlassBoxFor(...)` and `@GlassBoxAudit(...)`: the conflicts for `accept`, the
+  risks of an audit and, for `until = "`, the project version's release, next minor and next major.
+- *Add @GlassBoxAudit* (Ctrl+.) on an opened element: `@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "")`, the
+  caret in the ticket. Never added automatically.
 - Completion of members not opened yet, marked *(not opened: choosing it opens it with @GlassBox)*.
 - *Refactor... > Replace reflection with direct access*: `ReflectionTestUtils`, commons-lang3, `Whitebox` and
   `getDeclared*` / `setAccessible` become plain Java, and the targets are opened.

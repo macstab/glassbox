@@ -335,7 +335,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
             "ClientTest");
 
     assertContains(result, "client.retries = 3;");
-    assertContains(result, "@GlassBoxFor(fields = \"retries\")");
+    assertContains(result, "@GlassBoxFor(fields = \"retries\", reason = \"\")");
     assertEquals(List.of(), accessErrors());
   }
 

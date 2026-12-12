@@ -4,6 +4,6 @@ import com.macstab.glassbox.api.GlassBoxFor;
 
 class Test {
 
-  @GlassBoxFor
+  @GlassBoxFor(reason = "exercised by the test")
   String text;
 }

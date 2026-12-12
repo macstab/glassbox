@@ -25,10 +25,35 @@ test('asks about declarations that lack attributes their conflicts or the policy
     { message: "[GB0112] the project's GlassBox policy requires a reason in value", start: 50, end: 60 },
     { message: '[GB0102] already public', start: 70, end: 80 },
   ];
-  assert.deepStrictEqual(requests(diagnostics, 12, '@GlassBox int x;'), [
+  assert.deepStrictEqual(requests(diagnostics, 12, 'int x;'), [
     { kind: 'attributes', start: 10, length: 30 },
     { kind: 'attributes', start: 50, length: 10 },
   ]);
+});
+
+test('offers the optional audit only near an element that @GlassBox opens', () => {
+  assert.deepStrictEqual(requests([], 20, '@GlassBox("why") private int state;'), [
+    { kind: 'audit', start: 20, length: 0 },
+  ]);
+  assert.deepStrictEqual(requests([], 20, '@com.macstab.glassbox.GlassBox("why") int state;'), [
+    { kind: 'audit', start: 20, length: 0 },
+  ]);
+  // @GlassBoxFor and @GlassBoxAudit are not the opening of a member of the main code.
+  assert.deepStrictEqual(requests([], 20, '@GlassBoxFor(methods = "reset") Client client;'), []);
+  assert.deepStrictEqual(requests([], 20, '@GlassBoxAudit(risk = 1) int state;'), []);
+  assert.deepStrictEqual(requests([], 20, 'private int state;'), []);
+});
+
+test('asks for annotation completion only inside the open arguments of a GlassBox annotation', () => {
+  const inside = (text) => fixes.inGlassBoxArguments(text.replace('|', ''), text.indexOf('|'));
+  assert.ok(inside('@GlassBox(accept = |'));
+  assert.ok(inside('@GlassBox(value = "a (b", until = "|'));
+  assert.ok(inside('@GlassBoxFor(methods = "reset", accept = |'));
+  assert.ok(inside('@GlassBoxAudit(risk = GlassBoxAudit.|'));
+  assert.ok(inside('@com.macstab.glassbox.GlassBox(accept = |'));
+  assert.ok(!inside('@GlassBox("why") int |'));
+  assert.ok(!inside('int x = foo(|'));
+  assert.ok(!inside('@Other(accept = |'));
 });
 
 test('asks about reflection in documents that may hold it', () => {

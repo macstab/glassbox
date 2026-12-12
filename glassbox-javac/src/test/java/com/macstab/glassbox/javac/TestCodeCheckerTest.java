@@ -49,18 +49,18 @@ class TestCodeCheckerTest {
         import com.macstab.glassbox.api.Visibility;
         import java.util.HashMap;
 
-        @GlassBoxFor(methods = "reset")
+        @GlassBoxFor(reason = "exercised by the test", methods = "reset")
         class ClientTest {
           static final String NAME = "reset";
 
-          @GlassBoxFor(methods = NAME, visibility = Visibility.PACKAGE) Client constant;
-          @GlassBoxFor HashMap<String, String> jdk;
-          @GlassBoxFor ClientTest own;
-          @GlassBoxFor int primitive;
-          @GlassBoxFor(type = Client.class) Client valid;
+          @GlassBoxFor(reason = "exercised by the test", methods = NAME, visibility = Visibility.PACKAGE) Client constant;
+          @GlassBoxFor(reason = "exercised by the test") HashMap<String, String> jdk;
+          @GlassBoxFor(reason = "exercised by the test") ClientTest own;
+          @GlassBoxFor(reason = "exercised by the test") int primitive;
+          @GlassBoxFor(reason = "exercised by the test", type = Client.class) Client valid;
 
           void test() {
-            @GlassBoxFor var inferred = new Client();
+            @GlassBoxFor(reason = "exercised by the test") var inferred = new Client();
           }
         }
         """);
@@ -87,6 +87,43 @@ class TestCodeCheckerTest {
                 + " opens library classes",
             "[GB0204] inferred: @GlassBoxFor needs the declared type; write the type instead of"
                 + " var");
+  }
+
+  @Test
+  void everyDeclarationNeedsANonBlankReason() {
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/ClientTest.java",
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class ClientTest {
+          @GlassBoxFor Client missing;
+          @GlassBoxFor(reason = "") Client empty;
+          @GlassBoxFor(reason = "  ") Client blank;
+          @GlassBoxFor(reason = "retry counter is internal") Client given;
+        }
+        """);
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(dir.resolve("test"), 17, sources, List.of(library()), true);
+
+    assertThat(result.success()).isFalse();
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                7L,
+                "[GB0112] missing: a reason is required: add reason = \"why the test needs this\""),
+            tuple(
+                8L,
+                "[GB0112] empty: a reason is required: add reason = \"why the test needs this\""),
+            tuple(
+                9L,
+                "[GB0112] blank: a reason is required: add reason = \"why the test needs this\""));
   }
 
   @Test

@@ -63,11 +63,11 @@ class CoverageTranslatorTest {
           import java.util.Map;
           import java.util.function.IntUnaryOperator;
           public class Calc {
-            @GlassBox private final Map<String, Integer> cache = new HashMap<>();
+            @GlassBox("exercised by the test") private final Map<String, Integer> cache = new HashMap<>();
             public int price(String code, int base) {
               return cache.computeIfAbsent(code, c -> discount(base));
             }
-            @GlassBox private int discount(int price) {
+            @GlassBox("exercised by the test") private int discount(int price) {
               try {
                 return price > 10 ? price - 1 : Rate.of(price).apply(price);
               } catch (IllegalStateException e) {
@@ -81,9 +81,9 @@ class CoverageTranslatorTest {
                 default: return x;
               }
             }
-            @GlassBox(constructors = true)
+            @GlassBox(value = "exercised by the test", constructors = true)
             private static final class Rate {
-              @GlassBox private final IntUnaryOperator operator;
+              @GlassBox("exercised by the test") private final IntUnaryOperator operator;
               private Rate(IntUnaryOperator operator) { this.operator = operator; }
               static Rate of(int price) { return new Rate(p -> p * 2); }
               int apply(int price) { return operator.applyAsInt(price); }
@@ -94,7 +94,7 @@ class CoverageTranslatorTest {
           """
           package com.acme;
           import com.macstab.glassbox.GlassBox;
-          @GlassBox(unseal = true)
+          @GlassBox(value = "exercised by the test", unseal = true)
           public sealed interface Shape permits Circle {
             default String describe() { return "shape " + area(); }
             double area();

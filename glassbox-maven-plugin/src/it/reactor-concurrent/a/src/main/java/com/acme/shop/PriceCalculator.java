@@ -8,7 +8,7 @@ public class PriceCalculator {
     return applyDiscount(base);
   }
 
-  @GlassBox
+  @GlassBox("exercised by the integration test")
   private BigDecimal applyDiscount(BigDecimal price) {
     return price.multiply(new BigDecimal("0.9"));
   }

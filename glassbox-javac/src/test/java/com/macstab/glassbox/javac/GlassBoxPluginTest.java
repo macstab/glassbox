@@ -32,12 +32,12 @@ class GlassBoxPluginTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          @GlassBox(constructors = true)
+          @GlassBox(value = "exercised by the test", constructors = true)
           class Calc {
             @GlassBox("reason") private int counter;
-            @GlassBox(visibility = GlassBox.PACKAGE) private void step() {}
-            @GlassBox(testClasses = "{class}Test", allow = GlassBox.READ) private int state;
-            @GlassBox(all = true) private static class Nested { private int x; }
+            @GlassBox(value = "exercised by the test", visibility = GlassBox.PACKAGE) private void step() {}
+            @GlassBox(value = "exercised by the test", testClasses = "{class}Test", allow = GlassBox.READ) private int state;
+            @GlassBox(value = "exercised by the test", all = true) private static class Nested { private int x; }
           }
           """,
           "com/acme/Rate.java",
@@ -46,8 +46,8 @@ class GlassBoxPluginTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          @GlassBox(constructors = true)
-          record Rate(@GlassBox String code, int value) {}
+          @GlassBox(value = "exercised by the test", constructors = true)
+          record Rate(@GlassBox("exercised by the test") String code, int value) {}
           """,
           "com/acme/Color.java",
           """
@@ -55,7 +55,7 @@ class GlassBoxPluginTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          @GlassBox(all = true)
+          @GlassBox(value = "exercised by the test", all = true)
           enum Color { RED; private int weight() { return 1; } }
           """);
 
@@ -90,9 +90,9 @@ class GlassBoxPluginTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox
+                @GlassBox("exercised by the test")
                 interface Port {
-                  @GlassBox private int id() { return 1; }
+                  @GlassBox("exercised by the test") private int id() { return 1; }
                 }
                 """,
                 "com/acme/Color.java",
@@ -101,7 +101,7 @@ class GlassBoxPluginTest {
                 import com.macstab.glassbox.GlassBox;
                 enum Color {
                   RED;
-                  @GlassBox Color() {}
+                  @GlassBox("exercised by the test") Color() {}
                 }
                 """,
                 "com/acme/Local.java",
@@ -110,7 +110,7 @@ class GlassBoxPluginTest {
                 import com.macstab.glassbox.GlassBox;
                 class Local {
                   Object make() {
-                    @GlassBox class Inside {}
+                    @GlassBox("exercised by the test") class Inside {}
                     return new Inside();
                   }
                 }
@@ -140,12 +140,12 @@ class GlassBoxPluginTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 class Calc {
-                  @GlassBox(visibility = "private") private int a;
-                  @GlassBox(testClasses = "(broken") private int b;
-                  @GlassBox(all = true) private int c;
+                  @GlassBox(value = "exercised by the test", visibility = "private") private int a;
+                  @GlassBox(value = "exercised by the test", testClasses = "(broken") private int b;
+                  @GlassBox(value = "exercised by the test", all = true) private int c;
                   @GlassBox(accept = GlassBox.OVERRIDE) private void d() {}
-                  @GlassBox(until = "soon") private int e;
-                  @GlassBox public int f;
+                  @GlassBox(value = "exercised by the test", until = "soon") private int e;
+                  @GlassBox("exercised by the test") public int f;
                 }
                 """),
             true);
@@ -179,14 +179,14 @@ class GlassBoxPluginTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox
+                @GlassBox("exercised by the test")
                 record Rate(String code) {}
                 """,
                 "com/acme/Plain.java",
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox
+                @GlassBox("exercised by the test")
                 class Plain {}
                 """),
             true);
@@ -222,15 +222,15 @@ class GlassBoxPluginTest {
                 """
                 package com.acme.api;
                 import com.macstab.glassbox.GlassBox;
-                class Client { @GlassBox private void call() {} }
+                class Client { @GlassBox("exercised by the test") private void call() {} }
                 """,
                 "com/acme/Login.java",
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 class Login {
-                  @GlassBox private String apiToken;
-                  @GlassBox public int open;
+                  @GlassBox("exercised by the test") private String apiToken;
+                  @GlassBox("exercised by the test") public int open;
                 }
                 """),
             true,
@@ -245,7 +245,7 @@ class GlassBoxPluginTest {
   }
 
   @Test
-  void reportsTheAttributesThePolicyFileRequires(@TempDir Path dir) throws Exception {
+  void reportsTheExpiryThePolicyFileRequires(@TempDir Path dir) throws Exception {
     Path policyFile = dir.resolve("policy.json");
     Files.writeString(
         policyFile,
@@ -261,7 +261,7 @@ class GlassBoxPluginTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 class Calc {
-                  @GlassBox private int a;
+                  @GlassBox("pricing rules") private int a;
                   @GlassBox(value = "pricing rules", until = "2.0.0") private int b;
                 }
                 """),
@@ -272,9 +272,168 @@ class GlassBoxPluginTest {
         .extracting(PluginCompiler.Finding::message, PluginCompiler.Finding::line)
         .containsExactly(
             org.assertj.core.groups.Tuple.tuple(
-                "[GB0112] the project's GlassBox policy requires a reason in value", 4L),
-            org.assertj.core.groups.Tuple.tuple(
                 "[GB0112] the project's GlassBox policy requires a version in until", 4L));
+  }
+
+  private static final Map<String, String> UNEXPLAINED =
+      Map.of(
+          "com/acme/Calc.java",
+          """
+          package com.acme;
+          import com.macstab.glassbox.GlassBox;
+          class Calc {
+            @GlassBox private int missing;
+            @GlassBox("") private int empty;
+            @GlassBox("  ") private int blank;
+            @GlassBox(visibility = GlassBox.PACKAGE) private int onlyOtherAttributes;
+            @GlassBox("counter is internal") private int explained;
+          }
+          """);
+
+  @Test
+  void everyGlassBoxNeedsANonBlankReason(@TempDir Path dir) {
+    PluginCompiler.Result result = PluginCompiler.compile(dir, 17, UNEXPLAINED, true);
+
+    assertThat(result.success()).isFalse();
+    assertThat(result.glassBox())
+        .extracting(
+            PluginCompiler.Finding::line,
+            f -> f.message().substring(1, 7),
+            PluginCompiler.Finding::kind)
+        .doesNotContain(org.assertj.core.groups.Tuple.tuple(8L, "GB0112", Kind.ERROR))
+        .contains(
+            org.assertj.core.groups.Tuple.tuple(4L, "GB0112", Kind.ERROR),
+            org.assertj.core.groups.Tuple.tuple(5L, "GB0112", Kind.ERROR),
+            org.assertj.core.groups.Tuple.tuple(6L, "GB0112", Kind.ERROR),
+            org.assertj.core.groups.Tuple.tuple(7L, "GB0112", Kind.ERROR));
+    assertThat(result.glassBox().get(0).message())
+        .contains("a reason is required: write @GlassBox(\"why the test needs this\")");
+  }
+
+  @Test
+  void theMissingReasonCanBeLoweredToAWarning(@TempDir Path dir) throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(
+        policyFile,
+        PolicyJson.write(Policy.builder().severity(RuleId.GB0112, Severity.WARN).build()));
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("build"), 17, UNEXPLAINED, true, "policy=" + policyFile.toUri());
+
+    assertThat(result.success()).isTrue();
+    assertThat(result.glassBox())
+        .extracting(f -> f.message().substring(1, 7), PluginCompiler.Finding::kind)
+        .contains(org.assertj.core.groups.Tuple.tuple("GB0112", Kind.WARNING))
+        .doesNotContain(org.assertj.core.groups.Tuple.tuple("GB0112", Kind.ERROR));
+  }
+
+  private static final Map<String, String> AUDITED =
+      Map.of(
+          "com/acme/Calc.java",
+          """
+          package com.acme;
+          import com.macstab.glassbox.GlassBox;
+          import com.macstab.glassbox.GlassBoxAudit;
+          class Calc {
+            @GlassBox("bare") private int bare;
+            @GlassBox("rated") @GlassBoxAudit(risk = GlassBoxAudit.HIGH) private int rated;
+            @GlassBox("ticketed") @GlassBoxAudit(ticket = "PAY-1") private int ticketed;
+            @GlassBox("blank ticket") @GlassBoxAudit(risk = 1, ticket = " ") private int blankTicket;
+            @GlassBox("complete") @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "PAY-2") private int complete;
+            @GlassBoxAudit(ticket = "PAY-3") private int notOpened;
+            @GlassBox(value = "type", all = true) @GlassBoxAudit(risk = 2, ticket = "PAY-4")
+            private static class Nested { private int covered; }
+          }
+          """);
+
+  @Test
+  void auditDataIsOptionalByDefault(@TempDir Path dir) {
+    PluginCompiler.Result result = PluginCompiler.compile(dir, 17, AUDITED, true);
+
+    assertThat(result.success()).isTrue();
+    assertThat(result.glassBox())
+        .extracting(f -> f.message().substring(1, 7))
+        .doesNotContain("GB0108");
+  }
+
+  @Test
+  void theAuditDataThePolicyFileRequiresIsReportedAtTheAnnotation(@TempDir Path dir)
+      throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(
+        policyFile,
+        PolicyJson.write(Policy.builder().requiredAudit(List.of("risk", "ticket")).build()));
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("build"), 17, AUDITED, true, "policy=" + policyFile.toUri());
+
+    assertThat(result.success()).isFalse();
+    assertThat(result.glassBox())
+        .extracting(
+            PluginCompiler.Finding::line,
+            f -> f.message().substring(1, 7),
+            PluginCompiler.Finding::kind)
+        .containsExactlyInAnyOrder(
+            org.assertj.core.groups.Tuple.tuple(5L, "GB0108", Kind.ERROR),
+            org.assertj.core.groups.Tuple.tuple(6L, "GB0108", Kind.ERROR),
+            org.assertj.core.groups.Tuple.tuple(7L, "GB0108", Kind.ERROR),
+            org.assertj.core.groups.Tuple.tuple(8L, "GB0108", Kind.ERROR));
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .contains(
+            org.assertj.core.groups.Tuple.tuple(
+                5L,
+                "[GB0108] the project's GlassBox policy requires audit data: risk, ticket;"
+                    + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"...\")"),
+            org.assertj.core.groups.Tuple.tuple(
+                6L,
+                "[GB0108] the project's GlassBox policy requires audit data: ticket;"
+                    + " add @GlassBoxAudit(ticket = \"...\")"),
+            org.assertj.core.groups.Tuple.tuple(
+                7L,
+                "[GB0108] the project's GlassBox policy requires audit data: risk;"
+                    + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW)"));
+  }
+
+  @Test
+  void aRequiredRiskAloneIgnoresTheTicket(@TempDir Path dir) throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(
+        policyFile, PolicyJson.write(Policy.builder().requiredAudit(List.of("risk")).build()));
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("build"), 17, AUDITED, true, "policy=" + policyFile.toUri());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(1, 7))
+        .containsExactlyInAnyOrder(
+            org.assertj.core.groups.Tuple.tuple(5L, "GB0108"),
+            org.assertj.core.groups.Tuple.tuple(7L, "GB0108"));
+  }
+
+  @Test
+  void theMissingAuditCanBeLoweredToAWarning(@TempDir Path dir) throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(
+        policyFile,
+        PolicyJson.write(
+            Policy.builder()
+                .requiredAudit(List.of("risk", "ticket"))
+                .severity(RuleId.GB0108, Severity.WARN)
+                .build()));
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("build"), 17, AUDITED, true, "policy=" + policyFile.toUri());
+
+    assertThat(result.success()).isTrue();
+    assertThat(result.glassBox())
+        .extracting(f -> f.message().substring(1, 7), PluginCompiler.Finding::kind)
+        .contains(org.assertj.core.groups.Tuple.tuple("GB0108", Kind.WARNING))
+        .doesNotContain(org.assertj.core.groups.Tuple.tuple("GB0108", Kind.ERROR));
   }
 
   @Test

@@ -17,8 +17,9 @@ import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 
 /**
  * Offers, on a GlassBox declaration that lacks what its conflicts or the project's policy require,
- * to add the missing attributes, and, on reflective access in test code, to replace it with plain
- * Java (Ctrl+1).
+ * to add the missing attributes, on an element that {@code @GlassBox} opens to add an optional
+ * {@code @GlassBoxAudit}, and, on reflective access in test code, to replace it with plain Java
+ * (Ctrl+1).
  */
 public final class GlassBoxQuickAssistProcessor implements IQuickAssistProcessor {
 
@@ -41,6 +42,10 @@ public final class GlassBoxQuickAssistProcessor implements IQuickAssistProcessor
                   context.getASTRoot(),
                   context.getSelectionOffset(),
                   GlassBoxParticipant.policy(unit)));
+      // Optional: @GlassBoxAudit on an element that @GlassBox opens, in its header.
+      fixes.addAll(
+          GlassBoxFixes.forAudit(
+              context.getASTRoot(), unit.getSource(), context.getSelectionOffset()));
       // On a marker of GlassBox: Find Reflection Usages its resolution is the same rewrite.
       if (JavaModelProject.isTest(unit)
           && !ReflectionMarkers.covers(unit, context.getSelectionOffset())) {

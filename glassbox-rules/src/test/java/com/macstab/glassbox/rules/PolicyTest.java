@@ -52,4 +52,36 @@ class PolicyTest {
     assertThat(policy.requiredAttributes()).isEmpty();
     assertThat(policy.requires("value")).isFalse();
   }
+
+  @Test
+  void auditDataIsNotRequiredByDefault() {
+    Policy defaults = Policy.defaults();
+    Policy strict = Policy.builder().requiredAudit(java.util.List.of("risk")).build();
+
+    assertThat(defaults.requiredAudit()).isEmpty();
+    assertThat(defaults.requiresAudit("risk")).isFalse();
+    assertThat(strict.requiresAudit("risk")).isTrue();
+    assertThat(strict.requiresAudit("ticket")).isFalse();
+  }
+
+  @Test
+  void theConstructorWithoutRequiredAuditDefaultsToNone() {
+    Policy policy =
+        new Policy(
+            PatternList.EMPTY,
+            PatternList.EMPTY,
+            PatternList.EMPTY,
+            AccessRules.UNRESTRICTED,
+            java.util.Map.of(),
+            Policy.DEFAULT_FRAMEWORK_PACKAGES,
+            true,
+            false,
+            java.util.List.of("until"),
+            "acme.main",
+            "1.0.0",
+            java.util.List.of());
+
+    assertThat(policy.requiredAttributes()).containsExactly("until");
+    assertThat(policy.requiredAudit()).isEmpty();
+  }
 }

@@ -71,6 +71,15 @@ public abstract class GlassBoxTestCase extends LightJavaCodeInsightFixtureTestCa
         }
         """);
     myFixture.addClass(
+        """
+        package com.macstab.glassbox;
+        public @interface GlassBoxAudit {
+          int UNRATED = 0; int LOW = 1; int MEDIUM = 2; int HIGH = 3; int CRITICAL = 4;
+          int risk() default UNRATED;
+          String ticket() default "";
+        }
+        """);
+    myFixture.addClass(
         "package com.macstab.glassbox.api; public enum Access { READ, WRITE, CALL, REFERENCE, NEW, EXTEND }");
     myFixture.addClass(
         "package com.macstab.glassbox.api; public enum Conflict { OVERRIDE, FRAMEWORK }");

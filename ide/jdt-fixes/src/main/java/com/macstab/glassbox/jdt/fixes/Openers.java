@@ -117,9 +117,9 @@ public final class Openers {
 
   /**
    * Puts {@code @GlassBox} on the declaration of an element, restricted to the test class {@code
-   * testClass} with {@code testClasses} if {@code onlyThisTestClass}. Where the policy or a
-   * conflict requires a reason, an empty one is left for the author to fill; the IDE never invents
-   * one (see {@link OpeningSuggestions#glassBox}).
+   * testClass} with {@code testClasses} if {@code onlyThisTestClass}. The reason is always an empty
+   * placeholder for the author to fill; the IDE never invents one (see {@link
+   * OpeningSuggestions#glassBox}).
    *
    * @param session the changes of the unit that declares the element
    * @param target the binding of the element
@@ -153,7 +153,7 @@ public final class Openers {
             session.typeName(GLASSBOX),
             testClass != null && onlyThisTestClass ? regex(testClass) : null,
             project.policy(),
-            Conflicts.ofGlassBox(target, session.unit(), project)));
+            Conflicts.ofGlassBox(target, project.policy())));
     return true;
   }
 
@@ -384,9 +384,7 @@ public final class Openers {
       if (onClass) {
         declaration.attribute("type", session.typeName(owner) + ".class");
       }
-      if (reasonRequired) {
-        declaration.attribute("reason", "\"\"");
-      }
+      declaration.attribute("reason", "\"\"");
       if (suggest && group.stream().anyMatch(Openers::looksSecret)) {
         declaration.attribute("risk", session.typeName(RISK) + ".HIGH");
       }

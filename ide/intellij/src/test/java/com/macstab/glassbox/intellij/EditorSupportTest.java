@@ -84,7 +84,7 @@ public class EditorSupportTest extends GlassBoxTestCase {
         myFixture.getEditor().getDocument().getText(),
         myFixture.getEditor().getDocument().getText().contains("calc.hidden;"));
     String calc = myFixture.findClass("com.acme.Calc").getContainingFile().getText();
-    assertTrue(calc, calc.matches("(?s).*@GlassBox\\s+private int hidden;.*"));
+    assertTrue(calc, calc.matches("(?s).*@GlassBox\\(\"\"\\)\\s+private int hidden;.*"));
   }
 
   /** The tail text of every lookup element, by its lookup string. */

@@ -45,6 +45,8 @@ every access error.
 | Fix: `@GlassBox` only for this test class | yes | yes | yes | yes |
 | Fix: `@GlassBoxFor` for a library member | yes | yes | yes | yes |
 | Fix: *Add missing GlassBox attributes* (GB0110, GB0112) | Alt+Enter, template | Ctrl+1 assist, linked mode | Ctrl+., snippet | Alt+Enter, caret in first placeholder |
+| Optional *Add @GlassBoxAudit* on an opened element | intention, risk choices | Ctrl+1 assist, linked mode | refactoring, snippet | hint, caret in the ticket |
+| Completion of `accept`, `risk` and `until` in GlassBox annotations | contributor | content assist | completion | completion |
 | Reflection to plain Java | intention, inspection | quick assist | *Refactor...* | hint |
 | Find reflection usages in test code | *Tools* menu | *Search* menu | Command Palette | *Source* menu |
 | Completion of opened members | yes | yes | yes | yes |
@@ -53,18 +55,45 @@ every access error.
 | Declaration checks with rule ids (GB0101 to GB0212) | inspections | problem markers | diagnostics | hints |
 
 The fixes read *Open 'Calc.state' for tests with @GlassBox*, *Open 'Calc.state' only for CalcTest with @GlassBox*
-(adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. A new declaration gets
-no reason to fill in; a `@GlassBoxFor` on a name like `password`, `token` or `secret` also gets `risk =
-Risk.HIGH`. An existing `@GlassBoxFor` is extended. JDK types (`java.*`, `javax.*`, `jdk.*`) get no fix.
+(adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. A `@GlassBoxFor` on a name
+like `password`, `token` or `secret` also gets `risk = Risk.HIGH`. An existing `@GlassBoxFor` is extended. JDK types
+(`java.*`, `javax.*`, `jdk.*`) get no fix.
 
-Fixes and the reflection rewrite write what the build will require, as empty placeholders to fill, never an
-invented reason: `value = ""` (`reason = ""` on `@GlassBoxFor`) and `until = ""` when the project's
-[`requiredAttributes`](configuration.md) list them, and `accept` with `value = ""` for a conflict the IDE finds for
-certain: a framework annotation on the element or its class (`GlassBox.FRAMEWORK`, also on `@GlassBoxFor`), or a
-subclass of the project that would override the opened method (`GlassBox.OVERRIDE`: the subclass is test code, the
-method is `final`, or its own file calls it). Other conflicts (default methods, calls from elsewhere in the package,
-library subclasses) are left to the build. *Add missing GlassBox attributes* completes an existing declaration the
-same way: missing attributes go to the end, the caret into the first placeholder.
+A new declaration always starts with an empty reason to fill, never an invented one: `@GlassBox("")` (`reason = ""`
+on `@GlassBoxFor`), with the caret between the quotes (IntelliJ template, Eclipse linked mode, VS Code snippet,
+NetBeans caret). The build rejects a blank reason, and so does the editor: the rules' GB0112 shows as an error on a
+blank or missing reason in every IDE. `until = ""` is added where the project's
+[`requiredAttributes`](configuration.md) list `until`. A fix that annotates another file (an element of the main code opened from a test) leaves the caret in the test
+in Eclipse, VS Code and NetBeans, which cannot place a caret into a file they have not opened; IntelliJ follows into
+the file.
+
+`accept` is empty by default. Only a framework annotation on the element or its class adds
+`accept = GlassBox.FRAMEWORK` automatically (`Conflict.FRAMEWORK` on `@GlassBoxFor`), the one conflict the IDEs tell
+for certain. `OVERRIDE` is never added on its own: an overriding subclass, a `final` method (GB0305 cannot be accepted
+at all) and the other conflicts are left to the build and to the author's deliberate choice.
+*Add missing GlassBox attributes* completes an existing declaration: missing attributes go to the end, the caret
+into the first placeholder.
+
+### Completion inside GlassBox annotations
+
+| | IntelliJ IDEA | Eclipse | VS Code | NetBeans |
+|---|---|---|---|---|
+| `accept = ` offers `GlassBox.OVERRIDE` / `FRAMEWORK` (`Conflict.*` on `@GlassBoxFor`), also as a whole `accept = ...` attribute | yes | yes | yes | yes |
+| `risk = ` of `@GlassBoxAudit` offers the risk constants | yes | yes | yes | yes |
+| `until = "` offers the project version's release (for a pre-release), the next minor and the next major | yes | yes | yes | yes |
+
+`until` takes the project version from the policy the build writes (`projectVersion`), so the IDE needs one build
+first. For `1.2.0-SNAPSHOT` it offers `1.2.0`, `1.3.0` and `2.0.0`; for a release such as `1.2.3` only `1.3.0` and
+`2.0.0`, because the build closes an opening once the project version reaches `until`, so the release itself would
+be expired at once.
+
+### The optional audit
+
+`@GlassBoxAudit` is never added automatically. On an element that `@GlassBox` opens, the header offers *Add
+@GlassBoxAudit* (IntelliJ intention, Eclipse Ctrl+1, VS Code refactoring, NetBeans hint). It inserts
+`@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "")`, the risk the build's GB0108 suggests (`UNRATED` does not
+satisfy a policy that requires audit data), with the ticket to fill. IntelliJ also offers the other risks as the
+choices of its template; the other IDEs change the risk with the completion above.
 
 The rewrite handles Spring `ReflectionTestUtils` (`setField`, `getField`, `invokeMethod`), commons-lang3
 `FieldUtils`, `MethodUtils`, `ConstructorUtils`, Mockito's and PowerMock's `Whitebox`, and `getDeclaredField` /
@@ -73,7 +102,7 @@ in the same edit, drops needless casts, unwraps `try`/`catch` of reflective exce
 
 ```java
 int state = (int) ReflectionTestUtils.getField(calc, "state");  // before
-int state = calc.state;                                          // after; Calc gets @GlassBox private int state;
+int state = calc.state;                                          // after; Calc gets @GlassBox("") private int state;
 ```
 
 *GlassBox: Find Reflection Usages* lists every place in test code the rewrite handles, each with the rewrite:

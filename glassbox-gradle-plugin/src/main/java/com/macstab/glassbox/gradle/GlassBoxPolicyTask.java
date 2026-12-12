@@ -129,6 +129,14 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
   public abstract ListProperty<String> getRequiredAttributes();
 
   /**
+   * Audit data every opened element must carry.
+   *
+   * @return the audit items
+   */
+  @Input
+  public abstract ListProperty<String> getRequiredAudit();
+
+  /**
    * The module name for the {@code {module}} placeholder.
    *
    * @return the name
@@ -180,6 +188,7 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
                   getAllowAccept().get(),
                   getCloseExpired().get(),
                   getRequiredAttributes().get(),
+                  getRequiredAudit().get(),
                   getModuleName().get(),
                   getProjectVersion().get())
               .toPolicy();

@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Map;
 
+import javax.swing.JEditorPane;
+import javax.swing.SwingUtilities;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Document;
 import javax.swing.text.StyledDocument;
@@ -12,7 +14,9 @@ import javax.swing.text.StyledDocument;
 import org.netbeans.api.java.source.CompilationInfo;
 import org.netbeans.api.java.source.JavaSource;
 import org.netbeans.api.queries.FileEncodingQuery;
+import org.openide.cookies.EditorCookie;
 import org.openide.filesystems.FileObject;
+import org.openide.loaders.DataObject;
 import org.openide.text.NbDocument;
 
 /**
@@ -50,6 +54,35 @@ final class ApplyFileEditsFix {
       } else {
         JavaSource.forFileObject(file).runModificationTask(copy -> replace(copy, newText)).commit();
       }
+    }
+  }
+
+  /**
+   * Writes a hint's result, and puts the caret of the editor the hint ran in on the empty reason of
+   * a new declaration, if there is one.
+   */
+  static void write(CompilationInfo current, HintResult result) throws Exception {
+    write(current, result.newTexts());
+    if (result.caret() >= 0) {
+      placeCaret(current.getFileObject(), result.caret());
+    }
+  }
+
+  /** Moves the caret of the file's first open editor, on the event thread; none open: nothing. */
+  static void placeCaret(FileObject file, int caret) {
+    try {
+      EditorCookie editor = DataObject.find(file).getLookup().lookup(EditorCookie.class);
+      JEditorPane[] panes = editor == null ? null : editor.getOpenedPanes();
+      if (panes != null && panes.length > 0) {
+        JEditorPane pane = panes[0];
+        SwingUtilities.invokeLater(() -> {
+          if (caret <= pane.getDocument().getLength()) {
+            pane.setCaretPosition(caret);
+          }
+        });
+      }
+    } catch (java.io.IOException e) {
+      // No editor to move: the text is written, the caret stays where it was.
     }
   }
 

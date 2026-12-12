@@ -77,12 +77,21 @@ public abstract class GlassBoxExtension {
   public abstract Property<Boolean> getCloseExpired();
 
   /**
-   * Attributes every {@code @GlassBox} must carry non-blank: {@code value} (the reason, also the
-   * {@code reason} of {@code @GlassBoxFor}) and {@code until}. Default: none.
+   * Attributes every {@code @GlassBox} must carry besides the reason, which is always required:
+   * {@code until}. {@code value} is accepted and changes nothing. Default: none.
    *
    * @return the attribute names
    */
   public abstract ListProperty<String> getRequiredAttributes();
+
+  /**
+   * Audit data every {@code @GlassBox} element must carry in its own {@code @GlassBoxAudit}: {@code
+   * risk} (a level above {@code UNRATED}) and {@code ticket} (non-blank). Checked by the javac
+   * plugin only, since the annotation is not in the class files. Default: none.
+   *
+   * @return the audit items
+   */
+  public abstract ListProperty<String> getRequiredAudit();
 
   /**
    * Package prefixes whose annotations cause a framework conflict. Defaults to Spring, Jakarta

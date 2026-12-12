@@ -62,6 +62,7 @@ import com.sun.source.util.Trees;
  *   <li>{@link RuleId#GB0204}: the declared type must be a class that can be opened: not {@code
  *       var}, a primitive, an array, a JDK class or a class of the test code itself.
  *   <li>{@link RuleId#GB0103}: on a test class, {@code type} or {@code typeName} is required.
+ *   <li>{@link RuleId#GB0112}: every declaration needs a non-blank {@code reason}.
  *   <li>{@link RuleId#GB0301}: a test class declares a method with the signature of an opened
  *       method that was private (or package-private in another package); once opened, the test
  *       method overrides it and calls in the opened class dispatch to the test.
@@ -106,6 +107,7 @@ final class TestCodeChecker {
       if (checked.add(tree) && trees.getElement(getCurrentPath()) instanceof TypeElement type) {
         for (AnnotationTree annotation : declarations(tree.getModifiers().getAnnotations())) {
           checkLiterals(annotation);
+          checkReason(annotation, Names.sourceName(elements.getBinaryName(type).toString()));
           if (!hasTarget(annotation)) {
             report(
                 RuleId.GB0103,
@@ -123,6 +125,7 @@ final class TestCodeChecker {
       if (checked.add(tree)) {
         for (AnnotationTree annotation : declarations(tree.getModifiers().getAnnotations())) {
           checkLiterals(annotation);
+          checkReason(annotation, tree.getName().toString());
           checkVariableType(tree, annotation);
         }
       }
@@ -186,6 +189,27 @@ final class TestCodeChecker {
               assignment.getExpression());
         }
       }
+    }
+
+    /** A reason is always required; one that is not a literal is reported as GB0205 already. */
+    private void checkReason(AnnotationTree annotation, String declaration) {
+      ExpressionTree reason = null;
+      for (ExpressionTree argument : annotation.getArguments()) {
+        if (argument instanceof AssignmentTree assignment
+            && assignment.getVariable().toString().equals("reason")) {
+          reason = assignment.getExpression();
+        }
+      }
+      if (reason != null
+          && (!(reason instanceof LiteralTree literal)
+              || !String.valueOf(literal.getValue()).isBlank())) {
+        return;
+      }
+      report(
+          RuleId.GB0112,
+          declaration,
+          "a reason is required: add reason = \"why the test needs this\"",
+          annotation);
     }
 
     private boolean isLiteral(String attribute, ExpressionTree expression) {

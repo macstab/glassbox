@@ -157,7 +157,7 @@ class TransformerContractTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox(all = true)
+                @GlassBox(value = "exercised by the test", all = true)
                 class Secret {
                   private int value;
                 }
@@ -188,7 +188,7 @@ class TransformerContractTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox(types = true)
+                @GlassBox(value = "exercised by the test", types = true)
                 public class Outer {
                   private static class Hidden {}
                   Runnable r = new Runnable() { public void run() {} };
@@ -214,7 +214,7 @@ class TransformerContractTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox(types = true)
+                @GlassBox(value = "exercised by the test", types = true)
                 public class Outer {
                   private static class Hidden {}
                 }

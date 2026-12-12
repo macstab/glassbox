@@ -17,6 +17,18 @@
             name="GlassBox"
             class="com.macstab.glassbox.eclipse.GlassBoxQuickAssistProcessor"/>
    </extension>
+   <!-- Inside @GlassBox(...), @GlassBoxFor(...) and @GlassBoxAudit(...): the conflicts for accept, the
+        risks of an audit and the versions for until. -->
+   <extension point="org.eclipse.jdt.ui.javaCompletionProposalComputer"
+         id="annotationProposals" name="GlassBox annotation arguments">
+      <javaCompletionProposalComputer
+            class="com.macstab.glassbox.eclipse.AnnotationProposals"
+            categoryId="org.eclipse.jdt.ui.defaultProposalCategory"
+            activate="true">
+         <partition type="__dftl_partition_content_type"/>
+         <partition type="__java_string"/>
+      </javaCompletionProposalComputer>
+   </extension>
    <!-- GlassBox: Find Reflection Usages (Search menu, Quick Access): markers in the Problems view,
         each resolved by the reflection rewrite. -->
    <extension point="org.eclipse.ui.commands">

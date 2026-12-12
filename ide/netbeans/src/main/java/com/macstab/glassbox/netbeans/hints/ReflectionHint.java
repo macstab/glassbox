@@ -125,7 +125,10 @@ public final class ReflectionHint {
     }
     GlassBoxFixes.Fix fix = fixes.get(0);
     var newTexts = parsed.project.apply(fix);
-    return newTexts.isEmpty() ? null : new HintResult(fix.label(), newTexts);
+    return newTexts.isEmpty()
+        ? null
+        : new HintResult(
+            fix.label(), newTexts, fix.placeholders().isEmpty() ? -1 : fix.placeholders().get(0));
   }
 
   /**

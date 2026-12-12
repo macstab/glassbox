@@ -38,36 +38,36 @@ class TransformerSemanticsTest {
 
           @GlassBox("top-level class")
           class Calc {
-            @GlassBox private int counter;
-            @GlassBox private static final String CONSTANT = "c";
-            @GlassBox private final Map<String, List<Integer>> cache = new HashMap<>();
-            @GlassBox protected static long total;
+            @GlassBox("exercised by the test") private int counter;
+            @GlassBox("exercised by the test") private static final String CONSTANT = "c";
+            @GlassBox("exercised by the test") private final Map<String, List<Integer>> cache = new HashMap<>();
+            @GlassBox("exercised by the test") protected static long total;
             private int untouched;
 
-            @GlassBox private Calc(int start) { counter = start; }
+            @GlassBox("exercised by the test") private Calc(int start) { counter = start; }
             Calc() { this(0); }
 
-            @GlassBox private <T extends Comparable<T>> T max(List<T> values) {
+            @GlassBox("exercised by the test") private <T extends Comparable<T>> T max(List<T> values) {
               T best = values.get(0);
               for (T value : values) { if (value.compareTo(best) > 0) { best = value; } }
               return best;
             }
-            @GlassBox static int twice(int x) { return 2 * x; }
-            @GlassBox public int already() { return 1; }
+            @GlassBox("exercised by the test") static int twice(int x) { return 2 * x; }
+            @GlassBox("exercised by the test") public int already() { return 1; }
 
             int lambdaUser() { Supplier<Integer> s = () -> counter + untouched + 1; return s.get(); }
             Object anonymous() { return new Object() { @Override public String toString() { return "a"; } }; }
             Object local() { class Local {} return new Local(); }
 
-            @GlassBox private static class Level1 {
+            @GlassBox("exercised by the test") private static class Level1 {
               private static class Level2 {
-                @GlassBox private static class Level3 {
-                  @GlassBox private String deep() { return "deep"; }
+                @GlassBox("exercised by the test") private static class Level3 {
+                  @GlassBox("exercised by the test") private String deep() { return "deep"; }
                 }
               }
             }
 
-            @GlassBox private class Inner {}
+            @GlassBox("exercised by the test") private class Inner {}
 
             static class Sibling {
               Object ref() { return new Level1.Level2.Level3(); }
@@ -80,7 +80,7 @@ class TransformerSemanticsTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          record Rate(@GlassBox String code, int value) {}
+          record Rate(@GlassBox("exercised by the test") String code, int value) {}
           """,
           "com/acme/Color.java",
           """
@@ -88,7 +88,7 @@ class TransformerSemanticsTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          @GlassBox(all = true)
+          @GlassBox(value = "exercised by the test", all = true)
           enum Color {
             RED { @Override String label() { return "r"; } },
             GREEN;
@@ -108,7 +108,7 @@ class TransformerSemanticsTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          @GlassBox
+          @GlassBox("exercised by the test")
           abstract sealed class Shape permits Circle, Square {}
 
           final class Circle extends Shape {}

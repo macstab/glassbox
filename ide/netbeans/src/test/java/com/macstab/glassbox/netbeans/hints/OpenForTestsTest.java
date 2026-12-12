@@ -247,6 +247,32 @@ public class OpenForTestsTest extends NbTestCase {
     assertNull("there are two fixes only", compute(file, "calc.state", 2));
   }
 
+  public void testANewLibraryDeclarationNamesItsEmptyReasonForTheCaret() throws Exception {
+    HintTest hint = HintTest.create(); // also bootstraps the filesystem FileUtil.toFileObject needs
+    URL library =
+        LibraryJar.compile(getWorkDir().toPath(), Map.of("com/acme/sdk/Client.java", CLIENT));
+    String test =
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        class ClientTest {
+          Client client = new Client();
+          void use() { client.reset(); }
+        }
+        """;
+    withAnnotations(
+            hint.classpath(library).input("src/test/java/com/acme/ClientTest.java", test, false))
+        .run(OpenForTests.class);
+    FileObject file = sourceFile("src/test/java/com/acme/ClientTest.java");
+
+    HintResult result = compute(file, "client.reset", 0);
+
+    String written = result.newTexts().get(file);
+    assertTrue(written, written.contains("@GlassBoxFor(methods = \"reset\", reason = \"\")"));
+    // Between the quotes of reason = "".
+    assertEquals(written.indexOf("reason = \"") + "reason = \"".length(), result.caret());
+  }
+
   public void testComputesNothingInMainCode() throws Exception {
     String main =
         """

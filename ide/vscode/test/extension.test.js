@@ -119,7 +119,10 @@ function fakeVscode({ answers = [], global, workspace, folders = true, executeCo
         handlers.codeActions = provider;
         return { dispose() {} };
       },
-      registerCompletionItemProvider: () => ({}),
+      registerCompletionItemProvider: (selector, provider) => {
+        (handlers.completions = handlers.completions || []).push(provider);
+        return {};
+      },
       registerCodeLensProvider: (selector, provider) => {
         handlers.codeLens = provider;
         return { dispose() {} };
@@ -356,7 +359,7 @@ test(
     const { api, handlers } = fakeVscode({
       global: '-javaagent:already/there/glassbox-jdt.jar',
       executeCommand: async (command, cmd, ...args) => {
-        if (cmd !== 'glassbox.fixes') return [];
+        if (cmd !== 'glassbox.fixes' || args[3] !== 'attributes') return [];
         requests.push(args);
         return [{
           title: 'Add missing GlassBox attributes',
@@ -420,6 +423,133 @@ test(
     assert.strictEqual(actions[0].kind, 'quickfix');
     assert.deepStrictEqual(actions[0].diagnostics, [diagnostic]);
     assert.strictEqual(actions[0].edit.entries[0].snippet.value, '(value = "$1")');
+  }),
+);
+
+test(
+  'the optional audit is a refactoring of an opened element, with the caret in the ticket',
+  withHome(async () => {
+    const requests = [];
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, ...args) => {
+        if (cmd !== 'glassbox.fixes') return [];
+        requests.push(args);
+        return args[3] === 'audit'
+          ? [{
+            title: 'Add @GlassBoxAudit',
+            changes: [{
+              uri: 'file:///A.java',
+              range: range(0, 10, 0, 10),
+              newText: '@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "") ',
+              snippet: '@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "$1") ',
+            }],
+          }]
+          : [];
+      },
+    });
+    class Edit {
+      constructor() {
+        this.entries = [];
+      }
+      set(uri, edits) {
+        this.entries.push(...edits);
+      }
+      replace(uri, r, text) {
+        this.entries.push({ range: r, text });
+      }
+    }
+    Object.assign(api, {
+      CodeAction: class {
+        constructor(title, kind) {
+          this.title = title;
+          this.kind = kind;
+        }
+      },
+      WorkspaceEdit: Edit,
+      SnippetString: class {
+        constructor(value) {
+          this.value = value;
+        }
+      },
+      SnippetTextEdit: class {
+        constructor(r, snippet) {
+          this.range = r;
+          this.snippet = snippet;
+        }
+      },
+    });
+    await load(api).activate(context());
+    const document = {
+      uri: { toString: () => 'file:///A.java' },
+      getText: () => 'class A { @GlassBox("why") int x; }',
+      offsetAt: (position) => position.character,
+    };
+
+    const actions = await handlers.codeActions.provideCodeActions(
+      document, range(0, 12, 0, 12), { diagnostics: [] });
+
+    assert.deepStrictEqual(requests, [['file:///A.java', 12, 0, 'audit']]);
+    assert.strictEqual(actions.length, 1);
+    assert.strictEqual(actions[0].title, 'Add @GlassBoxAudit');
+    assert.strictEqual(actions[0].kind, 'refactor.rewrite');
+    assert.ok(actions[0].edit.entries[0].snippet.value.includes('ticket = "$1"'));
+  }),
+);
+
+test(
+  'inside GlassBox annotations the suggestions of the language server replace what is typed',
+  withHome(async () => {
+    const asked = [];
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, ...args) => {
+        if (cmd !== 'glassbox.annotationCompletions') return [];
+        asked.push(args);
+        return {
+          start: { line: 0, character: 33 },
+          items: [{ label: '1.3.0', text: '1.3.0' }, { label: '2.0.0', text: '2.0.0' }],
+        };
+      },
+    });
+    Object.assign(api, {
+      CompletionItem: class {
+        constructor(label, kind) {
+          this.label = label;
+          this.kind = kind;
+        }
+      },
+      CompletionItemKind: { EnumMember: 19 },
+      Position: class {
+        constructor(line, character) {
+          this.line = line;
+          this.character = character;
+        }
+      },
+    });
+    await load(api).activate(context());
+    const provider = handlers.completions[handlers.completions.length - 1];
+    const text = 'class A { @GlassBox(until = "1.") int x; }';
+    const document = {
+      uri: { toString: () => 'file:///A.java' },
+      getText: () => text,
+      offsetAt: (position) => position.character,
+    };
+
+    const items = await provider.provideCompletionItems(document, { line: 0, character: 32 });
+
+    assert.deepStrictEqual(asked, [['file:///A.java', 32]]);
+    assert.deepStrictEqual(items.map((i) => i.insertText), ['1.3.0', '2.0.0']);
+    assert.strictEqual(items[0].range.start.character, 33);
+    // Outside the arguments of a GlassBox annotation the language server is not asked.
+    const elsewhere = {
+      uri: { toString: () => 'file:///B.java' },
+      getText: () => 'class B { int x = 1; }',
+      offsetAt: (position) => position.character,
+    };
+    assert.deepStrictEqual(
+      await provider.provideCompletionItems(elsewhere, { line: 0, character: 20 }), []);
+    assert.strictEqual(asked.length, 1);
   }),
 );
 

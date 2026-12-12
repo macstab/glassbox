@@ -13,6 +13,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.eclipse.core.commands.IHandler;
 import org.eclipse.jdt.core.compiler.IProblem;
 import org.eclipse.jdt.junit.TestRunListener;
+import org.eclipse.jdt.ui.text.java.IJavaCompletionProposalComputer;
 import org.eclipse.jdt.ui.text.java.IQuickAssistProcessor;
 import org.eclipse.jdt.ui.text.java.IQuickFixProcessor;
 import org.eclipse.jface.text.codemining.ICodeMiningProvider;
@@ -29,6 +30,7 @@ class PluginDescriptorTest {
       Map.of(
           "quickFixProcessor", IQuickFixProcessor.class,
           "quickAssistProcessor", IQuickAssistProcessor.class,
+          "javaCompletionProposalComputer", IJavaCompletionProposalComputer.class,
           "startup", IStartup.class,
           "codeMiningProvider", ICodeMiningProvider.class,
           "handler", IHandler.class,
@@ -51,7 +53,7 @@ class PluginDescriptorTest {
       assertThat(type.getConstructor()).isNotNull();
       found.add(name);
     }
-    assertThat(found).hasSize(7);
+    assertThat(found).hasSize(8);
   }
 
   @Test

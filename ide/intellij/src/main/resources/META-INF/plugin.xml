@@ -34,10 +34,12 @@ main code keeps every Java access check.</p>
           <code>testClasses</code></li>
       <li><i>Open 'Client.reset()' for this test class with @GlassBoxFor</i> &mdash; for library classes</li>
     </ul>
-    New declarations start with a reason to refine, and members that look like secrets are rated
-    <code>Risk.HIGH</code>. Where the build requires more (a reason and <code>until</code> by the project's
-    <code>requiredAttributes</code>, <code>accept</code> for a framework annotation or an overriding subclass), they
-    get empty placeholders to fill instead.</li>
+    A new declaration starts with an empty reason, <code>@GlassBox("")</code>, the caret between the quotes, and
+    members that look like secrets are rated <code>Risk.HIGH</code>. <code>accept</code> is added only for a
+    framework annotation; <code>until</code> where the policy requires it.</li>
+  <li><b>Completion inside GlassBox annotations</b> &mdash; the conflicts for <code>accept</code>, the risks of
+      <code>@GlassBoxAudit</code> and the versions for <code>until</code> (the project version's release, next minor
+      and next major); the optional <i>Add @GlassBoxAudit</i> intention on an opened element.</li>
   <li><b>Add missing GlassBox attributes</b> (<kbd>Alt+Enter</kbd> on GB0110/GB0112) &mdash; inserts the
       attributes a declaration lacks as empty placeholders; the caret starts in the first, <kbd>Tab</kbd> moves on.</li>
   <li><b>Reflection to plain Java</b> &mdash; Spring <code>ReflectionTestUtils</code>, commons-lang3
@@ -129,6 +131,11 @@ the opened classes the tests run against.</p>
       <className>com.macstab.glassbox.intellij.ReplaceReflectionAction</className>
       <category>GlassBox</category>
     </intentionAction>
+    <intentionAction>
+      <language>JAVA</language>
+      <className>com.macstab.glassbox.intellij.AddAuditAction</className>
+      <category>GlassBox</category>
+    </intentionAction>
     <localInspection language="JAVA" shortName="GlassBoxReflection"
         displayName="Reflection that GlassBox can replace" groupName="GlassBox"
         enabledByDefault="true" level="WEAK WARNING"
@@ -143,6 +150,8 @@ the opened classes the tests run against.</p>
         implementationClass="com.macstab.glassbox.intellij.TestApiInMainInspection"/>
     <completion.contributor language="JAVA" order="first"
         implementationClass="com.macstab.glassbox.intellij.OpenedMemberCompletion"/>
+    <completion.contributor language="JAVA" order="first"
+        implementationClass="com.macstab.glassbox.intellij.AnnotationArgumentCompletion"/>
     <useScopeEnlarger implementation="com.macstab.glassbox.intellij.OpenedUseScope"/>
     <codeInsight.lineMarkerProvider language="JAVA"
         implementationClass="com.macstab.glassbox.intellij.GlassBoxLineMarkers"/>

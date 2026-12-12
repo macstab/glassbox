@@ -53,67 +53,92 @@ public class RequiredAttributesTest extends GlassBoxTestCase {
         "@GlassBox(value = \"\", accept = GlassBox.FRAMEWORK) private int state;");
   }
 
-  public void testASubclassThatWouldOverrideACalledMethodIsAccepted() {
+  public void testAnOverridingSubclassIsNeverAcceptedOnItsOwn() {
     myFixture.addClass(
         """
         package com.acme;
         public class Calc {
           private int twice(int value) { return 2 * value; }
+          private final int thrice(int value) { return 3 * value; }
           int quadruple(int value) { return twice(twice(value)); }
         }
         """);
     myFixture.addClass(
         "package com.acme; class FastCalc extends Calc { int twice(int value) { return value; } }");
-
-    open("Open 'Calc.twice()' for tests with @GlassBox", "calc.twice(1)", "twice(1)");
-
-    assertContains(
-        "com/acme/Calc.java",
-        "@GlassBox(value = \"\", accept = GlassBox.OVERRIDE) private int twice(int value)");
-  }
-
-  public void testATestSubclassOverridesEvenWithoutCalls() {
-    myFixture.addClass(
-        "package com.acme; public class Calc { private int twice(int value) { return value; } }");
     myFixture.addFileToProject(
         "test/com/acme/FakeCalc.java",
         "package com.acme; class FakeCalc extends Calc { int twice(int value) { return 0; } }");
 
     open("Open 'Calc.twice()' for tests with @GlassBox", "calc.twice(1)", "twice(1)");
-
-    assertContains(
-        "com/acme/Calc.java",
-        "@GlassBox(value = \"\", accept = GlassBox.OVERRIDE) private int twice(int value)");
-  }
-
-  public void testNoConflictWithoutCallsOrForAStaticOrUnrelatedMethod() {
-    myFixture.addClass(
-        """
-        package com.acme;
-        public class Calc {
-          private int twice(int value) { return value; }
-          private static int half(int value) { return value; }
-          private int thrice(int value) { return value; }
-          int use() { return half(1) + thrice(1); }
-        }
-        """);
-    myFixture.addClass(
-        """
-        package com.acme;
-        class FastCalc extends Calc {
-          int twice(int value) { return value; }
-          static int half(int value) { return value; }
-          int thrice(String value) { return 0; }
-        }
-        """);
-
-    open("Open 'Calc.twice()' for tests with @GlassBox", "calc.twice(1)", "twice(1)");
-    open("Open 'Calc.half()' for tests with @GlassBox", "Calc.half(1)", "half(1)");
     open("Open 'Calc.thrice()' for tests with @GlassBox", "calc.thrice(1)", "thrice(1)");
 
-    assertContains("com/acme/Calc.java", "@GlassBox private int twice");
-    assertContains("com/acme/Calc.java", "@GlassBox private static int half");
-    assertContains("com/acme/Calc.java", "@GlassBox private int thrice");
+    assertContains("com/acme/Calc.java", "@GlassBox(\"\") private int twice");
+    assertContains("com/acme/Calc.java", "@GlassBox(\"\") private final int thrice");
+    assertFalse(text("com/acme/Calc.java"), text("com/acme/Calc.java").contains("accept"));
+  }
+
+  public void testANewGlassBoxForStartsATemplateWithTheCaretBetweenTheQuotesOfTheReason() {
+    TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
+
+    open("Open 'Client.reset()' for this test class with @GlassBoxFor", "client.reset()", "reset");
+
+    String text = myFixture.getEditor().getDocument().getText();
+    assertTrue(text, text.contains("@GlassBoxFor(methods = \"reset\", reason = \"\")"));
+    TemplateState template = TemplateManagerImpl.getTemplateState(myFixture.getEditor());
+    assertNotNull(text, template);
+    assertEquals(text, text.indexOf("reason = \"") + "reason = \"".length(), caret());
+    finish(template);
+  }
+
+  public void testANewGlassBoxLeavesTheCaretBetweenTheQuotesOfTheReasonInItsFile() {
+    myFixture.addClass("package com.acme; public class Calc { private int state; }");
+
+    open("Open 'Calc.state' for tests with @GlassBox", "calc.state", "state;");
+
+    assertContains("com/acme/Calc.java", "@GlassBox(\"\") private int state;");
+    // The declaration is in another file than the fix was invoked in: the editor follows it.
+    var editor =
+        com.intellij
+            .openapi
+            .fileEditor
+            .FileEditorManager
+            .getInstance(getProject())
+            .getSelectedTextEditor();
+    assertNotNull(editor);
+    String text = editor.getDocument().getText();
+    assertTrue(text, text.contains("@GlassBox(\"\")"));
+    assertEquals(
+        text,
+        text.indexOf("@GlassBox(\"") + "@GlassBox(\"".length(),
+        editor.getCaretModel().getOffset());
+  }
+
+  /** A blank reason is an error in the editor as in the build: GB0112 of the rules. */
+  public void testABlankReasonIsFlaggedAsAnError() {
+    myFixture.enableInspections(new DeclarationInspection());
+    myFixture.addFileToProject(
+        "com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox("") private int state;
+        }
+        """);
+    myFixture.configureFromTempProjectFile("com/acme/Calc.java");
+
+    var errors =
+        myFixture.doHighlighting(com.intellij.lang.annotation.HighlightSeverity.ERROR).stream()
+            .filter(
+                info -> info.getDescription() != null && info.getDescription().contains("[GB0112]"))
+            .toList();
+    assertFalse(errors.toString(), errors.isEmpty());
+  }
+
+  public void testAGlassBoxForNeverAcceptsAnOverrideOnItsOwnEither() {
+    open("Open 'Client.reset()' for this test class with @GlassBoxFor", "client.reset()", "reset");
+
+    assertFalse(myFixture.getFile().getText().contains("accept"));
   }
 
   public void testAGlassBoxForGetsAnEmptyReasonWhenThePolicyRequiresOne() {

@@ -303,6 +303,37 @@ class GlassBoxCompletions {
   }
 }
 
+/**
+ * Inside the arguments of @GlassBox, @GlassBoxFor and @GlassBoxAudit: the conflicts for accept, the
+ * risks of an audit and the versions for until, from the language server, which knows the project's
+ * version from the build.
+ */
+class GlassBoxAnnotationCompletions {
+  async provideCompletionItems(document, position) {
+    const offset = document.offsetAt(position);
+    if (!fixes.inGlassBoxArguments(document.getText(), offset)) return [];
+    let answer;
+    try {
+      answer = await vscode.commands.executeCommand(
+        'java.execute.workspaceCommand', fixes.ANNOTATION_COMPLETIONS, document.uri.toString(), offset);
+    } catch (e) {
+      return [];
+    }
+    if (!answer || !answer.start) return [];
+    const range = new vscode.Range(
+      answer.start.line, answer.start.character, position.line, position.character);
+    return (answer.items || []).map((entry, index) => {
+      const item = new vscode.CompletionItem(entry.label, vscode.CompletionItemKind.EnumMember);
+      item.insertText = entry.text;
+      item.range = range;
+      item.detail = 'GlassBox';
+      // Above the language server's own guesses, in the order the server lists them.
+      item.sortText = `!${String(index).padStart(2, '0')}`;
+      return item;
+    });
+  }
+}
+
 const OPEN_CHOSEN = 'glassbox.openChosen';
 const FIND_REFLECTION_USAGES = 'glassbox.findReflectionUsages';
 
@@ -441,7 +472,9 @@ async function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand(OPEN_CHOSEN, openChosen),
     vscode.languages.registerCompletionItemProvider(
-      { language: 'java', scheme: 'file' }, new GlassBoxCompletions(), '.'));
+      { language: 'java', scheme: 'file' }, new GlassBoxCompletions(), '.'),
+    vscode.languages.registerCompletionItemProvider(
+      { language: 'java', scheme: 'file' }, new GlassBoxAnnotationCompletions(), '"', '=', ' '));
   watchDeclarations(context);
   watchReflectionUsages(context);
   context.subscriptions.push(

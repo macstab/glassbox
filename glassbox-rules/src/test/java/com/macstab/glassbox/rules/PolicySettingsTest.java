@@ -97,6 +97,72 @@ class PolicySettingsTest {
   }
 
   @Test
+  void requiredAuditNamesAreValidatedAndPassedOn() {
+    PolicySettings valid =
+        new PolicySettings(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            Map.of(),
+            false,
+            false,
+            List.of(),
+            List.of("risk", "ticket"),
+            "",
+            "");
+    PolicySettings invalid =
+        new PolicySettings(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            Map.of(),
+            false,
+            false,
+            List.of(),
+            List.of("owner"),
+            "",
+            "");
+
+    assertThat(valid.toPolicy().requiredAudit()).containsExactly("risk", "ticket");
+    assertThatThrownBy(invalid::toPolicy)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("requiredAudit: unknown item \"owner\"; use risk or ticket");
+  }
+
+  @Test
+  void theConstructorWithoutRequiredAuditDefaultsToNone() {
+    PolicySettings settings =
+        new PolicySettings(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            Map.of(),
+            false,
+            false,
+            List.of("until"),
+            "",
+            "");
+
+    assertThat(settings.requiredAudit()).isEmpty();
+    assertThat(settings.toPolicy().requiredAudit()).isEmpty();
+  }
+
+  @Test
   void theConstructorWithoutRequiredAttributesDefaultsToNone() {
     PolicySettings settings =
         new PolicySettings(

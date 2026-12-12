@@ -24,7 +24,7 @@ public enum RuleId {
   GB0106(Severity.ERROR, "target denied"),
   /** The member is denied by a name or type rule. */
   GB0107(Severity.ERROR, "member denied"),
-  /** Audit data required by the policy is missing. */
+  /** {@code @GlassBoxAudit} data required by the policy is missing. */
   GB0108(Severity.ERROR, "audit data missing"),
   /** The risk level is above the allowed maximum. */
   GB0109(Severity.ERROR, "risk too high"),
