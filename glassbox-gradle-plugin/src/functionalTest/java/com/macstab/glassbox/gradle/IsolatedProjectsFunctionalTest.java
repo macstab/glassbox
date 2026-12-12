@@ -1,24 +1,29 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.gradle;
 
-import static com.macstab.glassbox.gradle.FixtureProject.CURRENT_GRADLE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Stream;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Under Isolated Projects a project may neither read the task dependencies of a task nor the tasks
- * of the task graph that other projects created. The verification looks at its own project's tasks
- * only then, and still finds a leak.
+ * Under Projects a project may neither read the task dependencies of a task nor the tasks of the
+ * task graph that other projects created. The verification looks at its own project's tasks only
+ * then, and still finds a leak.
  */
 class IsolatedProjectsFunctionalTest {
+
+  static Stream<String> gradleVersions() {
+    return FixtureProject.gradleVersions().stream();
+  }
 
   private static final String ISOLATED = "-Dorg.gradle.unsafe.isolated-projects=true";
 
@@ -76,14 +81,14 @@ class IsolatedProjectsFunctionalTest {
             """);
   }
 
-  @Test
-  void checkTestAndPublishSucceed() throws IOException {
+  @ParameterizedTest(name = "Gradle {0}")
+  @MethodSource("gradleVersions")
+  void checkTestAndPublishSucceed(String gradle) throws IOException {
     FixtureProject project = twoProjects("").write();
 
     BuildResult result =
         project
-            .runner(
-                CURRENT_GRADLE, ":app:check", ":lib:check", ":app:test", ":app:publish", ISOLATED)
+            .runner(gradle, ":app:check", ":lib:check", ":app:test", ":app:publish", ISOLATED)
             .build();
 
     assertThat(result.task(":app:verifyGlassBoxNoLeak").getOutcome())
@@ -95,8 +100,9 @@ class IsolatedProjectsFunctionalTest {
         .contains("app-1.0.jar");
   }
 
-  @Test
-  void aLeakIsStillFound() {
+  @ParameterizedTest(name = "Gradle {0}")
+  @MethodSource("gradleVersions")
+  void aLeakIsStillFound(String gradle) {
     FixtureProject project =
         twoProjects(
                 """
@@ -108,15 +114,16 @@ class IsolatedProjectsFunctionalTest {
                 """)
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, ":app:assemble", ISOLATED).buildAndFail();
+    BuildResult result = project.runner(gradle, ":app:assemble", ISOLATED).buildAndFail();
 
     assertThat(result.getOutput())
         .contains("[GB0601] app-1.0-leaky.jar!/com/acme/app/Main.class")
         .contains("GlassBox-opened version");
   }
 
-  @Test
-  void aLeakInAPublishedArchiveStillFailsThePublishing() {
+  @ParameterizedTest(name = "Gradle {0}")
+  @MethodSource("gradleVersions")
+  void aLeakInAPublishedArchiveStillFailsThePublishing(String gradle) {
     FixtureProject project =
         twoProjects(
                 """
@@ -128,8 +135,23 @@ class IsolatedProjectsFunctionalTest {
                 """)
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, ":app:publish", ISOLATED).buildAndFail();
+    BuildResult result = project.runner(gradle, ":app:publish", ISOLATED).buildAndFail();
 
     assertThat(result.getOutput()).contains("[GB0601] app-1.0-leaky.jar!/com/acme/app/Main.class");
+  }
+
+  @ParameterizedTest(name = "Gradle {0}")
+  @MethodSource("gradleVersions")
+  void publishingWithTheVerificationExcludedStillFailsTheBuild(String gradle) {
+    FixtureProject project = twoProjects("").write();
+
+    BuildResult result =
+        project
+            .runner(gradle, ":app:publish", "-x", ":app:verifyGlassBoxNoLeak", ISOLATED)
+            .buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains(
+            "verifyGlassBoxNoLeak was excluded or disabled, but this build publishes an archive");
   }
 }
