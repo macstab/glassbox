@@ -257,6 +257,32 @@ class DeclarationScannerTest {
     assertThat(found).extracting(Declaration::testClass).containsExactly("com.acme.OldTest");
   }
 
+  @Test
+  void aSourceLevelTheCompilerNoLongerSupportsFallsBackToTheNewestOne() throws IOException {
+    Path root = dir.resolve("src");
+    Path file = root.resolve("com/acme/AncientTest.java");
+    Files.createDirectories(file.getParent());
+    Files.writeString(
+        file,
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class AncientTest {
+          @GlassBoxFor Client client;
+        }
+        """);
+
+    // Level 7 is no longer accepted by current compilers; the scan must not come back empty.
+    List<Declaration> found =
+        DeclarationScanner.scan(
+            List.of(root), List.of(file), List.of(classes), StandardCharsets.UTF_8, 7);
+
+    assertThat(found).extracting(Declaration::testClass).containsExactly("com.acme.AncientTest");
+  }
+
   private List<Declaration> scan(String path, String source) throws IOException {
     Path root = dir.resolve("src");
     Path file = root.resolve(path);

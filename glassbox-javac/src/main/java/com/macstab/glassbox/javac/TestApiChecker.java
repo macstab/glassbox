@@ -78,7 +78,7 @@ final class TestApiChecker {
           return false;
         }
         Diagnostics diagnostics = new Diagnostics(policy);
-        diagnostics.report(RuleId.GB0212, qualifiedName, TestApi.MESSAGE);
+        diagnostics.report(RuleId.GB0212, qualifiedName, TestApi.message());
         for (Diagnostic diagnostic : diagnostics.all()) {
           trees.printMessage(
               diagnostic.severity() == Severity.ERROR && !allowMain ? Kind.ERROR : Kind.WARNING,

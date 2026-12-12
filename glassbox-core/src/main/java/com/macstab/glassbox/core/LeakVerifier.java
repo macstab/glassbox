@@ -162,8 +162,9 @@ public final class LeakVerifier {
    * rule (no class grants more access) is applied. For an artifact that was not produced from the
    * classes given here, for example one left over from an earlier build: its copy of a class that
    * has been narrowed since is no leak of the current opened class, but looks exactly like a
-   * widened one. A relocated copy of an opened class is not found either, for the same reason: it
-   * is indistinguishable from a relocated copy of an older, wider original.
+   * widened one. A copy that carries the opened marker is found at any path and nesting depth, also
+   * relocated; an unmarked relocated copy is not found, for the same reason: it is
+   * indistinguishable from a relocated copy of an older, wider original.
    *
    * @param originalDirs the original classes: the compiler output and the original library classes
    * @param openedDirs the opened classes

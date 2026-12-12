@@ -1,10 +1,10 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.javac;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,9 +40,9 @@ import com.sun.source.util.Trees;
  *   <li>{@code allowMain=true} downgrades GB0212 to a warning for {@code scope=main}; the opt-out
  *       applies to every use of the test API in main code, including {@code @GlassBoxFor},
  *   <li>{@code version=<percent-encoded project version>} is the version {@code until} is checked
- *       against (GB0502); without it nothing expires. The build passes it only when the policy
- *       requires {@code until}, so that a version change does not recompile a project that does not
- *       use it.
+ *       against (GB0502); only {@code %XX} escapes are decoded, a {@code +} stays a plus; without
+ *       it nothing expires. The build passes it only when the policy requires {@code until}, so
+ *       that a version change does not recompile a project that does not use it.
  * </ul>
  *
  * <p>Build plugins pass {@code file:} URIs so that paths with spaces survive javac's argument
@@ -151,7 +151,7 @@ public final class GlassBoxPlugin implements Plugin {
           allowMain = Boolean.parseBoolean(arg.substring("allowMain=".length()));
         } else if (arg.startsWith("version=")) {
           // Percent-encoded, like a file URI: javac splits the plugin arguments at blanks.
-          version = URLDecoder.decode(arg.substring("version=".length()), StandardCharsets.UTF_8);
+          version = percentDecode(arg.substring("version=".length()));
         } else if (!arg.isBlank()) {
           throw new IllegalArgumentException(
               "GlassBox: unknown plugin argument \""
@@ -164,6 +164,30 @@ public final class GlassBoxPlugin implements Plugin {
         policy = policy.withProjectVersion(version);
       }
       return new Arguments(policy, OpenedElements.merge(opened), scope, allowMain, warnings);
+    }
+
+    /**
+     * Decodes {@code %XX} escapes only. A {@code +} is a plus, as in a file URI, not a blank as in
+     * form encoding: {@code 1.0.0+build.1} is a valid version. A {@code %} that does not start an
+     * escape stays as written.
+     */
+    static String percentDecode(String value) {
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      for (int i = 0; i < value.length(); ) {
+        char c = value.charAt(i);
+        int high =
+            c == '%' && i + 2 < value.length() ? Character.digit(value.charAt(i + 1), 16) : -1;
+        int low = high < 0 ? -1 : Character.digit(value.charAt(i + 2), 16);
+        if (low >= 0) {
+          bytes.write(high * 16 + low);
+          i += 3;
+        } else {
+          int next = value.offsetByCodePoints(i, 1);
+          bytes.writeBytes(value.substring(i, next).getBytes(StandardCharsets.UTF_8));
+          i = next;
+        }
+      }
+      return bytes.toString(StandardCharsets.UTF_8);
     }
 
     private static Path path(String value) {

@@ -134,7 +134,7 @@ public class DeclarationHintTest extends NbTestCase {
         .run(DeclarationHint.class)
         .assertWarnings(
             Positions.span(test, "@GlassBoxFor(reason = \"why\", methods = \"missing\")")
-                + ":error:[GB0203] @GlassBoxFor: methods pattern \"missing\" matches nothing in Client");
+                + ":error:[GB0203] com.acme.ClientTest.wrong: methods pattern \"missing\" matches nothing in Client");
   }
 
   public void testAttributesTheProjectPolicyRequiresAreCheckedWithAFix() throws Exception {

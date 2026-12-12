@@ -233,13 +233,11 @@ public final class LibraryTransformer {
       Diagnostics diagnostics) {
     String resource = declaration.type().replace('.', '/') + ".class";
     String type = Names.sourceName(declaration.type());
+    String element = Names.sourceName(declaration.testClass());
     for (Path dir : projectClasses) {
       if (Files.isRegularFile(dir.resolve(resource))) {
         diagnostics.report(
-            RuleId.GB0204,
-            type,
-            "belongs to this project; open it with @GlassBox in the main code"
-                + where(declaration));
+            RuleId.GB0204, element, TestCodeMessages.belongsToProject(type) + where(declaration));
         return List.of();
       }
     }
@@ -248,7 +246,7 @@ public final class LibraryTransformer {
       boolean jdk = ClassLoader.getPlatformClassLoader().getResource(resource) != null;
       diagnostics.report(
           RuleId.GB0204,
-          type,
+          element,
           (jdk ? TestCodeMessages.jdkClass(type) : TestCodeMessages.notOnClasspath(type))
               + where(declaration));
     }

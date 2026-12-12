@@ -106,12 +106,13 @@ public final class ForPlanner {
     GlassBoxForSpec spec = request.spec();
     Diagnostics atDeclaration = diagnostics.at(request.location());
     String where = where(declaration);
+    String declaredIn = Names.sourceName(declaration.testClass());
     String internalName = declaration.type().replace('.', '/');
     ClassInfo target = index.local(internalName).orElseThrow();
     ElementInfo type = elements.type(target);
     Optional<String> unsupported = typeProblem(type);
     if (unsupported.isPresent()) {
-      atDeclaration.report(RuleId.GB0204, type, unsupported.get() + where);
+      atDeclaration.report(RuleId.GB0204, declaredIn, unsupported.get() + where);
       return;
     }
     if (!DeclarationValidator.checkTargetAllowed(type, atDeclaration)) {
@@ -152,6 +153,7 @@ public final class ForPlanner {
           grant,
           origin,
           where,
+          declaredIn,
           atDeclaration);
     }
     if (all || !spec.methods().isEmpty()) {
@@ -170,6 +172,7 @@ public final class ForPlanner {
           grant,
           origin,
           where,
+          declaredIn,
           atDeclaration);
     }
     if (all || !spec.constructors().isEmpty()) {
@@ -191,6 +194,7 @@ public final class ForPlanner {
           grant,
           origin,
           where,
+          declaredIn,
           atDeclaration);
     }
     if (all || !spec.types().isEmpty()) {
@@ -205,6 +209,7 @@ public final class ForPlanner {
           grant,
           origin,
           where,
+          declaredIn,
           atDeclaration);
     }
   }
@@ -223,6 +228,7 @@ public final class ForPlanner {
       OpenedElement.Grant grant,
       String origin,
       String where,
+      String declaredIn,
       Diagnostics atDeclaration) {
     List<Candidate> available = new ArrayList<>();
     for (ClassInfo owner : owners) {
@@ -248,33 +254,39 @@ public final class ForPlanner {
         continue;
       }
       String targetName = type.ownerSimpleName();
-      if (!spec.inherited() && matchesInSuperclass(target, candidates, pattern)) {
+      ClassInfo inheritedFrom =
+          spec.inherited() ? null : matchingSuperclass(target, candidates, pattern);
+      if (inheritedFrom != null) {
         atDeclaration.report(
             RuleId.GB0207,
-            type,
-            TestCodeMessages.patternMatchesInheritedOnly(attribute, pattern.pattern(), targetName)
+            declaredIn,
+            TestCodeMessages.patternMatchesInheritedOnly(
+                    attribute,
+                    pattern.pattern(),
+                    targetName,
+                    elements.type(inheritedFrom).ownerSimpleName())
                 + where);
       } else {
         atDeclaration.report(
             RuleId.GB0203,
-            type,
+            declaredIn,
             TestCodeMessages.patternMatchesNothing(attribute, pattern.pattern(), targetName)
                 + where);
       }
     }
   }
 
-  private boolean matchesInSuperclass(
+  private @Nullable ClassInfo matchingSuperclass(
       ClassInfo target, Function<ClassInfo, List<Candidate>> candidates, Pattern pattern) {
     for (ClassInfo superclass : superclassesInLibrary(target)) {
       for (Candidate candidate : candidates.apply(superclass)) {
         if (DeclarationValidator.isSelectable(candidate.element())
             && pattern.matcher(candidate.matchName()).matches()) {
-          return true;
+          return superclass;
         }
       }
     }
-    return false;
+    return null;
   }
 
   private Candidate fieldCandidate(ClassInfo owner, ClassInfo.FieldInfo field) {
@@ -319,10 +331,10 @@ public final class ForPlanner {
 
   private static Optional<String> typeProblem(ElementInfo type) {
     if (type.kind() == ElementKind.ANNOTATION_TYPE) {
-      return Optional.of("annotation types cannot be opened");
+      return Optional.of(TestCodeMessages.annotationType(type.displayName()));
     }
     if (type.has(ElementInfo.Flag.LOCAL_OR_ANONYMOUS)) {
-      return Optional.of("local and anonymous classes cannot be opened");
+      return Optional.of(TestCodeMessages.localOrAnonymous(type.displayName()));
     }
     return Optional.empty();
   }

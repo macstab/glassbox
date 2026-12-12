@@ -25,8 +25,11 @@ there is no baseline tag. Never push a tag below it.
 |---|---|---|
 | `feat` | minor | `feat(gradle): open classes of test fixtures` |
 | `fix`, `perf`, `refactor`, `chore`, `revert` | patch | `fix(javac): report GB0201 for method references` |
-| `!` after the type or a `BREAKING CHANGE:` footer | major | `feat!: rename the access rules` |
+| a `BREAKING CHANGE:` footer | major | `BREAKING CHANGE: the access rules are renamed` as footer of any commit |
 | `docs`, `test`, `build`, `ci`, `style` | none | `docs: explain @GlassBoxFor scopes` |
+
+The release image uses the angular preset, which does not parse `type!:`; a `!` after the type does not
+release a major version, only the footer does.
 
 The authoritative rules are `/configs/.releaserc-gradle.json` in the release image, copied to `.releaserc`
 by `semantic-release.yml` (`CONFIG_FILE`); the repository has no `.releaserc`. `CHANGELOG.md` is generated

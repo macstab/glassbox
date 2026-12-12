@@ -240,7 +240,7 @@ public class EditorSupportTest extends GlassBoxTestCase {
     assertTrue(
         problems.toString(),
         problems.contains(
-            "[GB0203] @GlassBoxFor: methods pattern \"rest\" matches nothing in Client"));
+            "[GB0203] com.acme.TypoTest.client: methods pattern \"rest\" matches nothing in Client"));
     assertTrue(
         problems.toString(),
         problems.contains(

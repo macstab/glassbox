@@ -1,6 +1,8 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.rules;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The words of the {@code @GlassBoxFor} checks of test code, in one place: the compiler plugin and
  * the IDE plugins build their messages from these, so the same finding reads the same everywhere.
@@ -77,6 +79,36 @@ public final class TestCodeMessages {
   }
 
   /**
+   * GB0204: the target is a class of the project.
+   *
+   * @param type the type's qualified name
+   * @return the explanation
+   */
+  public static String belongsToProject(String type) {
+    return type + " belongs to this project; open it with @GlassBox in the main code";
+  }
+
+  /**
+   * GB0204: the target is an annotation type.
+   *
+   * @param type the type's qualified name
+   * @return the explanation
+   */
+  public static String annotationType(String type) {
+    return type + " is an annotation type; annotation types cannot be opened";
+  }
+
+  /**
+   * GB0204: the target is a local or anonymous class.
+   *
+   * @param type the type's qualified name
+   * @return the explanation
+   */
+  public static String localOrAnonymous(String type) {
+    return type + " is a local or anonymous class; these cannot be opened";
+  }
+
+  /**
    * GB0204: the target given by name is not on the test classpath.
    *
    * @param binaryName the name as written
@@ -113,15 +145,21 @@ public final class TestCodeMessages {
    * @param attribute the attribute that holds the pattern
    * @param pattern the pattern as written
    * @param target the target's simple name
+   * @param superclass the simple name of the superclass that has the members, or {@code null} when
+   *     the caller does not know it
    * @return the explanation
    */
   public static String patternMatchesInheritedOnly(
-      String attribute, String pattern, String target) {
+      String attribute, String pattern, String target, @Nullable String superclass) {
+    String owner =
+        superclass == null
+            ? "a superclass of " + target
+            : superclass + ", a superclass of " + target;
     return attribute
         + " pattern \""
         + pattern
-        + "\" matches only members of a superclass of "
-        + target
+        + "\" matches only members of "
+        + owner
         + "; add inherited = true";
   }
 }

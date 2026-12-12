@@ -167,7 +167,7 @@ final class AnnotationChecks {
               Severity.ERROR,
               TestCodeMessages.format(
                   RuleId.GB0205,
-                  TestCodeMessages.ANNOTATION,
+                  elementName(annotation),
                   TestCodeMessages.literal(nonLiteral == null ? "value" : nonLiteral))));
       return;
     }
@@ -252,7 +252,10 @@ final class AnnotationChecks {
         && variable.isEnumConstant();
   }
 
-  /** The element of a finding: the annotated variable, else the annotation itself. */
+  /**
+   * The element of a finding: the annotated variable, else the annotated test class, as the javac
+   * plugin names them.
+   */
   private static String elementName(Annotation annotation) {
     org.eclipse.jdt.core.dom.ASTNode parent = annotation.getParent();
     List<?> fragments =
@@ -267,8 +270,13 @@ final class AnnotationChecks {
         && fragments.get(0) instanceof org.eclipse.jdt.core.dom.VariableDeclarationFragment first) {
       return qualified(parent, first.getName().getIdentifier());
     }
-    return parent instanceof SingleVariableDeclaration variable
-        ? qualified(parent, variable.getName().getIdentifier())
+    if (parent instanceof SingleVariableDeclaration variable) {
+      return qualified(parent, variable.getName().getIdentifier());
+    }
+    return parent instanceof org.eclipse.jdt.core.dom.AbstractTypeDeclaration declaration
+            && declaration.resolveBinding() != null
+            && !declaration.resolveBinding().getQualifiedName().isEmpty()
+        ? declaration.resolveBinding().getQualifiedName()
         : TestCodeMessages.ANNOTATION;
   }
 
@@ -326,7 +334,7 @@ final class AnnotationChecks {
                 Severity.ERROR,
                 TestCodeMessages.format(
                     RuleId.GB0204,
-                    TestCodeMessages.ANNOTATION,
+                    elementName(annotation),
                     TestCodeMessages.notOnClasspath(binary))));
         return null;
       }
@@ -341,7 +349,7 @@ final class AnnotationChecks {
             annotation,
             Severity.ERROR,
             TestCodeMessages.format(
-                RuleId.GB0103, TestCodeMessages.ANNOTATION, TestCodeMessages.needsTarget())));
+                RuleId.GB0103, elementName(annotation), TestCodeMessages.needsTarget())));
     return null;
   }
 
@@ -394,12 +402,12 @@ final class AnnotationChecks {
               inSuperclass
                   ? TestCodeMessages.format(
                       RuleId.GB0207,
-                      TestCodeMessages.ANNOTATION,
+                      elementName(annotation),
                       TestCodeMessages.patternMatchesInheritedOnly(
-                          attribute, pattern.pattern(), target.getName()))
+                          attribute, pattern.pattern(), target.getName(), null))
                   : TestCodeMessages.format(
                       RuleId.GB0203,
-                      TestCodeMessages.ANNOTATION,
+                      elementName(annotation),
                       TestCodeMessages.patternMatchesNothing(
                           attribute, pattern.pattern(), target.getName()))));
     }
