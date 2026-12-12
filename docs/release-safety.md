@@ -109,12 +109,14 @@ also required to actually run, not only to pass:
   configuration cache reuses a cached graph, so the `GB0602` warning then only appears on the build that stores
   the cache entry, not on one that reuses it.
 - Maven: `GlassBoxExtension.afterProjectsRead` fails the build for a project that uses GlassBox and is not
-  skipped if the requested goals reach a default-lifecycle phase at or after `package`, where an archive could
+  skipped if the requested goals name a default-lifecycle phase at or after `package`, where an archive could
   first be produced, and no `verify` execution of the plugin is bound to a real phase, or every bound one is set
   to phase `none` or skipped on that execution alone (a plugin-level `skip` is already caught by the loop above);
   by the time this hook runs, Maven has already interpolated `<phase>` and `<skip>`, command line first,
-  then the project's own properties, so `<skip>${skipLeaks}</skip>` counts too. A goal that never reaches
-  `package`
+  then the project's own properties, so `<skip>${skipLeaks}</skip>` counts too. The check looks at the binding,
+  not at the phase it runs in: `mvn package` and `mvn integration-test` pass it although the build stops before
+  the phase `glassbox:verify` runs in (`verify` by default), and an execution bound to an earlier phase counts as
+  bound. A goal that names no such phase
   (`mvn clean`, `validate`, ...) is never affected. Again unless `glassbox.failOnLeak = false`, which warns
   instead. A project with `glassbox.skip = true` logs a warning that its leak check is off too.
 
@@ -169,7 +171,7 @@ lower `GB0601`: `PolicySettings` rejects `none`, `info` and `warn` for it, so th
   deliberate misconfiguration, for example pointing Jib at `build/glassbox/classes/main` instead.
 - Invoking a packaging or deploy goal directly on Maven, without the lifecycle (`mvn jar:jar`, `mvn
   deploy:deploy`, ...): the check that a `verify` execution runs (`GlassBoxExtension.afterProjectsRead`) looks at
-  the requested goals reaching a lifecycle phase at or after `package`, so only a lifecycle build (`mvn package`,
+  the requested goals naming a lifecycle phase at or after `package`, so only a lifecycle build (`mvn package`,
   `install`, `deploy`, also via `<defaultGoal>`) triggers it; a goal invoked on its own reaches no phase and is
   not checked.
 - On Gradle, an archive whose own `dependsOn` closure reaches `verifyGlassBoxNoLeak` (a `Zip` the build script
@@ -187,7 +189,9 @@ and javadoc jars: `GoldenReleaseTest` (Gradle TestKit; `gradle-basic`, `gradle-m
 files with and without the javac plugin per `--release`. Module isolation: `CheckoutTest` in
 `gradle-multimodule` and the Maven invoker test `reactor` (`test-compile`, then `verify`) assert that the
 upstream member is still `private`. Invoker tests `basic` and `leak` cover main-jar identity and `GB0601`,
-`no-extension` the missing extension, `transform-not-run` a switched goal run alone, `skip-transform-execution`
+`no-extension` the missing extension, `transform-not-run` a switched goal run alone, `transform-not-bound` and `transform-phase-none` a `transform` goal
+that no phase runs (the build fails naming the binding, once the requested goals name `test-compile` or later, instead of the
+single-goal message), `skip-transform-execution`
 that a transform execution skipped on its own leaves `OutputDirectorySwitch` silent, not the "did not run"
 message; `missing-verify`, `skip-verify-execution` and `verify-phase-none` that a `verify` goal which would not
 run fails the build, that `failOnLeak = false` still accepts it, that a goal before `package` is never affected,
