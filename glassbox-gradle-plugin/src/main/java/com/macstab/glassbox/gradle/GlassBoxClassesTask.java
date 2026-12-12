@@ -156,7 +156,11 @@ public abstract class GlassBoxClassesTask extends DefaultTask {
       byte[] policy = Files.readAllBytes(getPolicyFile().get().getAsFile().toPath());
       Options options =
           new Options(
-              PolicyJson.read(new String(policy, StandardCharsets.UTF_8)), classpath, sourceRoots);
+              PolicyJson.read(
+                  new String(policy, StandardCharsets.UTF_8),
+                  warning -> getLogger().warn("{}", warning)),
+              classpath,
+              sourceRoots);
       Path output = getOutputDirectory().get().getAsFile().toPath();
       Report result = GlassBoxTransformer.transform(inputs, output, options);
       Files.createDirectories(report.getParent());

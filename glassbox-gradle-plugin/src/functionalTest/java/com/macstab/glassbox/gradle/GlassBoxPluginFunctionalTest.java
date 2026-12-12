@@ -64,6 +64,47 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void aPolicyFileOfAnotherVersionIsReportedThroughTheGradleLogger() throws IOException {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                // The daemon carries java.util.logging into the build log; cut that path, so that only
+                // a warning handed to the task's own logger reaches the output. (Reflection: here
+                // "java" is the Java plugin's extension.)
+                // The logger is held here: java.util.logging keeps its loggers weakly.
+                val julLogger = Class.forName("java.util.logging.Logger")
+                    .getMethod("getLogger", String::class.java)
+                    .invoke(null, "com.macstab.glassbox.rules.PolicyJson")
+                fun julToBuildLog(on: Boolean) {
+                    julLogger.javaClass.getMethod("setUseParentHandlers", Boolean::class.javaPrimitiveType)
+                        .invoke(julLogger, on)
+                }
+                tasks.named("glassboxPolicy") {
+                    doLast {
+                        julToBuildLog(false)
+                        val file = layout.buildDirectory.file("glassbox/policy.json").get().asFile
+                        file.writeText(
+                            file.readText().replace(
+                                Regex("\\"severities\\"\\\\s*:\\\\s*\\\\{\\\\s*\\\\}"),
+                                "\\"severities\\": {\\"GB9999\\": \\"ERROR\\"}"))
+                    }
+                }
+                tasks.named("glassboxClasses") { doLast { julToBuildLog(true) } }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+
+    assertThat(result.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    // A line of its own, from the task's logger: javac's warning for the same file starts with
+    // the path of the source.
+    assertThat(result.getOutput())
+        .containsPattern(
+            "(?m)^GlassBox policy ignores what this version does not know \\(rule GB9999\\)");
+  }
+
+  @Test
   void aCustomBuildDirectoryWritesTheOpenedClassesLocationMarker() throws IOException {
     FixtureProject project =
         FixtureProject.in(dir)
