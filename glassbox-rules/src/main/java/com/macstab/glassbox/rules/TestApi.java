@@ -12,11 +12,16 @@ public final class TestApi {
   /** The package of the test API. */
   public static final String PACKAGE = "com.macstab.glassbox.api";
 
-  /** What GB0212 says about a use of the test API in main code; follows the type's name. */
-  public static final String MESSAGE =
-      "is GlassBox's test API; use it in test code only, main code ships with the product";
-
   private TestApi() {}
+
+  /**
+   * What GB0212 says about a use of the test API in main code; follows the type's name.
+   *
+   * @return the explanation
+   */
+  public static String message() {
+    return "is GlassBox's test API; use it in test code only, main code ships with the product";
+  }
 
   /**
    * Tells whether a type belongs to the test API.
@@ -35,6 +40,6 @@ public final class TestApi {
    * @return the formatted diagnostic, {@code [GB0212] <name>: <message>}
    */
   public static String format(String qualifiedName) {
-    return new Diagnostic(RuleId.GB0212, Severity.ERROR, qualifiedName, MESSAGE).format();
+    return new Diagnostic(RuleId.GB0212, Severity.ERROR, qualifiedName, message()).format();
   }
 }
