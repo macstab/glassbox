@@ -303,7 +303,11 @@ public final class GlassBoxFixes {
         accept != null
             && !(accept instanceof ArrayInitializer array && array.expressions().isEmpty());
     List<String> missing = new ArrayList<>();
-    for (String attribute : OpeningSuggestions.requiredAttributes(policy, accepts)) {
+    List<String> required =
+        glassBoxFor
+            ? OpeningSuggestions.requiredAttributesForGlassBoxFor()
+            : OpeningSuggestions.requiredAttributes(policy, accepts);
+    for (String attribute : required) {
       String name = !glassBoxFor ? attribute : attribute.equals("value") ? "reason" : null;
       if (name != null && !declared.containsKey(name)) {
         missing.add(name);
