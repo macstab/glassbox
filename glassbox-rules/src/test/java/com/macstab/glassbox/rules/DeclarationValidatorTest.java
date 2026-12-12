@@ -8,6 +8,7 @@ import static com.macstab.glassbox.rules.Elements.type;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -156,7 +157,7 @@ class DeclarationValidatorTest {
   @Test
   void acceptRequiresAReasonAndAPolicyThatAllowsIt() {
     Diagnostics withoutReason = new Diagnostics(Policy.defaults());
-    validate(PRIVATE_METHOD, Map.of("accept", List.of("override")), withoutReason);
+    validateAsWritten(PRIVATE_METHOD, Map.of("accept", List.of("override")), withoutReason);
 
     Diagnostics forbidden = new Diagnostics(Policy.builder().allowAccept(false).build());
     validate(PRIVATE_METHOD, Map.of("value", "why", "accept", List.of("override")), forbidden);
@@ -166,23 +167,59 @@ class DeclarationValidatorTest {
   }
 
   @Test
-  void thePolicyCanRequireAReasonAndAnExpiry() {
+  void thePolicyCanRequireAnExpiryAndListingValueIsRedundant() {
     Policy policy = Policy.builder().requiredAttributes(List.of("value", "until")).build();
     Diagnostics missing = new Diagnostics(policy);
     Diagnostics blank = new Diagnostics(policy);
     Diagnostics complete = new Diagnostics(policy);
 
-    assertThat(validate(PRIVATE_METHOD, Map.of(), missing)).isTrue();
-    validate(PRIVATE_METHOD, Map.of("value", " ", "until", ""), blank);
+    assertThat(validate(PRIVATE_METHOD, Map.of("value", "why"), missing)).isTrue();
+    validateAsWritten(PRIVATE_METHOD, Map.of("value", " ", "until", ""), blank);
     validate(PRIVATE_METHOD, Map.of("value", "why", "until", "2.0.0"), complete);
 
     assertThat(missing.all())
         .extracting(Diagnostic::rule, Diagnostic::message)
         .containsExactly(
-            tuple(RuleId.GB0112, "the project's GlassBox policy requires a reason in value"),
             tuple(RuleId.GB0112, "the project's GlassBox policy requires a version in until"));
     assertThat(rules(blank)).containsExactly(RuleId.GB0112, RuleId.GB0112);
     assertThat(complete.all()).isEmpty();
+  }
+
+  @Test
+  void aReasonIsAlwaysRequired() {
+    Diagnostics missing = new Diagnostics(Policy.defaults());
+    Diagnostics empty = new Diagnostics(Policy.defaults());
+    Diagnostics blank = new Diagnostics(Policy.defaults());
+    Diagnostics given = new Diagnostics(Policy.defaults());
+
+    assertThat(validateAsWritten(PRIVATE_METHOD, Map.of(), missing)).isTrue();
+    validateAsWritten(PRIVATE_METHOD, Map.of("value", ""), empty);
+    validateAsWritten(PRIVATE_METHOD, Map.of("value", " \t"), blank);
+    validateAsWritten(PRIVATE_METHOD, Map.of("value", "why"), given);
+
+    assertThat(missing.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity, Diagnostic::message)
+        .containsExactly(
+            tuple(
+                RuleId.GB0112,
+                Severity.ERROR,
+                "a reason is required: write @GlassBox(\"why the test needs this\")"));
+    assertThat(rules(empty)).containsExactly(RuleId.GB0112);
+    assertThat(rules(blank)).containsExactly(RuleId.GB0112);
+    assertThat(given.all()).isEmpty();
+  }
+
+  @Test
+  void theMissingReasonCanBeDowngradedToAWarning() {
+    Diagnostics diagnostics =
+        new Diagnostics(Policy.builder().severity(RuleId.GB0112, Severity.WARN).build());
+
+    validateAsWritten(PRIVATE_METHOD, Map.of(), diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity)
+        .containsExactly(tuple(RuleId.GB0112, Severity.WARN));
+    assertThat(diagnostics.hasErrors()).isFalse();
   }
 
   @Test
@@ -190,9 +227,90 @@ class DeclarationValidatorTest {
     Diagnostics diagnostics =
         new Diagnostics(Policy.builder().requiredAttributes(List.of("value")).build());
 
-    validate(PRIVATE_METHOD, Map.of("accept", List.of("override")), diagnostics);
+    validateAsWritten(PRIVATE_METHOD, Map.of("accept", List.of("override")), diagnostics);
 
     assertThat(rules(diagnostics)).containsExactly(RuleId.GB0110);
+  }
+
+  @Test
+  void auditDataIsOptionalUnlessThePolicyRequiresIt() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, null, diagnostics);
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(0, ""), diagnostics);
+
+    assertThat(diagnostics.all()).isEmpty();
+  }
+
+  @Test
+  void aRequiredRiskNeedsAnAuditThatRatesTheElement() {
+    Policy policy = Policy.builder().requiredAudit(List.of("risk")).build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, null, diagnostics);
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(0, "PAY-1"), diagnostics);
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(2, ""), diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity, Diagnostic::message)
+        .containsExactly(
+            tuple(
+                RuleId.GB0108,
+                Severity.ERROR,
+                "the project's GlassBox policy requires audit data: risk;"
+                    + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW)"),
+            tuple(
+                RuleId.GB0108,
+                Severity.ERROR,
+                "the project's GlassBox policy requires audit data: risk;"
+                    + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW)"));
+  }
+
+  @Test
+  void aRequiredTicketNeedsANonBlankTicket() {
+    Policy policy = Policy.builder().requiredAudit(List.of("ticket")).build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(3, " "), diagnostics);
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(0, "PAY-1"), diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::message)
+        .containsExactly(
+            "the project's GlassBox policy requires audit data: ticket;"
+                + " add @GlassBoxAudit(ticket = \"...\")");
+  }
+
+  @Test
+  void bothRequiredItemsAreReportedInOneFinding() {
+    Policy policy = Policy.builder().requiredAudit(List.of("ticket", "risk")).build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, null, diagnostics);
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, new GlassBoxAuditSpec(1, "PAY-1"), diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::message)
+        .containsExactly(
+            "the project's GlassBox policy requires audit data: risk, ticket;"
+                + " add @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"...\")");
+  }
+
+  @Test
+  void theMissingAuditCanBeLoweredToAWarning() {
+    Policy policy =
+        Policy.builder()
+            .requiredAudit(List.of("risk"))
+            .severity(RuleId.GB0108, Severity.WARN)
+            .build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    DeclarationValidator.checkAudit(PRIVATE_METHOD, null, diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity)
+        .containsExactly(tuple(RuleId.GB0108, Severity.WARN));
+    assertThat(diagnostics.hasErrors()).isFalse();
   }
 
   @Test
@@ -270,7 +388,15 @@ class DeclarationValidatorTest {
     assertThat(DeclarationValidator.isSelectable(PRIVATE_METHOD)).isTrue();
   }
 
+  /** Validates with a reason added unless the declaration names one, to test everything else. */
   private static boolean validate(
+      ElementInfo element, Map<String, ?> raw, Diagnostics diagnostics) {
+    Map<String, Object> withReason = new HashMap<>(raw);
+    withReason.putIfAbsent("value", "why");
+    return validateAsWritten(element, withReason, diagnostics);
+  }
+
+  private static boolean validateAsWritten(
       ElementInfo element, Map<String, ?> raw, Diagnostics diagnostics) {
     GlassBoxSpec spec = GlassBoxSpec.parse(raw, element, diagnostics);
     return DeclarationValidator.validate(element, spec, diagnostics);

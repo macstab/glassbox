@@ -23,7 +23,10 @@ import java.util.TreeMap;
  * @param severities severity overrides by rule id, values {@code none|info|warn|error}
  * @param allowAccept whether conflicts may be accepted
  * @param closeExpired whether expired declarations stop opening
- * @param requiredAttributes attributes every declaration must carry, {@code value} or {@code until}
+ * @param requiredAttributes attributes every declaration must carry, {@code until} ({@code value}
+ *     is accepted but redundant: the reason is always required)
+ * @param requiredAudit {@code @GlassBoxAudit} data every opened element must carry, {@code risk} or
+ *     {@code ticket}
  * @param moduleName the module name
  * @param projectVersion the project version
  */
@@ -40,6 +43,7 @@ public record PolicySettings(
     boolean allowAccept,
     boolean closeExpired,
     List<String> requiredAttributes,
+    List<String> requiredAudit,
     String moduleName,
     String projectVersion) {
 
@@ -58,6 +62,7 @@ public record PolicySettings(
    * @param allowAccept whether conflicts may be accepted
    * @param closeExpired whether expired declarations stop opening
    * @param requiredAttributes attributes every declaration must carry
+   * @param requiredAudit audit data every opened element must carry
    * @param moduleName the module name
    * @param projectVersion the project version
    */
@@ -71,7 +76,60 @@ public record PolicySettings(
     denyTestClasses = List.copyOf(denyTestClasses);
     frameworkPackages = List.copyOf(frameworkPackages);
     requiredAttributes = List.copyOf(requiredAttributes);
+    requiredAudit = List.copyOf(requiredAudit);
     severities = Map.copyOf(new TreeMap<>(severities));
+  }
+
+  /**
+   * Creates settings that require no audit data: binary compatibility for callers built before
+   * {@link #requiredAudit()} existed.
+   *
+   * @param denyTargets denied type patterns
+   * @param denyMemberNames denied member-name patterns
+   * @param denyMemberTypes denied field-type patterns
+   * @param testPackages allowed test packages
+   * @param testClasses allowed test class names
+   * @param denyTestPackages denied test packages
+   * @param denyTestClasses denied test class names
+   * @param frameworkPackages framework package prefixes
+   * @param severities severity overrides
+   * @param allowAccept whether conflicts may be accepted
+   * @param closeExpired whether expired declarations stop opening
+   * @param requiredAttributes attributes every declaration must carry
+   * @param moduleName the module name
+   * @param projectVersion the project version
+   */
+  public PolicySettings(
+      List<String> denyTargets,
+      List<String> denyMemberNames,
+      List<String> denyMemberTypes,
+      List<String> testPackages,
+      List<String> testClasses,
+      List<String> denyTestPackages,
+      List<String> denyTestClasses,
+      List<String> frameworkPackages,
+      Map<String, String> severities,
+      boolean allowAccept,
+      boolean closeExpired,
+      List<String> requiredAttributes,
+      String moduleName,
+      String projectVersion) {
+    this(
+        denyTargets,
+        denyMemberNames,
+        denyMemberTypes,
+        testPackages,
+        testClasses,
+        denyTestPackages,
+        denyTestClasses,
+        frameworkPackages,
+        severities,
+        allowAccept,
+        closeExpired,
+        requiredAttributes,
+        List.of(),
+        moduleName,
+        projectVersion);
   }
 
   /**
@@ -119,6 +177,7 @@ public record PolicySettings(
         allowAccept,
         closeExpired,
         List.of(),
+        List.of(),
         moduleName,
         projectVersion);
   }
@@ -146,12 +205,18 @@ public record PolicySettings(
             .allowAccept(allowAccept)
             .closeExpired(closeExpired)
             .requiredAttributes(requiredAttributes)
+            .requiredAudit(requiredAudit)
             .moduleName(moduleName)
             .projectVersion(projectVersion);
     for (String attribute : requiredAttributes) {
       if (!Policy.REQUIRABLE_ATTRIBUTES.contains(attribute)) {
         problems.add(
             "requiredAttributes: unknown attribute \"" + attribute + "\"; use value or until");
+      }
+    }
+    for (String item : requiredAudit) {
+      if (!Policy.REQUIRABLE_AUDIT.contains(item)) {
+        problems.add("requiredAudit: unknown item \"" + item + "\"; use risk or ticket");
       }
     }
     for (Map.Entry<String, String> entry : new TreeMap<>(severities).entrySet()) {

@@ -40,7 +40,7 @@ class LeakVerifierTest {
           package com.acme;
           import com.macstab.glassbox.GlassBox;
           public class Calc {
-            @GlassBox private int discount(int price) { return price - 1; }
+            @GlassBox("exercised by the test") private int discount(int price) { return price - 1; }
           }
           """,
           "com/acme/Plain.java",

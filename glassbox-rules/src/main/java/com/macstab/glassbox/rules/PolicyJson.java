@@ -47,6 +47,7 @@ public final class PolicyJson {
     root.put("allowAccept", policy.allowAccept());
     root.put("closeExpired", policy.closeExpired());
     root.put("requiredAttributes", policy.requiredAttributes());
+    root.put("requiredAudit", policy.requiredAudit());
     root.put("moduleName", policy.moduleName());
     root.put("projectVersion", policy.projectVersion());
     root.put("testSourceRoots", policy.testSourceRoots());
@@ -107,6 +108,14 @@ public final class PolicyJson {
       }
     }
     builder.requiredAttributes(required);
+    List<String> audit = strings(root, "requiredAudit");
+    for (String item : audit) {
+      if (!Policy.REQUIRABLE_AUDIT.contains(item)) {
+        throw new IllegalArgumentException(
+            "Unknown required audit item \"" + item + "\"; use risk or ticket");
+      }
+    }
+    builder.requiredAudit(audit);
     if (root.get("moduleName") instanceof String module) {
       builder.moduleName(module);
     }

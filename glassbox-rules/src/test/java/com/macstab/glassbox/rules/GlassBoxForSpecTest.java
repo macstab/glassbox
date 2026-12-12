@@ -17,7 +17,7 @@ class GlassBoxForSpecTest {
 
   @Test
   void defaultsSelectAllMembersPublicly() {
-    GlassBoxForSpec spec = GlassBoxForSpec.parse(Map.of(), "decl", diagnostics);
+    GlassBoxForSpec spec = GlassBoxForSpec.parse(Map.of("reason", "why"), "decl", diagnostics);
 
     assertThat(spec.selectsAll()).isTrue();
     assertThat(spec.visibility()).isEqualTo(Visibility.PUBLIC);
@@ -103,22 +103,49 @@ class GlassBoxForSpecTest {
   }
 
   @Test
-  void thePolicyCanRequireAReason() {
+  void aReasonMissingForAcceptIsReportedOnce() {
     Diagnostics strict =
         new Diagnostics(Policy.builder().requiredAttributes(List.of("value", "until")).build());
 
-    GlassBoxForSpec.parse(Map.of("methods", List.of("reset")), "decl", strict);
     GlassBoxForSpec.parse(Map.of("accept", List.of("OVERRIDE")), "decl", strict);
-    GlassBoxForSpec.parse(Map.of("reason", "why"), "decl", strict);
 
-    // @GlassBoxFor has no until yet; only the reason is required there.
+    // @GlassBoxFor has no until yet; the reason is the only thing required there.
     assertThat(strict.all())
         .extracting(Diagnostic::rule, Diagnostic::message)
+        .containsExactly(tuple(RuleId.GB0110, "accept requires a reason; add reason = \"...\""));
+  }
+
+  @Test
+  void theMissingReasonCanBeDowngradedToAWarning() {
+    Diagnostics lenient =
+        new Diagnostics(Policy.builder().severity(RuleId.GB0112, Severity.WARN).build());
+
+    GlassBoxForSpec.parse(Map.of(), "decl", lenient);
+
+    assertThat(lenient.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity)
+        .containsExactly(tuple(RuleId.GB0112, Severity.WARN));
+  }
+
+  @Test
+  void aReasonIsAlwaysRequired() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+
+    GlassBoxForSpec.parse(Map.of("methods", List.of("reset")), "missing", diagnostics);
+    GlassBoxForSpec.parse(Map.of("reason", "  "), "blank", diagnostics);
+    GlassBoxForSpec.parse(Map.of("reason", "why"), "given", diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::rule, Diagnostic::element, Diagnostic::message)
         .containsExactly(
             tuple(
                 RuleId.GB0112,
-                "the project's GlassBox policy requires a reason; add reason = \"...\""),
-            tuple(RuleId.GB0110, "accept requires a reason; add reason = \"...\""));
+                "missing",
+                "a reason is required: add reason = \"why the test needs this\""),
+            tuple(
+                RuleId.GB0112,
+                "blank",
+                "a reason is required: add reason = \"why the test needs this\""));
   }
 
   @Test

@@ -33,7 +33,7 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
 
 ```java
 @GlassBox(
-    value = "why tests need it",        // reason, stored in the class file and the report
+    value = "why tests need it",        // reason, required and non-blank (GB0112), stored in the class file and the report
     visibility = GlassBox.PACKAGE,       // PACKAGE, PROTECTED, PUBLIC (default)
     all = true,                          // types only: fields, methods, constructors, direct nested types
     unseal = true,                       // sealed types only
@@ -41,6 +41,9 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
     accept = GlassBox.OVERRIDE)          // accepted conflict, needs a reason
 ```
 
+- Every `@GlassBox` needs a reason, `@GlassBox("why")` in the short form; none or only whitespace is `GB0112`. With
+  `accept` and no reason it is `GB0110`. The same holds for the `reason` of `@GlassBoxFor`. `severities` can
+  lower `GB0112` to a warning.
 - `visibility` only widens. `PACKAGE` limits use to same-package tests through javac's own check (JLS §6.6).
 - `all`, `fields`, `methods`, `constructors`, `types` select members of the annotated type, not recursively;
   on a member they are `GB0104`. A member's own `@GlassBox` wins. Selected members pass the `members` deny
@@ -52,7 +55,10 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
   is `GB0502`, and with `closeExpired` the element is no longer opened.
 - `testPackages`, `testClasses`, `denyTestPackages`, `denyTestClasses`, `allow`, `deny`: see
   [test access](#test-access).
-- `@GlassBoxAudit(risk, ticket)` has `SOURCE` retention; GlassBox does not evaluate it.
+- `@GlassBoxAudit(risk, ticket)` has `SOURCE` retention, so no class file carries it. The javac plugin reads it
+  only when the policy lists `requiredAudit`: then every `@GlassBox` element needs its own `@GlassBoxAudit` with
+  a `risk` above `UNRATED` and/or a non-blank `ticket`, else `GB0108`. Without `requiredAudit` the audit stays
+  optional and unevaluated.
 
 ## Nested types
 
@@ -160,7 +166,7 @@ class PaymentClientTest {
     PaymentClient client = new PaymentClient(config);
 }
 
-@GlassBoxFor(typeName = "com.acme.sdk.Client$Session")   // on a class, type or typeName is required (GB0103)
+@GlassBoxFor(typeName = "com.acme.sdk.Client$Session", reason = "sessions are created by the server")   // on a class, type or typeName is required (GB0103)
 class SessionTest { ... }
 ```
 
@@ -170,7 +176,7 @@ class SessionTest { ... }
   `"\\(java\\.lang\\.String\\)"`) are full-match regexes; none given opens all declared members and nested
   types. No match is `GB0203`, superclass-only match `GB0207`; `inherited = true` adds superclasses from the
   same classpath entry. The type and its enclosing types are opened as well.
-- `visibility`, `allow`/`deny`, `accept` (needs `reason`) as for `@GlassBox`, as enums. `mutable` and `until`
+- `reason` is required, non-blank (`GB0112`). `visibility`, `allow`/`deny`, `accept` as for `@GlassBox`, as enums. `mutable` and `until`
   are `GB0103`; `unwrap`, `risk`, `ticket` have no effect.
 - Not openable (`GB0204`): annotation types, local or anonymous classes, JDK classes, project or test classes,
   `var`, primitives, arrays.

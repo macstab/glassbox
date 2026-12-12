@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -136,27 +137,40 @@ class LibraryTransformerTest {
   }
 
   @Test
-  void thePolicyCanRequireAReason() throws IOException {
+  void aDeclarationWithoutAReasonFailsTheBuildUnlessTheSeverityIsLowered() throws IOException {
     Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
-    Options strict =
+    Declaration unexplained =
+        new Declaration(
+            "com.acme.ClientTest",
+            "com.acme.sdk.Client",
+            Map.of("methods", List.of("reset"), "reason", " "),
+            "com/acme/ClientTest.java",
+            7);
+    Options lenient =
         Options.defaults()
-            .withPolicy(Policy.builder().requiredAttributes(List.of("value", "until")).build());
+            .withPolicy(Policy.builder().severity(RuleId.GB0112, Severity.WARN).build());
 
-    LibraryReport report =
+    LibraryReport strict =
         LibraryTransformer.transform(
-            List.of(declaration("com.acme.ClientTest", Map.of("methods", List.of("reset")))),
+            List.of(unexplained),
             List.of(jar),
             List.of(),
-            dir.resolve("out"),
-            strict);
+            dir.resolve("strict"),
+            Options.defaults());
+    LibraryReport warned =
+        LibraryTransformer.transform(
+            List.of(unexplained), List.of(jar), List.of(), dir.resolve("warned"), lenient);
 
-    assertThat(report.hasErrors()).isTrue();
-    assertThat(report.diagnostics())
+    assertThat(strict.hasErrors()).isTrue();
+    assertThat(strict.diagnostics())
         .extracting(Diagnostic::rule, Diagnostic::message)
         .contains(
             org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0112,
-                "the project's GlassBox policy requires a reason; add reason = \"...\""));
+                RuleId.GB0112, "a reason is required: add reason = \"why the test needs this\""));
+    assertThat(warned.hasErrors()).isFalse();
+    assertThat(warned.diagnostics())
+        .extracting(Diagnostic::rule, Diagnostic::severity)
+        .contains(org.assertj.core.groups.Tuple.tuple(RuleId.GB0112, Severity.WARN));
   }
 
   @Test
@@ -228,6 +242,8 @@ class LibraryTransformerTest {
                     "com.acme.ATest",
                     "com.acme.sdk.Client",
                     Map.of(
+                        "reason",
+                        "exercised by the test",
                         "fields",
                         List.of("retries"),
                         "allow",
@@ -240,6 +256,8 @@ class LibraryTransformerTest {
                     "com.acme.ATest",
                     "com.acme.sdk.Client",
                     Map.of(
+                        "reason",
+                        "exercised by the test",
                         "fields",
                         List.of("retries"),
                         "allow",
@@ -371,7 +389,7 @@ class LibraryTransformerTest {
                 new Declaration(
                     "com.acme.T",
                     "com.acme.sdk.Secret$Session",
-                    Map.of("fields", List.of("id")),
+                    Map.of("reason", "exercised by the test", "fields", List.of("id")),
                     "com/acme/T.java",
                     3)),
             List.of(jar),
@@ -394,13 +412,28 @@ class LibraryTransformerTest {
     LibraryReport report =
         LibraryTransformer.transform(
             List.of(
-                new Declaration("com.acme.T", "java.util.HashMap", Map.of(), "com/acme/T.java", 3),
-                new Declaration("com.acme.T", "com.acme.Own", Map.of(), "com/acme/T.java", 4),
-                new Declaration("com.acme.T", "com.acme.Missing", Map.of(), "com/acme/T.java", 5),
+                new Declaration(
+                    "com.acme.T",
+                    "java.util.HashMap",
+                    Map.of("reason", "exercised by the test"),
+                    "com/acme/T.java",
+                    3),
+                new Declaration(
+                    "com.acme.T",
+                    "com.acme.Own",
+                    Map.of("reason", "exercised by the test"),
+                    "com/acme/T.java",
+                    4),
+                new Declaration(
+                    "com.acme.T",
+                    "com.acme.Missing",
+                    Map.of("reason", "exercised by the test"),
+                    "com/acme/T.java",
+                    5),
                 new Declaration(
                     "com.acme.T",
                     "com.acme.sdk.Client",
-                    Map.of("methods", List.of("nothing.*")),
+                    Map.of("reason", "exercised by the test", "methods", List.of("nothing.*")),
                     "com/acme/T.java",
                     6)),
             List.of(jar),
@@ -456,9 +489,17 @@ class LibraryTransformerTest {
         LibraryTransformer.transform(
             List.of(
                 new Declaration(
-                    "com.acme.T", "com.acme.sdk.Marker", Map.of(), "com/acme/T.java", 3),
+                    "com.acme.T",
+                    "com.acme.sdk.Marker",
+                    Map.of("reason", "exercised by the test"),
+                    "com/acme/T.java",
+                    3),
                 new Declaration(
-                    "com.acme.T", "com.acme.sdk.Factory$1", Map.of(), "com/acme/T.java", 4)),
+                    "com.acme.T",
+                    "com.acme.sdk.Factory$1",
+                    Map.of("reason", "exercised by the test"),
+                    "com/acme/T.java",
+                    4)),
             List.of(jar),
             List.of(),
             dir.resolve("out"),
@@ -507,7 +548,7 @@ class LibraryTransformerTest {
                 new Declaration(
                     "com.acme.T",
                     "com.acme.sdk.Engine",
-                    Map.of("methods", List.of("step")),
+                    Map.of("reason", "exercised by the test", "methods", List.of("step")),
                     "T.java",
                     1)),
             List.of(jar),
@@ -588,8 +629,10 @@ class LibraryTransformerTest {
   }
 
   private static Declaration declaration(String testClass, Map<String, Object> attributes) {
+    Map<String, Object> withReason = new HashMap<>(attributes);
+    withReason.putIfAbsent("reason", "exercised by the test");
     return new Declaration(
-        testClass, "com.acme.sdk.Client", attributes, testClass.replace('.', '/') + ".java", 7);
+        testClass, "com.acme.sdk.Client", withReason, testClass.replace('.', '/') + ".java", 7);
   }
 
   /** Packs classes into a jar with a manifest and the files of a jar signature. */

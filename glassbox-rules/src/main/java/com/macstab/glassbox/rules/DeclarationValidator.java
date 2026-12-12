@@ -1,7 +1,11 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.rules;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Validates {@code @GlassBox} declarations against the language rules and the policy.
@@ -59,9 +63,11 @@ public final class DeclarationValidator {
         reasonReported = true;
       }
     }
-    if (policy.requires("value") && spec.reason().isBlank() && !reasonReported) {
+    if (spec.reason().isBlank() && !reasonReported) {
       diagnostics.report(
-          RuleId.GB0112, element, "the project's GlassBox policy requires a reason in value");
+          RuleId.GB0112,
+          element,
+          "a reason is required: write @GlassBox(\"why the test needs this\")");
     }
     if (policy.requires("until") && spec.until().isEmpty()) {
       diagnostics.report(
@@ -101,6 +107,40 @@ public final class DeclarationValidator {
               + ") has no effect");
     }
     return openable;
+  }
+
+  /**
+   * Checks the {@code @GlassBoxAudit} data of an element the policy requires it of (GB0108). The
+   * audit is read from the source by the javac plugin: {@code @GlassBoxAudit} has source retention,
+   * so no class file carries it.
+   *
+   * @param element the element annotated with {@code @GlassBox}
+   * @param audit the element's own {@code @GlassBoxAudit}, {@code null} if it has none
+   * @param diagnostics where findings are reported; its policy decides what is required
+   */
+  public static void checkAudit(
+      ElementInfo element, @Nullable GlassBoxAuditSpec audit, Diagnostics diagnostics) {
+    Policy policy = diagnostics.policy();
+    List<String> missing = new ArrayList<>();
+    List<String> suggestion = new ArrayList<>();
+    if (policy.requiresAudit("risk") && (audit == null || !audit.rated())) {
+      missing.add("risk");
+      suggestion.add("risk = GlassBoxAudit.LOW");
+    }
+    if (policy.requiresAudit("ticket") && (audit == null || !audit.hasTicket())) {
+      missing.add("ticket");
+      suggestion.add("ticket = \"...\"");
+    }
+    if (!missing.isEmpty()) {
+      diagnostics.report(
+          RuleId.GB0108,
+          element,
+          "the project's GlassBox policy requires audit data: "
+              + String.join(", ", missing)
+              + "; add @GlassBoxAudit("
+              + String.join(", ", suggestion)
+              + ")");
+    }
   }
 
   /**

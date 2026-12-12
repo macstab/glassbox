@@ -16,10 +16,12 @@ class OpeningSuggestionsTest {
     Policy expiry = Policy.builder().requiredAttributes(List.of("until")).build();
     Policy strict = Policy.builder().requiredAttributes(List.of("until", "value")).build();
 
-    assertThat(OpeningSuggestions.requiredAttributes(Policy.defaults(), false)).isEmpty();
+    assertThat(OpeningSuggestions.requiredAttributes(Policy.defaults(), false))
+        .containsExactly("value");
     assertThat(OpeningSuggestions.requiredAttributes(Policy.defaults(), true))
         .containsExactly("value");
-    assertThat(OpeningSuggestions.requiredAttributes(expiry, false)).containsExactly("until");
+    assertThat(OpeningSuggestions.requiredAttributes(expiry, false))
+        .containsExactly("value", "until");
     assertThat(OpeningSuggestions.requiredAttributes(strict, false))
         .containsExactly("value", "until");
   }

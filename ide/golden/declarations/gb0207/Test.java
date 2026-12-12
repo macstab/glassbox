@@ -4,6 +4,6 @@ import com.macstab.glassbox.api.GlassBoxFor;
 
 class Test {
 
-  @GlassBoxFor(fields = "inheritedOnly")
+  @GlassBoxFor(reason = "exercised by the test", fields = "inheritedOnly")
   Main m;
 }

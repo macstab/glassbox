@@ -6,9 +6,9 @@ import com.acme.sdk.Client;
 import com.macstab.glassbox.api.GlassBoxFor;
 import org.junit.jupiter.api.Test;
 
-@GlassBoxFor(typeName = "com.acme.sdk.Client$Session")
+@GlassBoxFor(reason = "exercised by the integration test", typeName = "com.acme.sdk.Client$Session")
 class ClientTest {
-  @GlassBoxFor(methods = "reset", fields = {"retries", "url"})
+  @GlassBoxFor(reason = "exercised by the integration test", methods = "reset", fields = {"retries", "url"})
   Client client = new Client("http://localhost");
 
   @Test

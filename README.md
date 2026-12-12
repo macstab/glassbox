@@ -11,7 +11,7 @@ class PriceCalculator {
     @GlassBox("discount rules are tested in isolation")
     private BigDecimal applyDiscount(BigDecimal price) { ... }
 
-    @GlassBox
+    @GlassBox("the cache is cleared between scenarios")
     private final Map<String, BigDecimal> cache = new HashMap<>();
 }
 
@@ -25,6 +25,7 @@ annotated elements in the copy; method code and stack map frames stay byte for b
 compilation and test execution see the copy; main code and the published jar keep `private`, unlike
 `@VisibleForTesting`. A javac plugin checks every test access at the source line, so a rename breaks the test at
 compile time, not at runtime as with `setAccessible`.
+Every `@GlassBox` and `@GlassBoxFor` carries a non-blank reason; without one the build fails with `GB0112`.
 
 | | |
 |---|---|

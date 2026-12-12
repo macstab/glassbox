@@ -178,18 +178,18 @@ class GlassBoxPluginFunctionalTest {
 
                 import com.macstab.glassbox.GlassBox;
 
-                @GlassBox
+                @GlassBox("exercised by the test")
                 interface Port {
                   default int send(int value) {
                     return twice(value);
                   }
 
-                  @GlassBox
+                  @GlassBox("exercised by the test")
                   private int twice(int value) {
                     return 2 * value;
                   }
 
-                  @GlassBox
+                  @GlassBox("exercised by the test")
                   private static int scale(int value) {
                     return 10 * value;
                   }
@@ -202,7 +202,7 @@ class GlassBoxPluginFunctionalTest {
 
                 import com.macstab.glassbox.GlassBox;
 
-                @GlassBox
+                @GlassBox("exercised by the test")
                 @interface Marker {}
                 """)
             .file(
@@ -254,7 +254,7 @@ class GlassBoxPluginFunctionalTest {
                 import com.macstab.glassbox.GlassBox;
 
                 public class Ledger {
-                  @GlassBox private int entries = 3;
+                  @GlassBox("exercised by the test") private int entries = 3;
                 }
                 """)
             .file(
@@ -310,7 +310,7 @@ class GlassBoxPluginFunctionalTest {
 
                 import com.macstab.glassbox.GlassBox;
 
-                @GlassBox(unseal = true)
+                @GlassBox(value = "exercised by the test", unseal = true)
                 public sealed interface Discount permits Percent {
                   int apply(int price);
                 }
@@ -1053,7 +1053,7 @@ class GlassBoxPluginFunctionalTest {
                 import com.macstab.glassbox.GlassBox;
                 enum Color {
                   RED;
-                  @GlassBox Color() {}
+                  @GlassBox("exercised by the test") Color() {}
                 }
                 """)
             .write();
@@ -1061,6 +1061,22 @@ class GlassBoxPluginFunctionalTest {
     BuildResult result = project.runner(CURRENT_GRADLE, "compileJava").buildAndFail();
 
     assertThat(result.getOutput()).contains("Color.java:5: error: [GB0101]");
+  }
+
+  @Test
+  void requiredAuditDataIsCheckedByTheJavacPluginAndOptionalOtherwise() {
+    FixtureProject required =
+        FixtureProject.in(dir.resolve("required"))
+            .build("glassbox { requiredAudit = listOf(\"risk\") }")
+            .write();
+    FixtureProject optional = FixtureProject.in(dir.resolve("optional")).write();
+
+    BuildResult failed = required.runner(CURRENT_GRADLE, "compileJava").buildAndFail();
+    BuildResult ok = optional.runner(CURRENT_GRADLE, "compileJava").build();
+
+    assertThat(failed.getOutput())
+        .contains("[GB0108] the project's GlassBox policy requires audit data: risk;");
+    assertThat(ok.getOutput()).doesNotContain("GB0108");
   }
 
   @Test

@@ -13,14 +13,14 @@ public class PriceCalculator {
     return cache.computeIfAbsent(code, c -> applyDiscount(base));
   }
 
-  @GlassBox
+  @GlassBox("exercised by the integration test")
   private BigDecimal applyDiscount(BigDecimal price) {
     return price.multiply(new BigDecimal("0.9"));
   }
 
-  @GlassBox(constructors = true)
+  @GlassBox(value = "exercised by the integration test", constructors = true)
   private static final class RateKey {
-    @GlassBox private final String code;
+    @GlassBox("exercised by the integration test") private final String code;
 
     RateKey(String code) {
       this.code = code;

@@ -4,7 +4,7 @@ import com.macstab.glassbox.GlassBox;
 
 public class Calc {
 
-  @GlassBox
+  @GlassBox("exercised by the integration test")
   private int secret() {
     return 43;
   }

@@ -255,7 +255,7 @@ class GlassBoxForFunctionalTest {
                 import com.macstab.glassbox.api.GlassBoxFor;
 
                 class TypoTest {
-                  @GlassBoxFor(methods = "rest") Client client;
+                  @GlassBoxFor(reason = "exercised by the test", methods = "rest") Client client;
                 }
                 """)
             .write();
@@ -403,7 +403,7 @@ class GlassBoxForFunctionalTest {
                 import com.macstab.glassbox.api.GlassBoxFor;
 
                 public class Shop {
-                  @GlassBoxFor(methods = "value") Widget widget = new Widget();
+                  @GlassBoxFor(reason = "exercised by the test", methods = "value") Widget widget = new Widget();
                 }
                 """)
             .write();
@@ -492,7 +492,7 @@ class GlassBoxForFunctionalTest {
                 import com.macstab.glassbox.api.GlassBoxFor;
 
                 class CompileOnlyLibTest {
-                  @GlassBoxFor(methods = "hidden") CompileOnlyLib lib = new CompileOnlyLib();
+                  @GlassBoxFor(reason = "exercised by the test", methods = "hidden") CompileOnlyLib lib = new CompileOnlyLib();
                 }
                 """)
             .file(
@@ -504,7 +504,10 @@ class GlassBoxForFunctionalTest {
 
                 // Not on the compile classpath: declared by type name, found only when the
                 // task scans the runtime classpath.
-                @GlassBoxFor(typeName = "com.acme.runtimeonly.RuntimeOnlyLib", methods = "hidden")
+                @GlassBoxFor(
+                    typeName = "com.acme.runtimeonly.RuntimeOnlyLib",
+                    methods = "hidden",
+                    reason = "exercised by the test")
                 class RuntimeOnlyLibTest {}
                 """)
             .write();
