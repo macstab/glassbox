@@ -77,4 +77,26 @@ public class NoGlassBoxProjectTest extends GlassBoxTestCase {
                     && info.getDescription().startsWith("Reflective access")));
     assertFalse(hasIntention("Replace reflection"));
   }
+
+  public void testCompletionOffersNoOpeningOfMembers() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        class CalcTest {
+          int use(Calc calc) { return calc.sta }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+    int caret =
+        myFixture.getEditor().getDocument().getText().indexOf("calc.sta }") + "calc.sta".length();
+    myFixture.getEditor().getCaretModel().moveToOffset(caret);
+
+    myFixture.completeBasic();
+
+    List<String> lookup = myFixture.getLookupElementStrings();
+    assertTrue(String.valueOf(lookup), lookup == null || !lookup.contains("state"));
+    // A single candidate would have been inserted without showing a list.
+    assertFalse(myFixture.getEditor().getDocument().getText().contains("calc.state"));
+  }
 }

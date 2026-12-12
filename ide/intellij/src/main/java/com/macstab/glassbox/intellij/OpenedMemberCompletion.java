@@ -42,6 +42,7 @@ public final class OpenedMemberCompletion extends CompletionContributor {
               CompletionResultSet result) {
             PsiElement position = parameters.getPosition();
             if (!GlassBoxErrorFilter.isTestCode(parameters.getOriginalFile())
+                || !GlassBoxModules.uses(parameters.getOriginalFile())
                 || !(position.getParent() instanceof PsiReferenceExpression reference)) {
               return;
             }
