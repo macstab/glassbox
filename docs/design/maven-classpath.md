@@ -68,7 +68,9 @@ reads the file it writes.
 5. After Surefire and Failsafe (`mojoSucceeded`, `mojoFailed`), `CoverageTranslation` translates the JaCoCo
    execution data of the run to the original classes (see [semantics](../semantics.md#coverage)). JaCoCo's report
    goals are not switched: they read `target/classes` with the translated data. A file that cannot be translated
-   fails a successful mojo; after failed tests it is logged, so the test failure stays the reported one.
+   is logged as a warning and recorded in the project; `glassbox:verify` reports it as a failure of that project
+   (so `--fail-at-end` and the project's failure event work), which `failOnLeak` does not excuse. The test mojo
+   itself stays as it was, so a test failure stays the reported one.
 
 `SWITCHED_GOALS` is fixed; Kotlin or Groovy test compilers cannot be added:
 
