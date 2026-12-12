@@ -194,9 +194,11 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
 With a build delegated to Gradle or Maven (IntelliJ), the IDE's build before the run already rewrites the copy. In
 VS Code and Eclipse the IDE compiles itself, so run the Gradle or Maven command after changing main code. The run's
 project is the Gradle or Maven project of the run configuration's module (IntelliJ) or of the launch's project
-(VS Code); a run without a module is left alone. The library copies are matched by path (Gradle,
-`build/glassbox/libraries/test.replaced`) or by file name if exactly one classpath entry has it (Maven). Only the
-`test` suite's copies are used. Main classes on the module path are not replaced.
+(VS Code); a run without a module is left alone. The library copies are matched by path
+(Gradle lists original and copy in `build/glassbox/libraries/test.replaced`; an entry that is a listed original is
+replaced), and, for Gradle and Maven alike, by file name if exactly one classpath entry has the name of a copy's
+original (Maven keeps only the copies, under the original's name; the IDE may also resolve the same library at
+another path than the build did). Only the `test` suite's copies are used. Main classes on the module path are not replaced.
 
 The library copies have a check of their own, independent of the opened main classes: they depend on the test sources
 (any test file can gain a `@GlassBoxFor`), on the library artifacts they were copied from and on the policy, and the
@@ -229,6 +231,16 @@ and `glassboxLibrariesTest` takes that snapshot as an input; Maven's `transform`
 library step, in `process-classes` by default, which is before `generate-test-sources` (a test source root another
 plugin adds in a later phase is not scanned). A save between the snapshot and the scan shows up as stale, never as
 fresh. Only `.java` files below the roots count, as the scan reads only those.
+
+IntelliJ checks the opened classes against the main sources when a test run starts, on the EDT and inside a read
+action (`OpenedClassesRunExtension`), and that check hashes every main source file. To keep the first run of a session
+from paying that, IntelliJ warms the hash cache in the background: when the project opens and whenever the module
+roots change (for example a Gradle or Maven import that adds GlassBox), on a pooled thread, for the Gradle or Maven
+projects of the modules that use GlassBox. It asks the same question a run asks and drops the answer, so the hashes
+are cached; only the lookup of the modules' classpaths is a read action, and it needs no index, so it does not wait
+for smart mode. There is no timing rule: a run that starts before the warm-up has finished hashes what is still
+missing itself, on the EDT, as it did before the warm-up existed, so on a large project a run right after opening or
+importing can hold the UI for as long as hashing the main sources takes.
 
 A custom Gradle build directory (`layout.buildDirectory`), Maven `project.build.directory` or `glassbox.openedClasses`
 is found too, as long as it is a direct subdirectory of the project (one outside the project, for example an
