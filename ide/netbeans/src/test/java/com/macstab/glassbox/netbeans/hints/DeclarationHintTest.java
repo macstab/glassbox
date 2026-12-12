@@ -7,7 +7,6 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 import org.netbeans.api.java.source.JavaSource;
 import org.netbeans.junit.NbTestCase;
@@ -425,30 +424,32 @@ public class DeclarationHintTest extends NbTestCase {
     return fileObject;
   }
 
-  public void testTheCacheIsBoundedByFileObjectInsteadOfGrowingForever() throws Exception {
+  public void testTheCacheIsBoundedLikeTheOthersInsteadOfHoldingEveryTextForever()
+      throws Exception {
     HintTest.create(); // bootstraps the filesystem FileUtil.toFileObject needs
-    java.nio.file.Path file = getWorkDir().toPath().resolve("Color.java");
-    Files.writeString(file, "package com.acme; class Color {}");
-    FileUtil.refreshFor(file.getParent().toFile());
-    FileObject fileObject = FileUtil.toFileObject(FileUtil.normalizeFile(file.toFile()));
-
     Field field = DeclarationHint.class.getDeclaredField("CHECKED");
     field.setAccessible(true);
-    Map<?, ?> cache = (Map<?, ?>) field.get(null);
-    assertTrue(
-        "the cache must be bounded by a WeakHashMap, not keep every file forever",
-        cache instanceof WeakHashMap);
+    FileCache<?> cache = (FileCache<?>) field.get(null);
 
     int before = cache.size();
-    DeclarationHint.checked(fileObject, "package com.acme; class Color {}");
-    int afterFirst = cache.size();
-    DeclarationHint.checked(fileObject, "package com.acme; class Color { int x; }");
-    int afterSecond = cache.size();
+    FileObject first = colorFile("Color.java", "package com.acme; class Color {}");
+    DeclarationHint.checked(first, "package com.acme; class Color {}");
+    assertEquals("a new file gets a new entry", before + 1, cache.size());
+    DeclarationHint.checked(first, "package com.acme; class Color { int x; }");
+    assertEquals("the same file with new text replaces its entry", before + 1, cache.size());
 
-    assertEquals("a new file gets a new entry", before + 1, afterFirst);
-    assertEquals(
-        "the same file rechecked with new text replaces, not accumulates, its entry",
-        afterFirst,
-        afterSecond);
+    for (int i = 0; i < 40; i++) {
+      FileObject other =
+          colorFile("Other" + i + ".java", "package com.acme; class Other" + i + " {}");
+      DeclarationHint.checked(other, "package com.acme; class Other" + i + " {}");
+    }
+    assertTrue("the cache keeps a bounded number of files", cache.size() <= 16);
+  }
+
+  private FileObject colorFile(String name, String text) throws Exception {
+    java.nio.file.Path file = getWorkDir().toPath().resolve(name);
+    Files.writeString(file, text);
+    FileUtil.refreshFor(file.getParent().toFile());
+    return FileUtil.toFileObject(FileUtil.normalizeFile(file.toFile()));
   }
 }

@@ -3,8 +3,6 @@ package com.macstab.glassbox.netbeans.hints;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.WeakHashMap;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
@@ -43,23 +41,17 @@ public final class DeclarationHint {
   private static final String GLASSBOX_FOR = "com.macstab.glassbox.api.GlassBoxFor";
 
   /**
-   * The problems of the last text of each file, keyed by {@link FileObject} in a {@link
-   * WeakHashMap} so a file nobody holds onto any more (closed, deleted, its project unloaded) can
-   * be collected instead of staying here for the rest of the IDE session.
+   * The problems of the last text of each file: a bounded cache like the other hints', so no file
+   * (nor its text) stays here beyond the bound for the rest of the IDE session.
    */
-  private static final Map<FileObject, Checked> CHECKED = new WeakHashMap<>();
+  private static final FileCache<Checked> CHECKED = new FileCache<>(16);
 
   /** Not a record: the annotation processor of the hints SPI does not handle record components. */
   private static final class Checked {
-    final String text;
     final List<DeclarationChecks.Problem> problems;
     final List<DeclarationChecks.Opened> opened;
 
-    Checked(
-        String text,
-        List<DeclarationChecks.Problem> problems,
-        List<DeclarationChecks.Opened> opened) {
-      this.text = text;
+    Checked(List<DeclarationChecks.Problem> problems, List<DeclarationChecks.Opened> opened) {
       this.problems = problems;
       this.opened = opened;
     }
@@ -192,19 +184,18 @@ public final class DeclarationHint {
 
   /** For tests: the same lookup, without needing a {@link CompilationInfo}. */
   static synchronized Checked checked(FileObject file, String text) {
-    Checked checked = CHECKED.get(file);
-    if (checked != null && checked.text.equals(text)) {
+    Checked checked = CHECKED.get(file, text);
+    if (checked != null) {
       return checked;
     }
     StandaloneProject project = new StandaloneProject(file);
     CompilationUnit unit = project.parseAnchor(file, text);
     checked =
         new Checked(
-            text,
             DeclarationChecks.check(
                 unit, TestCode.isTestFile(file), project, TestCode.policy(file)),
             DeclarationChecks.opened(unit));
-    CHECKED.put(file, checked);
+    CHECKED.put(file, text, checked);
     return checked;
   }
 
