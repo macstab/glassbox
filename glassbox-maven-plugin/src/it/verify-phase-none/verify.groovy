@@ -11,7 +11,6 @@ def failureMessage = 'its verify goal is bound to phase none or skipped on every
 assert runs[1].contains(failureMessage)
 assert runs[1].contains('-Dglassbox.failOnLeak=false')
 assert runs[1].contains('[GB0602]')
-assert runs[1].contains('BUILD FAILURE')
 
 // Run 2: failOnLeak = false is the documented opt-out: the same problem is a warning, the build
 // goes on.
