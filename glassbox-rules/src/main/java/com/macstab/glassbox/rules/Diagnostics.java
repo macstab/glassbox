@@ -12,7 +12,8 @@ import org.jspecify.annotations.Nullable;
  * Collects diagnostics, applying the severities of a {@link Policy}. Rules set to {@link
  * Severity#NONE} are dropped.
  *
- * <p>A finding about an element gets the element's {@link SourceLocation} from the locator; a
+ * <p>A finding about an element gets the element's {@link SourceLocation} from the locator; an
+ * element named in a message is located by the declaration locator, the locator unless given; a
  * collector created with {@link #at} gives all its findings one fixed location instead.
  */
 public final class Diagnostics {
@@ -20,6 +21,7 @@ public final class Diagnostics {
   private final Policy policy;
   private final List<Diagnostic> reported;
   private final Function<ElementInfo, Optional<SourceLocation>> locator;
+  private final Function<ElementInfo, Optional<SourceLocation>> declarationLocator;
   private final @Nullable SourceLocation fixed;
 
   /**
@@ -38,17 +40,34 @@ public final class Diagnostics {
    * @param locator finds the source location of an element; called only for reported findings
    */
   public Diagnostics(Policy policy, Function<ElementInfo, Optional<SourceLocation>> locator) {
-    this(policy, new ArrayList<>(), locator, null);
+    this(policy, locator, locator);
+  }
+
+  /**
+   * Creates an empty collector.
+   *
+   * @param policy the policy that decides the severities
+   * @param locator finds the source location of a finding about an element; called only for
+   *     reported findings
+   * @param declarationLocator finds the source location of an element named in a message
+   */
+  public Diagnostics(
+      Policy policy,
+      Function<ElementInfo, Optional<SourceLocation>> locator,
+      Function<ElementInfo, Optional<SourceLocation>> declarationLocator) {
+    this(policy, new ArrayList<>(), locator, declarationLocator, null);
   }
 
   private Diagnostics(
       Policy policy,
       List<Diagnostic> reported,
       Function<ElementInfo, Optional<SourceLocation>> locator,
+      Function<ElementInfo, Optional<SourceLocation>> declarationLocator,
       @Nullable SourceLocation fixed) {
     this.policy = policy;
     this.reported = reported;
     this.locator = locator;
+    this.declarationLocator = declarationLocator;
     this.fixed = fixed;
   }
 
@@ -60,7 +79,7 @@ public final class Diagnostics {
    * @return the collector
    */
   public Diagnostics at(SourceLocation location) {
-    return new Diagnostics(policy, reported, locator, location);
+    return new Diagnostics(policy, reported, locator, declarationLocator, location);
   }
 
   /**
@@ -70,7 +89,7 @@ public final class Diagnostics {
    * @return the location, empty if the source is unknown
    */
   public Optional<SourceLocation> locate(ElementInfo element) {
-    return locator.apply(element);
+    return declarationLocator.apply(element);
   }
 
   /**
@@ -87,7 +106,7 @@ public final class Diagnostics {
           rule,
           element.displayName(),
           message,
-          fixed != null ? fixed : locate(element).orElse(null));
+          fixed != null ? fixed : locator.apply(element).orElse(null));
     }
   }
 

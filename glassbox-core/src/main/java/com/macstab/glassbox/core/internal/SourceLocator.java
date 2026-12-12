@@ -29,10 +29,14 @@ import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.SourceLocation;
 import com.sun.source.tree.AnnotatedTypeTree;
+import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ArrayTypeTree;
+import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
@@ -45,12 +49,15 @@ import com.sun.source.util.SourcePositions;
 import com.sun.source.util.Trees;
 
 /**
- * Finds where an element is declared in the source code, for the findings about it.
+ * Finds where an element is in the source code, for the findings about it.
  *
  * <p>The file comes from the {@code SourceFile} attribute of the class file, below the package
  * directory of a source root. The line comes from parsing that file with javac, without compiling
- * it, and only for elements with a finding: it is the line of the declaration after its annotations
- * and modifiers, where javac reports declarations as well. Each file is parsed at most once.
+ * it, and only for elements with a finding. A finding about an opened element is at the line of the
+ * {@code @GlassBox} that opens it: its own, else that of the nearest enclosing type whose selection
+ * covers it. An element no {@code @GlassBox} in the source opens is at the line of its declaration
+ * after its annotations and modifiers, where javac reports declarations as well. Each file is
+ * parsed at most once.
  *
  * <p>A member the source does not declare, such as an implicit constructor, is located at its type;
  * a source javac cannot parse, such as Kotlin, without line; an element whose source is not below a
@@ -76,12 +83,27 @@ public final class SourceLocator {
   }
 
   /**
-   * Locates the declaration of an element.
+   * Locates an opened element at the {@code @GlassBox} that opens it, for a finding about it; an
+   * element no {@code @GlassBox} in the source opens at its declaration.
    *
    * @param element the element
    * @return the location, empty if the source is not below a source root
    */
   public Optional<SourceLocation> locate(ElementInfo element) {
+    return locate(element, true);
+  }
+
+  /**
+   * Locates the declaration of an element, to name it in a message.
+   *
+   * @param element the element
+   * @return the location, empty if the source is not below a source root
+   */
+  public Optional<SourceLocation> locateDeclaration(ElementInfo element) {
+    return locate(element, false);
+  }
+
+  private Optional<SourceLocation> locate(ElementInfo element, boolean opening) {
     if (roots.isEmpty()) {
       return Optional.empty();
     }
@@ -93,7 +115,7 @@ public final class SourceLocator {
     long line =
         units
             .computeIfAbsent(file.get(), SourceLocator::parse)
-            .map(u -> u.line(element))
+            .map(u -> u.line(element, opening))
             .orElse(0L);
     return Optional.of(new SourceLocation(file.get().toString(), line));
   }
@@ -163,8 +185,11 @@ public final class SourceLocator {
   /** One parsed source file. */
   private record Unit(CompilationUnitTree unit, SourcePositions positions, CharSequence text) {
 
-    /** The line of an element's declaration, or of the innermost type of it that the file has. */
-    long line(ElementInfo element) {
+    /**
+     * The line of the {@code @GlassBox} that opens an element if {@code opening}, else of its
+     * declaration, or of the innermost type of it that the file has.
+     */
+    long line(ElementInfo element, boolean opening) {
       String packageName = element.packageName();
       String names =
           packageName.isEmpty()
@@ -191,11 +216,76 @@ public final class SourceLocator {
         return 0;
       }
       ClassTree type = types.get(types.size() - 1);
-      Tree member =
-          types.size() == simpleNames.length && !element.kind().isType()
-              ? member(type, types, element)
-              : null;
-      return member != null ? declarationLine(member) : declarationLine(type);
+      boolean complete = types.size() == simpleNames.length;
+      Tree member = complete && !element.kind().isType() ? member(type, types, element) : null;
+      Tree declared = member != null ? member : type;
+      if (opening && (member != null || (complete && element.kind().isType()))) {
+        long opened = openingLine(declared, types, element.kind());
+        if (opened > 0) {
+          return opened;
+        }
+      }
+      return declarationLine(declared);
+    }
+
+    /** The line of the {@code @GlassBox} of the declaration, else of the type that selects it. */
+    private long openingLine(Tree declared, List<ClassTree> types, ElementKind kind) {
+      AnnotationTree own = glassBox(modifiers(declared));
+      if (own != null) {
+        return startLine(own);
+      }
+      // The innermost type is the declaration itself when the element is a type.
+      for (int i = types.size() - (kind.isType() ? 2 : 1); i >= 0; i--) {
+        AnnotationTree selecting = glassBox(types.get(i).getModifiers());
+        if (selecting != null && selects(selecting, kind)) {
+          return startLine(selecting);
+        }
+      }
+      return 0;
+    }
+
+    private long startLine(Tree tree) {
+      return unit.getLineMap().getLineNumber(positions.getStartPosition(unit, tree));
+    }
+
+    private static @Nullable AnnotationTree glassBox(ModifiersTree modifiers) {
+      for (AnnotationTree annotation : modifiers.getAnnotations()) {
+        String name = annotation.getAnnotationType().toString();
+        if (name.equals("GlassBox") || name.equals("com.macstab.glassbox.GlassBox")) {
+          return annotation;
+        }
+      }
+      return null;
+    }
+
+    /** Whether the selection of a {@code @GlassBox} covers the kind, by its literal flags. */
+    private static boolean selects(AnnotationTree annotation, ElementKind kind) {
+      String flag =
+          switch (kind) {
+            case FIELD -> "fields";
+            case METHOD -> "methods";
+            case CONSTRUCTOR -> "constructors";
+            default -> "types";
+          };
+      for (ExpressionTree argument : annotation.getArguments()) {
+        if (argument instanceof AssignmentTree assignment
+            && assignment.getExpression() instanceof LiteralTree literal
+            && Boolean.TRUE.equals(literal.getValue())) {
+          String name = assignment.getVariable().toString();
+          if (name.equals("all") || name.equals(flag)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    private static ModifiersTree modifiers(Tree declaration) {
+      return declaration instanceof ClassTree type
+          ? type.getModifiers()
+          : declaration instanceof MethodTree method
+              ? method.getModifiers()
+              : ((VariableTree) declaration).getModifiers();
     }
 
     private static @Nullable Tree member(
@@ -282,12 +372,7 @@ public final class SourceLocator {
 
     /** The line of the first token after the annotations and modifiers of a declaration. */
     private long declarationLine(Tree declaration) {
-      ModifiersTree modifiers =
-          declaration instanceof ClassTree type
-              ? type.getModifiers()
-              : declaration instanceof MethodTree method
-                  ? method.getModifiers()
-                  : ((VariableTree) declaration).getModifiers();
+      ModifiersTree modifiers = modifiers(declaration);
       long position =
           Math.max(
               positions.getStartPosition(unit, declaration),

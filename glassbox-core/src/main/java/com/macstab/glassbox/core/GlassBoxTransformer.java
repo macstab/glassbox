@@ -101,7 +101,8 @@ public final class GlassBoxTransformer {
               String path = pathByClass.get(name);
               return path == null ? null : classBytes.get(path);
             });
-    Diagnostics diagnostics = new Diagnostics(options.policy(), sources::locate);
+    Diagnostics diagnostics =
+        new Diagnostics(options.policy(), sources::locate, sources::locateDeclaration);
     // Reading and scanning are independent per file and run in parallel; the results are merged in
     // path order, so diagnostics and output stay deterministic.
     List<Scanned> scanned =

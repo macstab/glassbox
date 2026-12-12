@@ -1100,7 +1100,7 @@ class GlassBoxPluginFunctionalTest {
     assertThat(result.getOutput())
         .contains(
             sources.resolve("PriceCalculator.java")
-                + ":17: [GB0301] com.acme.shop.PriceCalculator.applyDiscount(java.math.BigDecimal)")
+                + ":16: [GB0301] com.acme.shop.PriceCalculator.applyDiscount(java.math.BigDecimal)")
         .contains(
             "com.acme.shop.SpecialCalculator declares the same method ("
                 + sources.resolve("SpecialCalculator.java")
