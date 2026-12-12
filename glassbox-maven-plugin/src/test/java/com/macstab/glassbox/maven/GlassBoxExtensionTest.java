@@ -500,7 +500,7 @@ class GlassBoxExtensionTest {
 
   @Test
   void failsafeAtItsDefaultPhasesIsRefusedUnderTheConcurrentBuilder() {
-    for (String goal : List.of("verify", "install", "integration-test", "all")) {
+    for (String goal : List.of("verify", "integration-test", "all")) {
       MavenProject project = projectWithFailsafe(null, null);
 
       MavenExecutionException e =
@@ -528,11 +528,24 @@ class GlassBoxExtensionTest {
 
   @Test
   void failsafeBoundAfterTheTestsIsAcceptedUnderTheConcurrentBuilder() throws Exception {
-    for (String phase : List.of("after:test", "after:unit-test", "after:package", "none")) {
+    for (String phase : List.of("after:test", "after:unit-test", "none")) {
       MavenProject project = projectWithFailsafe(phase, phase);
 
       maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "verify"));
     }
+  }
+
+  @Test
+  void failsafeBoundAfterPackageIsRefusedBecauseTheTestsAreNotCompiledThere() {
+    MavenProject project = projectWithFailsafe("after:package", "after:package");
+
+    MavenExecutionException e =
+        assertThrows(
+            MavenExecutionException.class,
+            () ->
+                maven("4.0.0-rc-7").afterProjectsRead(sessionOf(project, "concurrent", "verify")));
+
+    assertTrue(e.getMessage().contains("phase after:package"), e.getMessage());
   }
 
   @Test

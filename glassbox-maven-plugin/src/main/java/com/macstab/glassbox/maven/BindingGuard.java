@@ -35,7 +35,7 @@ final class BindingGuard {
 
   /** Phases under which the concurrent builder runs Failsafe after the tests are compiled. */
   private static final Set<String> FAILSAFE_CONCURRENT_PHASES =
-      Set.of("after:test", "after:unit-test", "after:package");
+      Set.of("after:test", "after:unit-test");
 
   private BindingGuard() {}
 
@@ -123,8 +123,9 @@ final class BindingGuard {
    * builder runs the default phases {@code integration-test} and {@code verify} right after {@code
    * validate}, before the tests are compiled: Failsafe then finds no test, or none of the opened
    * classes. It is a correctness issue, so {@code failOnLeak} does not soften it. Accepted are the
-   * phases the builder orders after the tests ({@code after:test}, {@code after:unit-test}) or
-   * after the packaging ({@code after:package}), and {@code none}.
+   * phases the builder orders after the tests ({@code after:test}, {@code after:unit-test}) and
+   * {@code none}. Not {@code after:package}: there the builder runs Failsafe after the jar, but the
+   * tests were never compiled, so it finds none.
    */
   static void checkFailsafeBinding(MavenProject project) throws MavenExecutionException {
     Plugin failsafe = project.getPlugin(FAILSAFE_KEY);

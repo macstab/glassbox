@@ -180,9 +180,10 @@ also required to actually run, not only to pass:
   </execution>
   ```
 
-  (`after:unit-test`, `after:package` and `none` are accepted too; `after:test` is the one verified to run after
-  Surefire with the opened classes, invoker test `failsafe-concurrent-after-test`; `failsafe-concurrent-default`
-  covers the refusal.) Note that the concurrent builder's `install` compiles no tests and its `verify` builds no
+  (`after:unit-test` and `none` are accepted too; `after:test` is the one verified to run after Surefire with the
+  opened classes, invoker test `failsafe-concurrent-after-test`; `failsafe-concurrent-default` covers the refusal.
+  `after:package` is refused, invoker test `failsafe-concurrent-after-package`: the builder runs Failsafe after
+  the jar there, but the tests were never compiled, so it finds none.) Note that the concurrent builder's `install` compiles no tests and its `verify` builds no
   jar. Maven 3 and Maven 4's other builders are unchanged.
 
   Known limit: the builder does not order `after:test` before `after:package`, where the leak check runs. If the
