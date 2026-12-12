@@ -62,7 +62,8 @@ like `password`, `token` or `secret` also gets `risk = Risk.HIGH`. An existing `
 A new declaration always starts with an empty reason to fill, never an invented one: `@GlassBox("")` (`reason = ""`
 on `@GlassBoxFor`), with the caret between the quotes (IntelliJ template, Eclipse linked mode, VS Code snippet,
 NetBeans caret). The build rejects a blank reason, and so does the editor: the rules' GB0112 shows as an error on a
-blank or missing reason in every IDE. `until = ""` is added where the project's
+blank or missing reason in every IDE. An IDE plugin 2.x on a project still built with GlassBox 1.x shows these
+mandatory-reason errors, which the old build does not produce; update the build to match. `until = ""` is added where the project's
 [`requiredAttributes`](configuration.md) list `until`. A fix that annotates another file (an element of the main code opened from a test) leaves the caret in the test
 in Eclipse, VS Code and NetBeans, which cannot place a caret into a file they have not opened; IntelliJ follows into
 the file.
