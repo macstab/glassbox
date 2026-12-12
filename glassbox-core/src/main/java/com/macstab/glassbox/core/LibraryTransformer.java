@@ -124,15 +124,17 @@ public final class LibraryTransformer {
       Map<String, byte[]> files = entries.read(entry);
       Map<String, ClassInfo> library = new TreeMap<>();
       for (Map.Entry<String, byte[]> file : files.entrySet()) {
-        if (isAnalyzedClass(file.getKey())) {
+        if (isAnalyzedClass(file.getKey()) || ClassFiles.isVersionedClass(file.getKey())) {
           Optional<String> unsupported = ClassFiles.unsupportedVersion(file.getValue());
           if (unsupported.isPresent()) {
             diagnostics.report(
                 RuleId.GB0303, entry.getFileName() + "!/" + file.getKey(), unsupported.get());
             continue;
           }
-          ClassInfo info = ClassScanner.scan(file.getValue(), true);
-          library.put(info.name(), info);
+          if (isAnalyzedClass(file.getKey())) {
+            ClassInfo info = ClassScanner.scan(file.getValue(), true);
+            library.put(info.name(), info);
+          }
         }
       }
       Map<String, ClassInfo> analyzed = new TreeMap<>(project);

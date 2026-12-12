@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -107,7 +106,8 @@ public final class GlassBoxTransformer {
     // path order, so diagnostics and output stay deterministic.
     List<Scanned> scanned =
         files.entrySet().parallelStream()
-            .filter(file -> isAnalyzedClass(file.getKey()))
+            .filter(file ->
+                isAnalyzedClass(file.getKey()) || ClassFiles.isVersionedClass(file.getKey()))
             .map(file -> Scanned.of(file.getKey(), read(file.getValue())))
             .sorted(Comparator.comparing(Scanned::path))
             .toList();
@@ -116,7 +116,10 @@ public final class GlassBoxTransformer {
         diagnostics.report(RuleId.GB0303, file.path(), file.unsupported());
         continue;
       }
-      ClassInfo info = Objects.requireNonNull(file.info());
+      ClassInfo info = file.info();
+      if (info == null) {
+        continue; // a versioned copy: only its version is checked here
+      }
       classBytes.put(file.path(), file.bytes());
       infos.put(info.name(), info);
       pathByClass.put(info.name(), file.path());
@@ -184,6 +187,9 @@ public final class GlassBoxTransformer {
       Optional<String> unsupported = checkVersion(bytes, path);
       if (unsupported.isPresent()) {
         return new Scanned(path, bytes, null, unsupported.get());
+      }
+      if (!isAnalyzedClass(path)) {
+        return new Scanned(path, bytes, null, null);
       }
       return new Scanned(path, bytes, ClassScanner.scan(bytes, true), null);
     }

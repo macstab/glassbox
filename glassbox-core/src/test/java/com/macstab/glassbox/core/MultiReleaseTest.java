@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.macstab.glassbox.rules.Declaration;
+import com.macstab.glassbox.rules.RuleId;
 
 /** A {@code META-INF/versions/<N>/} copy of an opened class must be opened with the same plan. */
 class MultiReleaseTest {
@@ -98,6 +99,97 @@ class MultiReleaseTest {
             isPublic(Bytecode.of(dir.resolve("out/opened"), versionedPath).fieldAccess("retries")))
         .isTrue();
     assertThat(Files.exists(dir.resolve("out/original/" + versionedPath + ".class"))).isTrue();
+  }
+
+  @Test
+  void rejectsATooNewVersionedClassFileOfTheMainOutputBeforeWritingAnything(@TempDir Path dir)
+      throws IOException {
+    Path base = Fixtures.compile(dir.resolve("base"), BASE_RELEASE, SOURCE);
+    Path override = Fixtures.compile(dir.resolve("override"), OVERRIDE_RELEASE, SOURCE);
+    Path merged = Files.createDirectories(dir.resolve("merged"));
+    Files.createDirectories(merged.resolve("com/acme"));
+    Files.copy(base.resolve("com/acme/Calc.class"), merged.resolve("com/acme/Calc.class"));
+    Path versioned =
+        Files.createDirectories(
+            merged.resolve("META-INF/versions/" + OVERRIDE_RELEASE + "/com/acme"));
+    Files.write(
+        versioned.resolve("Calc.class"),
+        tooNew(Files.readAllBytes(override.resolve("com/acme/Calc.class"))));
+    Path out = dir.resolve("out");
+
+    Report report = GlassBoxTransformer.transform(merged, out, Options.defaults());
+
+    String path = "META-INF/versions/" + OVERRIDE_RELEASE + "/com/acme/Calc.class";
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0303);
+          assertThat(d.element()).isEqualTo(path);
+        });
+    assertThat(files(out)).isEmpty();
+  }
+
+  @Test
+  void rejectsATooNewVersionedClassFileOfALibraryJarBeforeWritingAnything(@TempDir Path dir)
+      throws IOException {
+    Map<String, String> library =
+        Map.of(
+            "com/acme/sdk/Client.java",
+            """
+            package com.acme.sdk;
+            public class Client {
+              private int retries;
+            }
+            """);
+    Path base = Fixtures.compile(dir.resolve("base"), BASE_RELEASE, library);
+    Path override = Fixtures.compile(dir.resolve("override"), OVERRIDE_RELEASE, library);
+    Path tooNew = Files.createDirectories(dir.resolve("too-new/com/acme/sdk"));
+    Files.write(
+        tooNew.resolve("Client.class"),
+        tooNew(Files.readAllBytes(override.resolve("com/acme/sdk/Client.class"))));
+    Path jar = multiReleaseJar(dir.resolve("sdk.jar"), base, dir.resolve("too-new"));
+
+    LibraryReport report =
+        LibraryTransformer.transform(
+            java.util.List.of(
+                new Declaration(
+                    "com.acme.ClientTest",
+                    "com.acme.sdk.Client",
+                    Map.of(
+                        "reason", "exercised by the test", "fields", java.util.List.of("retries")),
+                    "com/acme/ClientTest.java",
+                    3)),
+            java.util.List.of(jar),
+            java.util.List.of(),
+            dir.resolve("out"),
+            Options.defaults());
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0303);
+          assertThat(d.element())
+              .isEqualTo(
+                  "sdk.jar!/META-INF/versions/" + OVERRIDE_RELEASE + "/com/acme/sdk/Client.class");
+        });
+    assertThat(files(dir.resolve("out"))).isEmpty();
+  }
+
+  /** The same class file, claiming a class-file version no GlassBox release supports yet. */
+  private static byte[] tooNew(byte[] classFile) {
+    byte[] copy = classFile.clone();
+    copy[6] = 0;
+    copy[7] = 74;
+    return copy;
+  }
+
+  private static java.util.List<Path> files(Path dir) throws IOException {
+    if (!Files.isDirectory(dir)) {
+      return java.util.List.of();
+    }
+    try (var stream = Files.walk(dir)) {
+      return stream.filter(Files::isRegularFile).toList();
+    }
   }
 
   private static Path multiReleaseJar(Path jar, Path base, Path override) throws IOException {
