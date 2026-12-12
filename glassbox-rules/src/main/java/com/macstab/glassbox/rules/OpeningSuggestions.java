@@ -33,7 +33,7 @@ public final class OpeningSuggestions {
   /**
    * The attributes a {@code @GlassBox} must carry non-blank, in source order: always {@code value},
    * the reason (GB0112, or GB0110 if it accepts a conflict), and {@code until} if the policy
-   * requires it (GB0112). The IDEs insert the missing ones as empty placeholders for the author to
+   * requires it (GB0113). The IDEs insert the missing ones as empty placeholders for the author to
    * fill; they never invent a reason. For {@code @GlassBoxFor}, which the policy's {@code
    * requiredAttributes} do not apply to, see {@link #requiredAttributesForGlassBoxFor}.
    *

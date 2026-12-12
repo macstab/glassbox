@@ -142,7 +142,7 @@ public class DeclarationHintTest extends NbTestCase {
         .assertWarnings(
             Positions.span(calc, "@GlassBox") + reason,
             Positions.span(calc, "@GlassBox")
-                + ":error:[GB0112] the project's GlassBox policy requires a version in until")
+                + ":error:[GB0113] the project's GlassBox policy requires a version in until")
         .findWarning(Positions.span(calc, "@GlassBox") + reason)
         .assertFixes(AddMissingAttributes.LABEL);
   }

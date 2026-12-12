@@ -189,9 +189,26 @@ class DeclarationValidatorTest {
     assertThat(missing.all())
         .extracting(Diagnostic::rule, Diagnostic::message)
         .containsExactly(
-            tuple(RuleId.GB0112, "the project's GlassBox policy requires a version in until"));
-    assertThat(rules(blank)).containsExactly(RuleId.GB0112, RuleId.GB0112);
+            tuple(RuleId.GB0113, "the project's GlassBox policy requires a version in until"));
+    assertThat(rules(blank)).containsExactly(RuleId.GB0112, RuleId.GB0113);
     assertThat(complete.all()).isEmpty();
+  }
+
+  @Test
+  void aMissingRequiredAttributeHasItsOwnSeverity() {
+    Diagnostics diagnostics =
+        new Diagnostics(
+            Policy.builder()
+                .requiredAttributes(List.of("until"))
+                .severity(RuleId.GB0112, Severity.WARN)
+                .build());
+
+    validateAsWritten(PRIVATE_METHOD, Map.of(), diagnostics);
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity)
+        .containsExactly(tuple(RuleId.GB0112, Severity.WARN), tuple(RuleId.GB0113, Severity.ERROR));
+    assertThat(diagnostics.hasErrors()).isTrue();
   }
 
   @Test

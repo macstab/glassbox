@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
+import java.util.logging.Logger;
 
 import org.jspecify.annotations.Nullable;
 
@@ -19,6 +21,8 @@ import org.jspecify.annotations.Nullable;
 public final class PolicyJson {
 
   private static final long FORMAT = 1;
+
+  private static final Logger LOG = Logger.getLogger(PolicyJson.class.getName());
 
   private PolicyJson() {}
 
@@ -55,14 +59,32 @@ public final class PolicyJson {
   }
 
   /**
-   * Reads a policy. Missing entries take their default values.
+   * Reads a policy like {@link #read(String, Consumer)}, logging the warning as {@code WARNING} of
+   * this class's {@link Logger}.
    *
    * @param json the JSON document
    * @return the policy
-   * @throws IllegalArgumentException if the document is invalid, names an unknown rule or severity,
-   *     or contains an invalid pattern
+   * @throws IllegalArgumentException if the document is invalid or contains an invalid pattern
    */
   public static Policy read(String json) {
+    return read(json, LOG::warning);
+  }
+
+  /**
+   * Reads a policy. Missing entries take their default values. The file may come from another
+   * version of GlassBox: rule ids in {@code severities} and items in {@code requiredAttributes} or
+   * {@code requiredAudit} this version does not know are ignored, the rest applies, and one warning
+   * names everything that was ignored. (The build settings a user writes are validated strictly, by
+   * {@link PolicySettings}.)
+   *
+   * @param json the JSON document
+   * @param warnings receives at most one message per read
+   * @return the policy
+   * @throws IllegalArgumentException if the document is invalid, names an unknown severity, or
+   *     contains an invalid pattern
+   */
+  public static Policy read(String json, Consumer<String> warnings) {
+    List<String> ignored = new ArrayList<>();
     Map<?, ?> root = asMap(Json.parse(json), "policy");
     Object format = root.get("format");
     if (format != null && !Long.valueOf(FORMAT).equals(format)) {
@@ -86,9 +108,13 @@ public final class PolicyJson {
     Object severitiesValue = root.get("severities");
     if (severitiesValue != null) {
       for (Map.Entry<?, ?> entry : asMap(severitiesValue, "severities").entrySet()) {
-        builder.severity(
-            parseEnum(RuleId.class, String.valueOf(entry.getKey()), "rule"),
-            parseEnum(Severity.class, String.valueOf(entry.getValue()), "severity"));
+        RuleId rule = knownRule(String.valueOf(entry.getKey()));
+        Severity severity = parseEnum(Severity.class, String.valueOf(entry.getValue()), "severity");
+        if (rule == null) {
+          ignored.add("rule " + entry.getKey());
+        } else {
+          builder.severity(rule, severity);
+        }
       }
     }
     if (root.containsKey("frameworkPackages")) {
@@ -100,22 +126,18 @@ public final class PolicyJson {
     if (root.get("closeExpired") instanceof Boolean close) {
       builder.closeExpired(close);
     }
-    List<String> required = strings(root, "requiredAttributes");
-    for (String attribute : required) {
-      if (!Policy.REQUIRABLE_ATTRIBUTES.contains(attribute)) {
-        throw new IllegalArgumentException(
-            "Unknown required attribute \"" + attribute + "\"; use value or until");
-      }
-    }
-    builder.requiredAttributes(required);
-    List<String> audit = strings(root, "requiredAudit");
-    for (String item : audit) {
-      if (!Policy.REQUIRABLE_AUDIT.contains(item)) {
-        throw new IllegalArgumentException(
-            "Unknown required audit item \"" + item + "\"; use risk or ticket");
-      }
-    }
-    builder.requiredAudit(audit);
+    builder.requiredAttributes(
+        known(
+            strings(root, "requiredAttributes"),
+            Policy.REQUIRABLE_ATTRIBUTES,
+            "required attribute",
+            ignored));
+    builder.requiredAudit(
+        known(
+            strings(root, "requiredAudit"),
+            Policy.REQUIRABLE_AUDIT,
+            "required audit item",
+            ignored));
     if (root.get("moduleName") instanceof String module) {
       builder.moduleName(module);
     }
@@ -125,7 +147,34 @@ public final class PolicyJson {
     if (root.containsKey("testSourceRoots")) {
       builder.testSourceRoots(strings(root, "testSourceRoots"));
     }
+    if (!ignored.isEmpty()) {
+      warnings.accept(
+          "GlassBox policy ignores what this version does not know ("
+              + String.join(", ", ignored)
+              + "); the rest applies. Was policy.json written by another GlassBox version?");
+    }
     return builder.build();
+  }
+
+  private static @Nullable RuleId knownRule(String id) {
+    try {
+      return RuleId.valueOf(id.toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
+  }
+
+  private static List<String> known(
+      List<String> items, java.util.Collection<String> allowed, String what, List<String> ignored) {
+    List<String> result = new ArrayList<>(items.size());
+    for (String item : items) {
+      if (allowed.contains(item)) {
+        result.add(item);
+      } else {
+        ignored.add(what + " " + item);
+      }
+    }
+    return result;
   }
 
   private static PatternList patterns(Map<?, ?> map, String key) {

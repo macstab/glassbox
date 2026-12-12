@@ -266,9 +266,10 @@ public final class GlassBoxFixes {
 
   /**
    * The fix for a {@code @GlassBox} or {@code @GlassBoxFor} at a place that lacks attributes its
-   * accepted conflicts or the project's policy require (GB0110, GB0112): appends each missing one
-   * as an empty value the author has to fill, and names it as a short-form reason. Never invents a
-   * value. On {@code @GlassBoxFor} the reason is {@code reason}; it has no {@code until}.
+   * accepted conflicts or the project's policy require (GB0110, GB0112, GB0113): appends each
+   * missing one as an empty value the author has to fill, and names it as a short-form reason.
+   * Never invents a value. On {@code @GlassBoxFor} the reason is {@code reason}; it has no {@code
+   * until}.
    *
    * @param unit the unit, parsed with bindings
    * @param offset a place inside the annotation

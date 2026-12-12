@@ -31,7 +31,9 @@ Eclipse and in jdt.ls 1.63.0, javac on JDK 17, 21, 25 and 27, nb-javac `jdk-27+2
 Test code is decided as in the build: a file below a test source root in `build/glassbox/policy.json` or
 `target/glassbox/policy.json` (written on every build); a custom Gradle build directory or Maven
 `project.build.directory` is found too, below any other direct subdirectory of the project, the newest if more than
-one exists. Before the first build the agents use `src/<set>/(java|kotlin|groovy|scala)/` with `<set>` other than
+one exists. A `policy.json` written by another GlassBox version is read leniently: rule ids, `requiredAttributes` and
+`requiredAudit` items this version does not know are ignored with one warning in the log, the rest applies. (The settings in the
+POM or build script stay strict; a typo there fails the build.) Before the first build the agents use `src/<set>/(java|kotlin|groovy|scala)/` with `<set>` other than
 `main`; IntelliJ and the fix engine use the IDE's own test roots (`test="true"` in `.classpath`). Main code keeps
 every access error.
 
@@ -44,7 +46,7 @@ every access error.
 | Fix: `@GlassBox` for all tests | Alt+Enter | Ctrl+1 | Ctrl+. | Alt+Enter |
 | Fix: `@GlassBox` only for this test class | yes | yes | yes | yes |
 | Fix: `@GlassBoxFor` for a library member | yes | yes | yes | yes |
-| Fix: *Add missing GlassBox attributes* (GB0110, GB0112) | Alt+Enter, template | Ctrl+1 assist, linked mode | Ctrl+., snippet | Alt+Enter, caret in first placeholder |
+| Fix: *Add missing GlassBox attributes* (GB0110, GB0112, GB0113) | Alt+Enter, template | Ctrl+1 assist, linked mode | Ctrl+., snippet | Alt+Enter, caret in first placeholder |
 | Optional *Add @GlassBoxAudit* on an opened element | intention, risk choices | Ctrl+1 assist, linked mode | refactoring, snippet | hint, caret in the ticket |
 | Completion of `accept`, `risk` and `until` in GlassBox annotations | contributor | content assist | completion | completion |
 | Reflection to plain Java | intention, inspection | quick assist | *Refactor...* | hint |
@@ -63,7 +65,7 @@ A new declaration always starts with an empty reason to fill, never an invented 
 on `@GlassBoxFor`), with the caret between the quotes (IntelliJ template, Eclipse linked mode, VS Code snippet,
 NetBeans caret). The build rejects a blank reason, and so does the editor: the rules' GB0112 shows as an error on a
 blank or missing reason in every IDE. An IDE plugin 2.x on a project still built with GlassBox 1.x shows these
-mandatory-reason errors, which the old build does not produce; update the build to match. `until = ""` is added where the project's
+mandatory-reason errors, which the old build does not produce; update the build to match. `until = ""` is added (rule GB0113 shows it as an error) where the project's
 [`requiredAttributes`](configuration.md) list `until`. A fix that annotates another file (an element of the main code opened from a test) leaves the caret in the test
 in Eclipse, VS Code and NetBeans, which cannot place a caret into a file they have not opened; IntelliJ follows into
 the file.

@@ -143,7 +143,7 @@ class TransformerContractTest {
         .extracting(d -> d.rule(), d -> d.message())
         .containsExactly(
             org.assertj.core.groups.Tuple.tuple(
-                RuleId.GB0112, "the project's GlassBox policy requires a version in until"));
+                RuleId.GB0113, "the project's GlassBox policy requires a version in until"));
   }
 
   @Test

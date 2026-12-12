@@ -105,8 +105,8 @@ public final class DeclarationInspection extends LocalInspectionTool {
   }
 
   /**
-   * Reports the findings at the annotation; the first GB0110 or GB0112 with the fix that adds the
-   * {@code missing} attributes, if there are any.
+   * Reports the findings at the annotation; the first GB0110, GB0112 or GB0113 with the fix that
+   * adds the {@code missing} attributes, if there are any.
    */
   private static void register(
       PsiAnnotation annotation,
@@ -115,7 +115,10 @@ public final class DeclarationInspection extends LocalInspectionTool {
       List<String> missing) {
     boolean offered = missing.isEmpty();
     for (Diagnostic diagnostic : diagnostics.all()) {
-      boolean incomplete = diagnostic.rule() == RuleId.GB0110 || diagnostic.rule() == RuleId.GB0112;
+      boolean incomplete =
+          diagnostic.rule() == RuleId.GB0110
+              || diagnostic.rule() == RuleId.GB0112
+              || diagnostic.rule() == RuleId.GB0113;
       LocalQuickFix[] fixes = LocalQuickFix.EMPTY_ARRAY;
       if (incomplete && !offered) {
         fixes =
@@ -361,9 +364,9 @@ public final class DeclarationInspection extends LocalInspectionTool {
   }
 
   /**
-   * GB0110, GB0112: adds the attributes the build requires as empty placeholders, at the end of the
-   * annotation, and starts a template: the caret in the first placeholder, Tab to the next. There
-   * is no reason to suggest; the author writes it.
+   * GB0110, GB0112, GB0113: adds the attributes the build requires as empty placeholders, at the
+   * end of the annotation, and starts a template: the caret in the first placeholder, Tab to the
+   * next. There is no reason to suggest; the author writes it.
    */
   static final class AddMissingAttributesFix extends PsiUpdateModCommandAction<PsiAnnotation> {
     private final List<String> attributes;

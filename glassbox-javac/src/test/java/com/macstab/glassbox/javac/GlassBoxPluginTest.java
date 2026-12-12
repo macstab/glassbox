@@ -272,7 +272,7 @@ class GlassBoxPluginTest {
         .extracting(PluginCompiler.Finding::message, PluginCompiler.Finding::line)
         .containsExactly(
             org.assertj.core.groups.Tuple.tuple(
-                "[GB0112] the project's GlassBox policy requires a version in until", 4L));
+                "[GB0113] the project's GlassBox policy requires a version in until", 4L));
   }
 
   private static final Map<String, String> UNEXPLAINED =

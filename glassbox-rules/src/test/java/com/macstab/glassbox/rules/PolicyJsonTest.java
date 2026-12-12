@@ -67,16 +67,45 @@ class PolicyJsonTest {
   void rejectsInvalidContent() {
     assertThatThrownBy(() -> PolicyJson.read("{\"format\": 2}"))
         .hasMessageContaining("Unsupported GlassBox policy format 2");
-    assertThatThrownBy(() -> PolicyJson.read("{\"severities\": {\"GB9999\": \"ERROR\"}}"))
-        .hasMessageContaining("Unknown rule \"GB9999\"");
+    assertThatThrownBy(() -> PolicyJson.read("{\"severities\": {\"GB0301\": \"loud\"}}"))
+        .hasMessageContaining("Unknown severity \"loud\"");
     assertThatThrownBy(() -> PolicyJson.read("{\"denyTargets\": [\"(x\"]}"))
         .hasMessageContaining("Invalid pattern \"(x\" in denyTargets");
-    assertThatThrownBy(() -> PolicyJson.read("{\"requiredAttributes\": [\"risk\"]}"))
-        .hasMessageContaining("Unknown required attribute \"risk\"; use value or until");
-    assertThatThrownBy(() -> PolicyJson.read("{\"requiredAudit\": [\"owner\"]}"))
-        .hasMessageContaining("Unknown required audit item \"owner\"; use risk or ticket");
     assertThatThrownBy(() -> PolicyJson.read("{\"denyTargets\": \"x\"}"))
         .hasMessageContaining("denyTargets must be an array of strings");
+  }
+
+  @Test
+  void unknownRulesAndRequiredItemsAreIgnoredWithOneWarningAndTheRestApplies() {
+    List<String> warnings = new java.util.ArrayList<>();
+
+    Policy policy =
+        PolicyJson.read(
+            """
+            {"severities": {"GB9999": "ERROR", "GB0301": "WARN", "GB8888": "NONE"},
+             "requiredAttributes": ["until", "owner"],
+             "requiredAudit": ["ticket", "team"],
+             "allowAccept": false}
+            """,
+            warnings::add);
+
+    assertThat(policy.severities()).containsOnly(Map.entry(RuleId.GB0301, Severity.WARN));
+    assertThat(policy.requiredAttributes()).containsExactly("until");
+    assertThat(policy.requiredAudit()).containsExactly("ticket");
+    assertThat(policy.allowAccept()).isFalse();
+    assertThat(warnings)
+        .singleElement()
+        .asString()
+        .contains("GB9999", "GB8888", "owner", "team", "ignores");
+  }
+
+  @Test
+  void aPolicyWithOnlyKnownEntriesWarnsAboutNothing() {
+    List<String> warnings = new java.util.ArrayList<>();
+
+    PolicyJson.read(PolicyJson.write(Policy.defaults()), warnings::add);
+
+    assertThat(warnings).isEmpty();
   }
 
   @Test

@@ -93,7 +93,7 @@ public final class OpenedClassesRunExtension extends RunConfigurationExtension {
    * The Gradle or Maven project of a module: the one it was imported from, else the nearest one of
    * its content roots on disk.
    */
-  private static @Nullable Path projectDir(Module module) {
+  static @Nullable Path projectDir(Module module) {
     String imported = ExternalSystemApiUtil.getExternalProjectPath(module);
     if (imported != null) {
       return Path.of(imported);

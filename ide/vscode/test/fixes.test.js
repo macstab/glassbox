@@ -20,7 +20,7 @@ test('asks about the not visible problems only', () => {
 test('asks about declarations that lack attributes their conflicts or the policy require', () => {
   const diagnostics = [
     { message: '[GB0110] accept = [OVERRIDE] requires a reason', start: 10, end: 40 },
-    { message: "[GB0112] the project's GlassBox policy requires a version in until", start: 50, end: 60 },
+    { message: "[GB0113] the project's GlassBox policy requires a version in until", start: 50, end: 60 },
     // One fix adds every missing attribute of a declaration: one request per annotation.
     { message: "[GB0112] the project's GlassBox policy requires a reason in value", start: 50, end: 60 },
     { message: '[GB0102] already public', start: 70, end: 80 },

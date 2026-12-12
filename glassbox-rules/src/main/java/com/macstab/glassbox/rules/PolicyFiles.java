@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Logger;
 
 import org.jspecify.annotations.Nullable;
 
@@ -166,8 +167,14 @@ public final class PolicyFiles {
       if (cached != null && cached.modified().equals(modified) && cached.size() == size) {
         return cached.policy();
       }
+      // Parsed once per version of the file, so a warning about unknown entries comes once too.
       Policy policy =
-          resolved(PolicyJson.read(Files.readString(file, StandardCharsets.UTF_8)), file);
+          resolved(
+              PolicyJson.read(
+                  Files.readString(file, StandardCharsets.UTF_8),
+                  warning ->
+                      Logger.getLogger(PolicyJson.class.getName()).warning(file + ": " + warning)),
+              file);
       CACHE.put(file, new Cached(modified, size, policy));
       return policy;
     } catch (IOException | IllegalArgumentException e) {

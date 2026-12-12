@@ -72,7 +72,7 @@ public final class DeclarationValidator {
     }
     if (policy.requires("until") && spec.until().isEmpty()) {
       diagnostics.report(
-          RuleId.GB0112, element, "the project's GlassBox policy requires a version in until");
+          RuleId.GB0113, element, "the project's GlassBox policy requires a version in until");
     }
     if (!checkTargetAllowed(element, diagnostics)) {
       return false;

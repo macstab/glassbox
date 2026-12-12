@@ -636,10 +636,21 @@ final class OpenedMembers {
     return null;
   }
 
+  /** The policy files, in the version of their content, that were already warned about. */
+  private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
+
+  /** Logs once per file and content: every content root and every reparse reads the file again. */
+  private static void warnOnce(VirtualFile file, String warning) {
+    if (WARNED.add(file.getPath() + "@" + file.getModificationStamp())) {
+      com.intellij.openapi.diagnostic.Logger.getInstance(OpenedMembers.class)
+          .warn(file.getPath() + ": " + warning);
+    }
+  }
+
   /** {@code file}'s policy; {@code null} if it cannot be read, the defaults if it is invalid. */
   private static @Nullable Policy readPolicy(VirtualFile file) {
     try {
-      return PolicyJson.read(VfsUtilCore.loadText(file));
+      return PolicyJson.read(VfsUtilCore.loadText(file), warning -> warnOnce(file, warning));
     } catch (java.io.IOException e) {
       return null;
     } catch (IllegalArgumentException e) {

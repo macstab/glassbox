@@ -40,7 +40,7 @@ main code keeps every Java access check.</p>
   <li><b>Completion inside GlassBox annotations</b> &mdash; the conflicts for <code>accept</code>, the risks of
       <code>@GlassBoxAudit</code> and the versions for <code>until</code> (the project version's release, next minor
       and next major); the optional <i>Add @GlassBoxAudit</i> intention on an opened element.</li>
-  <li><b>Add missing GlassBox attributes</b> (<kbd>Alt+Enter</kbd> on GB0110/GB0112) &mdash; inserts the
+  <li><b>Add missing GlassBox attributes</b> (<kbd>Alt+Enter</kbd> on GB0110/GB0112/GB0113) &mdash; inserts the
       attributes a declaration lacks as empty placeholders; the caret starts in the first, <kbd>Tab</kbd> moves on.</li>
   <li><b>Reflection to plain Java</b> &mdash; Spring <code>ReflectionTestUtils</code>, commons-lang3
       <code>FieldUtils</code>/<code>MethodUtils</code>, <code>Whitebox</code> and the JDK
@@ -158,10 +158,13 @@ the opened classes the tests run against.</p>
     <runConfigurationExtension
         implementation="com.macstab.glassbox.intellij.OpenedClassesRunExtension"/>
     <notificationGroup id="GlassBox" displayType="BALLOON"/>
+    <postStartupActivity implementation="com.macstab.glassbox.intellij.FingerprintWarmUp$Activity"/>
   </extensions>
 
   <projectListeners>
     <listener class="com.macstab.glassbox.intellij.NativeBuildNotice"
         topic="com.intellij.openapi.compiler.CompilationStatusListener"/>
+    <listener class="com.macstab.glassbox.intellij.FingerprintWarmUp$RootsChanged"
+        topic="com.intellij.openapi.roots.ModuleRootListener"/>
   </projectListeners>
 </idea-plugin>
