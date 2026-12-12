@@ -113,7 +113,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
       markTestScope(execution);
     }
     Switched switched = new Switched();
-    Object opened = project.getContextValue(GlassBoxExtension.OPENED_CLASSES);
+    Object opened = project.getContextValue(ContextKeys.OPENED_CLASSES);
     if (opened instanceof String path && new File(path).isDirectory()) {
       switched.outputDirectory = project.getBuild().getOutputDirectory();
       project.getBuild().setOutputDirectory(path);
@@ -123,7 +123,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
     } else {
       requireTransformed(event, execution);
     }
-    if (project.getContextValue(GlassBoxExtension.REPLACED_ENTRIES) instanceof Map<?, ?> replaced
+    if (project.getContextValue(ContextKeys.REPLACED_ENTRIES) instanceof Map<?, ?> replaced
         && !replaced.isEmpty()) {
       for (Artifact artifact : project.getArtifacts()) {
         File file = artifact.getFile();
@@ -146,13 +146,13 @@ final class OutputDirectorySwitch implements ExecutionListener {
    * tests would run against the unopened classes and fail with a misleading {@code
    * IllegalAccessError} instead of a clear GlassBox message. If {@code glassbox:transform} itself
    * ran but skipped (its own {@code skip}, possibly only on that execution or behind an
-   * expression), {@link GlassBoxExtension#TRANSFORM_SKIPPED} is set and this check stays silent:
-   * the tests then simply run unopened, exactly as without GlassBox.
+   * expression), {@link ContextKeys#TRANSFORM_SKIPPED} is set and this check stays silent: the
+   * tests then simply run unopened, exactly as without GlassBox.
    */
   private static void requireTransformed(ExecutionEvent event, MojoExecution execution) {
     MavenProject project = event.getProject();
-    if (!Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.ACTIVE))
-        || Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.TRANSFORM_SKIPPED))
+    if (!Boolean.TRUE.equals(project.getContextValue(ContextKeys.ACTIVE))
+        || Boolean.TRUE.equals(project.getContextValue(ContextKeys.TRANSFORM_SKIPPED))
         || isTestExecutionSkipped(event.getSession(), project, execution)) {
       return;
     }

@@ -38,7 +38,7 @@ class GlassBoxExtensionTest {
 
     assertEquals(
         "its transform goal is not bound to any phase",
-        GlassBoxExtension.transformBindingProblem(plugin));
+        BindingGuard.transformBindingProblem(plugin));
   }
 
   @Test
@@ -47,17 +47,16 @@ class GlassBoxExtensionTest {
 
     assertEquals(
         "its transform goal is bound to phase none on every execution",
-        GlassBoxExtension.transformBindingProblem(plugin));
+        BindingGuard.transformBindingProblem(plugin));
   }
 
   @Test
   void oneBoundTransformExecutionIsEnough() {
     assertNull(
-        GlassBoxExtension.transformBindingProblem(
+        BindingGuard.transformBindingProblem(
             plugin(execution("transform", "none"), execution("transform", null))));
     assertNull(
-        GlassBoxExtension.transformBindingProblem(
-            plugin(execution("transform", "process-classes"))));
+        BindingGuard.transformBindingProblem(plugin(execution("transform", "process-classes"))));
   }
 
   @Test
@@ -211,7 +210,7 @@ class GlassBoxExtensionTest {
 
     maven("3.9.16").afterProjectsRead(session(project, "verify"));
 
-    assertNull(project.getContextValue(GlassBoxExtension.ACTIVE));
+    assertNull(project.getContextValue(ContextKeys.ACTIVE));
   }
 
   @Test
@@ -225,7 +224,7 @@ class GlassBoxExtensionTest {
     maven("3.9.16").afterProjectsRead(session);
 
     // Maven hands the mojo the POM's false too, so the extension must not treat GlassBox as off.
-    assertEquals(Boolean.TRUE, project.getContextValue(GlassBoxExtension.ACTIVE));
+    assertEquals(Boolean.TRUE, project.getContextValue(ContextKeys.ACTIVE));
   }
 
   @Test
@@ -236,7 +235,7 @@ class GlassBoxExtensionTest {
 
     maven("3.9.16").afterProjectsRead(session);
 
-    assertNull(project.getContextValue(GlassBoxExtension.ACTIVE));
+    assertNull(project.getContextValue(ContextKeys.ACTIVE));
   }
 
   @Test
@@ -283,9 +282,9 @@ class GlassBoxExtensionTest {
     maven("4.0.0").afterProjectsRead(sessionOf(multithreaded, "multithreaded", "install"));
     maven("3.9.16").afterProjectsRead(sessionOf(mavenThree, "concurrent", "install"));
 
-    assertEquals(Boolean.TRUE, concurrent.getContextValue(GlassBoxExtension.CONCURRENT_SESSION));
-    assertNull(multithreaded.getContextValue(GlassBoxExtension.CONCURRENT_SESSION));
-    assertNull(mavenThree.getContextValue(GlassBoxExtension.CONCURRENT_SESSION));
+    assertEquals(Boolean.TRUE, concurrent.getContextValue(ContextKeys.CONCURRENT_SESSION));
+    assertNull(multithreaded.getContextValue(ContextKeys.CONCURRENT_SESSION));
+    assertNull(mavenThree.getContextValue(ContextKeys.CONCURRENT_SESSION));
   }
 
   @Test

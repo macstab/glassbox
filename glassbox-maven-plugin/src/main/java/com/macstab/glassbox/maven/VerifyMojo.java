@@ -66,7 +66,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       getLog().info("GlassBox: skipped (glassbox.skip)");
       return;
     }
-    project.setContextValue(GlassBoxExtension.VERIFIED, Boolean.TRUE);
+    project.setContextValue(ContextKeys.VERIFIED, Boolean.TRUE);
     if (!failOnLeak) {
       getLog()
           .warn(
@@ -94,7 +94,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     Path libraries = workDirectory.toPath().resolve("libraries");
     // The location transform recorded wins: openedClasses may be set on its execution only.
     Path opened =
-        project.getContextValue(GlassBoxExtension.OPENED_CLASSES) instanceof String recorded
+        project.getContextValue(ContextKeys.OPENED_CLASSES) instanceof String recorded
             ? Path.of(recorded)
             : openedClasses.toPath();
     List<Diagnostic> leaks =
@@ -147,7 +147,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     }
     // A coverage translation failure of this project is not a leak, so failOnLeak does not excuse
     // it.
-    Object coverage = project.getContextValue(GlassBoxExtension.COVERAGE_FAILURE);
+    Object coverage = project.getContextValue(ContextKeys.COVERAGE_FAILURE);
     if (coverage != null) {
       messages.add(coverage.toString());
     }

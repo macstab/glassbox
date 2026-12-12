@@ -138,7 +138,7 @@ class OutputDirectorySwitchTest {
 
   @Test
   void theOutputDirectoryShowsTheOpenedClassesOnlyWhileTheTestCompileRuns() {
-    project.setContextValue(GlassBoxExtension.OPENED_CLASSES, opened.toString());
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
     MojoExecution execution = testCompile();
 
     listener.mojoStarted(event(execution));
@@ -150,7 +150,7 @@ class OutputDirectorySwitchTest {
 
   @Test
   void aFailedOrSkippedMojoRestoresTheOutputDirectoryToo() {
-    project.setContextValue(GlassBoxExtension.OPENED_CLASSES, opened.toString());
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
     MojoExecution failed = testCompile();
     listener.mojoStarted(event(failed));
     listener.mojoFailed(event(failed));
@@ -165,7 +165,7 @@ class OutputDirectorySwitchTest {
 
   @Test
   void aFailedTestRunRestoresTheOutputDirectoryWithoutCoverageData() {
-    project.setContextValue(GlassBoxExtension.OPENED_CLASSES, opened.toString());
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
     MojoExecution surefire = surefire();
 
     listener.mojoStarted(event(surefire));
@@ -173,12 +173,12 @@ class OutputDirectorySwitchTest {
     listener.mojoFailed(event(surefire));
 
     assertEquals(original, project.getBuild().getOutputDirectory());
-    assertNull(project.getContextValue(GlassBoxExtension.COVERAGE_FAILURE));
+    assertNull(project.getContextValue(ContextKeys.COVERAGE_FAILURE));
   }
 
   @Test
   void otherMojosNeverSeeTheOpenedClasses() {
-    project.setContextValue(GlassBoxExtension.OPENED_CLASSES, opened.toString());
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
     MojoExecution jar = execution("maven-jar-plugin", "jar");
 
     listener.mojoStarted(event(jar));
@@ -188,7 +188,7 @@ class OutputDirectorySwitchTest {
 
   @Test
   void theTestCompilationJavacArgumentSaysScopeTest() {
-    project.setContextValue(GlassBoxExtension.OPENED_CLASSES, opened.toString());
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
     MojoExecution execution = testCompile();
     Xpp3Dom arguments = new Xpp3Dom("compilerArgs");
     set(arguments, "arg", "-Xlint:-options");
@@ -205,7 +205,7 @@ class OutputDirectorySwitchTest {
 
   @Test
   void failsafeRunsAgainstTheOpenedClassesAndTheParameterIsRestored() {
-    project.setContextValue(GlassBoxExtension.OPENED_CLASSES, opened.toString());
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
     MojoExecution execution = failsafe();
 
     listener.mojoStarted(event(execution));
@@ -218,7 +218,7 @@ class OutputDirectorySwitchTest {
 
   @Test
   void aClassesDirectoryThePomSetsForFailsafeIsKept() {
-    project.setContextValue(GlassBoxExtension.OPENED_CLASSES, opened.toString());
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
     MojoExecution execution = failsafe();
     set(execution.getConfiguration(), "classesDirectory", "/own/classes");
 
@@ -231,7 +231,7 @@ class OutputDirectorySwitchTest {
 
   @Test
   void aBlankClassesDirectoryIsFilledAndPutBack() {
-    project.setContextValue(GlassBoxExtension.OPENED_CLASSES, opened.toString());
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
     MojoExecution execution = failsafe();
     set(execution.getConfiguration(), "classesDirectory", "");
 
@@ -252,9 +252,9 @@ class OutputDirectorySwitchTest {
     File copy = directory.resolve("lib-opened.jar").toFile();
     dependency.setFile(originalFile);
     project.setArtifacts(Set.of(dependency));
-    project.setContextValue(GlassBoxExtension.OPENED_CLASSES, opened.toString());
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
     project.setContextValue(
-        GlassBoxExtension.REPLACED_ENTRIES,
+        ContextKeys.REPLACED_ENTRIES,
         Map.of(originalFile.getAbsolutePath(), copy.getAbsolutePath()));
     MojoExecution execution = testCompile();
 
@@ -267,7 +267,7 @@ class OutputDirectorySwitchTest {
 
   @Test
   void runningATestGoalWithoutTransformFailsWithAClearMessage() {
-    project.setContextValue(GlassBoxExtension.ACTIVE, Boolean.TRUE);
+    project.setContextValue(ContextKeys.ACTIVE, Boolean.TRUE);
 
     IllegalStateException e =
         assertThrows(IllegalStateException.class, () -> listener.mojoStarted(event(surefire())));
@@ -282,20 +282,20 @@ class OutputDirectorySwitchTest {
     listener.mojoStarted(event(surefire()));
 
     // transform ran but skipped itself.
-    project.setContextValue(GlassBoxExtension.ACTIVE, Boolean.TRUE);
-    project.setContextValue(GlassBoxExtension.TRANSFORM_SKIPPED, Boolean.TRUE);
+    project.setContextValue(ContextKeys.ACTIVE, Boolean.TRUE);
+    project.setContextValue(ContextKeys.TRANSFORM_SKIPPED, Boolean.TRUE);
     listener.mojoStarted(event(surefire()));
 
     // transform did not run, but the tests are skipped anyway.
-    project.setContextValue(GlassBoxExtension.TRANSFORM_SKIPPED, null);
+    project.setContextValue(ContextKeys.TRANSFORM_SKIPPED, null);
     session.getUserProperties().setProperty("skipTests", "true");
     listener.mojoStarted(event(surefire()));
   }
 
   @Test
   void theOpenedDirectoryMustExistToBeShown() {
-    project.setContextValue(GlassBoxExtension.OPENED_CLASSES, directory.resolve("gone").toString());
-    project.setContextValue(GlassBoxExtension.TRANSFORM_SKIPPED, Boolean.TRUE);
+    project.setContextValue(ContextKeys.OPENED_CLASSES, directory.resolve("gone").toString());
+    project.setContextValue(ContextKeys.TRANSFORM_SKIPPED, Boolean.TRUE);
 
     listener.mojoStarted(event(testCompile()));
 

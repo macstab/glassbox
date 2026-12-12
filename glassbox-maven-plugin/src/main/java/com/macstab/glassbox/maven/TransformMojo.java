@@ -69,10 +69,10 @@ public class TransformMojo extends AbstractGlassBoxMojo {
   public void execute() throws MojoExecutionException, MojoFailureException {
     if (skip) {
       getLog().info("GlassBox: skipped (glassbox.skip)");
-      project.setContextValue(GlassBoxExtension.TRANSFORM_SKIPPED, Boolean.TRUE);
+      project.setContextValue(ContextKeys.TRANSFORM_SKIPPED, Boolean.TRUE);
       return;
     }
-    if (!Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.ACTIVE))) {
+    if (!Boolean.TRUE.equals(project.getContextValue(ContextKeys.ACTIVE))) {
       throw new MojoFailureException(
           "GlassBox: the build extension is needed to show the opened classes to the tests. Add"
               + " <extensions>true</extensions> to the glassbox-maven-plugin declaration.");
@@ -112,7 +112,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
                 + "\nReport: "
                 + report);
       }
-      project.setContextValue(GlassBoxExtension.OPENED_CLASSES, output.toString());
+      project.setContextValue(ContextKeys.OPENED_CLASSES, output.toString());
       openLibraries(input);
     } catch (IOException e) {
       throw new MojoExecutionException("GlassBox: cannot write the report " + report, e);
@@ -130,7 +130,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
     int threads = Math.min(request.getDegreeOfConcurrency(), session.getProjects().size());
     File file = project.getArtifact() == null ? null : project.getArtifact().getFile();
     // The extension's own detection: Maven 4 and its concurrent builder, nothing else.
-    if (project.getContextValue(GlassBoxExtension.CONCURRENT_SESSION) == null
+    if (project.getContextValue(ContextKeys.CONCURRENT_SESSION) == null
         || threads < 2
         || (file != null && file.exists())
         || !hasClasses()) {
@@ -244,9 +244,9 @@ public class TransformMojo extends AbstractGlassBoxMojo {
                 declarations)
             .write(),
         StandardCharsets.UTF_8);
-    project.setContextValue(GlassBoxExtension.REPLACED_ENTRIES, replaced);
+    project.setContextValue(ContextKeys.REPLACED_ENTRIES, replaced);
     project.setContextValue(
-        GlassBoxExtension.LIBRARIES,
+        ContextKeys.LIBRARIES,
         workDirectory.toPath().resolve("libraries").toAbsolutePath().toString());
     getLog()
         .info(
@@ -311,7 +311,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
    * before-compile snapshot only when none is late.
    */
   private SourceFingerprint.Fingerprint fingerprint(Path basedir, List<Path> sourceRoots) {
-    Object handed = project.getContextValue(GlassBoxExtension.FINGERPRINT);
+    Object handed = project.getContextValue(ContextKeys.FINGERPRINT);
     if (handed instanceof SourceFingerprint.Fingerprint fingerprint) {
       List<String> lateRoots = lateRoots(basedir, sourceRoots, fingerprint.roots());
       if (lateRoots.isEmpty()) {

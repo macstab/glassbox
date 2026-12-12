@@ -56,7 +56,8 @@ reads the file it writes.
    and wraps the session's `ExecutionListener` in `OutputDirectorySwitch`.
 2. `glassbox:transform` (phase `process-classes`) fails if the extension did not mark the project. It writes
    `target/glassbox-classes` and the `@GlassBoxFor` copies below `target/glassbox/libraries`, and stores both
-   paths in the project context (`glassbox.openedClasses`, `glassbox.replacedEntries`).
+   paths in the project context (`ContextKeys.OPENED_CLASSES`, `ContextKeys.REPLACED_ENTRIES`; the keys carry the prefix
+   `com.macstab.glassbox.maven.`, so they never collide with a user property such as `glassbox.openedClasses`).
 3. `mojoStarted` fires before Maven configures the mojo, so `${project.build.outputDirectory}` and
    `${project.testClasspathElements}` resolve to the opened classes. For a goal in `SWITCHED_GOALS` the listener
    sets `outputDirectory` to the opened classes and the `File` of each replaced dependency artifact to its copy.
