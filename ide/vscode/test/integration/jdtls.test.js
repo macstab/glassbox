@@ -56,7 +56,11 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
       },
       initializationOptions: {
         bundles: [env.GLASSBOX_BUNDLE],
-        settings: { java: { autobuild: { enabled: true } } },
+        // No automatic build: one that runs while the tests are open hands their new markers to the
+        // server's delayed revalidation of the open buffer, which under load sometimes never runs,
+        // and a close does not publish the markers again, so the clean state never arrived. Every
+        // build here is requested and runs on closed files, whose markers are published.
+        settings: { java: { autobuild: { enabled: false } } },
         extendedClientCapabilities: { classFileContentsSupport: false },
       },
     });
@@ -212,15 +216,15 @@ test('the GlassBox code actions in the Java language server', { skip: !ready, ti
 
     // With the agent the opened members compile. Closed, the files get the diagnostics of the build
     // (markers); open, those of the editor buffer, which the server does not revalidate after a
-    // change on disk of another file.
+    // change on disk of another file. Closed first, so the build below publishes its markers.
     for (const file of [calcTest, clientTest, reflectionTest, uri('src/main/java/com/acme/Calc.java')]) {
       server.notify('textDocument/didClose', { textDocument: { uri: file } });
     }
     // Incremental, as after a save in the editor: the tests that use the newly opened member must
     // be recompiled although only the main class changed.
     await server.request('java/buildWorkspace', false);
-    // The last diagnostics each file got are the truth: jdt.ls publishes only when markers change,
-    // and the automatic build after the fixes may have cleared them before this build ran.
+    // This is the only build since the fixes; it recompiles the tests, so their markers change and
+    // are published.
     for (const file of [calcTest, clientTest, reflectionTest]) {
       await until(
         () => errors(diagnostics, file).length === 0,
