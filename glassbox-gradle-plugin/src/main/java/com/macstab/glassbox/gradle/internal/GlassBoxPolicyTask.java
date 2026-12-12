@@ -1,11 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
-
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+package com.macstab.glassbox.gradle.internal;
 
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
@@ -13,10 +7,10 @@ import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.MapProperty;
 import org.gradle.api.provider.Property;
-import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.work.DisableCachingByDefault;
 
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.PolicyJson;
@@ -26,7 +20,7 @@ import com.macstab.glassbox.rules.PolicySettings;
  * Writes the project policy as JSON. The file is an input of the transformation and of every
  * compile task that runs the GlassBox javac plugin.
  */
-@CacheableTask
+@DisableCachingByDefault(because = "Writes a tiny file faster than a cache entry is restored")
 public abstract class GlassBoxPolicyTask extends DefaultTask {
 
   /** Creates the task; Gradle instantiates it. */
@@ -153,8 +147,8 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
   public abstract Property<String> getProjectVersion();
 
   /**
-   * The absolute test source directories of the configured suites: the single source of truth for
-   * which code is test code (see {@code TestSources}).
+   * The test source directories of the configured suites, relative to the project directory: the
+   * single source of truth for which code is test code (see {@code TestSources}).
    *
    * @return the directories
    */
@@ -196,12 +190,6 @@ public abstract class GlassBoxPolicyTask extends DefaultTask {
       throw new GradleException(e.getMessage(), e);
     }
     policy = policy.withTestSourceRoots(getTestSourceRoots().get());
-    Path file = getPolicyFile().get().getAsFile().toPath();
-    try {
-      Files.createDirectories(file.getParent());
-      Files.writeString(file, PolicyJson.write(policy), StandardCharsets.UTF_8);
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot write " + file, e);
-    }
+    FileSupport.write(getPolicyFile().get().getAsFile().toPath(), PolicyJson.write(policy));
   }
 }

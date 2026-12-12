@@ -14,6 +14,13 @@ import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.jvm.tasks.Jar;
 
+import com.macstab.glassbox.gradle.internal.CoverageWiring;
+import com.macstab.glassbox.gradle.internal.ExtensionDefaults;
+import com.macstab.glassbox.gradle.internal.LibrariesWiring;
+import com.macstab.glassbox.gradle.internal.MainTransformation;
+import com.macstab.glassbox.gradle.internal.SuiteWiring;
+import com.macstab.glassbox.gradle.internal.VerificationWiring;
+
 /**
  * The {@code com.macstab.glassbox} plugin.
  *
@@ -29,7 +36,8 @@ import org.gradle.jvm.tasks.Jar;
  *       {@code @GlassBoxFor} declarations of a test suite and open the declared classes of
  *       dependencies and other projects in copies of their jars and class directories,
  *   <li>{@code verifyGlassBoxNoLeak}: proves that no opened class reached a produced archive; part
- *       of {@code check} and run before every {@code publish*} task.
+ *       of {@code check} and run before every publishing task (every archive task also checks the
+ *       file it writes).
  * </ul>
  *
  * <p>With the {@code jacoco} plugin, the execution data of the configured suites' test tasks is
@@ -74,12 +82,6 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
   /** Creates the plugin; Gradle instantiates it. */
   public GlassBoxGradlePlugin() {}
 
-  /** Gradle property that allows GlassBox's test API and engine in the main code (GB0212). */
-  static final String ALLOW_IN_MAIN_PROPERTY = "glassbox.allowGlassBoxInMain";
-
-  /** Environment variable with the same effect as {@link #ALLOW_IN_MAIN_PROPERTY}. */
-  static final String ALLOW_IN_MAIN_VARIABLE = "GLASSBOX_ALLOW_GLASSBOX_IN_MAIN";
-
   @Override
   public void apply(Project project) {
     GlassBoxExtension extension =
@@ -123,16 +125,5 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
         .withPlugin(
             "jacoco",
             plugin -> CoverageWiring.wire(project, extension, sourceSets, main, opened, buildDir));
-  }
-
-  /**
-   * Capitalizes a source-set name for use in a task name, for example {@code integrationTest} to
-   * {@code IntegrationTest}.
-   *
-   * @param value the name
-   * @return the capitalized name
-   */
-  static String capitalize(String value) {
-    return value.isEmpty() ? value : Character.toUpperCase(value.charAt(0)) + value.substring(1);
   }
 }

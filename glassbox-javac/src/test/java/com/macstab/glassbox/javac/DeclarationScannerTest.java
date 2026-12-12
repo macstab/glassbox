@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -199,6 +200,61 @@ class DeclarationScannerTest {
     assertThat(found)
         .extracting(Declaration::type)
         .containsExactly("java.util.HashMap", "java.lang.Thread$State");
+  }
+
+  @Test
+  void readsTheSourcesInTheGivenEncoding() throws IOException {
+    Path root = dir.resolve("src");
+    Path file = root.resolve("com/acme/EncodedTest.java");
+    Files.createDirectories(file.getParent());
+    Files.write(
+        file,
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class EncodedTest {
+          @GlassBoxFor(reason = "f\u00fcr den Test") Client client;
+        }
+        """
+            .getBytes(StandardCharsets.ISO_8859_1));
+
+    List<Declaration> found =
+        DeclarationScanner.scan(
+            List.of(root), List.of(file), List.of(classes), StandardCharsets.ISO_8859_1, null);
+
+    assertThat(found).hasSize(1);
+    assertThat(found.get(0).attributes()).containsEntry("reason", "f\u00fcr den Test");
+  }
+
+  @Test
+  void parsesAtTheGivenSourceLevel() throws IOException {
+    Path root = dir.resolve("src");
+    Path file = root.resolve("com/acme/OldTest.java");
+    Files.createDirectories(file.getParent());
+    // "var" is a legal type name up to source level 9.
+    Files.writeString(
+        file,
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class var {}
+
+        class OldTest {
+          @GlassBoxFor Client client;
+        }
+        """);
+
+    List<Declaration> found =
+        DeclarationScanner.scan(
+            List.of(root), List.of(file), List.of(classes), StandardCharsets.UTF_8, 9);
+
+    assertThat(found).extracting(Declaration::testClass).containsExactly("com.acme.OldTest");
   }
 
   private List<Declaration> scan(String path, String source) throws IOException {

@@ -1,11 +1,9 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -21,6 +19,7 @@ import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
+import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
@@ -132,6 +131,27 @@ public abstract class GlassBoxScanTask extends DefaultTask {
   @Internal
   public abstract DirectoryProperty getProjectDirectory();
 
+  /**
+   * The encoding the suite's sources are compiled with ({@code options.encoding}); UTF-8 if none is
+   * set. The scan reads the sources the way the compiler does.
+   *
+   * @return the encoding name
+   */
+  @Input
+  @Optional
+  public abstract Property<String> getEncoding();
+
+  /**
+   * The Java feature version the suite's sources are compiled for ({@code release}, else source
+   * compatibility, else the toolchain); the newest the running JDK parses if none is known. It
+   * decides what is a valid name in old code, such as {@code var} or {@code record}.
+   *
+   * @return the feature version
+   */
+  @Input
+  @Optional
+  public abstract Property<Integer> getSourceLevel();
+
   /** Snapshots, then scans the sources. */
   @TaskAction
   public void scan() {
@@ -142,14 +162,14 @@ public abstract class GlassBoxScanTask extends DefaultTask {
             .map(File::toPath)
             .toList();
     List<Declaration> declarations =
-        DeclarationScanner.scan(paths(getSourceRoots()), sources, paths(getClasspath()));
-    Path output = getDeclarationsFile().get().getAsFile().toPath();
-    try {
-      Files.createDirectories(output.getParent());
-      Files.writeString(output, Declaration.toJson(declarations), StandardCharsets.UTF_8);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
+        DeclarationScanner.scan(
+            FileSupport.paths(getSourceRoots()),
+            sources,
+            FileSupport.paths(getClasspath()),
+            getEncoding().map(Charset::forName).getOrElse(StandardCharsets.UTF_8),
+            getSourceLevel().getOrNull());
+    FileSupport.write(
+        getDeclarationsFile().get().getAsFile().toPath(), Declaration.toJson(declarations));
     getLogger().info("GlassBox: {} @GlassBoxFor declaration(s) found", declarations.size());
   }
 
@@ -157,17 +177,8 @@ public abstract class GlassBoxScanTask extends DefaultTask {
     Path projectDir = getProjectDirectory().get().getAsFile().toPath();
     Path buildDir = projectDir.resolve(getBuildDirectoryPath().get());
     SourceFingerprint.Fingerprint fingerprint =
-        LibraryFingerprint.testSources(projectDir, buildDir, paths(getSourceRoots()));
-    Path snapshot = getSnapshotFile().get().getAsFile().toPath();
-    try {
-      Files.createDirectories(snapshot.getParent());
-      Files.writeString(snapshot, SourceFingerprint.write("", fingerprint), StandardCharsets.UTF_8);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-  }
-
-  private static List<Path> paths(ConfigurableFileCollection files) {
-    return files.getFiles().stream().map(File::toPath).toList();
+        LibraryFingerprint.testSources(projectDir, buildDir, FileSupport.paths(getSourceRoots()));
+    FileSupport.write(
+        getSnapshotFile().get().getAsFile().toPath(), SourceFingerprint.write("", fingerprint));
   }
 }

@@ -535,7 +535,9 @@ class GlassBoxPluginFunctionalTest {
     first.runner(CURRENT_GRADLE, "test", "--build-cache").build();
     BuildResult relocated = second.runner(CURRENT_GRADLE, "test", "--build-cache").build();
 
-    assertThat(relocated.task(":glassboxPolicy").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
+    // glassboxPolicy and glassboxFingerprint are not cacheable (tiny outputs); what they write is
+    // relocatable, so everything that consumes it still comes from the cache.
+    assertThat(relocated.task(":glassboxPolicy").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     assertThat(relocated.task(":compileJava").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
     assertThat(relocated.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
     assertThat(relocated.task(":compileTestJava").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
@@ -1318,8 +1320,8 @@ class GlassBoxPluginFunctionalTest {
     BuildResult result = project.runner(CURRENT_GRADLE, "integrationTest").build();
 
     assertThat(result.task(":integrationTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
-    assertThat(result.task(":glassboxLibrariesIntegrationTest").getOutcome())
-        .isEqualTo(TaskOutcome.SKIPPED);
+    assertThat(result.task(":glassboxLibrariesIntegrationTest")).isNull();
+    assertThat(result.task(":glassboxClasses")).isNull();
   }
 
   @Test

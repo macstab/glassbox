@@ -17,7 +17,7 @@ import org.gradle.api.tasks.Nested;
  *     suites = listOf("test", "integrationTest")
  *     targets { deny(".*\\.api\\..*") }
  *     members { deny("(?i).*(password|secret|token).*"); denyTypes("char\\[\\]") }
- *     access { testClasses.add("{class}(Test|IT)") }
+ *     access { testClass("{class}(Test|IT)"); denyTestPackage("com.acme.legacy") }
  *     severity("GB0301", "warn")
  * }
  * }</pre>
@@ -265,5 +265,41 @@ public abstract class GlassBoxExtension {
      * @return the patterns
      */
     public abstract ListProperty<String> getDenyTestClasses();
+
+    /**
+     * Adds allowed test packages; the same list as {@link #getTestPackages()}.
+     *
+     * @param patterns the patterns, for example {@code com.acme.{module}.*}
+     */
+    public void testPackage(String... patterns) {
+      getTestPackages().addAll(Arrays.asList(patterns));
+    }
+
+    /**
+     * Adds allowed simple names of test classes; the same list as {@link #getTestClasses()}.
+     *
+     * @param patterns the patterns, for example {@code {class}(Test|IT)}
+     */
+    public void testClass(String... patterns) {
+      getTestClasses().addAll(Arrays.asList(patterns));
+    }
+
+    /**
+     * Adds denied test packages; the same list as {@link #getDenyTestPackages()}.
+     *
+     * @param patterns the patterns
+     */
+    public void denyTestPackage(String... patterns) {
+      getDenyTestPackages().addAll(Arrays.asList(patterns));
+    }
+
+    /**
+     * Adds denied simple names of test classes; the same list as {@link #getDenyTestClasses()}.
+     *
+     * @param patterns the patterns
+     */
+    public void denyTestClass(String... patterns) {
+      getDenyTestClasses().addAll(Arrays.asList(patterns));
+    }
   }
 }

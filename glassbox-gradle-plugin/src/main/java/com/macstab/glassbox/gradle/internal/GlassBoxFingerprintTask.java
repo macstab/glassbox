@@ -1,11 +1,6 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -14,7 +9,6 @@ import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
-import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
@@ -24,6 +18,7 @@ import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.work.DisableCachingByDefault;
 
 import com.macstab.glassbox.rules.SourceFingerprint;
 
@@ -33,7 +28,7 @@ import com.macstab.glassbox.rules.SourceFingerprint;
  * {@code compileJava} runs after this task (see {@code MainTransformation}); a save that lands
  * between the snapshot and the marker being written still shows up as stale, never as fresh.
  */
-@CacheableTask
+@DisableCachingByDefault(because = "Writes a tiny file faster than a cache entry is restored")
 public abstract class GlassBoxFingerprintTask extends DefaultTask {
 
   /** Creates the task; Gradle instantiates it. */
@@ -90,20 +85,15 @@ public abstract class GlassBoxFingerprintTask extends DefaultTask {
   /** Computes the fingerprint and writes the snapshot. */
   @TaskAction
   public void snapshot() {
-    List<Path> sourceRoots = getSourceRoots().getFiles().stream().map(File::toPath).toList();
+    List<Path> sourceRoots = FileSupport.paths(getSourceRoots());
     Path projectDir = getProjectDirectory().get().getAsFile().toPath();
     Path buildDir = projectDir.resolve(getBuildDirectoryPath().get());
-    try {
-      byte[] policy = Files.readAllBytes(getPolicyFile().get().getAsFile().toPath());
-      SourceFingerprint.Fingerprint fingerprint =
-          SourceFingerprint.of(projectDir, buildDir, sourceRoots, policy);
-      Path snapshot = getSnapshotFile().get().getAsFile().toPath();
-      Files.createDirectories(snapshot.getParent());
-      // No location to record here: GlassBoxClassesTask owns the marker's location line, this
-      // file only round-trips the fingerprint through the same format=4 text.
-      Files.writeString(snapshot, SourceFingerprint.write("", fingerprint), StandardCharsets.UTF_8);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
+    byte[] policy = FileSupport.readBytes(getPolicyFile().get().getAsFile().toPath());
+    SourceFingerprint.Fingerprint fingerprint =
+        SourceFingerprint.of(projectDir, buildDir, sourceRoots, policy);
+    // No location to record here: GlassBoxClassesTask owns the marker's location line, this
+    // file only round-trips the fingerprint through the same format=4 text.
+    FileSupport.write(
+        getSnapshotFile().get().getAsFile().toPath(), SourceFingerprint.write("", fingerprint));
   }
 }

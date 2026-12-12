@@ -15,9 +15,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Under Projects a project may neither read the task dependencies of a task nor the tasks of the
- * task graph that other projects created. The verification looks at its own project's tasks only
- * then, and still finds a leak.
+ * Under Isolated Projects a project may neither read the task dependencies of a task nor the tasks
+ * of the task graph that other projects created. The verification looks at its own project's tasks
+ * only then, and still finds a leak.
  */
 class IsolatedProjectsFunctionalTest {
 

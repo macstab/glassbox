@@ -1,0 +1,222 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.gradle;
+
+import static com.macstab.glassbox.gradle.FixtureProject.CURRENT_GRADLE;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import org.gradle.testkit.runner.BuildResult;
+import org.gradle.testkit.runner.TaskOutcome;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Which classpath entries, tasks and test tasks the wiring covers: a library that moves, source
+ * sets that are not suites, test tasks that are not named like their source set.
+ */
+class ClasspathWiringFunctionalTest {
+
+  @TempDir Path dir;
+
+  @Test
+  void aLibraryJarThatMovesGetsANewOpenedCopy() {
+    FixtureProject project = sdkProject().write();
+
+    BuildResult first = project.runner(CURRENT_GRADLE, "test").build();
+    BuildResult moved = project.runner(CURRENT_GRADLE, "test", "-PsdkName=sdk2").build();
+
+    assertThat(first.task(":glassboxLibrariesTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(moved.task(":glassboxLibrariesTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    // The tests ran on the copy of the moved jar (they fail with IllegalAccessError on the
+    // original), and build() above already failed the test if they did not pass.
+    assertThat(moved.task(":test").getOutcome()).isIn(TaskOutcome.SUCCESS, TaskOutcome.UP_TO_DATE);
+  }
+
+  @Test
+  void sourceSetsThatAreNoSuiteScheduleNoGlassBoxTask() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("`java-test-fixtures`")
+            .build("sourceSets { create(\"extra\") }")
+            .file(
+                "src/testFixtures/java/com/acme/shop/Fixtures.java",
+                "package com.acme.shop;\npublic class Fixtures {}\n")
+            .file(
+                "src/extra/java/com/acme/shop/Extra.java",
+                "package com.acme.shop;\npublic class Extra {}\n")
+            .write();
+
+    for (String task : new String[] {"compileTestFixturesJava", "compileExtraJava"}) {
+      BuildResult result = project.runner(CURRENT_GRADLE, task, "--dry-run").build();
+
+      assertThat(result.getOutput())
+          .contains(":" + task)
+          .doesNotContain(":glassboxFingerprint")
+          .doesNotContain(":glassboxClasses")
+          .doesNotContain(":glassboxScan")
+          .doesNotContain(":glassboxLibraries");
+    }
+  }
+
+  @Test
+  void aReplacedAnnotationProcessorPathFailsWithAGlassBoxMessage() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                "tasks.named<JavaCompile>(\"compileJava\") {"
+                    + " options.annotationProcessorPath = configurations.annotationProcessor.get() }")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "compileJava").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("GlassBox: the annotation processor path of compileJava")
+        .contains("annotationProcessor configuration")
+        .doesNotContain("plug-in not found");
+  }
+
+  @Test
+  void aTestTaskNotNamedLikeItsSourceSetUsesTheOpenedClasses() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Test>("testAgain") {
+                    testClassesDirs = sourceSets.test.get().output.classesDirs
+                    classpath = sourceSets.test.get().runtimeClasspath
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "testAgain").build();
+
+    assertThat(result.task(":testAgain").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void anotherTargetOfAJvmTestSuiteUsesTheOpenedClasses() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                testing.suites.named<JvmTestSuite>("test") {
+                    targets.register("onJdk21") {
+                        testTask.configure {
+                            javaLauncher = javaToolchains.launcherFor {
+                                languageVersion = JavaLanguageVersion.of(21)
+                            }
+                        }
+                    }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "onJdk21").build();
+
+    assertThat(result.task(":onJdk21").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void theMainReportNamesSourceFilesRelativeToTheProject() throws IOException {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build("glassbox { requiredAttributes.add(\"until\"); severity(\"GB0113\", \"warn\") }")
+            .write();
+
+    project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+
+    assertThat(Files.readString(dir.resolve("build/glassbox/reports/main.json")))
+        .contains("GB0113")
+        .contains("src/main/java/com/acme/shop/PriceCalculator.java")
+        .doesNotContain(dir.toString());
+  }
+
+  @Test
+  void aCachedMainReportStillNamesTheFilesOfTheRelocatedProject() throws IOException {
+    Path cache = dir.resolve("shared-cache");
+    String settings =
+        "buildCache { local { directory = file(\""
+            + cache.toString().replace('\\', '/')
+            + "\") } }";
+    String build = "glassbox { requiredAttributes.add(\"until\"); severity(\"GB0113\", \"warn\") }";
+    FixtureProject first = FixtureProject.in(dir.resolve("first")).settings(settings).build(build);
+    FixtureProject second =
+        FixtureProject.in(dir.resolve("second")).settings(settings).build(build);
+    first.write().runner(CURRENT_GRADLE, "glassboxClasses", "--build-cache").build();
+
+    BuildResult relocated =
+        second.write().runner(CURRENT_GRADLE, "glassboxClasses", "--build-cache").build();
+
+    assertThat(relocated.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.FROM_CACHE);
+    assertThat(Files.readString(dir.resolve("second/build/glassbox/reports/main.json")))
+        .contains("src/main/java/com/acme/shop/PriceCalculator.java")
+        .doesNotContain(dir.resolve("first").toString());
+  }
+
+  @Test
+  void theScanReadsTheSourcesInTheEncodingOfTheCompilation() throws IOException {
+    FixtureProject project =
+        sdkProject()
+            .build("tasks.withType<JavaCompile> { options.encoding = \"ISO-8859-1\" }")
+            .write();
+    Files.write(
+        dir.resolve("src/test/java/com/acme/shop/ClientTest.java"),
+        GlassBoxForFunctionalTest.CLIENT_TEST
+            .replace("retry logic", "f\u00fcr den Retry")
+            .getBytes(StandardCharsets.ISO_8859_1));
+
+    project.runner(CURRENT_GRADLE, "glassboxLibrariesTest").build();
+
+    assertThat(Files.readString(dir.resolve("build/glassbox/reports/test-libraries.json")))
+        .contains("f\u00fcr den Retry");
+  }
+
+  @Test
+  void theScanFollowsTheSourceLevelOfTheCompilation() {
+    FixtureProject project =
+        sdkProject()
+            .toolchain(21)
+            .build(
+                "tasks.withType<JavaCompile> { options.release ="
+                    + " providers.gradleProperty(\"level\").map { it.toInt() }.getOrElse(17) }")
+            .write();
+
+    BuildResult first = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+    BuildResult again = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+    BuildResult raised = project.runner(CURRENT_GRADLE, "glassboxScanTest", "-Plevel=21").build();
+
+    assertThat(first.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(again.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+    assertThat(raised.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  /** A suite that opens a class of another project of the build; the sdk's name is configurable. */
+  private FixtureProject sdkProject() {
+    String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
+    return FixtureProject.in(dir)
+        .settings("include(\"sdk\")")
+        .build(
+            """
+            repositories { maven { url = uri("%s") } }
+            dependencies {
+                testImplementation(project(":sdk"))
+                testImplementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}")
+            }
+            """
+                .formatted(localRepo))
+        .file(
+            "sdk/build.gradle.kts",
+            """
+            plugins { `java-library` }
+            java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+            base.archivesName = providers.gradleProperty("sdkName").getOrElse("sdk")
+            """)
+        .file("sdk/src/main/java/com/acme/sdk/Client.java", GlassBoxForFunctionalTest.CLIENT)
+        .file("src/test/java/com/acme/shop/ClientTest.java", GlassBoxForFunctionalTest.CLIENT_TEST);
+  }
+}

@@ -1,9 +1,10 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -11,9 +12,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
 
+import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
+import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
@@ -24,6 +27,8 @@ import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
 
+import com.macstab.glassbox.gradle.GlassBoxExtension;
+import com.macstab.glassbox.gradle.GlassBoxGradlePlugin;
 import com.macstab.glassbox.javac.GlassBoxPlugin;
 import com.macstab.glassbox.rules.Policy;
 
@@ -39,11 +44,12 @@ import com.macstab.glassbox.rules.Policy;
  * run) before the {@code glassbox {}} block of the build script, for example by eagerly configuring
  * all {@code JavaCompile} tasks; reading them here directly would freeze the convention value.
  */
-final class SuiteWiring {
+public final class SuiteWiring {
 
   private SuiteWiring() {}
 
-  static void wire(
+  /** Rewires the compile and test tasks of the configured suites. */
+  public static void wire(
       Project project,
       GlassBoxExtension extension,
       SourceSetContainer sourceSets,
@@ -64,6 +70,7 @@ final class SuiteWiring {
             .map(Boolean::parseBoolean)
             .getOrElse(false);
 
+    List<CompileSuite> compiles = new ArrayList<>();
     project
         .getTasks()
         .withType(JavaCompile.class)
@@ -89,25 +96,9 @@ final class SuiteWiring {
             // Explicit, at task-graph time: a jvm-test-suite may realize this compile task before
             // every source set is configured (so glassboxLibraries<Suite> may not exist yet) and
             // before the glassbox {} block sets the configured suites.
-            task.dependsOn(
-                isSuite.map(active ->
-                    active
-                        ? List.of(
-                            GlassBoxGradlePlugin.LIBRARIES_TASK
-                                + GlassBoxGradlePlugin.capitalize(name))
-                        : List.of()));
-            if (!ideImport) {
-              task.setClasspath(
-                  rewire(project, set::getCompileClasspath, opened, mainOutputs, name, isSuite));
-              requireTransformed(task, isSuite, transformed);
-            }
-            // A single, fixed file collection, filtered by isSuite at resolution time: picking
-            // between two whole, pre-built providers did not survive the configuration cache on
-            // every supported Gradle version.
-            FileCollection access =
-                project
-                    .files(mainAccess, LibrariesWiring.accessFile(project, name))
-                    .filter(file -> isSuite.get());
+            task.dependsOn(isSuite.map(active -> active ? suiteTasks(name) : List.of()));
+            // Filled once the task graph is final, for a suite only (see below).
+            ConfigurableFileCollection access = project.files();
             addJavacPlugin(
                 project,
                 task,
@@ -117,31 +108,69 @@ final class SuiteWiring {
                 "test",
                 extension.getJavacPlugin().zip(isSuite, (enabled, active) -> enabled && active),
                 extension);
+            compiles.add(new CompileSuite(task, name, access));
+          }
+        });
+    // Everything that makes a task use the opened classes happens once the task graph is final and
+    // only for the tasks in it that belong to a configured suite: the classpaths of every other
+    // source set (testFixtures, a custom one) stay untouched and pull no GlassBox task into the
+    // graph, and the suite, class directories and classpath of a test task are what the build
+    // script finally made of them, whatever order it configured them in. The dependencies are
+    // explicit for the same reason: the graph is calculated before this runs.
+    project
+        .getGradle()
+        .getTaskGraph()
+        .whenReady(graph -> {
+          if (ideImport) {
+            return;
+          }
+          for (CompileSuite compile : compiles) {
+            String name = compile.suite();
+            if (graph.hasTask(compile.task()) && extension.getSuites().get().contains(name)) {
+              compile
+                  .task()
+                  .setClasspath(
+                      rewire(
+                          project,
+                          sourceSets.getByName(name)::getCompileClasspath,
+                          opened,
+                          mainOutputs,
+                          name));
+              requireTransformed(compile.task(), transformed);
+              compile.access().from(mainAccess, LibrariesWiring.accessFile(project, name));
+            }
           }
         });
     project
         .getTasks()
         .withType(Test.class)
-        .configureEach(task -> {
-          SourceSet suite = sourceSets.findByName(task.getName());
-          if (suite == null) {
+        .configureEach(task ->
+            task.dependsOn(
+                project.provider(() ->
+                    TestTaskSuites.configuredSuite(task, sourceSets, extension)
+                        .map(suite -> suiteTasks(suite.getName()))
+                        .orElse(List.of()))));
+    TestTaskSuites.whenScheduled(
+        project,
+        sourceSets,
+        extension,
+        (task, suite) -> {
+          if (ideImport) {
             return;
           }
-          String name = suite.getName();
-          Provider<Boolean> isSuite = extension.getSuites().map(suites -> suites.contains(name));
-          task.dependsOn(
-              isSuite.map(active ->
-                  active
-                      ? List.of(
-                          GlassBoxGradlePlugin.LIBRARIES_TASK
-                              + GlassBoxGradlePlugin.capitalize(name))
-                      : List.of()));
-          if (!ideImport) {
-            task.setClasspath(
-                rewire(project, suite::getRuntimeClasspath, opened, mainOutputs, name, isSuite));
-            requireTransformed(task, isSuite, transformed);
-          }
+          FileCollection classpath = task.getClasspath();
+          task.setClasspath(rewire(project, () -> classpath, opened, mainOutputs, suite.getName()));
+          requireTransformed(task, transformed);
         });
+  }
+
+  private record CompileSuite(JavaCompile task, String suite, ConfigurableFileCollection access) {}
+
+  /** The tasks a suite's compile and test tasks need: the opened main classes and libraries. */
+  private static List<String> suiteTasks(String suiteName) {
+    return List.of(
+        GlassBoxGradlePlugin.CLASSES_TASK,
+        GlassBoxGradlePlugin.LIBRARIES_TASK + TaskNames.capitalize(suiteName));
   }
 
   /**
@@ -152,10 +181,9 @@ final class SuiteWiring {
    * {@code transformed} already carries the one value read from the task graph (see {@link
    * MainTransformation#register}), so this closure only reads providers and the task's own name.
    */
-  private static void requireTransformed(
-      Task task, Provider<Boolean> isSuite, Provider<Boolean> transformed) {
+  private static void requireTransformed(Task task, Provider<Boolean> transformed) {
     task.doFirst(started -> {
-      if (isSuite.get() && !transformed.get()) {
+      if (!transformed.get()) {
         throw new GradleException(
             "GlassBox needs the opened classes for "
                 + task.getName()
@@ -184,37 +212,32 @@ final class SuiteWiring {
    * is still being calculated, and its registration may still be pending when this runs (see {@link
    * LibrariesWiring#deferredLibrariesTask}).
    *
-   * <p>{@code isSuite} is read inside the lazy pieces below, rather than used to pick between two
-   * whole, pre-built file collections: the latter did not survive the configuration cache (the
-   * chosen collection was fixed too early, before {@code glassboxLibraries<Suite>} had run).
+   * <p>Only called for a task of a configured suite, once the task graph is final; the pieces below
+   * stay lazy, because the replaced list only exists after {@code glassboxLibraries<Suite>} ran.
    */
   private static FileCollection rewire(
       Project project,
       Callable<FileCollection> original,
       Provider<Directory> opened,
       FileCollection mainOutputs,
-      String suiteName,
-      Provider<Boolean> isSuite) {
+      String suiteName) {
     Provider<RegularFile> replacements =
         LibrariesWiring.deferredLibrariesTask(project, suiteName)
             .flatMap(GlassBoxLibrariesTask::getReplacementsFile);
     FileCollection originalFiles = project.files(original);
-    FileCollection openedPart = project.files(opened).filter(file -> isSuite.get());
+    FileCollection openedPart = project.files(opened);
     FileCollection copies =
         project.files(
             replacements.map(file ->
-                !isSuite.get()
-                    ? List.<File>of()
-                    : GlassBoxLibrariesTask.readPairs(file.getAsFile()).entrySet().stream()
-                        .filter(entry -> originalFiles.getFiles().contains(entry.getKey()))
-                        .map(Map.Entry::getValue)
-                        .toList()));
+                GlassBoxLibrariesTask.readPairs(file.getAsFile()).entrySet().stream()
+                    .filter(entry -> originalFiles.getFiles().contains(entry.getKey()))
+                    .map(Map.Entry::getValue)
+                    .toList()));
     Spec<File> excludeMainOutputs = new ExcludeFiles(mainOutputs);
     Spec<File> excludeReplaced = new ExcludeReplaced(project.files(replacements));
     FileCollection filteredOriginal =
-        originalFiles.filter(file ->
-            !isSuite.get()
-                || (excludeMainOutputs.isSatisfiedBy(file) && excludeReplaced.isSatisfiedBy(file)));
+        originalFiles.filter(
+            file -> excludeMainOutputs.isSatisfiedBy(file) && excludeReplaced.isSatisfiedBy(file));
     return openedPart.plus(copies).plus(filteredOriginal);
   }
 
@@ -238,6 +261,37 @@ final class SuiteWiring {
     arguments.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
     arguments.getEnabled().set(enabled);
     task.getOptions().getCompilerArgumentProviders().add(arguments);
+    task.doFirst(new RequireJavacPlugin(javacPluginPath, enabled));
+  }
+
+  /**
+   * The path is read when the task is configured, so a later {@code options.annotationProcessorPath
+   * = ...} assignment replaces it and drops the plugin; javac then only reports "plug-in not
+   * found". Checked in {@code doFirst}, a class for the configuration cache.
+   */
+  private static final class RequireJavacPlugin implements Action<Task> {
+
+    private final FileCollection required;
+    private final Provider<Boolean> enabled;
+
+    RequireJavacPlugin(FileCollection required, Provider<Boolean> enabled) {
+      this.required = required;
+      this.enabled = enabled;
+    }
+
+    @Override
+    public void execute(Task task) {
+      FileCollection path = ((JavaCompile) task).getOptions().getAnnotationProcessorPath();
+      if (enabled.get() && (path == null || !path.getFiles().containsAll(required.getFiles()))) {
+        throw new GradleException(
+            "GlassBox: the annotation processor path of "
+                + task.getName()
+                + " does not contain the GlassBox javac plugin: something replaced"
+                + " options.annotationProcessorPath instead of extending it. Declare processors in"
+                + " the annotationProcessor configuration, or add to the path with += instead of"
+                + " assigning it.");
+      }
+    }
   }
 
   private static Optional<SourceSet> sourceSetOfCompileTask(

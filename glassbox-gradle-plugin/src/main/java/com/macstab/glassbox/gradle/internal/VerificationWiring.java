@@ -1,10 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -36,50 +33,33 @@ import org.gradle.api.tasks.bundling.Jar;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 import com.macstab.glassbox.core.LeakVerifier;
+import com.macstab.glassbox.gradle.GlassBoxExtension;
+import com.macstab.glassbox.gradle.GlassBoxGradlePlugin;
+import com.macstab.glassbox.gradle.GlassBoxVerifyNoLeakTask;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.PolicyJson;
 import com.macstab.glassbox.rules.RuleId;
 
 /**
- * Registers {@code verifyGlassBoxNoLeak}, the {@code check}/publishing-time aggregate check over
- * every archive, and gives every {@link AbstractArchiveTask} (jar, war, zip, tar, bootJar,
- * shadowJar, a custom archive, ...) its own check of exactly the file it just wrote ({@link
- * ArchiveSelfCheck}): producing an archive, alone or as part of any other task, is never possible
- * without checking it, without that check building any other archive of the project. A self-checked
- * archive that is later found {@code UP_TO_DATE} or restored {@code FROM_CACHE} is not re-checked:
- * its content did not change since the build that wrote it, which ran this same check as part of
- * producing it (the check is a plain action of the task, not a separate one that could be skipped
- * on its own); the opened and original classes are deliberately not inputs of archive tasks, so
- * changing them alone never forces every archive to be rebuilt just to be re-checked. The
- * self-check only ever compares against this project's own classes, not the per-suite
- * {@code @GlassBoxFor} library directories {@link GlassBoxVerifyNoLeakTask} also checks (see {@link
- * #register} for why); the aggregate task still covers those, at check/publish time, for every
- * archive except the ones described next. The aggregate task depends on no archive task but the
- * main {@code jar} (its {@code mainArtifact} input), and builds no other one: it only runs after
- * whichever archive tasks are already in the graph ({@code mustRunAfter}) and then checks the
- * output file of every one of them that exists on disk, built in this build or an earlier one; a
- * {@code Zip} the build script makes depend on {@code build} is therefore never a cycle through
- * that ordering alone. An archive whose own {@code dependsOn} closure already reaches {@code
- * verifyGlassBoxNoLeak} itself (exactly such a {@code Zip}: it depends on {@code build}, which
- * depends on {@code check}, which depends on {@code verifyGlassBoxNoLeak}) would still be a genuine
- * cycle if ordered after it too, so it is excluded from both the ordering and the aggregate task's
- * inputs instead ({@code archivesNotDependingOnVerify}); it is checked only by its own {@link
- * ArchiveSelfCheck}, never by the aggregate task, in that build or any later one, for as long as
- * the build script keeps that dependency. Its self-check still proves no opened class of this
- * project reached it; only the aggregate task's wider checks (a {@code @GlassBoxFor} library's
- * opened classes, GB0212 on the main runtime classpath) are not available for it. This exclusion is
- * never an input of {@code verifyGlassBoxNoLeak} in the formal, {@code @InputFiles} sense: Gradle's
- * validation of a task's implicit dependencies accepts only {@code dependsOn} and {@code
- * mustRunAfter} for a task ordered after one of its own inputs' producers, and {@code mustRunAfter}
- * is exactly what would make this a cycle; there is no third option that declares the file as an
- * input without also requiring one of those two orderings.
+ * Registers {@code verifyGlassBoxNoLeak}, the {@code check}/publishing-time check over every
+ * archive, and gives every {@link AbstractArchiveTask} its own check of exactly the file it wrote
+ * ({@link ArchiveSelfCheck}), so no archive is produced unchecked.
+ *
+ * <p>The aggregate task depends on no archive task but the main {@code jar}; it is only ordered
+ * after the archive tasks that are in the graph anyway ({@code mustRunAfter}), and it leaves out an
+ * archive whose own dependencies already reach it (a {@code Zip} depending on {@code build}), which
+ * only its self-check covers. The self-check compares against this project's own classes only,
+ * never the per-suite library directories, to avoid a cycle with a same-project suite that depends
+ * on the jar. The reasons, limits and the {@code UP_TO_DATE}/{@code FROM_CACHE} rules are in
+ * docs/release-safety.md.
  */
-final class VerificationWiring {
+public final class VerificationWiring {
 
   private VerificationWiring() {}
 
-  static void register(
+  /** Registers the verification and the self-check of every archive. */
+  public static void register(
       Project project,
       GlassBoxExtension extension,
       SourceSetContainer sourceSets,
@@ -95,16 +75,8 @@ final class VerificationWiring {
             .getTasks()
             .named(JavaPlugin.JAR_TASK_NAME, Jar.class)
             .flatMap(jar -> jar.getEnabled() ? mainJar : project.getObjects().fileProperty());
-    // Read by every archive's own self-check below: only this project's own classes (the main
-    // compiler output and glassboxClasses output), never the per-suite @GlassBoxFor library
-    // directories. A suite that depends on this project's own jar (a same-project integration
-    // suite with implementation(project()), a pattern this plugin itself must support) makes its
-    // glassboxLibraries<Suite> task depend, transitively, on that very jar; ordering the jar's
-    // self-check after that library task, so it could safely read the library task's output,
-    // would then be a cycle (jar -> after -> glassboxLibraries<Suite> -> depends on -> jar). The
-    // aggregate verifyGlassBoxNoLeak, a separate graph node that runs after every archive task in
-    // the graph instead of ordering itself before one, is unaffected and still checks every
-    // archive against every library's opened classes too, at check/publish time.
+    // The self-check reads this project's own classes only: not the per-suite library directories,
+    // whose task may depend on the very jar being checked (a cycle).
     ConfigurableFileCollection selfCheckOriginals =
         project.files(main.getOutput().getClassesDirs());
     ConfigurableFileCollection selfCheckOpened = project.files(opened);
@@ -150,26 +122,13 @@ final class VerificationWiring {
                                                   .flatMap(
                                                       GlassBoxLibrariesTask::getOutputDirectory))
                                           .toList()));
-                  // A plain File per archive, never the task's own archiveFile Provider: that
-                  // would make verifyGlassBoxNoLeak depend on every archive task, forcing it to
-                  // build (and, for one that depends on build in turn, cycle through check). Only
-                  // ordered after whichever archive tasks are already in the graph, below; an
-                  // archive that depends on verifyGlassBoxNoLeak itself (see
-                  // archivesNotDependingOnVerify) is excluded here too, for the same reason it is
-                  // excluded from that ordering.
+                  // A plain File per archive, never its archiveFile provider: that would make this
+                  // task depend on (and build) every archive.
                   task.getArtifacts()
                       .from(
                           project.files((Callable<List<File>>) () -> archiveFiles(project, task)));
-                  // Ordering only, never a dependency, and only for archive tasks that end up in
-                  // the graph for some other reason: if a published Zip or an archive check also
-                  // depends on is already being built, its self-check must have written the
-                  // final bytes before this reads them from disk above. An archive whose own
-                  // dependsOn closure already reaches verifyGlassBoxNoLeak (for example a Zip the
-                  // build script makes depend on build, which depends on check, which depends on
-                  // verifyGlassBoxNoLeak) is left out: ordering verifyGlassBoxNoLeak after it too
-                  // would be a genuine cycle, not just an unnecessary one. Such an archive is
-                  // never checked by the aggregate task, only by its own self-check below; see the
-                  // class javadoc.
+                  // Ordering only, for the archives already in the graph; see
+                  // archivesNotDependingOnVerify.
                   task.mustRunAfter(
                       project.provider(() -> archivesNotDependingOnVerify(project, task)));
                   task.getMainRuntimeClasspath()
@@ -181,12 +140,9 @@ final class VerificationWiring {
                   task.getFailOnLeak().set(extension.getFailOnLeak());
                   task.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/leaks.json")));
-                  // Disabling the check (failOnLeak = false) or allowing GB0212 in the main code
-                  // only logs a warning; without this, the warning would only appear on the first
-                  // build, because every later build would find the task UP_TO_DATE. Likewise an
-                  // archive an earlier run only checked for exact opened copies, as nothing built
-                  // it then, and that is built in this build now: the old verdict does not cover
-                  // the full check (widened classes) it gets now.
+                  // Warnings (failOnLeak = false, GB0212 allowed) must show on every build, and an
+                  // archive an earlier run could only check for exact copies needs the full check
+                  // now.
                   task.getOutputs()
                       .upToDateWhen(t ->
                           extension.getFailOnLeak().get()
@@ -197,38 +153,25 @@ final class VerificationWiring {
         .getTasks()
         .named(LifecycleBasePlugin.CHECK_TASK_NAME)
         .configure(task -> task.dependsOn(verify));
-    // Every archive (jar, war, zip, tar, bootJar, shadowJar, a custom one, ...) checks exactly the
-    // file it wrote, right after writing it, regardless of whether verifyGlassBoxNoLeak itself
-    // ever runs: producing an archive must not be possible without checking it, but checking one
-    // archive must not need any other archive of the project to be built first.
+    // Every archive checks exactly the file it wrote, whether or not verifyGlassBoxNoLeak runs.
     project
         .getTasks()
         .withType(AbstractArchiveTask.class)
         .configureEach(task -> {
-          // A real dependency, unlike opened below: the self-check always reads policy.json, so
-          // writing it is not optional the way the opened classes are. Nothing a plain project
-          // archive depends on ever depends on an archive in turn, so this adds no cycle; the
-          // policy task itself is cheap (it only serializes the extension's configuration).
+          // A real dependency: the self-check always reads policy.json.
           task.dependsOn(policyFile);
-          // failOnLeak and the policy content decide the self-check's verdict, not just whether
-          // an archive needs to exist; without declaring them as inputs, an archive with a leak
-          // built once with failOnLeak = false would stay UP_TO_DATE after turning it back on,
-          // since nothing about the archive's own content changed, and never get checked again
-          // under the stricter setting a later build (or a shared cache entry from one) relies on.
+          // The verdict depends on failOnLeak and the policy: an archive built under failOnLeak =
+          // false must be checked again when it is turned back on.
           task.getInputs().property("glassboxFailOnLeak", extension.getFailOnLeak());
           task.getInputs()
               .file(policyFile)
               .withPropertyName("glassboxPolicyFile")
               .withPathSensitivity(PathSensitivity.NONE);
-          // Ordering only, never a dependency: glassboxClasses is not forced to run just because
-          // an archive does, but if it is already scheduled (for the configured suites' own
-          // compilation), the self-check must not run before it has written the opened classes it
-          // is about to read.
+          // Ordering only: if glassboxClasses is in the graph, it ran before the self-check reads
+          // it.
           task.mustRunAfter(opened);
-          // Which archives belong to this build, for verifyGlassBoxNoLeak: recorded by the self-
-          // check for an archive that executes, and by the (always satisfied) up-to-date check for
-          // one found UP-TO-DATE or FROM-CACHE, which runs no action. Gradle evaluates that check
-          // for every enabled task of the graph, before it is skipped or restored.
+          // Which archives belong to this build: recorded by the self-check when the task runs, and
+          // by the up-to-date check (always satisfied) when it is UP_TO_DATE or FROM_CACHE.
           task.usesService(builtArchives);
           task.getOutputs().upToDateWhen(new RecordArchive(builtArchives));
           task.doLast(
@@ -240,14 +183,8 @@ final class VerificationWiring {
                   mainArtifact,
                   builtArchives));
         });
-    // Publishing tasks: by category (Gradle's own convention for every publish plugin, not only
-    // its own PublishToMaven*/PublishToIvy* types) rather than by the task's own name, which a
-    // third-party plugin need not start with "publish" (for example artifactoryPublish). The
-    // group a task's own registration block sets is only final once the project is fully
-    // evaluated; dependsOn(Provider) defers reading it to when the task graph resolves this
-    // task's dependencies, which is after that, without realizing the task any earlier than its
-    // own use already would and without missing one registered later (another afterEvaluate, a
-    // plugin applied after GlassBox).
+    // Publishing tasks by group, not by name (artifactoryPublish): the group is only final once the
+    // project is evaluated, so the dependency is a provider resolved when the graph is built.
     project
         .getTasks()
         .configureEach(
@@ -408,8 +345,10 @@ final class VerificationWiring {
    */
   private static boolean publishScheduled(Project project, TaskExecutionGraph graph) {
     if (isolatedProjects(project)) {
-      return project.getTasks().stream()
-          .anyMatch(task -> isPublishing(task) && graph.hasTask(task));
+      // By path, so only tasks that are in the graph (hence realized) are looked at.
+      return project.getTasks().getNames().stream()
+          .filter(name -> graph.hasTask(project.absoluteProjectPath(name)))
+          .anyMatch(name -> isPublishing(project.getTasks().getByName(name)));
     }
     return graph.getAllTasks().stream()
         .anyMatch(task -> task.getProject().equals(project) && isPublishing(task));
@@ -537,23 +476,19 @@ final class VerificationWiring {
       if (!archive.isFile()) {
         return;
       }
-      try {
-        Policy policy =
-            PolicyJson.read(
-                Files.readString(policyFile.get().getAsFile().toPath()),
-                warning -> task.getLogger().warn("{}", warning));
-        Path main = mainJar.isPresent() ? mainJar.get().getAsFile().toPath() : null;
-        List<Diagnostic> leaks =
-            LeakVerifier.verify(
-                paths(originals), paths(opened), List.of(archive.toPath()), main, policy);
-        LeakReporting.reportOrFail(task.getLogger(), failOnLeak.get(), leaks);
-      } catch (IOException e) {
-        throw new UncheckedIOException(e);
-      }
-    }
-
-    private static List<Path> paths(FileCollection files) {
-      return files.getFiles().stream().map(File::toPath).toList();
+      Policy policy =
+          PolicyJson.read(
+              FileSupport.read(policyFile.get().getAsFile().toPath()),
+              warning -> task.getLogger().warn("{}", warning));
+      Path main = mainJar.isPresent() ? mainJar.get().getAsFile().toPath() : null;
+      List<Diagnostic> leaks =
+          LeakVerifier.verify(
+              FileSupport.paths(originals),
+              FileSupport.paths(opened),
+              List.of(archive.toPath()),
+              main,
+              policy);
+      LeakReporting.reportOrFail(task.getLogger(), failOnLeak.get(), leaks);
     }
   }
 }

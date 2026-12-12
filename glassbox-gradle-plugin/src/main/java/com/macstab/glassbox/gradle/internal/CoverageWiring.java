@@ -1,5 +1,5 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
-package com.macstab.glassbox.gradle;
+package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
 import java.io.UncheckedIOException;
@@ -15,10 +15,10 @@ import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.ClasspathNormalizer;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
-import org.gradle.api.tasks.testing.Test;
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension;
 
 import com.macstab.glassbox.core.CoverageTranslator;
+import com.macstab.glassbox.gradle.GlassBoxExtension;
 
 /**
  * With the {@code jacoco} plugin, translates the execution data of every configured suite's test
@@ -32,24 +32,25 @@ import com.macstab.glassbox.core.CoverageTranslator;
  * cache already holds the translated data. It does not run when tests fail: a report built anyway
  * ({@code --continue}) shows the classes opened in that run as not covered.
  */
-final class CoverageWiring {
+public final class CoverageWiring {
 
   private CoverageWiring() {}
 
-  static void wire(
+  /** Translates the JaCoCo data of the configured suites. */
+  public static void wire(
       Project project,
       GlassBoxExtension extension,
       SourceSetContainer sourceSets,
       SourceSet main,
       Provider<Directory> opened,
       Provider<Directory> buildDir) {
-    project
-        .getTasks()
-        .withType(Test.class)
-        .configureEach(task -> {
-          SourceSet suite = sourceSets.findByName(task.getName());
+    TestTaskSuites.whenScheduled(
+        project,
+        sourceSets,
+        extension,
+        (task, suite) -> {
           JacocoTaskExtension jacoco = task.getExtensions().findByType(JacocoTaskExtension.class);
-          if (suite == null || jacoco == null) {
+          if (jacoco == null) {
             return;
           }
           String name = suite.getName();
@@ -66,10 +67,7 @@ final class CoverageWiring {
               .withNormalizer(ClasspathNormalizer.class);
           task.doLast(
               new TranslateCoverage(
-                  extension
-                      .getSuites()
-                      .map(suites -> suites.contains(name))
-                      .zip(project.provider(jacoco::isEnabled), (active, on) -> active && on),
+                  project.provider(jacoco::isEnabled),
                   project.provider(jacoco::getDestinationFile),
                   originals,
                   project.files(opened, libraries.map(dir -> dir.dir("opened")))));

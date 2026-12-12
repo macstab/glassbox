@@ -3,6 +3,7 @@ package com.macstab.glassbox.javac;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -70,7 +71,8 @@ public final class DeclarationScanner {
   private DeclarationScanner() {}
 
   /**
-   * Scans source files.
+   * Scans source files, read as UTF-8 and parsed at the newest source level of the running
+   * compiler.
    *
    * @param sourceRoots the source directories; the files are given relative to them in the result
    * @param sources the {@code .java} files to scan, below the source roots
@@ -79,25 +81,40 @@ public final class DeclarationScanner {
    */
   public static List<Declaration> scan(
       List<Path> sourceRoots, List<Path> sources, List<Path> classpath) {
+    return scan(sourceRoots, sources, classpath, StandardCharsets.UTF_8, null);
+  }
+
+  /**
+   * Scans source files the way the build compiles them: in their encoding, and at their source
+   * level, which decides what is a valid name ({@code var}, {@code record}, {@code yield}) in old
+   * code.
+   *
+   * @param sourceRoots the source directories; the files are given relative to them in the result
+   * @param sources the {@code .java} files to scan, below the source roots
+   * @param classpath directories and jars used to resolve type names
+   * @param encoding the encoding of the source files
+   * @param sourceLevel the Java feature version the sources are written for, or {@code null} for
+   *     the newest one the running compiler parses; a level it does not know is ignored, the newest
+   *     one is then used too
+   * @return the declarations, ordered by source file and line
+   */
+  public static List<Declaration> scan(
+      List<Path> sourceRoots,
+      List<Path> sources,
+      List<Path> classpath,
+      Charset encoding,
+      @Nullable Integer sourceLevel) {
     if (sources.isEmpty()) {
       return List.of();
     }
     JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
     DiagnosticCollector<JavaFileObject> ignored = new DiagnosticCollector<>();
     try (StandardJavaFileManager fileManager =
-        compiler.getStandardFileManager(ignored, null, StandardCharsets.UTF_8)) {
+        compiler.getStandardFileManager(ignored, null, encoding)) {
       // The task only resolves JDK types; the build tool's own class path is not the tests'.
       fileManager.setLocation(StandardLocation.CLASS_PATH, List.of());
       List<Path> sorted = sources.stream().sorted().toList();
-      JavacTask task =
-          (JavacTask)
-              compiler.getTask(
-                  null,
-                  fileManager,
-                  ignored,
-                  List.of("-proc:none"),
-                  null,
-                  fileManager.getJavaFileObjectsFromPaths(sorted));
+      JavacTask task = parseTask(compiler, fileManager, ignored, sorted, sourceLevel);
       ClassLookup lookup = new ClassLookup(classpath, task.getElements());
       List<CompilationUnitTree> units = new ArrayList<>();
       for (CompilationUnitTree unit : task.parse()) {
@@ -121,6 +138,31 @@ public final class DeclarationScanner {
     } catch (IOException e) {
       throw new UncheckedIOException("GlassBox: cannot scan the test sources", e);
     }
+  }
+
+  private static JavacTask parseTask(
+      JavaCompiler compiler,
+      StandardJavaFileManager fileManager,
+      DiagnosticCollector<JavaFileObject> diagnostics,
+      List<Path> sources,
+      @Nullable Integer sourceLevel) {
+    Iterable<? extends JavaFileObject> files = fileManager.getJavaFileObjectsFromPaths(sources);
+    if (sourceLevel != null) {
+      try {
+        return (JavacTask)
+            compiler.getTask(
+                null,
+                fileManager,
+                diagnostics,
+                List.of("-proc:none", "-source", String.valueOf(sourceLevel)),
+                null,
+                files);
+      } catch (IllegalArgumentException unsupportedLevel) {
+        // A level the running compiler does not know (newer, or long gone): parse as it does.
+      }
+    }
+    return (JavacTask)
+        compiler.getTask(null, fileManager, diagnostics, List.of("-proc:none"), null, files);
   }
 
   private static String relative(List<Path> roots, Path file) {
