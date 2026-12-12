@@ -59,7 +59,7 @@ val bundle = tasks.register<Jar>("bundle") {
             "Bundle-ManifestVersion" to "2",
             "Bundle-SymbolicName" to "com.macstab.glassbox.jdtls;singleton:=true",
             "Bundle-Name" to "GlassBox for the Java language server",
-            "Bundle-Vendor" to "Macstab GmbH",
+            "Bundle-Vendor" to "Macstab GmbH / Christian Schnapka",
             "Bundle-Version" to project.version.toString().replace("-SNAPSHOT", ".qualifier"),
             "Bundle-RequiredExecutionEnvironment" to "JavaSE-21",
             "Bundle-ActivationPolicy" to "lazy",

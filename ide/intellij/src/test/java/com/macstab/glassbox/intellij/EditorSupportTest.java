@@ -145,6 +145,24 @@ public class EditorSupportTest extends GlassBoxTestCase {
     assertTrue(tooltips.toString(), tooltips.contains("Opened for tests by @GlassBox"));
   }
 
+  public void testAnInvalidOrTestCodeDeclarationGetsNoGutterIcon() {
+    myFixture.addFileToProject(
+        "com/acme/Color.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        enum Color { RED; @GlassBox("why") private Color() {} }
+        """);
+    myFixture.configureFromTempProjectFile("com/acme/Color.java");
+
+    List<String> tooltips =
+        myFixture.findAllGutters().stream().map(GutterMark::getTooltipText).toList();
+
+    assertFalse(tooltips.toString(), tooltips.stream().anyMatch(t -> t.contains("Color")));
+    assertTrue(
+        tooltips.toString(), tooltips.stream().noneMatch(t -> t.startsWith("Opened for tests")));
+  }
+
   public void testTheGutterIconAndFindUsagesReachTheTestsThatUseAnOpenedMember() {
     myFixture.addFileToProject(
         "test/com/acme/other/StateTest.java",

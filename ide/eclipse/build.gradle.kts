@@ -98,19 +98,20 @@ val bundle = tasks.register<Jar>("bundle") {
             "Bundle-ActivationPolicy" to "lazy",
             "Bundle-ClassPath" to ".,lib/glassbox-jdt-fixes.jar,lib/glassbox-rules.jar",
             "Require-Bundle" to listOf(
-                "org.eclipse.core.runtime",
-                "org.eclipse.core.resources",
-                "org.eclipse.jdt.core",
-                "org.eclipse.jdt.ui",
-                "org.eclipse.jface",
-                "org.eclipse.jface.text",
-                "org.eclipse.ltk.core.refactoring",
-                "org.eclipse.text",
+                "org.eclipse.core.runtime;bundle-version=\"3.35.0\"",
+                "org.eclipse.core.resources;bundle-version=\"3.24.100\"",
+                "org.eclipse.jdt.core;bundle-version=\"3.47.0\"",
+                "org.eclipse.jdt.ui;bundle-version=\"3.39.0\"",
+                "org.eclipse.jface;bundle-version=\"3.40.0\"",
+                "org.eclipse.jface.text;bundle-version=\"3.31.100\"",
+                "org.eclipse.ltk.core.refactoring;bundle-version=\"3.16.0\"",
+                "org.eclipse.text;bundle-version=\"3.14.800\"",
                 "org.eclipse.ui",
-                "org.eclipse.ui.ide",
-                "org.eclipse.ui.workbench",
-                "org.eclipse.ui.workbench.texteditor",
-                // Only for the advice on JUnit runs; without JUnit support the rest still works.
+                "org.eclipse.ui.ide;bundle-version=\"3.23.200\"",
+                "org.eclipse.ui.workbench;bundle-version=\"3.140.0\"",
+                "org.eclipse.ui.workbench.texteditor;bundle-version=\"3.20.200\"",
+                // Lower bounds: the versions the integration test runs on.
+                // JUnit only for the advice on JUnit runs; without it the rest still works.
                 "org.eclipse.jdt.junit.core;resolution:=optional",
             ).joinToString(","),
         )

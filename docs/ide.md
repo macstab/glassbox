@@ -47,6 +47,7 @@ every access error.
 | Fix: `@GlassBox` only for this test class | yes | yes | yes | yes |
 | Fix: `@GlassBoxFor` for a library member | yes | yes | yes | yes |
 | Fix: *Add missing GlassBox attributes* (GB0110, GB0112, GB0113) | Alt+Enter, template | Ctrl+1 assist, linked mode | Ctrl+., snippet | Alt+Enter, caret in first placeholder |
+| Fix: *Add inherited = true* for a pattern that matches only inherited members (GB0207) | Alt+Enter | no, the problem names the fix | no, the problem names the fix | no, the problem names the fix |
 | Optional *Add @GlassBoxAudit* on an opened element | intention, risk choices | Ctrl+1 assist, linked mode | refactoring, snippet | hint, caret in the ticket |
 | Completion of `accept`, `risk` and `until` in GlassBox annotations | contributor | content assist | completion | completion |
 | Reflection to plain Java | intention, inspection | quick assist | *Refactor...* | hint |
@@ -379,6 +380,13 @@ Active when that notification stays away and the input arguments in `var/log/mes
 Uninstall in *Tools > Plugins > Installed*, then remove the `-J-javaagent` entry and the copy in
 `~/.glassbox/agents`. *Installed* groups plugins in the user directory as *User Installed Plugins*; tick **Show
 Details** to see GlassBox itself. The glyph's look: *Tools > Options > Fonts & Colors > Annotations*.
+
+### Agent jars in `~/.glassbox/agents`
+
+Each IDE keeps its own copy, named by its own scheme: Eclipse `glassbox-jdt-agent-<version>.jar`, VS Code
+`glassbox-jdt-<version>.jar`, NetBeans `glassbox-javac-agent-<hash>.jar`. GlassBox never deletes one: another
+installation (a second NetBeans, the user settings of VS Code) may still point at an older file. Once nothing
+points at a version any more, delete its jar by hand.
 
 ## Agent limits
 

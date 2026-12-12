@@ -46,7 +46,7 @@ public final class JdtHook {
   /**
    * The method handles of the hooks, called by the woven classes of the compiler.
    *
-   * @return the handles, or {@code null} before {@link #publish()}
+   * @return the handles, or {@code null} before {@link #publish(String)}
    */
   public static MethodHandle @Nullable [] handles() {
     MethodHandle[] published = handles;

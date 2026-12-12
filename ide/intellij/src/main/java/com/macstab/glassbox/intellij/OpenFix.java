@@ -15,9 +15,11 @@ import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiMember;
+import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiNameValuePair;
 import com.intellij.psi.SmartPointerManager;
 import com.intellij.psi.SmartPsiElementPointer;
+import com.macstab.glassbox.rules.OpeningSuggestions;
 
 /**
  * Opens the element a test cannot access: {@code @GlassBox} on an element of the main code, or
@@ -47,10 +49,10 @@ final class OpenFix extends PsiUpdateModCommandAction<PsiElement> {
     String testClass = Openers.testClassName(place);
     this.text =
         way != Openers.Way.GLASSBOX
-            ? "Open " + name + " for this test class with @GlassBoxFor"
+            ? OpeningSuggestions.openForThisTestClass(name)
             : onlyThisTestClass && testClass != null
-                ? "Open " + name + " only for " + testClass + " with @GlassBox"
-                : "Open " + name + " for tests with @GlassBox";
+                ? OpeningSuggestions.openOnlyForTest(name, testClass)
+                : OpeningSuggestions.openForTests(name);
   }
 
   @Override
@@ -115,7 +117,7 @@ final class OpenFix extends PsiUpdateModCommandAction<PsiElement> {
     if (member instanceof PsiClass) {
       return "'" + ownerName + "'";
     }
-    String suffix = member instanceof com.intellij.psi.PsiMethod ? "()" : "";
+    String suffix = member instanceof PsiMethod ? "()" : "";
     return "'" + ownerName + "." + member.getName() + suffix + "'";
   }
 }
