@@ -4,11 +4,13 @@ package com.macstab.glassbox.intellij;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 
 import com.intellij.notification.NotificationGroupManager;
+import com.intellij.openapi.module.Module;
 import com.intellij.openapi.roots.LibraryOrderEntry;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.roots.OrderEntry;
@@ -61,6 +63,27 @@ public class NativeBuildNoticeTest extends GlassBoxTestCase {
         myFixture.addFileToProject("test/a/CalcTest.java", "class CalcTest {}").getVirtualFile();
 
     assertFalse(NativeBuildNotice.inGlassBoxTests(getProject(), List.of(test)));
+  }
+
+  public void testEachModuleIsCheckedOnceHoweverManyFilesFailed() {
+    List<VirtualFile> tests =
+        List.of(
+            myFixture.addFileToProject("test/a/ATest.java", "class ATest {}").getVirtualFile(),
+            myFixture.addFileToProject("test/a/BTest.java", "class BTest {}").getVirtualFile(),
+            myFixture.addFileToProject("test/a/CTest.java", "class CTest {}").getVirtualFile());
+    List<Module> checked = new ArrayList<>();
+
+    boolean explained =
+        NativeBuildNotice.inGlassBoxTests(
+            getProject(),
+            tests,
+            module -> {
+              checked.add(module);
+              return false;
+            });
+
+    assertFalse(explained);
+    assertEquals(List.of(getModule()), checked);
   }
 
   public void testTheNotificationGroupIsRegistered() {
