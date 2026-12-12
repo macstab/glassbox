@@ -17,10 +17,10 @@ plugin needs Maven 3.9 or newer.
 | `targets { deny(...) }` | `<denyTargets><denyTarget>` | empty | types never opened, by source name `com.acme.Outer.Inner` (`GB0106`) |
 | `members { deny(...) }` | `<denyMemberNames><denyMemberName>` | empty | members never opened, by name (`GB0107`) |
 | `members { denyTypes(...) }` | `<denyMemberTypes><denyMemberType>` | empty | fields never opened, by Java type such as `char\[\]` (`GB0107`) |
-| `access { testPackages }` | `<testPackages><testPackage>` | empty | allowed test packages |
-| `access { testClasses }` | `<testClasses><testClass>` | empty | simple names of allowed test classes |
-| `access { denyTestPackages }` | `<denyTestPackages><denyTestPackage>` | empty | denied test packages; deny wins |
-| `access { denyTestClasses }` | `<denyTestClasses><denyTestClass>` | empty | denied test class names |
+| `access { testPackage(...) }`, list `testPackages` | `<testPackages><testPackage>` | empty | allowed test packages |
+| `access { testClass(...) }`, list `testClasses` | `<testClasses><testClass>` | empty | simple names of allowed test classes |
+| `access { denyTestPackage(...) }`, list `denyTestPackages` | `<denyTestPackages><denyTestPackage>` | empty | denied test packages; deny wins |
+| `access { denyTestClass(...) }`, list `denyTestClasses` | `<denyTestClasses><denyTestClass>` | empty | denied test class names |
 | `severity("GB0301", "warn")` | `<severities><GB0301>warn</GB0301>` | per [rule](rules.md) | `none`, `info`, `warn`, `error`; `GB0601` only `error`. `severity("GB0112", "warn")` turns a missing reason into a warning, `severity("GB0113", "warn")` a missing required attribute such as `until` |
 | `frameworkPackages` | `<frameworkPackages><frameworkPackage>` | 14 prefixes ([frameworks](semantics.md#frameworks)) | annotation prefixes for `GB0302`; setting replaces the defaults (Maven: empty means defaults) |
 | `allowAccept` | `<allowAccept>` | `true` | `false` makes every `accept` a `GB0104` |
@@ -44,7 +44,7 @@ glassbox {
     suites = listOf("test", "integrationTest")
     targets { deny(".*\\.api\\..*") }
     members { deny("(?i).*(password|secret|token|privateKey).*"); denyTypes("char\\[\\]", "javax\\.crypto\\..*") }
-    access { testClasses.add("{outer}Test"); denyTestPackages.add(".*\\.legacy") }
+    access { testClass("{outer}Test"); denyTestPackage(".*\\.legacy") }
     requiredAttributes = listOf("until")
     requiredAudit = listOf("risk", "ticket")
     severity("GB0301", "warn")
