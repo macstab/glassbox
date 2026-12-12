@@ -103,6 +103,17 @@ class GlassBoxForSpecTest {
   }
 
   @Test
+  void acceptWithoutReasonAndForbiddenReportsThePolicyAndTheMissingReason() {
+    Diagnostics strict = new Diagnostics(Policy.builder().allowAccept(false).build());
+
+    GlassBoxForSpec.parse(Map.of("accept", List.of("OVERRIDE")), "decl", strict);
+
+    assertThat(strict.all())
+        .extracting(Diagnostic::rule)
+        .containsExactly(RuleId.GB0104, RuleId.GB0110);
+  }
+
+  @Test
   void aReasonMissingForAcceptIsReportedOnce() {
     Diagnostics strict =
         new Diagnostics(Policy.builder().requiredAttributes(List.of("value", "until")).build());
