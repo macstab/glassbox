@@ -175,7 +175,10 @@ public abstract class GlassBoxVerifyNoLeakTask extends DefaultTask {
       List<Path> artifacts = paths(getArtifacts()).stream().filter(Files::isRegularFile).toList();
       Path main =
           getMainArtifact().isPresent() ? getMainArtifact().get().getAsFile().toPath() : null;
-      Policy policy = PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath()));
+      Policy policy =
+          PolicyJson.read(
+              Files.readString(getPolicyFile().get().getAsFile().toPath()),
+              warning -> getLogger().warn("{}", warning));
       // An archive a task of this build produced is checked in full. One an earlier build left
       // behind was written from other classes than the current compiler output: a class it holds
       // that has been narrowed since looks exactly like a widened one, so it is only checked for

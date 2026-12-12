@@ -174,7 +174,9 @@ public abstract class GlassBoxLibrariesTask extends DefaultTask {
       Options options =
           Options.defaults()
               .withPolicy(
-                  PolicyJson.read(Files.readString(getPolicyFile().get().getAsFile().toPath())))
+                  PolicyJson.read(
+                      Files.readString(getPolicyFile().get().getAsFile().toPath()),
+                      warning -> getLogger().warn("{}", warning)))
               .withSourceRoots(paths(getSourceRoots()));
       LibraryReport result =
           LibraryTransformer.transform(

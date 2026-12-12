@@ -275,6 +275,29 @@ class GlassBoxPluginTest {
                 "[GB0113] the project's GlassBox policy requires a version in until", 4L));
   }
 
+  @Test
+  void aPolicyFileOfAnotherVersionIsAWarningOfTheCompilationNotAJulLine(@TempDir Path dir)
+      throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(policyFile, "{\"severities\": {\"GB9999\": \"ERROR\"}}");
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("build"),
+            17,
+            Map.of("com/acme/Calc.java", "package com.acme; class Calc {}"),
+            true,
+            "policy=" + policyFile.toUri());
+
+    assertThat(result.success()).isTrue();
+    assertThat(result.findings())
+        .filteredOn(f -> f.kind() == Kind.WARNING)
+        .singleElement()
+        .extracting(PluginCompiler.Finding::message)
+        .asString()
+        .contains("GB9999", "ignores");
+  }
+
   private static final Map<String, String> UNEXPLAINED =
       Map.of(
           "com/acme/Calc.java",

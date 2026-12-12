@@ -1,11 +1,6 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.maven;
 
-import com.macstab.glassbox.core.LeakVerifier;
-import com.macstab.glassbox.core.TestApiVerifier;
-import com.macstab.glassbox.rules.Diagnostic;
-import com.macstab.glassbox.rules.RuleId;
-import com.macstab.glassbox.rules.Severity;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,13 +9,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.zip.ZipFile;
+
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
-import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.apache.maven.plugins.annotations.Parameter;
+import org.apache.maven.plugins.annotations.ResolutionScope;
+
+import com.macstab.glassbox.core.LeakVerifier;
+import com.macstab.glassbox.core.TestApiVerifier;
+import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
 
 /**
  * Proves that no opened class reached the main artifact or any attached artifact, such as the
@@ -85,7 +87,8 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     Path libraries = workDirectory.toPath().resolve("libraries");
     List<Diagnostic> leaks =
         LeakVerifier.verify(
-            List.of(Path.of(project.getBuild().getOutputDirectory()), libraries.resolve("original")),
+            List.of(
+                Path.of(project.getBuild().getOutputDirectory()), libraries.resolve("original")),
             List.of(openedClasses.toPath(), libraries.resolve("opened")),
             artifacts,
             main,
@@ -114,7 +117,8 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       leaks = new ArrayList<>(leaks);
       leaks.addAll(testApi);
     }
-    // Files that are no zip archive (the Maven 4 consumer POM, signatures) were looked at, not verified.
+    // Files that are no zip archive (the Maven 4 consumer POM, signatures) were looked at, not
+    // verified.
     long archives = artifacts.stream().filter(VerifyMojo::isVerifiedArchive).count();
     getLog().info("GlassBox: verified " + archives + " archive(s)");
     // GB0603 (an artifact not checked) is not a leak: it gets its own header, so a result that
@@ -132,7 +136,8 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
           "GlassBox: artifacts not checked:\n  "
               + notChecked.stream().map(Diagnostic::format).collect(Collectors.joining("\n  ")));
     }
-    // A coverage translation failure of this project is not a leak, so failOnLeak does not excuse it.
+    // A coverage translation failure of this project is not a leak, so failOnLeak does not excuse
+    // it.
     Object coverage = project.getContextValue(GlassBoxExtension.COVERAGE_FAILURE);
     if (coverage != null) {
       messages.add(coverage.toString());

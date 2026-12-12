@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import javax.lang.model.element.TypeElement;
+import javax.tools.Diagnostic;
 
 import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.Policy;
@@ -19,6 +20,7 @@ import com.sun.source.util.JavacTask;
 import com.sun.source.util.Plugin;
 import com.sun.source.util.TaskEvent;
 import com.sun.source.util.TaskListener;
+import com.sun.source.util.Trees;
 
 /**
  * The GlassBox javac plugin, registered under the name {@code GlassBox}.
@@ -70,10 +72,24 @@ public final class GlassBoxPlugin implements Plugin {
         arguments.scope() == Scope.MAIN
             ? new TestApiChecker(task, arguments.policy(), arguments.allowMain())
             : null;
+    Trees trees = Trees.instance(task);
+    List<String> pending = new ArrayList<>(arguments.warnings());
     task.addTaskListener(
         new TaskListener() {
           @Override
           public void finished(TaskEvent event) {
+            if (!pending.isEmpty() && event.getCompilationUnit() != null) {
+              // The plugin has no position when it starts; the first unit javac reports carries the
+              // warning, which the compiler's own diagnostics then show like any other.
+              for (String warning : pending) {
+                trees.printMessage(
+                    Diagnostic.Kind.WARNING,
+                    warning,
+                    event.getCompilationUnit(),
+                    event.getCompilationUnit());
+              }
+              pending.clear();
+            }
             TypeElement type = event.getTypeElement();
             if (event.getKind() == TaskEvent.Kind.ANALYZE
                 && type != null
@@ -103,17 +119,19 @@ public final class GlassBoxPlugin implements Plugin {
   }
 
   /** The parsed plugin arguments. */
-  record Arguments(Policy policy, OpenedElements opened, Scope scope, boolean allowMain) {
+  record Arguments(
+      Policy policy, OpenedElements opened, Scope scope, boolean allowMain, List<String> warnings) {
 
     static Arguments parse(String... args) {
       Policy policy = Policy.defaults();
       List<OpenedElements> opened = new ArrayList<>();
       Scope scope = Scope.UNKNOWN;
       boolean allowMain = false;
+      List<String> warnings = new ArrayList<>();
       for (String arg : args) {
         if (arg.startsWith("policy=")) {
           Path file = path(arg.substring("policy=".length()));
-          policy = PolicyJson.read(read(file, "policy"));
+          policy = PolicyJson.read(read(file, "policy"), warnings::add);
         } else if (arg.startsWith("access=")) {
           // A missing file means that nothing was opened for this compilation.
           Path file = path(arg.substring("access=".length()));
@@ -133,7 +151,7 @@ public final class GlassBoxPlugin implements Plugin {
                   + " allowMain=true|false");
         }
       }
-      return new Arguments(policy, OpenedElements.merge(opened), scope, allowMain);
+      return new Arguments(policy, OpenedElements.merge(opened), scope, allowMain, warnings);
     }
 
     private static Path path(String value) {

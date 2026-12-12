@@ -483,7 +483,10 @@ final class VerificationWiring {
         return;
       }
       try {
-        Policy policy = PolicyJson.read(Files.readString(policyFile.get().getAsFile().toPath()));
+        Policy policy =
+            PolicyJson.read(
+                Files.readString(policyFile.get().getAsFile().toPath()),
+                warning -> task.getLogger().warn("{}", warning));
         Path main = mainJar.isPresent() ? mainJar.get().getAsFile().toPath() : null;
         List<Diagnostic> leaks =
             LeakVerifier.verify(

@@ -271,6 +271,8 @@
           <mavenHome>${glassbox.itMavenHome}</mavenHome>
           <javaHome>${glassbox.itJavaHome}</javaHome>
           <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
+          <!-- A fresh copy for every run: the integration tests do not clean, see reactor-concurrent. -->
+          <cloneClean>true</cloneClean>
           <localRepositoryPath>${project.build.directory}/it-repo</localRepositoryPath>
           <projectsDirectory>${glassbox.itProjects}</projectsDirectory>
           <settingsFile>${glassbox.itProjects}/settings.xml</settingsFile>
