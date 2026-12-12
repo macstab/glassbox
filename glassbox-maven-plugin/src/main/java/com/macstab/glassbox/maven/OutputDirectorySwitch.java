@@ -38,21 +38,15 @@ import org.slf4j.LoggerFactory;
  */
 final class OutputDirectorySwitch implements ExecutionListener {
 
-  /** Mojos that see the opened classes: {@code groupId:artifactId:goal}. */
-  static final Set<String> SWITCHED_GOALS =
-      Set.of(
-          "org.apache.maven.plugins:maven-compiler-plugin:testCompile",
-          "org.apache.maven.plugins:maven-surefire-plugin:test",
-          "org.apache.maven.plugins:maven-failsafe-plugin:integration-test");
-
   /**
-   * Goals that fail outright without the opened classes, so running them alone must say why.
-   * JaCoCo's report and check goals are not here: they can run on their own, long after the tests,
-   * to regenerate a report from the recorded execution data without recompiling or retesting
-   * anything; without the opened classes they only report a coverage mismatch for the affected
-   * classes (see release-safety.md), not a crash.
+   * Mojos that see the opened classes: {@code groupId:artifactId:goal}. They also fail outright
+   * without the opened classes, so running one alone must say why. JaCoCo's report and check goals
+   * are not here: they can run on their own, long after the tests, to regenerate a report from the
+   * recorded execution data without recompiling or retesting anything; without the opened classes
+   * they only report a coverage mismatch for the affected classes (see release-safety.md), not a
+   * crash.
    */
-  private static final Set<String> NEEDS_OPENED_CLASSES =
+  static final Set<String> SWITCHED_GOALS =
       Set.of(
           "org.apache.maven.plugins:maven-compiler-plugin:testCompile",
           "org.apache.maven.plugins:maven-surefire-plugin:test",
@@ -156,8 +150,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
    */
   private static void requireTransformed(ExecutionEvent event, MojoExecution execution) {
     MavenProject project = event.getProject();
-    if (!NEEDS_OPENED_CLASSES.contains(goalKey(execution))
-        || !Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.ACTIVE))
+    if (!Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.ACTIVE))
         || Boolean.TRUE.equals(project.getContextValue(GlassBoxExtension.TRANSFORM_SKIPPED))
         || isTestExecutionSkipped(event.getSession(), project, execution)) {
       return;
@@ -203,12 +196,20 @@ final class OutputDirectorySwitch implements ExecutionListener {
     return child != null && "true".equalsIgnoreCase(child.getValue());
   }
 
-  private static boolean property(MavenSession session, MavenProject project, String name) {
+  /**
+   * A boolean property the way Maven resolves it for a mojo parameter: the command line, then
+   * system properties ({@code MAVEN_OPTS}, {@code .mvn/jvm.config}), then the project's own
+   * properties; {@code true} in any case, like Maven's own conversion.
+   */
+  static boolean property(MavenSession session, MavenProject project, String name) {
     String value = session.getUserProperties().getProperty(name);
+    if (value == null) {
+      value = session.getSystemProperties().getProperty(name);
+    }
     if (value == null) {
       value = project.getProperties().getProperty(name);
     }
-    return Boolean.parseBoolean(value);
+    return GlassBoxExtension.isTrue(value);
   }
 
   private static String goalKey(MojoExecution execution) {

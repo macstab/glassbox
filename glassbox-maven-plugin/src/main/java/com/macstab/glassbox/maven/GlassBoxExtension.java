@@ -33,12 +33,18 @@ import org.slf4j.LoggerFactory;
  *   <li>It binds {@code glassbox:fingerprint} to {@code process-sources} for every project that
  *       does not already bind it itself, so the before-compile snapshot {@link FingerprintMojo}
  *       describes is not missed just because a POM forgot to list the goal.
- *   <li>Once the requested goals reach a default-lifecycle phase at or after {@code package}, where
- *       an archive could first be produced, it requires {@code glassbox:verify} to be bound to a
- *       real phase, on every execution, so a leak cannot pass unnoticed by a build that never runs
- *       it; {@code failOnLeak = false} accepts that risk and logs a warning instead (GB0602). A
- *       goal that never reaches {@code package} ({@code mvn clean}, {@code validate}, ...) is left
- *       alone.
+ *   <li>Once the requested goals name a default-lifecycle phase at or after {@code package}, where
+ *       an archive could first be produced, it requires an execution of {@code glassbox:verify}
+ *       that is neither bound to phase {@code none} nor skipped; {@code failOnLeak = false}
+ *       accepts that risk and logs a warning instead (GB0602). It checks the binding only, not
+ *       the phase: a build that stops before the phase {@code verify} runs in ({@code mvn
+ *       package}, {@code mvn integration-test}), or a {@code verify} execution bound to an
+ *       earlier phase, passes the check without ever being verified. A goal that names no such
+ *       phase ({@code mvn clean}, {@code validate}, ...) is left alone.
+ *   <li>Once the requested goals name a phase at or after {@code test-compile}, it requires
+ *       {@code glassbox:transform} to be bound to a real phase on some execution, because test
+ *       compilation, Surefire and Failsafe need the opened classes it builds; an execution that
+ *       is skipped counts as bound, the skip is then the POM's own decision.
  *   <li>A project with {@code skip} set ({@code glassbox.skip}) is left alone; that is logged as a
  *       warning, because it turns off the leak check too.
  * </ul>
@@ -91,10 +97,29 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
    * plugin goal (for example {@code jar:jar}) is deliberately not treated the same way: matching
    * that would need a maintained list of every packaging plugin's goals, for a path real builds
    * rarely take alone, while these phases cover the way projects normally build, release and
-   * deploy.
+   * deploy. Naming one of them does not mean {@code verify} runs: {@code package} and {@code
+   * integration-test} stop before it.
    */
   private static final Set<String> PACKAGE_OR_LATER_PHASES =
       Set.of(
+          "package",
+          "pre-integration-test",
+          "integration-test",
+          "post-integration-test",
+          "verify",
+          "install",
+          "deploy");
+
+  /**
+   * Default-lifecycle phases at or after {@code test-compile}, the first one that needs the opened
+   * classes {@code glassbox:transform} builds at {@code process-classes}.
+   */
+  private static final Set<String> TEST_COMPILE_OR_LATER_PHASES =
+      Set.of(
+          "test-compile",
+          "process-test-classes",
+          "test",
+          "prepare-package",
           "package",
           "pre-integration-test",
           "integration-test",
@@ -109,13 +134,14 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   @Override
   public void afterProjectsRead(MavenSession session) throws MavenExecutionException {
     boolean used = false;
-    boolean verifyMustBeBound = requestsPackageOrLater(session);
+    boolean verifyMustBeBound = requestsAnyPhase(session, PACKAGE_OR_LATER_PHASES);
+    boolean transformMustBeBound = requestsAnyPhase(session, TEST_COMPILE_OR_LATER_PHASES);
     for (MavenProject project : session.getProjects()) {
       Plugin plugin = project.getPlugin(PLUGIN_KEY);
       if (plugin == null) {
         continue;
       }
-      if ("true".equals(setting(session, project, plugin, "skip"))) {
+      if (isTrue(setting(session, project, plugin, "skip"))) {
         LOGGER.warn(
             "GlassBox: skipped for {} (glassbox.skip = true); its leak check does not run either.",
             project.getArtifactId());
@@ -124,12 +150,15 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       used = true;
       project.setContextValue(ACTIVE, Boolean.TRUE);
       addFingerprintExecution(plugin);
+      if (transformMustBeBound) {
+        checkTransformBinding(project, plugin);
+      }
       if (verifyMustBeBound) {
         checkVerifyBinding(session, project, plugin);
       }
-      if (!"false".equals(setting(session, project, plugin, "javacPlugin"))) {
+      if (!"false".equalsIgnoreCase(setting(session, project, plugin, "javacPlugin"))) {
         boolean allowMain =
-            "true".equals(setting(session, project, plugin, "allowGlassBoxInMain"))
+            isTrue(setting(session, project, plugin, "allowGlassBoxInMain"))
                 || Boolean.parseBoolean(
                     String.valueOf(System.getenv("GLASSBOX_ALLOW_GLASSBOX_IN_MAIN")).trim());
         JavacPluginInjector.inject(project, plugin.getVersion(), allowMain);
@@ -143,8 +172,8 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
     }
   }
 
-  /** @return whether the requested goals reach a default-lifecycle phase at or after package */
-  private static boolean requestsPackageOrLater(MavenSession session) {
+  /** @return whether the requested goals name one of {@code phases} */
+  private static boolean requestsAnyPhase(MavenSession session, Set<String> phases) {
     List<String> goals = session.getGoals();
     if (goals.isEmpty()) {
       // Maven applies the top-level project's defaultGoal itself once this hook returns; nothing
@@ -156,14 +185,22 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       String phase = goal;
       if (phase.startsWith("before:") || phase.startsWith("after:")) {
         // Maven 4's phase selectors (`mvn before:package`, `mvn after:deploy`); the phase they
-        // name, not the selector, is what matters for whether an archive could be produced.
+        // name, not the selector, is what matters.
         phase = phase.substring(phase.indexOf(':') + 1);
       }
-      if (PACKAGE_OR_LATER_PHASES.contains(phase)) {
+      if (phases.contains(phase)) {
         return true;
       }
     }
     return false;
+  }
+
+  /**
+   * Maven's own reading of a boolean parameter: {@code true} in any case, anything else (including
+   * {@code null}) is {@code false}.
+   */
+  static boolean isTrue(String value) {
+    return Boolean.parseBoolean(value);
   }
 
   /**
@@ -202,6 +239,50 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   }
 
   /**
+   * Fails the build if no {@code transform} execution of this plugin is bound to a real phase:
+   * none declared, or every one set to phase {@code none}. Without it test compilation would fail
+   * with a message about {@code transform} not having run in a build that never could run it, which
+   * reads as if the goal had been invoked alone. An execution skipped by its own {@code skip} counts
+   * as bound: {@link TransformMojo} then records the skip and tests run unopened, as the POM asked.
+   */
+  private void checkTransformBinding(MavenProject project, Plugin plugin)
+      throws MavenExecutionException {
+    String problem = transformBindingProblem(plugin);
+    if (problem == null) {
+      return;
+    }
+    throw new MavenExecutionException(
+        "GlassBox: "
+            + problem
+            + " for "
+            + project.getArtifactId()
+            + ": test compilation and tests need the opened classes it builds. Bind glassbox:transform"
+            + " (<execution><goals><goal>transform</goal></goals></execution>), or switch GlassBox off"
+            + " with -Dglassbox.skip=true.",
+        project.getFile());
+  }
+
+  /**
+   * @return why no {@code transform} execution of this plugin is bound to a real phase, or {@code
+   *     null} if at least one is
+   */
+  static String transformBindingProblem(Plugin plugin) {
+    boolean found = false;
+    for (PluginExecution execution : plugin.getExecutions()) {
+      if (!execution.getGoals().contains("transform")) {
+        continue;
+      }
+      found = true;
+      if (!"none".equals(execution.getPhase())) {
+        return null;
+      }
+    }
+    return found
+        ? "its transform goal is bound to phase none on every execution"
+        : "its transform goal is not bound to any phase";
+  }
+
+  /**
    * Fails the build if no {@code verify} execution of this plugin would actually run: none bound,
    * or every bound one set to phase {@code none} or skipped on that execution alone (bypassing the
    * plugin-level {@code skip} the loop above already checked). {@code failOnLeak = false} turns
@@ -223,7 +304,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
             + " risk with -Dglassbox.failOnLeak=false (then every build logs ["
             + RuleId.GB0602
             + "]).";
-    if ("false".equals(setting(session, project, plugin, "failOnLeak"))) {
+    if ("false".equalsIgnoreCase(setting(session, project, plugin, "failOnLeak"))) {
       LOGGER.warn(message);
       return;
     }
@@ -247,7 +328,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       if ("none".equals(execution.getPhase())) {
         continue;
       }
-      if ("true".equals(configValue(execution.getConfiguration(), "skip"))) {
+      if (isTrue(configValue(execution.getConfiguration(), "skip"))) {
         continue;
       }
       return null;
