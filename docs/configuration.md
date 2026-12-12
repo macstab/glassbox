@@ -92,9 +92,10 @@ JaCoCo report reads the main classes ([semantics](semantics.md#coverage)).
 | `glassbox:transform` | `process-classes` | `target/glassbox-classes`, `target/glassbox/report.json`; `@GlassBoxFor` copies in `target/glassbox/libraries`, `libraries.json` |
 | `glassbox:verify` | `verify` | checks the main artifact and every attached archive |
 
-The extension (`<extensions>true</extensions>`) adds `fingerprint` to the model of every project that does not
-bind it already, at `process-sources`, so a POM that forgot to list the goal still gets the before-compile
-snapshot [ide.md](ide.md#troubleshooting) describes, not only the after-compile fallback. It switches
+The extension (`<extensions>true</extensions>`) adds `policy` (at `initialize`, the compiler reads its file) and
+`fingerprint` (at `process-sources`) to the model of every project that does not bind them already, so a POM that
+forgot to list a goal still compiles and still gets the before-compile snapshot [ide.md](ide.md#troubleshooting)
+describes, not only the after-compile fallback. It switches
 `project.build.outputDirectory` to the opened classes and replaced dependency files to their copies only for the
 duration of `maven-compiler-plugin:testCompile`, `maven-surefire-plugin:test` and
 `maven-failsafe-plugin:integration-test`. After Surefire and Failsafe it translates the JaCoCo execution data of

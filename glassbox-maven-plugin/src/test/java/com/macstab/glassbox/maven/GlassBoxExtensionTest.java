@@ -135,6 +135,53 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void policyAndFingerprintAreBoundWhenThePomBindsNeither() throws Exception {
+    Plugin plugin = plugin(execution("transform", null), execution("verify", null));
+    MavenProject project = project(plugin);
+
+    new GlassBoxExtension().afterProjectsRead(session(project, "compile"));
+
+    assertEquals("initialize", boundPhase(plugin, "policy"));
+    assertEquals("process-sources", boundPhase(plugin, "fingerprint"));
+  }
+
+  @Test
+  void aPolicyTheProjectBindsItselfIsLeftAloneEvenInPhaseNone() throws Exception {
+    PluginExecution own = execution("policy", "none");
+    Plugin plugin = plugin(own, execution("transform", null));
+    MavenProject project = project(plugin);
+
+    new GlassBoxExtension().afterProjectsRead(session(project, "compile"));
+
+    assertEquals(
+        1, plugin.getExecutions().stream().filter(e -> e.getGoals().contains("policy")).count());
+    assertEquals("none", own.getPhase());
+  }
+
+  @Test
+  void theAddedPolicyCarriesThePluginLevelConfiguration() throws Exception {
+    Plugin plugin = plugin(execution("transform", null));
+    MavenProject project = project(plugin);
+
+    new GlassBoxExtension().afterProjectsRead(session(project, "compile"));
+
+    PluginExecution added =
+        plugin.getExecutions().stream()
+            .filter(e -> e.getGoals().contains("policy"))
+            .findFirst()
+            .orElseThrow();
+    assertEquals("false", ((Xpp3Dom) added.getConfiguration()).getChild("javacPlugin").getValue());
+  }
+
+  private static String boundPhase(Plugin plugin, String goal) {
+    return plugin.getExecutions().stream()
+        .filter(e -> e.getGoals().contains(goal))
+        .map(PluginExecution::getPhase)
+        .findFirst()
+        .orElse(null);
+  }
+
+  @Test
   void aSkippedProjectIsLeftAloneWhateverCaseSkipIsWrittenIn() throws Exception {
     Plugin plugin = plugin(execution("verify", null));
     plugin.setConfiguration(configuration("skip", "TRUE"));

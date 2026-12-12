@@ -37,18 +37,22 @@ The plugin must be declared with `<extensions>true</extensions>`:
 <plugin>
   <groupId>com.macstab.glassbox</groupId>
   <artifactId>glassbox-maven-plugin</artifactId>
-  <version>1.1.0</version>
+  <version>${glassbox.version}</version> <!-- the GlassBox release, e.g. the one in the README -->
   <extensions>true</extensions>
   <executions>
     <execution>
-      <goals><goal>transform</goal><goal>verify</goal></goals>
+      <goals><goal>policy</goal><goal>transform</goal><goal>verify</goal></goals>
     </execution>
   </executions>
 </plugin>
 ```
 
+`policy` and `fingerprint` are bound by the extension (`initialize`, `process-sources`) for a project that does not
+bind them itself, so only `transform` and `verify` are required; `policy` is listed here because the javac plugin
+reads the file it writes.
+
 1. `GlassBoxExtension.afterProjectsRead` marks every project that declares the plugin (and does not set
-   `glassbox.skip`), injects the javac plugin into the compiler configuration unless `javacPlugin` is `false`,
+   `glassbox.skip`), binds `policy` and `fingerprint` where the POM does not, injects the javac plugin into the compiler configuration unless `javacPlugin` is `false`,
    and wraps the session's `ExecutionListener` in `OutputDirectorySwitch`.
 2. `glassbox:transform` (phase `process-classes`) fails if the extension did not mark the project. It writes
    `target/glassbox-classes` and the `@GlassBoxFor` copies below `target/glassbox/libraries`, and stores both

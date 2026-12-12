@@ -34,9 +34,10 @@ import com.macstab.glassbox.rules.RuleId;
  *   <li>It adds the GlassBox javac plugin to the compiler plugin of every project that uses
  *       GlassBox, unless {@code javacPlugin} is {@code false}; with {@code allowGlassBoxInMain} it
  *       reports test API uses in main code as warnings (GB0212).
- *   <li>It binds {@code glassbox:fingerprint} to {@code process-sources} for every project that
- *       does not already bind it itself, so the before-compile snapshot {@link FingerprintMojo}
- *       describes is not missed just because a POM forgot to list the goal.
+ *   <li>It binds {@code glassbox:policy} to {@code initialize} and {@code glassbox:fingerprint} to
+ *       {@code process-sources} for every project that does not already bind them itself: the
+ *       compiler plugin reads the policy file, and the before-compile snapshot {@link
+ *       FingerprintMojo} describes is not missed just because a POM forgot to list a goal.
  *   <li>Once the requested goals name a default-lifecycle phase at or after {@code package}, where
  *       an archive could first be produced, it requires an execution of {@code glassbox:verify}
  *       that is neither bound to phase {@code none} nor skipped; {@code failOnLeak = false} accepts
@@ -169,7 +170,8 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       if (concurrent) {
         project.setContextValue(CONCURRENT_SESSION, Boolean.TRUE);
       }
-      addFingerprintExecution(plugin);
+      addExecutionIfUnbound(plugin, "policy", "initialize");
+      addExecutionIfUnbound(plugin, "fingerprint", "process-sources");
       if (concurrent) {
         rebound |= bindVerifyAfterPackage(session, project, plugin, verifyMustBeBound);
       }
@@ -395,28 +397,28 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   }
 
   /**
-   * Adds a {@code fingerprint} execution at {@code process-sources} to {@code plugin}'s model,
-   * unless one is bound already (to any phase, including {@code none}): a POM that binds or
-   * disables {@code fingerprint} itself is left alone. Mutating the model here, like {@link
-   * JavacPluginInjector} does for the compiler plugin, is enough for Maven to run the goal; a build
-   * that reaches it only through a direct goal invocation (for example {@code mvn
-   * glassbox:transform} alone) never evaluates this binding, so {@link TransformMojo} keeps its own
-   * fallback for that case.
+   * Adds an execution of {@code goal} at {@code phase} to {@code plugin}'s model, unless one is
+   * bound already (to any phase, including {@code none}): a POM that binds or disables the goal
+   * itself is left alone. Mutating the model here, like {@link JavacPluginInjector} does for the
+   * compiler plugin, is enough for Maven to run the goal; a build that reaches it only through a
+   * direct goal invocation (for example {@code mvn glassbox:transform} alone) never evaluates this
+   * binding. {@code fingerprint} is optional ({@link TransformMojo} keeps its own fallback); {@code
+   * policy} is not, because the compiler reads the policy file it writes.
    *
    * <p>Carries over the plugin-level {@code <configuration>}, the way Maven's model builder already
    * merges it into every execution declared in the POM itself, before this hook ever runs: an
    * execution added here afterwards would otherwise read only its own, empty configuration.
    */
-  private static void addFingerprintExecution(Plugin plugin) {
+  private static void addExecutionIfUnbound(Plugin plugin, String goal, String phase) {
     for (PluginExecution execution : plugin.getExecutions()) {
-      if (execution.getGoals().contains("fingerprint")) {
+      if (execution.getGoals().contains(goal)) {
         return;
       }
     }
     PluginExecution execution = new PluginExecution();
-    execution.setId("glassbox-fingerprint");
-    execution.setPhase("process-sources");
-    execution.setGoals(new ArrayList<>(List.of("fingerprint")));
+    execution.setId("glassbox-" + goal);
+    execution.setPhase(phase);
+    execution.setGoals(new ArrayList<>(List.of(goal)));
     if (plugin.getConfiguration() instanceof Xpp3Dom configuration) {
       execution.setConfiguration(new Xpp3Dom(configuration));
     }
