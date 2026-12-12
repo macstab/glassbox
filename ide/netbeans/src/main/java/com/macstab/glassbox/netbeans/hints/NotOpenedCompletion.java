@@ -33,8 +33,10 @@ import org.openide.loaders.DataObject;
 import org.openide.text.NbDocument;
 import org.openide.util.RequestProcessor;
 
+import com.macstab.glassbox.jdt.fixes.AnnotationCompletions;
 import com.macstab.glassbox.jdt.fixes.GlassBoxCompletions;
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.rules.Policy;
 
 /**
  * Offers, after {@code value.} in test code, the members the test cannot use yet that GlassBox can
@@ -62,9 +64,14 @@ public final class NotOpenedCompletion implements CompletionProvider {
           protected void query(CompletionResultSet result, Document document, int caret) {
             try {
               FileObject file = fileOf(document);
-              if (file != null && TestCode.isTestFile(file)) {
+              if (file != null) {
                 String text = document.getText(0, document.getLength());
-                for (Item item : items(file, text, caret, new StandaloneProject(file))) {
+                if (TestCode.isTestFile(file)) {
+                  for (Item item : items(file, text, caret, new StandaloneProject(file))) {
+                    result.addItem(item);
+                  }
+                }
+                for (AnnotationItem item : annotationItems(text, caret, TestCode.policy(file))) {
                   result.addItem(item);
                 }
               }
@@ -80,7 +87,10 @@ public final class NotOpenedCompletion implements CompletionProvider {
 
   @Override
   public int getAutoQueryTypes(JTextComponent component, String typedText) {
-    return typedText.endsWith(".") ? COMPLETION_QUERY_TYPE : 0;
+    // The quote and the equals sign open the arguments of GlassBox's annotations.
+    return typedText.endsWith(".") || typedText.endsWith("\"") || typedText.endsWith("=")
+        ? COMPLETION_QUERY_TYPE
+        : 0;
   }
 
   /**
@@ -99,6 +109,19 @@ public final class NotOpenedCompletion implements CompletionProvider {
       if (member.name().startsWith(prefix)) {
         result.add(new Item(member, file, dot + 1));
       }
+    }
+    return result;
+  }
+
+  /**
+   * The items inside the arguments of a GlassBox annotation at the caret: the conflicts for {@code
+   * accept}, the risks of {@code @GlassBoxAudit} and the versions for {@code until}.
+   */
+  static List<AnnotationItem> annotationItems(String text, int caret, Policy policy) {
+    AnnotationCompletions.Completions completions = AnnotationCompletions.at(text, caret, policy);
+    List<AnnotationItem> result = new ArrayList<>();
+    for (AnnotationCompletions.Item item : completions.items()) {
+      result.add(new AnnotationItem(item, completions.replaceStart()));
     }
     return result;
   }
@@ -132,6 +155,96 @@ public final class NotOpenedCompletion implements CompletionProvider {
       return data.getPrimaryFile();
     }
     return source instanceof FileObject file ? file : null;
+  }
+
+  /** A suggestion inside a GlassBox annotation: it replaces what was typed since {@code start}. */
+  static final class AnnotationItem implements CompletionItem {
+    private final AnnotationCompletions.Item item;
+    private final int start;
+
+    AnnotationItem(AnnotationCompletions.Item item, int start) {
+      this.item = item;
+      this.start = start;
+    }
+
+    /** What choosing it inserts, for tests. */
+    String text() {
+      return item.text();
+    }
+
+    @Override
+    public void defaultAction(JTextComponent component) {
+      Completion.get().hideAll();
+      Document document = component.getDocument();
+      int removeLength = Math.max(0, component.getCaretPosition() - start);
+      Runnable edit =
+          () -> {
+            try {
+              document.remove(start, removeLength);
+              document.insertString(start, item.text(), null);
+            } catch (BadLocationException e) {
+              LOG.log(Level.INFO, "GlassBox: cannot insert \"" + item.text() + "\"", e);
+            }
+          };
+      // One undo step for the remove and the insert together.
+      if (document instanceof StyledDocument styled) {
+        NbDocument.runAtomic(styled, edit);
+      } else {
+        edit.run();
+      }
+    }
+
+    @Override
+    public void processKeyEvent(KeyEvent event) {}
+
+    @Override
+    public int getPreferredWidth(Graphics graphics, Font font) {
+      return CompletionUtilities.getPreferredWidth(item.label(), "GlassBox", graphics, font);
+    }
+
+    @Override
+    public void render(
+        Graphics graphics,
+        Font font,
+        Color color,
+        Color background,
+        int width,
+        int height,
+        boolean selected) {
+      CompletionUtilities.renderHtml(
+          null, item.label(), "GlassBox", graphics, font, color, width, height, selected);
+    }
+
+    @Override
+    public @Nullable CompletionTask createDocumentationTask() {
+      return null;
+    }
+
+    @Override
+    public @Nullable CompletionTask createToolTipTask() {
+      return null;
+    }
+
+    @Override
+    public boolean instantSubstitution(JTextComponent component) {
+      return false;
+    }
+
+    @Override
+    public int getSortPriority() {
+      // Above Java's own items: these are the ones that fit the attribute.
+      return 100;
+    }
+
+    @Override
+    public CharSequence getSortText() {
+      return item.text();
+    }
+
+    @Override
+    public CharSequence getInsertPrefix() {
+      return item.text();
+    }
   }
 
   /** A member the test cannot use yet. */

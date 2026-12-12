@@ -20,6 +20,8 @@ import org.netbeans.spi.java.classpath.support.ClassPathSupport;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
+import com.macstab.glassbox.rules.Policy;
+
 class NotOpenedCompletionTest {
 
   private static final String CALC =
@@ -116,11 +118,40 @@ class NotOpenedCompletionTest {
   }
 
   @Test
+  void insideAGlassBoxAnnotationTheConflictsAndVersionsReplaceWhatWasTyped() {
+    String text = "class C { @GlassBox(value = \"why\", until = \"1.\") int x; }";
+    int caret = text.indexOf("1.") + "1.".length();
+    Policy snapshot = Policy.builder().projectVersion("1.2.0-SNAPSHOT").build();
+
+    var items = NotOpenedCompletion.annotationItems(text, caret, snapshot);
+
+    assertThat(items)
+        .extracting(NotOpenedCompletion.AnnotationItem::text)
+        .containsExactly("1.2.0", "1.3.0");
+    JEditorPane editor = new JEditorPane();
+    editor.setText(text);
+    editor.setCaretPosition(caret);
+    items.get(1).defaultAction(editor);
+    assertThat(editor.getText()).isEqualTo(text.replace("\"1.\"", "\"1.3.0\""));
+    assertThat(
+            NotOpenedCompletion.annotationItems(
+                "@GlassBox(accept = ) int x;", "@GlassBox(accept = ".length(), snapshot))
+        .extracting(NotOpenedCompletion.AnnotationItem::text)
+        .containsExactly("GlassBox.OVERRIDE", "GlassBox.FRAMEWORK");
+    assertThat(NotOpenedCompletion.annotationItems("int x = 1;", 5, snapshot)).isEmpty();
+  }
+
+  @Test
   void queriesOnlyCompletionAfterADot() {
     NotOpenedCompletion provider = new NotOpenedCompletion();
     JEditorPane editor = new JEditorPane();
 
     assertThat(provider.getAutoQueryTypes(editor, "calc."))
+        .isEqualTo(CompletionProvider.COMPLETION_QUERY_TYPE);
+    // The quote and the equals sign open the arguments of GlassBox's annotations.
+    assertThat(provider.getAutoQueryTypes(editor, "until = \""))
+        .isEqualTo(CompletionProvider.COMPLETION_QUERY_TYPE);
+    assertThat(provider.getAutoQueryTypes(editor, "accept ="))
         .isEqualTo(CompletionProvider.COMPLETION_QUERY_TYPE);
     assertThat(provider.getAutoQueryTypes(editor, "calc")).isZero();
     assertThat(provider.createTask(CompletionProvider.COMPLETION_QUERY_TYPE, editor)).isNotNull();

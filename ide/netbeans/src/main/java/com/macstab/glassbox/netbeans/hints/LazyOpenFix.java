@@ -47,7 +47,7 @@ final class LazyOpenFix extends JavaFix {
       StatusDisplayer.getDefault().setStatusText(message);
       return;
     }
-    ApplyFileEditsFix.write(ctx.getWorkingCopy(), result.newTexts());
+    ApplyFileEditsFix.write(ctx.getWorkingCopy(), result);
   }
 
   /** For tests: the changes the fix at {@code index} makes, without a hints engine. */
