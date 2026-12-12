@@ -101,7 +101,10 @@ public abstract class JavacPluginArguments implements CommandLineArgumentProvide
     if (!getProjectVersion().getOrElse("").isBlank()) {
       argument
           .append(" version=")
-          .append(URLEncoder.encode(getProjectVersion().get(), StandardCharsets.UTF_8));
+          .append(
+              // The plug-in decodes only %XX, so a blank must not become "+".
+              URLEncoder.encode(getProjectVersion().get(), StandardCharsets.UTF_8)
+                  .replace("+", "%20"));
     }
     return List.of(argument.toString());
   }

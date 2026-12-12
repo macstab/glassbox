@@ -73,7 +73,7 @@ class JavacPluginInjectorTest {
     JavacPluginInjector.inject(project, "1.1.0", false, "2.0.0+b 5");
 
     String argument = compilerArgs(compile).get(0);
-    assertTrue(argument.contains(" version=2.0.0%2Bb+5 "), argument);
+    assertTrue(argument.contains(" version=2.0.0%2Bb%205 "), argument);
     assertTrue(argument.endsWith(" scope=main"), argument);
   }
 

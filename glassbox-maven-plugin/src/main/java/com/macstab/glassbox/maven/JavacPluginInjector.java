@@ -56,7 +56,9 @@ final class JavacPluginInjector {
             + (allowMain ? " allowMain=true" : "")
             + (untilVersion == null
                 ? ""
-                : " version=" + URLEncoder.encode(untilVersion, StandardCharsets.UTF_8))
+                : " version="
+                    // The plug-in decodes only %XX, so a blank must not become "+".
+                    + URLEncoder.encode(untilVersion, StandardCharsets.UTF_8).replace("+", "%20"))
             // The build extension switches it to scope=test for testCompile; it stays last.
             + " scope=main";
     // Maven has already merged the plugin-level configuration into every execution while building

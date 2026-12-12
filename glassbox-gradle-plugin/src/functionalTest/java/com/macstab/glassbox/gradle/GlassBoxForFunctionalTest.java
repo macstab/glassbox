@@ -435,7 +435,7 @@ class GlassBoxForFunctionalTest {
     assertThat(result.getOutput())
         .contains(
             dir.toRealPath().resolve("src/test/java/com/acme/shop/TypoTest.java")
-                + ":7: [GB0203] com.acme.sdk.Client: methods pattern \"rest\" matches nothing")
+                + ":7: [GB0203] com.acme.shop.TypoTest: methods pattern \"rest\" matches nothing in Client")
         .contains("com/acme/shop/TypoTest.java:7");
     // A failed step leaves no record the IDE support could take for fresh copies.
     assertThat(dir.resolve("build/glassbox/libraries/test.fingerprint")).doesNotExist();
