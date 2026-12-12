@@ -26,7 +26,7 @@ public class PolicyMojo extends AbstractGlassBoxMojo {
   @Override
   public void execute() throws MojoExecutionException {
     if (skip) {
-      getLog().info("GlassBox is skipped");
+      getLog().info("GlassBox: skipped (glassbox.skip)");
       return;
     }
     Path file = policyFile().toPath();
@@ -38,7 +38,7 @@ public class PolicyMojo extends AbstractGlassBoxMojo {
         Files.deleteIfExists(accessDirectory().toPath().resolve(name));
       }
     } catch (IOException e) {
-      throw new MojoExecutionException("Cannot write the GlassBox policy " + file, e);
+      throw new MojoExecutionException("GlassBox: cannot write the policy " + file, e);
     }
   }
 }

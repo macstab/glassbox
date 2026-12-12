@@ -67,7 +67,7 @@ class GlassBoxExtensionTest {
     MavenExecutionException e =
         assertThrows(
             MavenExecutionException.class,
-            () -> new GlassBoxExtension().afterProjectsRead(session(project, "verify")));
+            () -> maven("3.9.16").afterProjectsRead(session(project, "verify")));
 
     assertTrue(
         e.getMessage().contains("its transform goal is not bound to any phase"), e.getMessage());
@@ -127,11 +127,33 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void theMissingVerifyBindingNamesTheRightPhaseForTheBuilder() {
+    MavenProject concurrent = project(plugin(execution("transform", null)));
+    MavenProject usual = project(plugin(execution("transform", null)));
+
+    MavenExecutionException onConcurrent =
+        assertThrows(
+            MavenExecutionException.class,
+            () ->
+                maven("4.0.0-rc-7")
+                    .afterProjectsRead(sessionOf(concurrent, "concurrent", "install")));
+    MavenExecutionException onOthers =
+        assertThrows(
+            MavenExecutionException.class,
+            () -> maven("3.9.16").afterProjectsRead(sessionOf(usual, "singlethreaded", "install")));
+
+    // The concurrent builder refuses an explicit phase verify, so the advice must not give it.
+    assertFalse(onConcurrent.getMessage().contains("to phase verify"), onConcurrent.getMessage());
+    assertTrue(onConcurrent.getMessage().contains("after:package"), onConcurrent.getMessage());
+    assertTrue(onOthers.getMessage().contains("to phase verify"), onOthers.getMessage());
+  }
+
+  @Test
   void aBuildThatNeverCompilesTestsNeedsNoTransform() throws Exception {
     MavenProject project = project(plugin(execution("verify", null)));
 
-    new GlassBoxExtension().afterProjectsRead(session(project, "compile"));
-    new GlassBoxExtension().afterProjectsRead(session(project, "clean"));
+    maven("3.9.16").afterProjectsRead(session(project, "compile"));
+    maven("3.9.16").afterProjectsRead(session(project, "clean"));
   }
 
   @Test
@@ -139,7 +161,7 @@ class GlassBoxExtensionTest {
     Plugin plugin = plugin(execution("transform", null), execution("verify", null));
     MavenProject project = project(plugin);
 
-    new GlassBoxExtension().afterProjectsRead(session(project, "compile"));
+    maven("3.9.16").afterProjectsRead(session(project, "compile"));
 
     assertEquals("initialize", boundPhase(plugin, "policy"));
     assertEquals("process-sources", boundPhase(plugin, "fingerprint"));
@@ -151,7 +173,7 @@ class GlassBoxExtensionTest {
     Plugin plugin = plugin(own, execution("transform", null));
     MavenProject project = project(plugin);
 
-    new GlassBoxExtension().afterProjectsRead(session(project, "compile"));
+    maven("3.9.16").afterProjectsRead(session(project, "compile"));
 
     assertEquals(
         1, plugin.getExecutions().stream().filter(e -> e.getGoals().contains("policy")).count());
@@ -163,7 +185,7 @@ class GlassBoxExtensionTest {
     Plugin plugin = plugin(execution("transform", null));
     MavenProject project = project(plugin);
 
-    new GlassBoxExtension().afterProjectsRead(session(project, "compile"));
+    maven("3.9.16").afterProjectsRead(session(project, "compile"));
 
     PluginExecution added =
         plugin.getExecutions().stream()
@@ -187,7 +209,7 @@ class GlassBoxExtensionTest {
     plugin.setConfiguration(configuration("skip", "TRUE"));
     MavenProject project = project(plugin);
 
-    new GlassBoxExtension().afterProjectsRead(session(project, "verify"));
+    maven("3.9.16").afterProjectsRead(session(project, "verify"));
 
     assertNull(project.getContextValue(GlassBoxExtension.ACTIVE));
   }
@@ -200,7 +222,7 @@ class GlassBoxExtensionTest {
     MavenSession session = session(project, "compile");
     session.getUserProperties().setProperty("glassbox.skip", "true");
 
-    new GlassBoxExtension().afterProjectsRead(session);
+    maven("3.9.16").afterProjectsRead(session);
 
     // Maven hands the mojo the POM's false too, so the extension must not treat GlassBox as off.
     assertEquals(Boolean.TRUE, project.getContextValue(GlassBoxExtension.ACTIVE));
@@ -212,7 +234,7 @@ class GlassBoxExtensionTest {
     MavenSession session = session(project, "compile");
     session.getUserProperties().setProperty("glassbox.skip", "true");
 
-    new GlassBoxExtension().afterProjectsRead(session);
+    maven("3.9.16").afterProjectsRead(session);
 
     assertNull(project.getContextValue(GlassBoxExtension.ACTIVE));
   }
@@ -324,7 +346,7 @@ class GlassBoxExtensionTest {
                 "multithreaded",
                 "install"));
     PluginExecution unknown = execution("verify", null);
-    new GlassBoxExtension()
+    maven(null)
         .afterProjectsRead(
             sessionOf(
                 project(plugin(execution("transform", null), unknown)), "concurrent", "install"));
@@ -373,7 +395,7 @@ class GlassBoxExtensionTest {
     verify.setConfiguration(configuration("failOnLeak", "false"));
     MavenProject project = project(plugin(execution("transform", null), verify));
 
-    new GlassBoxExtension().afterProjectsRead(session(project, "verify"));
+    maven("3.9.16").afterProjectsRead(session(project, "verify"));
   }
 
   @Test
@@ -386,7 +408,7 @@ class GlassBoxExtensionTest {
 
     assertThrows(
         MavenExecutionException.class,
-        () -> new GlassBoxExtension().afterProjectsRead(session(project, "verify")));
+        () -> maven("3.9.16").afterProjectsRead(session(project, "verify")));
   }
 
   @Test

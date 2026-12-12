@@ -134,8 +134,13 @@ final class Settings {
     return "false".equalsIgnoreCase(value(session, project, plugin, execution, "failOnLeak"));
   }
 
+  /** Whether the execution's own configuration sets {@code skip} to {@code true}. */
+  static boolean skipConfigured(PluginExecution execution) {
+    return isTrue(configValue(execution.getConfiguration(), "skip"));
+  }
+
   /** The value of {@code <name>} in a configuration, or {@code null}. */
-  static String configValue(Object configuration, String name) {
+  private static String configValue(Object configuration, String name) {
     if (configuration instanceof Xpp3Dom dom) {
       Xpp3Dom child = dom.getChild(name);
       return child == null ? null : child.getValue();

@@ -65,7 +65,7 @@ import com.macstab.glassbox.rules.RuleId;
 @Singleton
 public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
 
-  private static final Logger LOGGER = LoggerFactory.getLogger(GlassBoxExtension.class);
+  private static final Logger LOG = LoggerFactory.getLogger(GlassBoxExtension.class);
 
   /** Plugin key of the GlassBox Maven plugin. */
   static final String PLUGIN_KEY = "com.macstab.glassbox:glassbox-maven-plugin";
@@ -125,7 +125,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   static final String VERIFIED = "glassbox.verify.ran";
 
   /** Phase the concurrent builder runs the leak check in: after the archives are built. */
-  static final String AFTER_PACKAGE = "after:package";
+  private static final String AFTER_PACKAGE = "after:package";
 
   /** Plugin key of Failsafe. */
   private static final String FAILSAFE_KEY = "org.apache.maven.plugins:maven-failsafe-plugin";
@@ -138,11 +138,6 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   private static final String CONCURRENT_BUILDER = "concurrent";
 
   private final RuntimeInformation runtime;
-
-  /** Creates the extension without knowing the Maven version; it then acts as on Maven 3. */
-  public GlassBoxExtension() {
-    this(null);
-  }
 
   /**
    * Creates the extension; Maven instantiates it.
@@ -168,7 +163,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
         continue;
       }
       if (Settings.skip(session, project, plugin)) {
-        LOGGER.warn(
+        LOG.warn(
             "GlassBox: skipped for {} (glassbox.skip = true); its leak check does not run either.",
             project.getArtifactId());
         continue;
@@ -198,7 +193,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       }
     }
     if (rebound) {
-      LOGGER.info("GlassBox: Maven 4 concurrent builder: leak check bound to {}", AFTER_PACKAGE);
+      LOG.info("GlassBox: Maven 4 concurrent builder: leak check bound to {}", AFTER_PACKAGE);
     }
     if (used) {
       ExecutionListener current = session.getRequest().getExecutionListener();
@@ -218,7 +213,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
   }
 
   private boolean isMaven4() {
-    return runtime != null && isMaven4(runtime.getMavenVersion());
+    return isMaven4(runtime.getMavenVersion());
   }
 
   /**
@@ -296,13 +291,18 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
             + problem
             + " for "
             + project.getArtifactId()
-            + ": a leaking archive would pass unnoticed. Bind glassbox:verify to phase verify, not"
-            + " skipped (<execution><goals><goal>verify</goal></goals></execution>), or accept the"
+            + ": a leaking archive would pass unnoticed. Bind glassbox:verify "
+            + (project.getContextValue(CONCURRENT_SESSION) == null
+                ? "to phase verify"
+                // The concurrent builder refuses an explicit phase verify (see
+                // bindVerifyAfterPackage).
+                : "without a phase (it then runs at " + AFTER_PACKAGE + " on this builder)")
+            + ", not skipped (<execution><goals><goal>verify</goal></goals></execution>), or accept the"
             + " risk with -Dglassbox.failOnLeak=false (then every build logs ["
             + RuleId.GB0602
             + "]).";
     if (Settings.failOnLeakOff(session, project, plugin)) {
-      LOGGER.warn(message);
+      LOG.warn(message);
       return;
     }
     throw new MavenExecutionException(message, project.getFile());
@@ -392,7 +392,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
                 + AFTER_PACKAGE
                 + ", or build without -b concurrent.";
         if (Settings.failOnLeakOff(session, project, plugin, execution)) {
-          LOGGER.warn(message);
+          LOG.warn(message);
         } else {
           throw new MavenExecutionException(message, project.getFile());
         }
@@ -439,7 +439,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       if ("none".equals(execution.getPhase())) {
         continue;
       }
-      if (Settings.isTrue(Settings.configValue(execution.getConfiguration(), "skip"))) {
+      if (Settings.skipConfigured(execution)) {
         continue;
       }
       return null;

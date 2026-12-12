@@ -33,9 +33,9 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  *
  * <p>After Surefire or Failsafe, the JaCoCo execution data of the run is translated to the original
  * classes ({@link CoverageTranslation}), so JaCoCo's report goals, its aggregation and every other
- * tool read the compiler output, never the opened classes. If a file cannot be translated, a file
- * cannot be translated, the reason is logged as a warning and recorded in the project, where {@code
- * glassbox:verify} of that project reports it as a failure.
+ * tool read the compiler output, never the opened classes. If a file cannot be translated, the
+ * reason is logged as a warning and recorded in the project, where {@code glassbox:verify} of that
+ * project reports it as a failure.
  *
  * <p>The one failure raised from here is the missing {@code glassbox:transform}: a configuration
  * error that must stop before any test runs. A listener can only throw an internal error, which
@@ -52,7 +52,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
    * they only report a coverage mismatch for the affected classes (see release-safety.md), not a
    * crash.
    */
-  static final Set<String> SWITCHED_GOALS =
+  private static final Set<String> SWITCHED_GOALS =
       Set.of(
           "org.apache.maven.plugins:maven-compiler-plugin:testCompile",
           "org.apache.maven.plugins:maven-surefire-plugin:test",
@@ -157,7 +157,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
       return;
     }
     throw new IllegalStateException(
-        "GlassBox needs the opened classes for "
+        "GlassBox: the opened classes are needed for "
             + execution.getArtifactId()
             + ":"
             + execution.getGoal()

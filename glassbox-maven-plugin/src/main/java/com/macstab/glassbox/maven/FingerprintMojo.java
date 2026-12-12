@@ -33,7 +33,7 @@ public class FingerprintMojo extends AbstractGlassBoxMojo {
   @Override
   public void execute() {
     if (skip) {
-      getLog().info("GlassBox is skipped");
+      getLog().info("GlassBox: skipped (glassbox.skip)");
       return;
     }
     Path basedir = project.getBasedir().toPath();

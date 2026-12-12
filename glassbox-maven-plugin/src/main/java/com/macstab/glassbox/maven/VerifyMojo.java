@@ -63,7 +63,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
   @Override
   public void execute() throws MojoExecutionException, MojoFailureException {
     if (skip) {
-      getLog().info("GlassBox is skipped");
+      getLog().info("GlassBox: skipped (glassbox.skip)");
       return;
     }
     project.setContextValue(GlassBoxExtension.VERIFIED, Boolean.TRUE);
