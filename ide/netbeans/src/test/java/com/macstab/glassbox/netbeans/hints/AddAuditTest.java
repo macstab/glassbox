@@ -13,7 +13,6 @@ import org.netbeans.modules.java.hints.test.api.HintTest;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
-import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
@@ -130,41 +129,70 @@ public class AddAuditTest extends NbTestCase {
     return result[0];
   }
 
-  private void onElement(String name, BiConsumer<CompilationController, TreePath> action)
-      throws Exception {
+  public void testApplyingTheLazyFixWritesTheAuditIntoTheFile() throws Exception {
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", CALC, false)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .input("src/main/java/com/macstab/glassbox/GlassBoxAudit.java", GLASSBOX_AUDIT)
+        .run(AddAudit.class);
+    FileObject file = calcFile();
+
+    JavaSource.forFileObject(file)
+        .runModificationTask(copy -> {
+          copy.toPhase(JavaSource.Phase.RESOLVED);
+          LazyAuditFix.apply(copy, find(copy, "state"));
+        })
+        .commit();
+
+    String text = file.asText();
+    assertTrue(
+        text,
+        text.contains(
+            "@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = \"\")"
+                + " @GlassBox(\"why\") private int state;"));
+  }
+
+  private FileObject calcFile() throws Exception {
     File file = new File(new File(getWorkDir(), "src"), "src/main/java/com/acme/Calc.java");
     FileUtil.refreshFor(file.getParentFile());
     FileObject fileObject = FileUtil.toFileObject(FileUtil.normalizeFile(file));
     assertNotNull("no FileObject for " + file, fileObject);
-    JavaSource.forFileObject(fileObject)
+    return fileObject;
+  }
+
+  private void onElement(String name, BiConsumer<CompilationController, TreePath> action)
+      throws Exception {
+    JavaSource.forFileObject(calcFile())
         .runUserActionTask(
             controller -> {
               controller.toPhase(JavaSource.Phase.RESOLVED);
-              new com.sun.source.util.TreePathScanner<Void, Void>() {
-                @Override
-                public Void visitVariable(VariableTree tree, Void unused) {
-                  pick(tree.getName().toString(), getCurrentPath());
-                  return super.visitVariable(tree, unused);
-                }
-
-                @Override
-                public Void visitMethod(MethodTree tree, Void unused) {
-                  pick(tree.getName().toString(), getCurrentPath());
-                  return super.visitMethod(tree, unused);
-                }
-
-                @Override
-                public Void visitClass(ClassTree tree, Void unused) {
-                  return super.visitClass(tree, unused);
-                }
-
-                private void pick(String found, TreePath path) {
-                  if (found.equals(name)) {
-                    action.accept(controller, path);
-                  }
-                }
-              }.scan(controller.getCompilationUnit(), null);
+              action.accept(controller, find(controller, name));
             },
             true);
+  }
+
+  /** The tree path of the field or method named {@code name}. */
+  private static TreePath find(CompilationController controller, String name) {
+    TreePath[] result = new TreePath[1];
+    new com.sun.source.util.TreePathScanner<Void, Void>() {
+      @Override
+      public Void visitVariable(VariableTree tree, Void unused) {
+        pick(tree.getName().toString(), getCurrentPath());
+        return super.visitVariable(tree, unused);
+      }
+
+      @Override
+      public Void visitMethod(MethodTree tree, Void unused) {
+        pick(tree.getName().toString(), getCurrentPath());
+        return super.visitMethod(tree, unused);
+      }
+
+      private void pick(String found, TreePath path) {
+        if (found.equals(name)) {
+          result[0] = path;
+        }
+      }
+    }.scan(controller.getCompilationUnit(), null);
+    return result[0];
   }
 }

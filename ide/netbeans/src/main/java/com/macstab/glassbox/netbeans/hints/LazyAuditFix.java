@@ -3,6 +3,7 @@ package com.macstab.glassbox.netbeans.hints;
 
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
 import org.netbeans.api.java.source.CompilationInfo;
 import org.netbeans.spi.java.hints.JavaFix;
 import org.openide.filesystems.FileObject;
@@ -28,13 +29,24 @@ final class LazyAuditFix extends JavaFix {
 
   @Override
   protected void performRewrite(TransformationContext ctx) throws Exception {
-    AddMissingAttributes.Edit edit = AddAudit.compute(ctx.getWorkingCopy(), ctx.getPath());
-    if (edit == null) {
-      return;
+    AddMissingAttributes.Edit edit = apply(ctx.getWorkingCopy(), ctx.getPath());
+    if (edit != null) {
+      ApplyFileEditsFix.placeCaret(ctx.getWorkingCopy().getFileObject(), edit.caret());
     }
-    FileObject file = ctx.getWorkingCopy().getFileObject();
-    ApplyFileEditsFix.write(
-        ctx.getWorkingCopy(), new HintResult(getText(), Map.of(file, edit.text()), edit.caret()));
+  }
+
+  /**
+   * Writes the audit into the file of {@code info}.
+   *
+   * @return the edit, with the place for the caret, or {@code null} if nothing applies
+   */
+  static AddMissingAttributes.@Nullable Edit apply(CompilationInfo info, TreePath path)
+      throws Exception {
+    AddMissingAttributes.Edit edit = AddAudit.compute(info, path);
+    if (edit != null) {
+      ApplyFileEditsFix.write(info, Map.of(info.getFileObject(), edit.text()));
+    }
+    return edit;
   }
 
   /** For tests: the changes the fix makes, without a hints engine. */
