@@ -190,7 +190,8 @@ every checked archive, at any nesting depth inside a `.jar`, `.war`, `.ear` or `
 2. Simple name and member shape (field and method names and descriptors, with package names stripped) of an
    opened class, and access flags wider than that class's compiler output (`AccessSummary.widens`): leak. Because
    the shape ignores package names, this also catches a relocated or repackaged copy whose formerly private
-   member is still widened.
+   member is still widened. A class is only taken for a relocated copy when the original is not in the same archive
+   at its own path; otherwise a dependency class of the same shape would be reported.
 3. In the main jar, a class that exists in the compiler output, or a relocated copy of one, must not grant more access
    than it: a wider visibility of the class, a member or an `InnerClasses` entry, a dropped `final`, or a dropped
    `PermittedSubclasses` (`AccessSummary.widens` and `widensRelocated`). A class whose bytes differ for any other
@@ -259,7 +260,7 @@ and javadoc jars: `GoldenReleaseTest` (Gradle TestKit; `gradle-basic`, `gradle-m
 `maven-basic`, `maven-jpms`, without GlassBox via `-Dglassbox.skip=true`). `GlassBoxPluginTest` compares class
 files with and without the javac plugin per `--release`. Module isolation: `CheckoutTest` in
 `gradle-multimodule` and the Maven invoker test `reactor` (`test-compile`, then `verify`) assert that the
-upstream member is still `private`. Invoker tests `basic` and `leak` cover main-jar identity and `GB0601`, `shade-relocation` a main jar rewritten by a relocating shade,
+upstream member is still `private`. Invoker tests `basic` and `leak` cover the main-jar widening rule and `GB0601`, `shade-relocation` a main jar rewritten by a relocating shade,
 `no-extension` the missing extension, `transform-not-run` a switched goal run alone, `transform-not-bound` and `transform-phase-none` a `transform` goal
 that no phase runs (the build fails naming the binding, once the requested goals name `test-compile` or later, instead of the
 single-goal message), `skip-transform-execution`

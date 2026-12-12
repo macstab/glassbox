@@ -17,6 +17,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -113,8 +114,8 @@ public final class LeakVerifier {
    * @param originalDirs the compiler output of the main code
    * @param transformedDir the output of {@link GlassBoxTransformer}
    * @param artifacts the produced jar, war or zip files to check; missing files are skipped
-   * @param mainArtifact the main jar, compared byte for byte with the compiler output; may be
-   *     {@code null}
+   * @param mainArtifact the main jar, in which no class may grant more access than the compiler
+   *     output; may be {@code null}
    * @param policy the policy that decides the severity of {@link RuleId#GB0601}
    * @return the leaks found, ordered by artifact and entry
    */
@@ -135,8 +136,8 @@ public final class LeakVerifier {
    * @param originalDirs the original classes: the compiler output and the original library classes
    * @param openedDirs the opened classes
    * @param artifacts the produced jar, war or zip files to check; missing files are skipped
-   * @param mainArtifact the main jar, compared byte for byte with the compiler output; may be
-   *     {@code null}
+   * @param mainArtifact the main jar, in which no class may grant more access than the compiler
+   *     output; may be {@code null}
    * @param policy the policy that decides the severity of {@link RuleId#GB0601}
    * @return the leaks found, ordered by artifact and entry
    */
@@ -151,12 +152,12 @@ public final class LeakVerifier {
 
   /**
    * Verifies artifacts only for an exact opened class: an entry whose bytes are identical to an
-   * opened class, at any path and nesting depth. The widening rule and the byte-identity rule of
-   * the main artifact are not applied. For an artifact that was not produced from the classes given
-   * here, for example one left over from an earlier build: its copy of a class that has been
-   * narrowed since is no leak of the current opened class, but looks exactly like a widened one. A
-   * relocated copy of an opened class is not found either, for the same reason: it is
-   * indistinguishable from a relocated copy of an older, wider original.
+   * opened class, at any path and nesting depth. Neither the widening rule nor the main artifact's
+   * rule (no class grants more access) is applied. For an artifact that was not produced from the
+   * classes given here, for example one left over from an earlier build: its copy of a class that
+   * has been narrowed since is no leak of the current opened class, but looks exactly like a
+   * widened one. A relocated copy of an opened class is not found either, for the same reason: it
+   * is indistinguishable from a relocated copy of an older, wider original.
    *
    * @param originalDirs the original classes: the compiler output and the original library classes
    * @param openedDirs the opened classes
@@ -328,6 +329,7 @@ public final class LeakVerifier {
   private static void scanEntries(
       ZipFile zip, String artifactName, boolean main, Catalog catalog, Diagnostics diagnostics)
       throws IOException {
+    Set<String> archiveClasses = classPaths(zip);
     Enumeration<? extends ZipEntry> entries = zip.entries();
     while (entries.hasMoreElements()) {
       ZipEntry entry = entries.nextElement();
@@ -347,7 +349,8 @@ public final class LeakVerifier {
         try (InputStream in = zip.getInputStream(entry)) {
           bytes = in.readAllBytes();
         }
-        checkClassEntry(location, classPath(entryName), bytes, main, catalog, diagnostics);
+        checkClassEntry(
+            location, classPath(entryName), bytes, main, archiveClasses, catalog, diagnostics);
       }
     }
   }
@@ -388,6 +391,7 @@ public final class LeakVerifier {
         throw new UncheckedIOException("Cannot write a temporary file to read " + location, e);
       }
       try (ZipFile zip = new ZipFile(temp.toFile())) {
+        Set<String> archiveClasses = classPaths(zip);
         Enumeration<? extends ZipEntry> entries = zip.entries();
         while (entries.hasMoreElements()) {
           ZipEntry entry = entries.nextElement();
@@ -404,7 +408,13 @@ public final class LeakVerifier {
             verifyNestedArchive(entryBytes, entryLocation, catalog, diagnostics, depth + 1);
           } else if (entryName.endsWith(".class")) {
             checkClassEntry(
-                entryLocation, classPath(entryName), entryBytes, false, catalog, diagnostics);
+                entryLocation,
+                classPath(entryName),
+                entryBytes,
+                false,
+                archiveClasses,
+                catalog,
+                diagnostics);
           }
         }
       } catch (IOException e) {
@@ -425,11 +435,20 @@ public final class LeakVerifier {
     }
   }
 
+  /** The class paths of an archive, without the {@code BOOT-INF/classes/} style roots. */
+  private static Set<String> classPaths(ZipFile zip) {
+    return zip.stream()
+        .filter(entry -> !entry.isDirectory() && entry.getName().endsWith(".class"))
+        .map(entry -> classPath(entry.getName()))
+        .collect(Collectors.toSet());
+  }
+
   private static void checkClassEntry(
       String location,
       String entryPath,
       byte[] bytes,
       boolean main,
+      Set<String> archiveClasses,
       Catalog catalog,
       Diagnostics diagnostics) {
     String openedMatch = catalog.openedByHash().get(sha256(bytes));
@@ -450,7 +469,7 @@ public final class LeakVerifier {
     } else if (original != null) {
       if (catalog.opened().containsKey(name)
           && !Arrays.equals(original, bytes)
-          && AccessSummary.of(bytes).widens(AccessSummary.of(original))) {
+          && grantsMoreAccess(bytes, original)) {
         diagnostics.report(
             RuleId.GB0601,
             location,
@@ -459,7 +478,7 @@ public final class LeakVerifier {
           && exact
           && !isModuleDescriptor(name)
           && !Arrays.equals(original, bytes)
-          && AccessSummary.of(bytes).widens(AccessSummary.of(original))) {
+          && grantsMoreAccess(bytes, original)) {
         diagnostics.report(RuleId.GB0601, location, MAIN_ARTIFACT_WIDENED + name);
       }
     } else {
@@ -468,6 +487,11 @@ public final class LeakVerifier {
       boolean relocatedOpened = relocatedFrom != null;
       if (!relocatedOpened && main) {
         relocatedFrom = catalog.originalIdentities().get(identity);
+      }
+      // A class whose original is in the same archive at its own path is that original's
+      // neighbour, not a relocated copy of it: a dependency class can have the same shape.
+      if (relocatedFrom != null && archiveClasses.contains(relocatedFrom)) {
+        return;
       }
       byte[] relocatedOriginal =
           relocatedFrom == null ? null : catalog.originals().get(relocatedFrom);
@@ -483,6 +507,18 @@ public final class LeakVerifier {
                 : MAIN_ARTIFACT_WIDENED + relocatedFrom);
       }
     }
+  }
+
+  /**
+   * Tells whether a class at the path of its original grants more access than the original. A
+   * relocating shade rewrites the types in the member descriptors too ({@code
+   * apply(Lorg/dep/Dep;)V} becomes {@code apply(Lshaded/Dep;)V}), so the members are also compared
+   * without package names.
+   */
+  private static boolean grantsMoreAccess(byte[] bytes, byte[] original) {
+    AccessSummary summary = AccessSummary.of(bytes);
+    AccessSummary before = AccessSummary.of(original);
+    return summary.widens(before) || summary.widensRelocated(before);
   }
 
   /**
@@ -558,7 +594,7 @@ public final class LeakVerifier {
   /**
    * Packaging tools legitimately rewrite module descriptors (for example {@code maven-jar-plugin}
    * adds the {@code ModulePackages} attribute). GlassBox never changes them, so they are excluded
-   * from the byte-identity check of the main artifact.
+   * from the widening check of the main artifact.
    */
   private static boolean isModuleDescriptor(String classPath) {
     return classPath.equals("module-info.class") || classPath.endsWith("/module-info.class");
