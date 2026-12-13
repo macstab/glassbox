@@ -36,9 +36,9 @@ by `semantic-release.yml` (`CONFIG_FILE`); the repository has no `.releaserc`. `
 from the messages and never edited by hand.
 
 The workflow runs `.github/scripts/patch-releaserc.sh` on that copy. It adds a `@semantic-release/exec` step
-(`prepare`: `.github/scripts/pin-docs-version.sh ${nextRelease.version}`) and lists `README.md` and
-`docs/design/maven-classpath.md` as assets of the release commit, so the setup snippets there (plugin, dependency
-and Maven plugin versions) name the release that ships them. Nothing else of the image's configuration changes.
+(`prepare`: `.github/scripts/pin-docs-version.sh ${nextRelease.version}`) and lists `README.md`,
+`docs/design/maven-classpath.md` and the builds under `examples/` as assets of the release commit, so the setup
+snippets and example builds (plugin, dependency and Maven plugin versions) name the release that ships them. Nothing else of the image's configuration changes.
 Edit the snippets freely; the script rewrites only the version in them.
 
 ## Signing

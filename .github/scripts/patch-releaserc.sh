@@ -11,6 +11,7 @@ jq '
   | .plugins = ([$plugins[] | select(name != "@semantic-release/git")]
       + [["@semantic-release/exec", {prepareCmd: ".github/scripts/pin-docs-version.sh ${nextRelease.version}"}]]
       + [$plugins[] | select(name == "@semantic-release/git")
-          | .[1].assets += ["README.md", "docs/design/maven-classpath.md"]])
+          | .[1].assets += ["README.md", "docs/design/maven-classpath.md",
+            "examples/**/pom.xml", "examples/**/build.gradle.kts"]])
 ' "$CONFIG" >"$CONFIG.tmp"
 mv "$CONFIG.tmp" "$CONFIG"
