@@ -15,6 +15,9 @@ import com.intellij.codeInspection.ex.InspectionToolWrapper;
 import com.intellij.openapi.actionSystem.ActionManager;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.DefaultActionGroup;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.JavaPsiFacade;
+import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.testFramework.InspectionTestUtil;
 import com.intellij.testFramework.InspectionsKt;
 import com.intellij.testFramework.fixtures.impl.GlobalInspectionContextForTests;
@@ -72,6 +75,33 @@ public class FindReflectionUsagesActionTest extends GlassBoxTestCase {
     // The results of a run of this one inspection, as Run Inspection by Name shows them.
     GlobalInspectionContextImpl context = manager.getRunningContexts().iterator().next();
     assertEquals("GlassBoxReflection", context.getCurrentProfile().getSingleTool());
+  }
+
+  public void testTheScopeIsTheProjectsOwnJavaFilesOnly() {
+    VirtualFile test =
+        myFixture
+            .addFileToProject("test/com/acme/CalcTest.java", REFLECTION.formatted("CalcTest"))
+            .getVirtualFile();
+    VirtualFile main =
+        myFixture
+            .addFileToProject("com/acme/Main.java", REFLECTION.formatted("Main"))
+            .getVirtualFile();
+    VirtualFile notes = myFixture.addFileToProject("notes.md", "# Notes").getVirtualFile();
+    VirtualFile data = myFixture.addFileToProject("data.xml", "<data/>").getVirtualFile();
+    VirtualFile library =
+        JavaPsiFacade.getInstance(getProject())
+            .findClass("java.lang.String", GlobalSearchScope.allScope(getProject()))
+            .getContainingFile()
+            .getVirtualFile();
+
+    AnalysisScope scope = FindReflectionUsagesAction.scope(getProject());
+
+    // Main code stays in: the inspection decides test code, also by the policy's test roots.
+    assertTrue(scope.contains(test));
+    assertTrue(scope.contains(main));
+    assertFalse(scope.contains(notes));
+    assertFalse(scope.contains(data));
+    assertFalse(scope.contains(library));
   }
 
   public void testListsTheReflectionOfTheTestCodeWithTheRewrite() {

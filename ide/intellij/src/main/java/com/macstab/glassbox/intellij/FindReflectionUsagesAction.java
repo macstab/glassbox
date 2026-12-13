@@ -8,10 +8,12 @@ import com.intellij.codeInspection.actions.RunInspectionIntention;
 import com.intellij.codeInspection.ex.InspectionManagerEx;
 import com.intellij.codeInspection.ex.InspectionToolWrapper;
 import com.intellij.codeInspection.ex.LocalInspectionToolWrapper;
+import com.intellij.ide.highlighter.JavaFileType;
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.project.Project;
+import com.intellij.psi.search.GlobalSearchScope;
 
 /**
  * GlassBox: Find Reflection Usages (Tools menu, Find Action): runs {@link ReflectionInspection}
@@ -59,10 +61,14 @@ public final class FindReflectionUsagesAction extends AnAction {
   }
 
   /**
-   * The whole project: the inspection reports test code only, also test sources the build's policy
-   * names that the IDE does not mark as test roots.
+   * The project's own Java files, without libraries and other file types. Main code stays in: the
+   * inspection reports test code only, also test sources the build's policy names that the IDE does
+   * not mark as test roots.
    */
   static AnalysisScope scope(Project project) {
-    return new AnalysisScope(project);
+    return new AnalysisScope(
+        GlobalSearchScope.getScopeRestrictedByFileTypes(
+            GlobalSearchScope.projectScope(project), JavaFileType.INSTANCE),
+        project);
   }
 }
