@@ -2,16 +2,20 @@
 package com.macstab.glassbox.netbeans.hints;
 
 import java.util.List;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import org.netbeans.api.java.classpath.ClassPath;
 import org.netbeans.api.java.source.CompilationInfo;
+import org.netbeans.api.project.FileOwnerQuery;
+import org.netbeans.api.project.Project;
 import org.openide.filesystems.FileObject;
 
 /**
  * Whether a file belongs to a project that uses GlassBox: its annotations ({@code
- * glassbox-annotation}, {@code glassbox-api}) are on the classpath, as a library or, in a project
- * that builds them itself, as source. The fixes, hints and searches keep out of every other
- * project, where they could only be noise.
+ * glassbox-annotation}, {@code glassbox-api}) are on the classpath of the file or of another source
+ * root of its project, as a library or, in a project that builds them itself, as source. The fixes,
+ * hints and searches keep out of every other project, where they could only be noise.
  */
 final class GlassBoxProject {
 
@@ -35,9 +39,36 @@ final class GlassBoxProject {
    * Tells whether a file belongs to a project that uses GlassBox.
    *
    * @param file a file or source root of the project
-   * @return {@code true} if one of GlassBox's annotations is on its classpath
+   * @return {@code true} if one of GlassBox's annotations is on its classpath or on that of another
+   *     source root of its project
    */
   static boolean uses(FileObject file) {
+    return uses(file, GlassBoxProject::onClasspath, GlassBoxProject::projectRoots);
+  }
+
+  /**
+   * The decision of {@link #uses(FileObject)}: Gradle gives the tests their own classpath, without
+   * the compileOnly libraries of main, where glassbox-annotation usually is; so the other source
+   * roots of the project count too.
+   *
+   * @param file a file or source root of the project
+   * @param onClasspath whether GlassBox's annotations are on the classpath of a file or root
+   * @param projectRoots the source roots of the project of a file, none without a project
+   * @return {@code true} if the file or one of the roots of its project sees the annotations
+   */
+  static boolean uses(
+      FileObject file,
+      Predicate<FileObject> onClasspath,
+      Function<FileObject, List<FileObject>> projectRoots) {
+    return onClasspath.test(file) || projectRoots.apply(file).stream().anyMatch(onClasspath);
+  }
+
+  private static List<FileObject> projectRoots(FileObject file) {
+    Project project = FileOwnerQuery.getOwner(file);
+    return project == null ? List.of() : ReflectionUsageSearch.sourceRoots(project);
+  }
+
+  private static boolean onClasspath(FileObject file) {
     ClassPath compile = ClassPath.getClassPath(file, ClassPath.COMPILE);
     ClassPath source = ClassPath.getClassPath(file, ClassPath.SOURCE);
     for (String annotation : ANNOTATIONS) {

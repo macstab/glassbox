@@ -5,14 +5,16 @@ import java.util.List;
 
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleUtilCore;
+import com.intellij.openapi.roots.TestModuleProperties;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.search.GlobalSearchScope;
 
 /**
  * Whether a place belongs to a module that uses GlassBox: its annotations ({@code
- * glassbox-annotation}, {@code glassbox-api}) resolve there. The fixes and reflection checks of the
- * plugin keep out of every other project, where they could only be noise.
+ * glassbox-annotation}, {@code glassbox-api}) resolve there, or, for a test module, in its
+ * production module. The fixes and reflection checks of the plugin keep out of every other project,
+ * where they could only be noise.
  */
 final class GlassBoxModules {
 
@@ -25,13 +27,21 @@ final class GlassBoxModules {
    * Tells whether the module of an element uses GlassBox.
    *
    * @param element an element of the project
-   * @return {@code true} if one of GlassBox's annotations resolves in its module
+   * @return {@code true} if one of GlassBox's annotations resolves in its module or, for a test
+   *     module, in its production module
    */
   static boolean uses(PsiElement element) {
     Module module = ModuleUtilCore.findModuleForPsiElement(element);
     if (module == null) {
       return false;
     }
+    // Gradle imports each source set as a module: the tests see the main code, but not its
+    // compileOnly libraries, where glassbox-annotation usually is.
+    Module production = TestModuleProperties.getInstance(module).getProductionModule();
+    return resolves(module) || (production != null && resolves(production));
+  }
+
+  private static boolean resolves(Module module) {
     JavaPsiFacade facade = JavaPsiFacade.getInstance(module.getProject());
     GlobalSearchScope scope = module.getModuleWithDependenciesAndLibrariesScope(true);
     return ANNOTATIONS.stream().anyMatch(name -> facade.findClass(name, scope) != null);
