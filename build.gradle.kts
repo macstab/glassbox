@@ -146,6 +146,8 @@ val unitTests = tasks.register("unitTests") {
     dependsOn(modules.map { "${it.path}:test" })
     // Javadoc fails on warnings; checked here, not first when a release builds the javadoc jars.
     dependsOn(modules.filter { it.plugins.hasPlugin("java") }.map { "${it.path}:javadoc" })
+    // The build's own helpers (build-logic), such as the OSGi version of the IDE bundles.
+    dependsOn(gradle.includedBuild("build-logic").task(":test"))
 }
 listOf(intellijTest, vscodeTest).forEach { it.configure { dependsOn(unitTests) } }
 

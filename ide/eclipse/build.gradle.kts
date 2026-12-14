@@ -86,7 +86,7 @@ val bundle = tasks.register<Jar>("bundle") {
             }
         }
     }
-    val bundleVersion = project.version.toString().replace("-SNAPSHOT", ".qualifier")
+    val bundleVersion = OsgiVersion.of(project.version.toString())
     manifest {
         attributes(
             "Bundle-ManifestVersion" to "2",
@@ -288,7 +288,7 @@ dependencies {
     p2Runtime("org.osgi:org.osgi.util.function:1.2.0")
 }
 
-val bundleVersion = project.version.toString().replace("-SNAPSHOT", ".qualifier")
+val bundleVersion = OsgiVersion.of(project.version.toString())
 val FEATURE = "com.macstab.glassbox.eclipse.feature"
 
 val featureJar = tasks.register<Jar>("featureJar") {
