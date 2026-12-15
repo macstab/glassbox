@@ -536,6 +536,20 @@ class CoverageTranslatorTest {
   }
 
   @Test
+  void keepsACommaInsideTheDestfileAsJacocoDoes() {
+    Path basedir = Path.of("/work/shop").toAbsolutePath();
+
+    // JaCoCo splits its options only at a comma followed by "key=", so this destfile is one path.
+    assertThat(
+            CoverageTranslator.destinationFiles(
+                basedir,
+                List.of(
+                    "-javaagent:/m2/org.jacoco.agent-0.8.16-runtime.jar"
+                        + "=destfile=/ci/a,b/target/jacoco.exec,append=true")))
+        .containsExactly(Path.of("/ci/a,b/target/jacoco.exec").toAbsolutePath());
+  }
+
+  @Test
   void findsTheFilesOfTheJacocoAgentsOnACommandLine() {
     Path basedir = Path.of("/work/shop").toAbsolutePath();
     List<String> commandLines =

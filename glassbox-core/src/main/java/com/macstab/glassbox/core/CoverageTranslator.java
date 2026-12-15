@@ -47,6 +47,9 @@ public final class CoverageTranslator {
   /** A command-line argument: quoted as a whole (as JaCoCo quotes paths with spaces) or not. */
   private static final Pattern ARGUMENT = Pattern.compile("\"([^\"]*)\"|(\\S+)");
 
+  /** JaCoCo's own option separator: a comma followed by {@code key=}, so a path may hold commas. */
+  private static final Pattern OPTION_SEPARATOR = Pattern.compile(",(?=[a-zA-Z0-9_\\-]+=)");
+
   private static final String AGENT = "-javaagent:";
 
   /**
@@ -241,7 +244,8 @@ public final class CoverageTranslator {
         }
         String destfile = "jacoco.exec";
         String output = "file";
-        for (String option : equals < 0 ? new String[0] : agent.substring(equals + 1).split(",")) {
+        for (String option :
+            equals < 0 ? new String[0] : OPTION_SEPARATOR.split(agent.substring(equals + 1))) {
           if (option.startsWith("destfile=")) {
             destfile = option.substring("destfile=".length());
           } else if (option.startsWith("output=")) {
