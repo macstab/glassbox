@@ -11,6 +11,8 @@ import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
@@ -31,6 +33,7 @@ public final class AccessSummary {
 
   private final String internalName;
   private final String simpleName;
+  private final String supertypes;
   private final boolean sealed;
   private final boolean marked;
   private final Map<String, Level> levels;
@@ -39,6 +42,7 @@ public final class AccessSummary {
 
   private AccessSummary(
       String internalName,
+      String supertypes,
       boolean sealed,
       boolean marked,
       Map<String, Level> levels,
@@ -46,6 +50,7 @@ public final class AccessSummary {
       Map<String, List<Level>> normalized) {
     this.internalName = internalName;
     this.simpleName = simpleName(internalName);
+    this.supertypes = supertypes;
     this.sealed = sealed;
     this.marked = marked;
     this.levels = levels;
@@ -82,6 +87,7 @@ public final class AccessSummary {
     Map<String, List<Level>> normalized = new TreeMap<>();
     Map<String, String> normalizedKeys = new TreeMap<>();
     String[] internalName = new String[1];
+    String[] supertypes = {""};
     boolean[] sealed = new boolean[1];
     boolean[] marked = new boolean[1];
     new ClassReader(bytes)
@@ -97,6 +103,12 @@ public final class AccessSummary {
                   String @Nullable [] interfaces) {
                 internalName[0] = name;
                 put("class", "class", access);
+                StringBuilder types =
+                    new StringBuilder(superName == null ? "" : simpleName(superName));
+                for (String type : interfaces == null ? new String[0] : interfaces) {
+                  types.append(',').append(simpleName(type));
+                }
+                supertypes[0] = types.toString();
               }
 
               @Override
@@ -155,7 +167,7 @@ public final class AccessSummary {
             ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
     normalized.values().forEach(list -> list.sort(null));
     return new AccessSummary(
-        internalName[0], sealed[0], marked[0], result, normalizedKeys, normalized);
+        internalName[0], supertypes[0], sealed[0], marked[0], result, normalizedKeys, normalized);
   }
 
   /**
@@ -252,14 +264,138 @@ public final class AccessSummary {
 
   /**
    * Returns an identity that two class files share when one is the other relocated to a different
-   * package: the simple class name plus the member keys without package names. Two unrelated
-   * classes with the same simple name practically never share the same fields and methods too, so
-   * this stays specific enough to avoid false matches.
+   * package: the simple class name, the supertypes and the member keys, without package names. It
+   * is cheap and only narrows the candidates: an unrelated class of a library can have the same
+   * name and members (a {@code Main} with a constructor and {@code main}), so a candidate is a
+   * relocated copy only if its {@link #codeShape code} is the same too.
    *
    * @return the identity
    */
   public String relocationIdentity() {
-    return simpleName + "#" + String.join(",", normalized.keySet());
+    return simpleName + ":" + supertypes + "#" + String.join(",", normalized.keySet());
+  }
+
+  /**
+   * Returns a fingerprint of the method bodies that a relocation keeps: every instruction, with the
+   * classes it names stripped of their packages, and without constants, which a relocation may
+   * rewrite. Opening a class changes no instruction, so its original, its opened copy and their
+   * relocated copies share it; an unrelated class with the same members practically never does.
+   *
+   * @param bytes the class file
+   * @return the fingerprint
+   */
+  public static String codeShape(byte[] bytes) {
+    Map<String, StringBuilder> methods = new TreeMap<>();
+    new ClassReader(bytes)
+        .accept(
+            new ClassVisitor(ClassScanner.API) {
+              @Override
+              public @Nullable MethodVisitor visitMethod(
+                  int access,
+                  String name,
+                  String descriptor,
+                  @Nullable String signature,
+                  String @Nullable [] exceptions) {
+                StringBuilder code = new StringBuilder();
+                methods.put(name + normalize(descriptor), code);
+                return new CodeShape(code);
+              }
+            },
+            ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+    StringBuilder all = new StringBuilder();
+    methods.forEach((method, code) -> all.append(method).append('{').append(code).append('}'));
+    return all.toString();
+  }
+
+  /** Writes the instructions of one method body, as {@link #codeShape} describes. */
+  private static final class CodeShape extends MethodVisitor {
+
+    private final StringBuilder code;
+
+    CodeShape(StringBuilder code) {
+      super(ClassScanner.API);
+      this.code = code;
+    }
+
+    private void op(int opcode, String... operands) {
+      code.append(opcode);
+      for (String operand : operands) {
+        code.append(' ').append(operand);
+      }
+      code.append(';');
+    }
+
+    @Override
+    public void visitInsn(int opcode) {
+      op(opcode);
+    }
+
+    @Override
+    public void visitIntInsn(int opcode, int operand) {
+      op(opcode);
+    }
+
+    @Override
+    public void visitVarInsn(int opcode, int varIndex) {
+      op(opcode, Integer.toString(varIndex));
+    }
+
+    @Override
+    public void visitTypeInsn(int opcode, String type) {
+      op(opcode, typeName(type));
+    }
+
+    @Override
+    public void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
+      op(opcode, typeName(owner), name, normalize(descriptor));
+    }
+
+    @Override
+    public void visitMethodInsn(
+        int opcode, String owner, String name, String descriptor, boolean isInterface) {
+      op(opcode, typeName(owner), name, normalize(descriptor));
+    }
+
+    @Override
+    public void visitInvokeDynamicInsn(
+        String name, String descriptor, Handle bootstrapMethodHandle, Object... arguments) {
+      op(Opcodes.INVOKEDYNAMIC, name, normalize(descriptor));
+    }
+
+    @Override
+    public void visitJumpInsn(int opcode, Label label) {
+      op(opcode);
+    }
+
+    @Override
+    public void visitLdcInsn(Object value) {
+      op(Opcodes.LDC);
+    }
+
+    @Override
+    public void visitIincInsn(int varIndex, int increment) {
+      op(Opcodes.IINC, Integer.toString(varIndex));
+    }
+
+    @Override
+    public void visitTableSwitchInsn(int min, int max, Label dflt, Label... labels) {
+      op(Opcodes.TABLESWITCH);
+    }
+
+    @Override
+    public void visitLookupSwitchInsn(Label dflt, int[] keys, Label[] labels) {
+      op(Opcodes.LOOKUPSWITCH);
+    }
+
+    @Override
+    public void visitMultiANewArrayInsn(String descriptor, int numDimensions) {
+      op(Opcodes.MULTIANEWARRAY, normalize(descriptor));
+    }
+
+    /** An internal name or, for an array, a descriptor, without packages. */
+    private static String typeName(String type) {
+      return type.startsWith("[") ? normalize(type) : simpleName(type);
+    }
   }
 
   private static String simpleName(String internalName) {

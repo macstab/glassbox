@@ -1134,6 +1134,51 @@ class LeakVerifierTest {
   }
 
   @Test
+  void aDependencyClassWithTheSameNameAndMembersButOtherCodeIsNoRelocatedCopy() throws IOException {
+    // The same simple name and members as the opened Calc, wider, but its own code: a class of a
+    // library that happens to look alike, next to the application jar in a distribution zip.
+    Path library =
+        Fixtures.compile(
+            dir.resolve("library"),
+            17,
+            Map.of(
+                "org/lib/Calc.java",
+                "package org.lib; public class Calc { public int discount(int p) { return p * 2; } }"));
+    Path libraryJar =
+        jar(
+            "lib.jar",
+            Map.of(
+                "org/lib/Calc.class", Files.readAllBytes(library.resolve("org/lib/Calc.class"))));
+    Path distribution = jar("app.zip", Map.of("lib/lib.jar", Files.readAllBytes(libraryJar)));
+
+    assertThat(verify(List.of(distribution), null)).isEmpty();
+  }
+
+  @Test
+  void aRelocatedCopyIsComparedWithEveryOriginalOfItsShape() throws IOException {
+    // Two project classes alike in name, members and code; only one of them is private. A relocated
+    // copy of the public one is that one's copy, not a widened copy of the private one.
+    Path twins =
+        Fixtures.compile(
+            dir.resolve("twins"),
+            17,
+            Map.of(
+                "com/acme/a/Util.java",
+                "package com.acme.a; public class Util { private int one() { return 1; } }",
+                "com/acme/b/Util.java",
+                "package com.acme.b; public class Util { public int one() { return 1; } }"));
+    Path twinsOpened = dir.resolve("twins-opened");
+    GlassBoxTransformer.transform(twins, twinsOpened, Options.defaults());
+    byte[] publicTwin = Files.readAllBytes(twins.resolve("com/acme/b/Util.class"));
+    Path shaded = jar("shaded.jar", Map.of("x/Util.class", relocate(publicTwin, "x/Util")));
+
+    assertThat(
+            LeakVerifier.verify(
+                List.of(twins), twinsOpened, List.of(shaded), null, Policy.defaults()))
+        .isEmpty();
+  }
+
+  @Test
   void aMarkerlessRelocatedCopyIsStillFoundByItsShapeWhenTheOriginalIsNotInTheArchive()
       throws IOException {
     byte[] relocated = stripMarker(relocate(openedCalc, "shaded/com/acme/Calc"));

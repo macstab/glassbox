@@ -231,31 +231,56 @@ public final class LeakVerifier {
       Map<String, byte[]> originals,
       Map<String, byte[]> opened,
       Map<String, String> openedByHash,
-      Map<String, String> openedByIdentity,
-      Map<String, String> originalsByIdentity,
+      Map<String, List<String>> openedByIdentity,
+      Map<String, List<String>> originalsByIdentity,
+      Map<String, String> codeShapes,
       boolean exactCopiesOnly) {
 
     /**
      * The original classes by relocation identity, built on first use: only the main artifact needs
      * it, and only for a class that is not at its own path.
      */
-    Map<String, String> originalIdentities() {
+    Map<String, List<String>> originalIdentities() {
       if (originalsByIdentity.isEmpty() && !originals.isEmpty()) {
         originals.forEach((name, bytes) ->
-            originalsByIdentity.putIfAbsent(AccessSummary.of(bytes).relocationIdentity(), name));
+            originalsByIdentity
+                .computeIfAbsent(
+                    AccessSummary.of(bytes).relocationIdentity(), k -> new ArrayList<>())
+                .add(name));
       }
       return originalsByIdentity;
+    }
+
+    /**
+     * The original classes a class is a relocated copy of: those of the same identity whose code is
+     * the same too. Every one is kept; two project classes can be alike in everything but access.
+     */
+    List<String> relocatedFrom(@Nullable List<String> sameIdentity, byte[] bytes) {
+      if (sameIdentity == null) {
+        return List.of();
+      }
+      String shape = AccessSummary.codeShape(bytes);
+      return sameIdentity.stream()
+          .filter(name -> originals.containsKey(name))
+          .filter(name ->
+              codeShapes
+                  .computeIfAbsent(name, n -> AccessSummary.codeShape(originals.get(n)))
+                  .equals(shape))
+          .toList();
     }
 
     static Catalog of(
         Map<String, byte[]> originals, Map<String, byte[]> opened, boolean exactCopiesOnly) {
       Map<String, String> byHash = new HashMap<>();
-      Map<String, String> byIdentity = new HashMap<>();
+      Map<String, List<String>> byIdentity = new HashMap<>();
       opened.forEach((name, bytes) -> {
         byHash.put(sha256(bytes), name);
-        byIdentity.put(AccessSummary.of(bytes).relocationIdentity(), name);
+        byIdentity
+            .computeIfAbsent(AccessSummary.of(bytes).relocationIdentity(), k -> new ArrayList<>())
+            .add(name);
       });
-      return new Catalog(originals, opened, byHash, byIdentity, new HashMap<>(), exactCopiesOnly);
+      return new Catalog(
+          originals, opened, byHash, byIdentity, new HashMap<>(), new HashMap<>(), exactCopiesOnly);
     }
   }
 
@@ -497,7 +522,7 @@ public final class LeakVerifier {
       diagnostics.report(
           RuleId.GB0601,
           location,
-          describeOpenedCopy(entryPath, marked, catalog, archiveClasses, ancestorClasses));
+          describeOpenedCopy(entryPath, bytes, marked, catalog, archiveClasses, ancestorClasses));
     } else if (catalog.exactCopiesOnly()) {
       return;
     } else if (original != null) {
@@ -516,31 +541,35 @@ public final class LeakVerifier {
         diagnostics.report(RuleId.GB0601, location, MAIN_ARTIFACT_WIDENED + name);
       }
     } else {
-      String identity = AccessSummary.of(bytes).relocationIdentity();
-      String relocatedFrom = catalog.openedByIdentity().get(identity);
-      boolean relocatedOpened = relocatedFrom != null;
+      AccessSummary summary = AccessSummary.of(bytes);
+      String identity = summary.relocationIdentity();
+      List<String> relocatedFrom =
+          catalog.relocatedFrom(catalog.openedByIdentity().get(identity), bytes);
+      boolean relocatedOpened = !relocatedFrom.isEmpty();
       if (!relocatedOpened && main) {
-        relocatedFrom = catalog.originalIdentities().get(identity);
+        relocatedFrom = catalog.relocatedFrom(catalog.originalIdentities().get(identity), bytes);
       }
       // A class whose original is in the same archive, or in one around it, at its own path is that
       // original's neighbour, not a relocated copy of it: a dependency class can have the same
       // shape. A copy that carries the marker never gets here.
-      if (relocatedFrom != null
-          && (archiveClasses.contains(relocatedFrom) || ancestorClasses.contains(relocatedFrom))) {
+      if (relocatedFrom.stream()
+          .anyMatch(from -> archiveClasses.contains(from) || ancestorClasses.contains(from))) {
         return;
       }
-      byte[] relocatedOriginal =
-          relocatedFrom == null ? null : catalog.originals().get(relocatedFrom);
-      if (relocatedOriginal != null
-          && AccessSummary.of(bytes).widensRelocated(AccessSummary.of(relocatedOriginal))) {
+      // Wider only if no original of its shape explains its access: a copy of the one it matches
+      // exactly is no widened copy of another one.
+      if (!relocatedFrom.isEmpty()
+          && relocatedFrom.stream()
+              .allMatch(from ->
+                  summary.widensRelocated(AccessSummary.of(catalog.originals().get(from))))) {
         diagnostics.report(
             RuleId.GB0601,
             location,
             relocatedOpened
                 ? "the artifact contains "
-                    + relocatedFrom
+                    + relocatedFrom.get(0)
                     + " with access flags wider than the compiler output"
-                : MAIN_ARTIFACT_WIDENED + relocatedFrom);
+                : MAIN_ARTIFACT_WIDENED + relocatedFrom.get(0));
       }
     }
   }
@@ -576,6 +605,7 @@ public final class LeakVerifier {
    */
   private static String describeOpenedCopy(
       String entryPath,
+      byte[] bytes,
       AccessSummary summary,
       Catalog catalog,
       Set<String> archiveClasses,
@@ -584,10 +614,12 @@ public final class LeakVerifier {
     String original = catalog.originals().containsKey(own) ? own : null;
     if (original == null) {
       String identity = summary.relocationIdentity();
-      original = catalog.openedByIdentity().get(identity);
-      if (original == null) {
-        original = catalog.originalIdentities().get(identity);
+      List<String> candidates =
+          catalog.relocatedFrom(catalog.openedByIdentity().get(identity), bytes);
+      if (candidates.isEmpty()) {
+        candidates = catalog.relocatedFrom(catalog.originalIdentities().get(identity), bytes);
       }
+      original = candidates.isEmpty() ? null : candidates.get(0);
     }
     // The entry's own path is not "another" class: a copy at the original's path replaced it.
     if (original != null
