@@ -35,7 +35,7 @@ dependencies {
         "org.eclipse.platform:org.eclipse.text:3.14.800",
         "org.eclipse.platform:org.eclipse.ui.workbench:3.140.0",
         "org.eclipse.platform:org.eclipse.ui.workbench.texteditor:3.20.200",
-        "org.eclipse.platform:org.eclipse.core.runtime:3.35.0",
+        "org.eclipse.platform:org.eclipse.core.runtime:3.35.100",
         "org.eclipse.platform:org.eclipse.equinox.common:3.21.0",
         "org.eclipse.platform:org.eclipse.core.resources:3.24.100",
         "org.eclipse.platform:org.eclipse.core.jobs:3.15.900",
@@ -274,7 +274,7 @@ dependencies {
     p2Runtime("org.eclipse.platform:org.eclipse.equinox.p2.publisher.eclipse:1.6.900")
     p2Runtime("org.eclipse.platform:org.eclipse.equinox.p2.director.app:1.3.1000")
     p2Runtime("org.eclipse.platform:org.eclipse.equinox.p2.updatesite:1.3.900")
-    p2Runtime("org.eclipse.platform:org.eclipse.core.runtime:3.35.0")
+    p2Runtime("org.eclipse.platform:org.eclipse.core.runtime:3.35.100")
     p2Runtime("org.apache.felix:org.apache.felix.scr:2.3.0")
     p2Runtime("org.osgi:org.osgi.service.component:1.5.1")
     p2Runtime("org.osgi:org.osgi.util.promise:1.3.0")
