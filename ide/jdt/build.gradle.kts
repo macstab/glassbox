@@ -13,7 +13,7 @@ dependencies {
     implementation(project(":glassbox-rules"))
     implementation(project(":glassbox-agent-core"))
     implementation(libs.asm)
-    ecj("org.eclipse.jdt:ecj:3.46.100")
+    ecj("org.eclipse.jdt:ecj:3.47.0")
     testImplementation(project(":glassbox-annotation"))
     testImplementation(project(":glassbox-api"))
 }
