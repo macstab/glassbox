@@ -14,7 +14,8 @@ const built = builtArtifacts(version);
 
 function copy(source, target, task) {
   if (!fs.existsSync(source)) {
-    throw new Error(`No ${source}; run ./gradlew ${task} first`);
+    throw new Error(`No ${source}; run ./gradlew ${task} first`
+      + ' (a build with -Pversion: pass the same version in GLASSBOX_VERSION)');
   }
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.copyFileSync(source, target);

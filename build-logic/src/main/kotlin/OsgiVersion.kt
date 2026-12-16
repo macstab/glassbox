@@ -9,7 +9,8 @@ object OsgiVersion {
     private val NOT_IN_QUALIFIER = Regex("[^A-Za-z0-9_-]")
 
     fun of(version: String): String {
-        val match = requireNotNull(VERSION.matchEntire(version)) { "Not a GlassBox version: $version" }
+        // Any other form (-Pversion=2.1) stays as before, so a build with it still configures.
+        val match = VERSION.matchEntire(version) ?: return version.replace("-SNAPSHOT", ".qualifier")
         val (major, minor, micro, suffix) = match.destructured
         val base = "$major.$minor.$micro"
         return when (suffix) {

@@ -1,5 +1,4 @@
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 
 class OsgiVersionTest {
@@ -25,7 +24,8 @@ class OsgiVersionTest {
     }
 
     @Test
-    fun `a version without major, minor and micro is refused`() {
-        assertThatThrownBy { OsgiVersion.of("2.0") }.isInstanceOf(IllegalArgumentException::class.java)
+    fun `any other version is left as the build had it, so the build still configures`() {
+        assertThat(OsgiVersion.of("2.1")).isEqualTo("2.1")
+        assertThat(OsgiVersion.of("2.1-SNAPSHOT")).isEqualTo("2.1.qualifier")
     }
 }
