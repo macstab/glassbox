@@ -3,6 +3,7 @@ package com.macstab.glassbox.intellij;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -20,6 +21,7 @@ import com.intellij.psi.PsiDeclarationStatement;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiElementFactory;
 import com.intellij.psi.PsiExpression;
+import com.intellij.psi.PsiExpressionList;
 import com.intellij.psi.PsiExpressionStatement;
 import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiLiteralExpression;
@@ -28,9 +30,14 @@ import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiMethodCallExpression;
 import com.intellij.psi.PsiModifier;
+import com.intellij.psi.PsiNamedElement;
+import com.intellij.psi.PsiNewExpression;
+import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiParenthesizedExpression;
+import com.intellij.psi.PsiPolyadicExpression;
 import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.PsiStatement;
+import com.intellij.psi.PsiThrowStatement;
 import com.intellij.psi.PsiTryStatement;
 import com.intellij.psi.PsiType;
 import com.intellij.psi.PsiTypeCastExpression;
@@ -112,6 +119,32 @@ final class ReflectionRewriter {
           "java.lang.InstantiationException",
           "java.lang.ClassNotFoundException",
           "java.lang.reflect.InvocationTargetException");
+
+  /** The accessors of {@code java.lang.reflect.Field} that read the field. */
+  private static final Set<String> FIELD_READS =
+      Set.of(
+          "get",
+          "getBoolean",
+          "getByte",
+          "getChar",
+          "getShort",
+          "getInt",
+          "getLong",
+          "getFloat",
+          "getDouble");
+
+  /** The accessors of {@code java.lang.reflect.Field} that write the field. */
+  private static final Set<String> FIELD_WRITES =
+      Set.of(
+          "set",
+          "setBoolean",
+          "setByte",
+          "setChar",
+          "setShort",
+          "setInt",
+          "setLong",
+          "setFloat",
+          "setDouble");
 
   private ReflectionRewriter() {}
 
@@ -226,7 +259,7 @@ final class ReflectionRewriter {
       return replaceAllUses(variable, found);
     }
     Use use = useOf(call, found);
-    return use == null
+    return use == null || leavesBrokenTry(call)
         ? null
         : new Rewrite(found.member(), call, () -> done(replace(use.node(), use.text())));
   }
@@ -310,7 +343,7 @@ final class ReflectionRewriter {
         continue;
       }
       Use use = useOf(call, found);
-      if (use == null) {
+      if (use == null || leavesBrokenTry(call)) {
         return null;
       }
       uses.add(use);
@@ -337,6 +370,13 @@ final class ReflectionRewriter {
         });
   }
 
+  /** Whether a call resolves, where it can be resolved, to a method of {@code Field}. */
+  private static boolean isFieldAccessor(PsiMethodCallExpression use) {
+    PsiMethod method = use.resolveMethod();
+    PsiClass owner = method == null ? null : method.getContainingClass();
+    return owner == null || "java.lang.reflect.Field".equals(owner.getQualifiedName());
+  }
+
   /** The direct access for one use of a reflective handle, or {@code null}. */
   private static @Nullable Use useOf(PsiMethodCallExpression use, Found found) {
     String name = use.getMethodExpression().getReferenceName();
@@ -346,10 +386,13 @@ final class ReflectionRewriter {
     PsiExpression[] args = use.getArgumentList().getExpressions();
     PsiMember member = found.member();
     if (member instanceof PsiField field) {
-      if (name.startsWith("get") && args.length == 1) {
+      if (!isFieldAccessor(use)) {
+        return null;
+      }
+      if (FIELD_READS.contains(name) && args.length == 1) {
         return new Use(use, target(field, args[0]) + "." + field.getName(), field);
       }
-      if (name.startsWith("set")
+      if (FIELD_WRITES.contains(name)
           && args.length == 2
           && use.getParent() instanceof PsiExpressionStatement) {
         return new Use(
@@ -715,7 +758,10 @@ final class ReflectionRewriter {
         : null;
   }
 
-  /** A {@code try} that only caught reflection exceptions and no longer needs to is unwrapped. */
+  /**
+   * A {@code try} that only caught reflection exceptions and no longer needs to is unwrapped, if
+   * {@link #canUnwrap} allows it.
+   */
   private static void unwrapTry(PsiElement replaced) {
     PsiTryStatement tryStatement = PsiTreeUtil.getParentOfType(replaced, PsiTryStatement.class);
     if (tryStatement == null
@@ -724,19 +770,11 @@ final class ReflectionRewriter {
       return;
     }
     PsiCodeBlock body = tryStatement.getTryBlock();
-    if (body == null || containsReflection(body)) {
+    if (body == null
+        || containsReflection(body)
+        || !catchesOnlyReflectionExceptions(tryStatement)
+        || !canUnwrap(tryStatement)) {
       return;
-    }
-    for (PsiCatchSection section : tryStatement.getCatchSections()) {
-      PsiType caught = section.getCatchType();
-      if (caught == null) {
-        return;
-      }
-      for (String name : caught.getCanonicalText().split("\\s*\\|\\s*")) {
-        if (!REFLECTIVE_EXCEPTIONS.contains(name)) {
-          return;
-        }
-      }
     }
     PsiElement parent = tryStatement.getParent();
     PsiStatement[] statements = body.getStatements();
@@ -754,6 +792,125 @@ final class ReflectionRewriter {
       block.getCodeBlock().addRange(statements[0], statements[statements.length - 1]);
       tryStatement.replace(block);
     }
+  }
+
+  private static boolean catchesOnlyReflectionExceptions(PsiTryStatement tryStatement) {
+    for (PsiCatchSection section : tryStatement.getCatchSections()) {
+      PsiType caught = section.getCatchType();
+      if (caught == null) {
+        return false;
+      }
+      for (String name : caught.getCanonicalText().split("\\s*\\|\\s*")) {
+        if (!REFLECTIVE_EXCEPTIONS.contains(name)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether unwrapping a {@code try} keeps the code's meaning. Its catch clauses disappear, so each
+   * must be trivial ({@link #isTrivial}), and the locals declared in its body move to the enclosing
+   * block, so none may share a name with another local declared there.
+   */
+  private static boolean canUnwrap(PsiTryStatement tryStatement) {
+    for (PsiCatchSection section : tryStatement.getCatchSections()) {
+      if (!isTrivial(section)) {
+        return false;
+      }
+    }
+    PsiCodeBlock body = tryStatement.getTryBlock();
+    if (body == null || !(tryStatement.getParent() instanceof PsiCodeBlock parent)) {
+      return true;
+    }
+    Set<String> hoisted = new HashSet<>();
+    for (PsiStatement statement : body.getStatements()) {
+      hoisted.addAll(declaredNames(statement));
+    }
+    for (PsiStatement statement : parent.getStatements()) {
+      if (statement != tryStatement) {
+        for (String name : declaredNames(statement)) {
+          if (hoisted.contains(name)) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  private static List<String> declaredNames(PsiStatement statement) {
+    List<String> names = new ArrayList<>();
+    if (statement instanceof PsiDeclarationStatement declaration) {
+      for (PsiElement element : declaration.getDeclaredElements()) {
+        if (element instanceof PsiNamedElement named && named.getName() != null) {
+          names.add(named.getName());
+        }
+      }
+    }
+    return names;
+  }
+
+  /**
+   * A catch clause that only gives up, without looking at the exception: its body is one {@code
+   * throw} of the exception itself or of a new exception, or one call of {@code fail}, and the new
+   * exception or the call is given nothing but literals and the caught exception, as is. A clause
+   * that reads the exception ({@code e.getCause()}), asserts on it, handles it or swallows it is
+   * not trivial: the rewrite could not keep it, as the direct access throws no reflection
+   * exception.
+   */
+  private static boolean isTrivial(PsiCatchSection section) {
+    PsiParameter parameter = section.getParameter();
+    PsiCodeBlock block = section.getCatchBlock();
+    if (parameter == null || block == null || block.getStatementCount() != 1) {
+      return false;
+    }
+    PsiStatement statement = block.getStatements()[0];
+    if (statement instanceof PsiThrowStatement thrown) {
+      PsiExpression exception = thrown.getException();
+      if (exception instanceof PsiNewExpression created) {
+        PsiExpressionList arguments = created.getArgumentList();
+        return created.getAnonymousClass() == null
+            && created.getQualifier() == null
+            && (arguments == null || isOpaque(arguments.getExpressions(), parameter));
+      }
+      return isOpaque(exception, parameter);
+    }
+    return statement instanceof PsiExpressionStatement expression
+        && expression.getExpression() instanceof PsiMethodCallExpression call
+        && "fail".equals(call.getMethodExpression().getReferenceName())
+        && isOpaque(call.getArgumentList().getExpressions(), parameter);
+  }
+
+  private static boolean isOpaque(PsiExpression[] expressions, PsiParameter parameter) {
+    return Arrays.stream(expressions).allMatch(expression -> isOpaque(expression, parameter));
+  }
+
+  private static boolean isOpaque(@Nullable PsiExpression expression, PsiParameter parameter) {
+    return expression instanceof PsiLiteralExpression
+        || expression instanceof PsiReferenceExpression reference
+            && reference.getQualifierExpression() == null
+            && reference.resolve() == parameter
+        || expression instanceof PsiPolyadicExpression sum
+            && isOpaque(sum.getOperands(), parameter);
+  }
+
+  /**
+   * Whether the rewrite would leave a {@code try} that cannot stay and cannot be unwrapped: its
+   * catch clauses name only reflection exceptions, which the direct access no longer throws, so the
+   * compiler would reject them, and {@link #canUnwrap} refuses to drop them. Such a rewrite is not
+   * offered. It is also not offered when other reflection stays in the same {@code try}, which
+   * would have kept it valid: the rewrite is conservative.
+   */
+  private static boolean leavesBrokenTry(PsiElement use) {
+    PsiTryStatement tryStatement = PsiTreeUtil.getParentOfType(use, PsiTryStatement.class);
+    return tryStatement != null
+        && tryStatement.getFinallyBlock() == null
+        && tryStatement.getResourceList() == null
+        && PsiTreeUtil.isAncestor(tryStatement.getTryBlock(), use, true)
+        && catchesOnlyReflectionExceptions(tryStatement)
+        && !canUnwrap(tryStatement);
   }
 
   private static boolean containsReflection(PsiElement element) {
