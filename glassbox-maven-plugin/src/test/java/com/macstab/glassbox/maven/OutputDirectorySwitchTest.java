@@ -230,6 +230,62 @@ class OutputDirectorySwitchTest {
   }
 
   @Test
+  void aClassesDirectoryThatIsTheOriginalOutputDirectoryIsReplacedAndPutBack() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    for (MojoExecution execution : new MojoExecution[] {failsafe(), surefire()}) {
+      set(execution.getConfiguration(), "classesDirectory", original);
+
+      listener.mojoStarted(event(execution));
+      assertEquals(
+          opened.toString(), execution.getConfiguration().getChild("classesDirectory").getValue());
+      listener.mojoSucceeded(event(execution));
+
+      assertEquals(original, execution.getConfiguration().getChild("classesDirectory").getValue());
+    }
+  }
+
+  @Test
+  void theOriginalOutputDirectoryIsRecognisedWhateverItsSpelling() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    for (String spelling : new String[] {"classes", "./classes", "x/../classes", original + "/."}) {
+      MojoExecution execution = failsafe();
+      set(execution.getConfiguration(), "classesDirectory", spelling);
+
+      listener.mojoStarted(event(execution));
+
+      assertEquals(
+          opened.toString(),
+          execution.getConfiguration().getChild("classesDirectory").getValue(),
+          spelling);
+      listener.mojoSucceeded(event(execution));
+    }
+  }
+
+  @Test
+  void anUnresolvedExpressionCountsAsUnset() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution execution = failsafe();
+    set(execution.getConfiguration(), "classesDirectory", "${project.build.outputDirectory}");
+
+    listener.mojoStarted(event(execution));
+
+    assertEquals(
+        opened.toString(), execution.getConfiguration().getChild("classesDirectory").getValue());
+  }
+
+  @Test
+  void aDifferentClassesDirectoryIsKeptForSurefireToo() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution execution = surefire();
+    set(execution.getConfiguration(), "classesDirectory", original + "-other");
+
+    listener.mojoStarted(event(execution));
+
+    assertEquals(
+        original + "-other", execution.getConfiguration().getChild("classesDirectory").getValue());
+  }
+
+  @Test
   void aBlankClassesDirectoryIsFilledAndPutBack() {
     project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
     MojoExecution execution = failsafe();

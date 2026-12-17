@@ -2,6 +2,7 @@
 package com.macstab.glassbox.maven;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -117,8 +118,8 @@ final class OutputDirectorySwitch implements ExecutionListener {
     if (opened instanceof String path && new File(path).isDirectory()) {
       switched.outputDirectory = project.getBuild().getOutputDirectory();
       project.getBuild().setOutputDirectory(path);
-      if (execution.getArtifactId().equals("maven-failsafe-plugin")) {
-        useOpenedClasses(execution, path, switched);
+      if (runsTests(execution)) {
+        useOpenedClasses(execution, project, path, switched);
       }
     } else {
       requireTransformed(event, execution);
@@ -235,10 +236,13 @@ final class OutputDirectorySwitch implements ExecutionListener {
   /**
    * Failsafe runs against the packaged jar, not {@code project.build.outputDirectory}, unless its
    * {@code classesDirectory} is set. Sets it to the opened classes for this execution only, unless
-   * the POM sets it: the project artifact stays untouched, so no other module of the reactor can
-   * resolve the opened classes through it.
+   * the POM sets a directory of its own: the project artifact stays untouched, so no other module
+   * of the reactor can resolve the opened classes through it. A value that is the original output
+   * directory is no choice of its own (spring-boot-starter-parent sets {@code
+   * ${project.build.outputDirectory}}, which Maven has expanded by now) and is replaced too.
    */
-  private static void useOpenedClasses(MojoExecution execution, String opened, Switched switched) {
+  private static void useOpenedClasses(
+      MojoExecution execution, MavenProject project, String opened, Switched switched) {
     Xpp3Dom configuration = execution.getConfiguration();
     if (configuration == null) {
       configuration = new Xpp3Dom("configuration");
@@ -248,12 +252,32 @@ final class OutputDirectorySwitch implements ExecutionListener {
     if (classes == null) {
       classes = new Xpp3Dom("classesDirectory");
       configuration.addChild(classes);
-    } else if (classes.getValue() != null && !classes.getValue().isBlank()) {
+    } else if (isOwnChoice(classes.getValue(), project, switched.outputDirectory)) {
       return;
     }
     switched.classesDirectory = classes;
     switched.classesDirectoryValue = classes.getValue();
     classes.setValue(opened);
+  }
+
+  /**
+   * Whether a configured {@code classesDirectory} names something other than the original classes.
+   */
+  private static boolean isOwnChoice(String value, MavenProject project, String original) {
+    if (value == null || value.isBlank() || value.contains("${")) {
+      return false;
+    }
+    File basedir = project.getBasedir();
+    Path configured = absolute(value.trim(), basedir);
+    return !configured.equals(absolute(original, basedir));
+  }
+
+  private static Path absolute(String path, File basedir) {
+    Path result = Path.of(path);
+    if (!result.isAbsolute() && basedir != null) {
+      result = basedir.toPath().resolve(result);
+    }
+    return result.toAbsolutePath().normalize();
   }
 
   /** The GlassBox javac plugin argument of the test compilation says scope=test (GB0212). */
