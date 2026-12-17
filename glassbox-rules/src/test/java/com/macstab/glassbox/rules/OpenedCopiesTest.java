@@ -667,6 +667,30 @@ class OpenedCopiesTest {
   }
 
   @Test
+  void aSubprojectWithoutABuildFileIsTheProjectDirectoryWhenItHoldsTheOpenedClasses()
+      throws Exception {
+    Path root = gradleProject();
+    Path subproject = root.resolve("sub");
+    Files.createDirectories(subproject.resolve("src/main/java/b"));
+    build(subproject, "build/glassbox/classes/main");
+
+    assertThat(OpenedCopies.projectDir(subproject.resolve("src/main/java/b")))
+        .isEqualTo(subproject);
+    assertThat(OpenedCopies.projectDir(root.resolve("src/main/java/a"))).isEqualTo(root);
+  }
+
+  @Test
+  void aSubprojectWithoutABuildFileIsFoundByACustomBuildDirectoryMarker() throws Exception {
+    Path root = gradleProject();
+    Path subproject = root.resolve("sub");
+    Files.createDirectories(subproject.resolve("src/main/java/b"));
+    build(subproject, "out/glassbox/classes/main", subproject.resolve("out/glassbox"));
+
+    assertThat(OpenedCopies.projectDir(subproject.resolve("src/main/java/b")))
+        .isEqualTo(subproject);
+  }
+
+  @Test
   void glassBoxIsUsedWithItsAnnotationJarOrClassDirectory() throws Exception {
     Path classes = dir.resolve("annotation/classes");
     Files.createDirectories(classes.resolve("com/macstab/glassbox"));

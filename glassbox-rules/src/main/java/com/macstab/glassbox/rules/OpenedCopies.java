@@ -325,14 +325,19 @@ public final class OpenedCopies {
   private record JarAnswer(JarState state, boolean uses) {}
 
   /**
-   * The Gradle or Maven project of a file: the nearest directory with a build file, from the file
-   * upwards.
+   * The Gradle or Maven project of a file: the nearest directory, from the file upwards, that a
+   * GlassBox build wrote its opened classes to or that has a build file. A subproject configured
+   * from the root build has no build file of its own, but its opened classes mark it, so the root
+   * does not win over it.
    *
    * @param start a file or directory of the project
    * @return the project directory, or {@code null} outside one
    */
   public static @Nullable Path projectDir(Path start) {
     for (Path dir = start.toAbsolutePath(); dir != null; dir = dir.getParent()) {
+      if (hasOpenedOutput(dir)) {
+        return dir;
+      }
       for (String file : BUILD_FILES) {
         if (Files.isRegularFile(dir.resolve(file))) {
           return dir;
@@ -340,6 +345,22 @@ public final class OpenedCopies {
       }
     }
     return null;
+  }
+
+  /**
+   * Whether a build wrote opened classes for this directory: the default Gradle or Maven location,
+   * or a {@link #LOCATION_FILE} marker below a direct subdirectory (a custom build directory).
+   */
+  private static boolean hasOpenedOutput(Path dir) {
+    if (Files.isDirectory(dir.resolve(GRADLE_CLASSES))
+        || Files.isDirectory(dir.resolve(MAVEN_CLASSES))) {
+      return true;
+    }
+    try (Stream<Path> children = Files.list(dir)) {
+      return children.anyMatch(child -> Files.isRegularFile(child.resolve(LOCATION_FILE)));
+    } catch (IOException e) {
+      return false;
+    }
   }
 
   private static boolean isMaven(Path projectDir) {
