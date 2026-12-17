@@ -175,6 +175,49 @@ class MultiReleaseTest {
     assertThat(files(dir.resolve("out"))).isEmpty();
   }
 
+  @Test
+  void aTooNewBaseClassOfALibraryJarIsReportedOnceAndItsDeclarationDoesNotCrash(@TempDir Path dir)
+      throws IOException {
+    Map<String, String> library =
+        Map.of(
+            "com/acme/sdk/Client.java",
+            """
+            package com.acme.sdk;
+            public class Client {
+              private int retries;
+            }
+            """);
+    Path base = Fixtures.compile(dir.resolve("base"), BASE_RELEASE, library);
+    Path override = Fixtures.compile(dir.resolve("override"), OVERRIDE_RELEASE, library);
+    Path tooNew = Files.createDirectories(dir.resolve("too-new/com/acme/sdk"));
+    Files.write(
+        tooNew.resolve("Client.class"),
+        tooNew(Files.readAllBytes(base.resolve("com/acme/sdk/Client.class"))));
+    Path jar = multiReleaseJar(dir.resolve("sdk.jar"), dir.resolve("too-new"), override);
+
+    LibraryReport report =
+        LibraryTransformer.transform(
+            List.of(
+                new Declaration(
+                    "com.acme.ClientTest",
+                    "com.acme.sdk.Client",
+                    Map.of("reason", "exercised by the test", "fields", List.of("retries")),
+                    "com/acme/ClientTest.java",
+                    3)),
+            List.of(jar),
+            List.of(),
+            dir.resolve("out"),
+            Options.defaults());
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0303);
+          assertThat(d.element()).isEqualTo("sdk.jar!/com/acme/sdk/Client.class");
+        });
+    assertThat(files(dir.resolve("out"))).isEmpty();
+  }
+
   /** The same class file, claiming a class-file version no GlassBox release supports yet. */
   private static byte[] tooNew(byte[] classFile) {
     byte[] copy = classFile.clone();

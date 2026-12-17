@@ -108,7 +108,11 @@ public final class ForPlanner {
     String where = where(declaration);
     String declaredIn = Names.sourceName(declaration.testClass());
     String internalName = declaration.type().replace('.', '/');
-    ClassInfo target = index.local(internalName).orElseThrow();
+    ClassInfo target = index.local(internalName).orElse(null);
+    if (target == null) {
+      // The library skipped the class (GB0303 says why), so there is nothing to open.
+      return;
+    }
     ElementInfo type = elements.type(target);
     Optional<String> unsupported = typeProblem(type);
     if (unsupported.isPresent()) {
