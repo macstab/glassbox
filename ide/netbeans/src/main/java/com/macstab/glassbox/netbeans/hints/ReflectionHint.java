@@ -108,19 +108,23 @@ public final class ReflectionHint {
 
     var file = info.getFileObject();
     Parsed parsed = parsed(file, source);
-    // The parse is shared between triggers, the sessions and edits of a fix are not.
-    StandaloneProject project = parsed.project.fork();
-    List<GlassBoxFixes.Fix> fixes =
-        GlassBoxFixes.forReflection(parsed.unit, source, offset, project);
-    if (fixes.isEmpty()) {
-      return null;
+    // The parse is shared between triggers, the sessions and edits of a fix are not. A rewrite
+    // still creates its new nodes in the shared AST, which is not thread-safe, so the
+    // computations of one parse take turns.
+    synchronized (parsed) {
+      StandaloneProject project = parsed.project.fork();
+      List<GlassBoxFixes.Fix> fixes =
+          GlassBoxFixes.forReflection(parsed.unit, source, offset, project);
+      if (fixes.isEmpty()) {
+        return null;
+      }
+      GlassBoxFixes.Fix fix = fixes.get(0);
+      var newTexts = project.apply(fix);
+      return newTexts.isEmpty()
+          ? null
+          : new HintResult(
+              fix.label(), newTexts, fix.placeholders().isEmpty() ? -1 : fix.placeholders().get(0));
     }
-    GlassBoxFixes.Fix fix = fixes.get(0);
-    var newTexts = project.apply(fix);
-    return newTexts.isEmpty()
-        ? null
-        : new HintResult(
-            fix.label(), newTexts, fix.placeholders().isEmpty() ? -1 : fix.placeholders().get(0));
   }
 
   /**
