@@ -21,9 +21,9 @@ import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.Provider;
-import org.gradle.api.specs.Spec;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
+import org.gradle.api.tasks.SourceSetOutput;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
 
@@ -56,9 +56,10 @@ public final class SuiteWiring {
       Provider<RegularFile> policyFile,
       Provider<Directory> opened,
       Provider<RegularFile> mainAccess,
-      FileCollection mainOutputs,
+      Provider<RegularFile> mainJar,
       Provider<Boolean> transformed) {
     FileCollection javacPluginPath = project.files(javacPluginClasspath());
+    MainOutput mainOutput = MainOutput.of(project, sourceSets, mainJar);
     // An IDE import reads the classpaths of these tasks into its project model. With the opened
     // copies there, the IDE resolves the tests against the compiled copy (where the members are
     // public) instead of the sources: navigation lands in a .class file. The IDE plugins handle the
@@ -134,7 +135,7 @@ public final class SuiteWiring {
                           project,
                           sourceSets.getByName(name)::getCompileClasspath,
                           opened,
-                          mainOutputs,
+                          mainOutput,
                           name));
               requireTransformed(compile.task(), transformed);
               compile.access().from(mainAccess, LibrariesWiring.accessFile(project, name));
@@ -159,9 +160,27 @@ public final class SuiteWiring {
             return;
           }
           FileCollection classpath = task.getClasspath();
-          task.setClasspath(rewire(project, () -> classpath, opened, mainOutputs, suite.getName()));
+          task.setClasspath(rewire(project, () -> classpath, opened, mainOutput, suite.getName()));
           requireTransformed(task, transformed);
         });
+  }
+
+  /**
+   * The main output as a classpath sees it: the class directories and the main jar, which the
+   * opened classes replace, and what the opened classes lack: the resources and the other output
+   * directories. The jar contains those, so they must stay when the jar goes.
+   */
+  private record MainOutput(
+      FileCollection classes, FileCollection jar, FileCollection resourcesAndDirs) {
+
+    static MainOutput of(
+        Project project, SourceSetContainer sourceSets, Provider<RegularFile> mainJar) {
+      SourceSetOutput output = sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME).getOutput();
+      return new MainOutput(
+          output.getClassesDirs(),
+          project.files(mainJar),
+          project.files(output.getResourcesDir(), output.getDirs()));
+    }
   }
 
   private record CompileSuite(JavaCompile task, String suite, ConfigurableFileCollection access) {}
@@ -197,8 +216,11 @@ public final class SuiteWiring {
   }
 
   /**
-   * Puts the opened classes first, then the opened library copies, and removes the main class
-   * directories, the main jar and the replaced library entries. The source-set classpath is read
+   * Keeps the order of the original classpath: each library entry is replaced by its opened copy in
+   * place, and the main class directories and the main jar by the opened classes, at the position
+   * of the first of them. A classpath without a main output gets no opened classes: a suite of its
+   * own that does not use the main code must not start to. The main jar also carries the main
+   * resources, so they take its place next to the opened classes. The source-set classpath is read
    * lazily, because suites from {@code jvm-test-suite} set it after their tasks are created.
    *
    * <p>A copy only replaces its original on this classpath if the original was part of it: the
@@ -219,26 +241,43 @@ public final class SuiteWiring {
       Project project,
       Callable<FileCollection> original,
       Provider<Directory> opened,
-      FileCollection mainOutputs,
+      MainOutput mainOutput,
       String suiteName) {
     Provider<RegularFile> replacements =
         LibrariesWiring.deferredLibrariesTask(project, suiteName)
             .flatMap(GlassBoxLibrariesTask::getReplacementsFile);
     FileCollection originalFiles = project.files(original);
     FileCollection openedPart = project.files(opened);
-    FileCollection copies =
-        project.files(
-            replacements.map(file ->
-                GlassBoxLibrariesTask.readPairs(file.getAsFile()).entrySet().stream()
-                    .filter(entry -> originalFiles.getFiles().contains(entry.getKey()))
-                    .map(Map.Entry::getValue)
-                    .toList()));
-    Spec<File> excludeMainOutputs = new ExcludeFiles(mainOutputs);
-    Spec<File> excludeReplaced = new ExcludeReplaced(project.files(replacements));
-    FileCollection filteredOriginal =
-        originalFiles.filter(
-            file -> excludeMainOutputs.isSatisfiedBy(file) && excludeReplaced.isSatisfiedBy(file));
-    return openedPart.plus(copies).plus(filteredOriginal);
+    // The pieces, not the record, are captured: a lambda of the configuration cache stores its
+    // captured values, and these are file collections it knows.
+    FileCollection mainClasses = mainOutput.classes();
+    FileCollection mainJar = mainOutput.jar();
+    FileCollection mainResources = mainOutput.resourcesAndDirs();
+    // A provider of the replacements, so the list is only read once glassboxLibraries<Suite> ran.
+    Provider<List<Object>> inOriginalOrder =
+        replacements.map(file -> {
+          Map<File, File> replaced = GlassBoxLibrariesTask.readPairs(file.getAsFile());
+          Set<File> classes = Set.copyOf(mainClasses.getFiles());
+          Set<File> jar = Set.copyOf(mainJar.getFiles());
+          List<Object> result = new ArrayList<>();
+          boolean opening = false;
+          for (File entry : originalFiles) {
+            boolean isJar = jar.contains(entry);
+            if (isJar || classes.contains(entry)) {
+              if (!opening) {
+                result.add(openedPart);
+                opening = true;
+              }
+              if (isJar) {
+                result.add(mainResources);
+              }
+            } else {
+              result.add(replaced.getOrDefault(entry, entry));
+            }
+          }
+          return result;
+        });
+    return project.files(inOriginalOrder);
   }
 
   private static void addJavacPlugin(

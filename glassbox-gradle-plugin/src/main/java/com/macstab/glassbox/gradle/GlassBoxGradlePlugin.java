@@ -119,7 +119,7 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
     });
 
     SuiteWiring.wire(
-        project, extension, sourceSets, policyFile, opened, mainAccess, mainOutputs, transformed);
+        project, extension, sourceSets, policyFile, opened, mainAccess, mainJar, transformed);
     project
         .getPluginManager()
         .withPlugin(
