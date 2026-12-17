@@ -196,6 +196,14 @@ public record GlassBoxSpec(
             reader.patterns("testClasses"),
             reader.patterns("denyTestPackages"),
             reader.patterns("denyTestClasses"));
+    Set<ConflictKind> accept = reader.conflicts("accept");
+    if (!accept.isEmpty() && !diagnostics.policy().allowAccept()) {
+      // Dropped as GlassBoxForSpec does: a forbidden accept must suppress nothing, even if the
+      // user lowered GB0104.
+      diagnostics.report(
+          RuleId.GB0104, element, "accept is not allowed by the project's GlassBox policy");
+      accept = Set.of();
+    }
     return new GlassBoxSpec(
         reader.text("value").orElse(""),
         visibility,
@@ -209,7 +217,7 @@ public record GlassBoxSpec(
         reader.accessKinds("allow"),
         reader.accessKinds("deny"),
         until,
-        reader.conflicts("accept"));
+        accept);
   }
 
   private static final class Reader {

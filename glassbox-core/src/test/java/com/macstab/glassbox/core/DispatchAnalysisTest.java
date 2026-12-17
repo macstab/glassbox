@@ -114,6 +114,34 @@ class DispatchAnalysisTest {
 
   @ParameterizedTest(name = "--release {0}")
   @MethodSource("releases")
+  void aForbiddenAcceptStillReportsTheOverrideWhenItsRuleIsLowered(int release, @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            release,
+            Map.of(
+                "com/acme/A.java",
+                caller("@GlassBox(value = \"verified\", accept = GlassBox.OVERRIDE)"),
+                "com/acme/B.java",
+                SUBCLASS));
+    Options lowered =
+        Options.defaults()
+            .withPolicy(
+                Policy.builder()
+                    .allowAccept(false)
+                    .severity(RuleId.GB0104, Severity.WARN)
+                    .severity(RuleId.GB0301, Severity.WARN)
+                    .build());
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), lowered);
+
+    assertThat(report.diagnostics())
+        .extracting(Diagnostic::rule)
+        .containsExactlyInAnyOrder(RuleId.GB0104, RuleId.GB0301);
+  }
+
+  @ParameterizedTest(name = "--release {0}")
+  @MethodSource("releases")
   void callsKeepWorkingWithoutASubclass(int release, @TempDir Path dir) {
     Path classes =
         Fixtures.compile(

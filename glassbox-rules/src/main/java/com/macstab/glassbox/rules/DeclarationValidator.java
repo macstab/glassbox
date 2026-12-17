@@ -52,10 +52,6 @@ public final class DeclarationValidator {
     }
     boolean reasonReported = false;
     if (!spec.accept().isEmpty()) {
-      if (!policy.allowAccept()) {
-        diagnostics.report(
-            RuleId.GB0104, element, "accept is not allowed by the project's GlassBox policy");
-      }
       if (spec.reason().isBlank()) {
         diagnostics.report(
             RuleId.GB0110,

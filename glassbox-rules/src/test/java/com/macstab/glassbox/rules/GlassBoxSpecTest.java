@@ -105,4 +105,19 @@ class GlassBoxSpecTest {
     assertThat(spec.allow()).containsExactly(AccessKind.CALL);
     assertThat(spec.accepts(ConflictKind.OVERRIDE)).isTrue();
   }
+
+  @Test
+  void aForbiddenAcceptIsReportedAndDroppedEvenIfItsRuleIsLowered() {
+    Diagnostics diagnostics =
+        new Diagnostics(
+            Policy.builder().allowAccept(false).severity(RuleId.GB0104, Severity.INFO).build());
+
+    GlassBoxSpec spec =
+        GlassBoxSpec.parse(
+            Map.of("value", "why", "accept", List.of("override")), ELEMENT, diagnostics);
+
+    assertThat(spec.accept()).isEmpty();
+    assertThat(spec.accepts(ConflictKind.OVERRIDE)).isFalse();
+    assertThat(diagnostics.all()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0104);
+  }
 }

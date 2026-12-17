@@ -167,12 +167,12 @@ class DeclarationValidatorTest {
   }
 
   @Test
-  void acceptWithoutReasonAndForbiddenReportsThePolicyAndTheMissingReason() {
+  void forbiddenAcceptWithoutReasonReportsThePolicyAndTheMissingReason() {
     Diagnostics forbidden = new Diagnostics(Policy.builder().allowAccept(false).build());
 
     validateAsWritten(PRIVATE_METHOD, Map.of("accept", List.of("override")), forbidden);
 
-    assertThat(rules(forbidden)).containsExactly(RuleId.GB0104, RuleId.GB0110);
+    assertThat(rules(forbidden)).containsExactly(RuleId.GB0104, RuleId.GB0112);
   }
 
   @Test
