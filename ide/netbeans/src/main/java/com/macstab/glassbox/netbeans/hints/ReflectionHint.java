@@ -108,6 +108,8 @@ public final class ReflectionHint {
 
     var file = info.getFileObject();
     Parsed parsed = parsed(file, source);
+    // The parse is shared between triggers, the edits of a fix are not.
+    parsed.project.forgetSessions();
     List<GlassBoxFixes.Fix> fixes =
         GlassBoxFixes.forReflection(parsed.unit, source, offset, parsed.project);
     if (fixes.isEmpty()) {
@@ -123,7 +125,7 @@ public final class ReflectionHint {
 
   /**
    * The project and parse of {@code source}, reused for {@code file} while its text does not
-   * change.
+   * change. The project's sessions are not: see {@link StandaloneProject#forgetSessions}.
    */
   private static synchronized Parsed parsed(FileObject file, String source) {
     Parsed cached = PARSED.get(file, source);

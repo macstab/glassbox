@@ -4,6 +4,7 @@ package com.macstab.glassbox.netbeans.hints;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.net.URL;
+import java.util.List;
 import java.util.Map;
 
 import org.netbeans.api.java.source.JavaSource;
@@ -232,13 +233,19 @@ public class ReflectionHintTest extends NbTestCase {
 
     HintResult first = compute(file, "setField(calc, \"state\", 3)");
     HintResult second = compute(file, "setField(calc, \"state\", 4)");
+    HintResult third = compute(file, "setField(calc, \"state\", 3)");
 
     assertNotNull(first);
     assertNotNull(second);
+    assertNotNull(third);
     assertEquals(
-        "two triggers on the same unchanged text must share one Eclipse parse",
+        "triggers on the same unchanged text must share one Eclipse parse",
         before + 1,
         ReflectionHint.parseCount);
+    // The shared parse must not share the edits: every result opens Calc.state exactly once.
+    for (HintResult result : List.of(first, second, third)) {
+      assertEquals(1, count(newTextOf(result, "Calc.java"), "@GlassBox"));
+    }
   }
 
   public void testTheCacheDropsTheParseOfADeletedFile() throws Exception {
@@ -303,5 +310,17 @@ public class ReflectionHintTest extends NbTestCase {
             },
             true);
     return result[0];
+  }
+
+  private static String newTextOf(HintResult result, String fileName) {
+    return result.newTexts().entrySet().stream()
+        .filter(entry -> entry.getKey().getNameExt().equals(fileName))
+        .findFirst()
+        .orElseThrow()
+        .getValue();
+  }
+
+  private static int count(String text, String needle) {
+    return text.split(java.util.regex.Pattern.quote(needle), -1).length - 1;
   }
 }

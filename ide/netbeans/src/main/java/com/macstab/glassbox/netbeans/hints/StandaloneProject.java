@@ -165,6 +165,15 @@ final class StandaloneProject implements GlassBoxFixes.Project {
   }
 
   /**
+   * Forgets the sessions of the files a fix edited. A session collects the edits made to its file,
+   * so one that outlives a fix would add the next fix's edits to this one's (an annotation twice).
+   * The parse of the anchor stays: it is read-only.
+   */
+  void forgetSessions() {
+    sessions.clear();
+  }
+
+  /**
    * Applies a fix's changes to the current text of every file it touches. A fix with more than one
    * change (opening a library member together with its non-public enclosing classes, say) is one
    * unit: if any change does not apply, every caller treats an empty result as "nothing to do"
