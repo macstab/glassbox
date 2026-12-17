@@ -56,12 +56,14 @@ final class JdtAccess {
   static boolean allows(Object binding, Object scope) {
     Object unit =
         JdtBindings.field(JdtBindings.call(scope, "compilationUnitScope"), "referenceContext");
-    String file = JdtBindings.fileOf(unit);
-    if (file == null) {
+    String name = JdtBindings.fileOf(unit);
+    if (name == null) {
       return false;
     }
-    Policy policy = PolicyFiles.near(Path.of(file));
-    if (!TestSources.isTest(file, policy.testSourceRoots())) {
+    Path file = JdtBindings.diskPath(unit, name);
+    Policy policy = PolicyFiles.near(file);
+    if (!TestSources.isTest(file.toString(), policy.testSourceRoots())
+        || !usesGlassBox(scope, file)) {
       return false;
     }
     Object accessing = JdtBindings.call(scope, "enclosingSourceType");
@@ -87,18 +89,31 @@ final class JdtAccess {
   }
 
   /**
+   * Tells whether the project of an accessing file uses GlassBox, as the build does: only a module
+   * with the plugin gets the test copy that opens members, and the plugin writes its {@code
+   * policy.json}. Before the first build there is none, so the annotation resolving in the
+   * accessing compilation decides.
+   */
+  static boolean usesGlassBox(Object scope, Path file) {
+    return PolicyFiles.exists(file)
+        || JdtBindings.resolves(scope, GLASSBOX)
+        || JdtBindings.resolves(scope, GLASSBOX_FOR);
+  }
+
+  /**
    * Tells whether a problem about extending a sealed type is dropped: in test code, for a type
    * opened with {@code @GlassBox(unseal = true)}, which the build's test copy does not seal.
    */
   static boolean dropsSealedProblem(Object sealed, Object reporter) {
     Object result =
         JdtBindings.call(JdtBindings.field(reporter, "referenceContext"), "compilationResult");
-    String file = JdtBindings.string(JdtBindings.call(result, "getFileName"));
-    if (file == null) {
+    String name = JdtBindings.string(JdtBindings.call(result, "getFileName"));
+    if (name == null) {
       return false;
     }
-    Policy policy = PolicyFiles.near(Path.of(file));
-    if (!TestSources.isTest(file, policy.testSourceRoots())) {
+    Path file = JdtBindings.diskPath(JdtBindings.field(reporter, "referenceContext"), name);
+    Policy policy = PolicyFiles.near(file);
+    if (!TestSources.isTest(file.toString(), policy.testSourceRoots())) {
       return false;
     }
     Map<String, Object> values =

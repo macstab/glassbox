@@ -20,6 +20,20 @@ import org.junit.jupiter.api.io.TempDir;
 class PolicyFilesTest {
 
   @Test
+  void aProjectHasAPolicyOnlyOnceTheBuildWroteOne(@TempDir Path dir) throws Exception {
+    Files.writeString(dir.resolve("build.gradle.kts"), "");
+    Path source = dir.resolve("src/test/java/CalcTest.java");
+
+    assertThat(PolicyFiles.exists(source)).isFalse();
+
+    Path work = Files.createDirectories(dir.resolve("other/build/glassbox"));
+    Files.writeString(dir.resolve("other/build.gradle.kts"), "");
+    Files.writeString(work.resolve("policy.json"), "{}");
+    assertThat(PolicyFiles.exists(dir.resolve("other/src/test/java/CalcTest.java"))).isTrue();
+    assertThat(PolicyFiles.exists(source)).isFalse();
+  }
+
+  @Test
   void aRewrittenPolicyIsReadAgainAndABrokenOneIsNotCached(@TempDir Path dir) throws Exception {
     Path file = dir.resolve("policy.json");
     Files.writeString(file, "{\"testSourceRoots\": [\"/p/src/test/java\"]}");

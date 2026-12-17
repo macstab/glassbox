@@ -91,9 +91,26 @@ public final class PolicyFiles {
    * @return the policy, or the defaults before the first build
    */
   public static Policy near(Path file) {
+    Lookup lookup = lookup(file);
+    return lookup == null ? Policy.defaults() : lookup.policy();
+  }
+
+  /**
+   * Tells whether the project a file belongs to has a policy yet: the build writes one for every
+   * project that uses GlassBox, so a project without one has not been built with it.
+   *
+   * @param file a source file or directory
+   * @return {@code true} if {@link #near} finds a policy file
+   */
+  public static boolean exists(Path file) {
+    Lookup lookup = lookup(file);
+    return lookup != null && lookup.file() != null;
+  }
+
+  private static @Nullable Lookup lookup(Path file) {
     Path start = file.toAbsolutePath().getParent();
     if (start == null) {
-      return Policy.defaults();
+      return null;
     }
     long now = System.currentTimeMillis();
     Lookup lookup = LOOKUPS.get(start);
@@ -106,7 +123,7 @@ public final class PolicyFiles {
       lookup = new Lookup(found, policy, now);
       LOOKUPS.put(start, lookup);
     }
-    return lookup.policy();
+    return lookup;
   }
 
   private static @Nullable Path locate(Path start) {

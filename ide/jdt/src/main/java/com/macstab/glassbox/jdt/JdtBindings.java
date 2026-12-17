@@ -2,7 +2,9 @@
 package com.macstab.glassbox.jdt;
 
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -85,6 +87,50 @@ final class JdtBindings {
       }
     }
     return file;
+  }
+
+  /**
+   * The file of a compilation unit on the disk. The IDE names a unit by its workspace path ({@code
+   * /project/src/test/java/...}), which is no path on the disk, so the policy cannot be found from
+   * it; the unit's resource knows the real location. The batch compiler has no resource and names
+   * the real path itself, which is the fallback.
+   *
+   * @param unit what has a {@code compilationResult}: a unit declaration or a reference context
+   * @param file the name the compiler gives the unit
+   */
+  static Path diskPath(@Nullable Object unit, String file) {
+    Object source = field(call(unit, "compilationResult"), "compilationUnit");
+    Object resource = field(source, "resource");
+    if (resource == null) {
+      resource = call(source, "getResource");
+    }
+    String location = string(call(call(resource, "getLocation"), "toOSString"));
+    return Path.of(location == null || location.isEmpty() ? file : location);
+  }
+
+  /**
+   * Whether the {@code LookupEnvironment} behind a scope resolves a type, which is whether the
+   * scope's project has it on its classpath or in its sources.
+   */
+  static boolean resolves(@Nullable Object scope, String name) {
+    Object environment = call(scope, "environment");
+    if (environment == null) {
+      return false;
+    }
+    char[][] compoundName =
+        Arrays.stream(name.split("\\.")).map(String::toCharArray).toArray(char[][]::new);
+    for (Class<?> type = environment.getClass(); type != null; type = type.getSuperclass()) {
+      try {
+        Method method = type.getDeclaredMethod("getType", char[][].class);
+        method.setAccessible(true);
+        return method.invoke(environment, (Object) compoundName) != null;
+      } catch (NoSuchMethodException e) {
+        // Try the superclass.
+      } catch (ReflectiveOperationException | RuntimeException e) {
+        return false;
+      }
+    }
+    return false;
   }
 
   static ElementInfo describe(Object binding, Object owner) {
