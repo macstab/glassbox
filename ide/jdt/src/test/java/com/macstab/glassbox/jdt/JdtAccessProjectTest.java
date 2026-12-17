@@ -96,7 +96,8 @@ class JdtAccessProjectTest {
     Policy policy = PolicyFiles.near(located);
 
     assertThat(located).isEqualTo(onDisk);
-    assertThat(policy.testSourceRoots()).containsExactly(root.resolve("custom/tests").toString());
+    assertThat(policy.testSourceRoots()).hasSize(1);
+    assertThat(Path.of(policy.testSourceRoots().get(0))).isEqualTo(root.resolve("custom/tests"));
     assertThat(TestSources.isTest(located.toString(), policy.testSourceRoots())).isTrue();
   }
 
