@@ -159,6 +159,35 @@ class ClasspathWiringFunctionalTest {
   }
 
   @Test
+  void aSuiteRunBuildsTheResourcesOnItsClasspathFirst() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build("")
+            .file("src/main/resources/app.properties", "greeting=hello\n")
+            .file("src/test/resources/fixture.properties", "case=one\n")
+            .file(
+                "src/test/java/com/acme/shop/ResourceTest.java",
+                """
+                package com.acme.shop;
+                import static org.junit.jupiter.api.Assertions.assertNotNull;
+                import org.junit.jupiter.api.Test;
+                class ResourceTest {
+                  @Test void bothResourcesAreOnTheClasspath() {
+                    assertNotNull(ResourceTest.class.getResourceAsStream("/app.properties"));
+                    assertNotNull(ResourceTest.class.getResourceAsStream("/fixture.properties"));
+                  }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "test").build();
+
+    assertThat(result.task(":processResources").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":processTestResources").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
   void theMainReportNamesSourceFilesRelativeToTheProject() throws IOException {
     FixtureProject project =
         FixtureProject.in(dir)
