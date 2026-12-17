@@ -744,4 +744,52 @@ class StandaloneProjectTest {
         .contains("@GlassBox(\"\") private int state;")
         .doesNotContain("�");
   }
+
+  /**
+   * What NetBeans' Maven and Gradle support give a test file: SOURCE holds the test roots only, and
+   * the project's own main classes come as compiled output on COMPILE. The main roots are still
+   * source groups of the project.
+   */
+  @Test
+  void ownMainClassesStayOpenableWhenTheTestFilesSourcePathHasOnlyTestRoots() throws Exception {
+    HintTest.create();
+    src = Files.createDirectories(dir.resolve("src")).toRealPath();
+    write("main/com/acme/Calc.java", CALC);
+    write("main/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+    write("test/com/macstab/glassbox/api/GlassBoxFor.java", API);
+    String test =
+        "package com.acme;\nclass CalcTest {\n  int use(Calc calc) { return calc.state; }\n}\n";
+    write("test/com/acme/CalcTest.java", test);
+    Path classes = Files.createDirectories(dir.resolve("target/classes"));
+    int compiled =
+        javax.tools.ToolProvider.getSystemJavaCompiler()
+            .run(
+                null,
+                null,
+                null,
+                "-d",
+                classes.toString(),
+                src.resolve("main/com/acme/Calc.java").toString(),
+                src.resolve("main/com/macstab/glassbox/GlassBox.java").toString());
+    assertThat(compiled).isZero();
+    FileObject mainRoot = toFileObject(src.resolve("main"));
+    FileObject testRoot = toFileObject(src.resolve("test"));
+    StandaloneProject standalone =
+        new StandaloneProject(
+            StandaloneProject.sourcePathOf(
+                ClassPathSupport.createClassPath(testRoot), List.of(mainRoot, testRoot)),
+            ClassPathSupport.createClassPath(toFileObject(classes)));
+    FileObject testFile = toFileObject(src.resolve("test/com/acme/CalcTest.java"));
+    CompilationUnit unit = standalone.parseAnchor(testFile, test);
+
+    var fixes = GlassBoxFixes.forAccessError(unit, test, test.indexOf("state;") + 1, 0, standalone);
+
+    assertThat(fixes).isNotEmpty();
+    assertThat(fixes.get(0).label()).contains("@GlassBox").doesNotContain("@GlassBoxFor");
+    Map<FileObject, String> applied = standalone.apply(fixes.get(0));
+    assertThat(applied).hasSize(1);
+    var entry = applied.entrySet().iterator().next();
+    assertThat(entry.getKey().getNameExt()).isEqualTo("Calc.java");
+    assertThat(entry.getValue()).contains("@GlassBox(\"\") private int state;");
+  }
 }

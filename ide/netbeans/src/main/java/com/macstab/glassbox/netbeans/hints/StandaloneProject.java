@@ -7,8 +7,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.swing.text.BadLocationException;
 import javax.swing.text.StyledDocument;
@@ -23,7 +25,10 @@ import org.eclipse.jdt.core.dom.TypeLiteral;
 import org.eclipse.jface.text.Document;
 import org.jspecify.annotations.Nullable;
 import org.netbeans.api.java.classpath.ClassPath;
+import org.netbeans.api.project.FileOwnerQuery;
+import org.netbeans.api.project.Project;
 import org.netbeans.api.queries.FileEncodingQuery;
+import org.netbeans.spi.java.classpath.support.ClassPathSupport;
 import org.openide.cookies.EditorCookie;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
@@ -57,9 +62,7 @@ final class StandaloneProject implements GlassBoxFixes.Project {
    * @param anchor a file of the project, usually the one the hint fires on
    */
   StandaloneProject(FileObject anchor) {
-    this(
-        ClassPath.getClassPath(anchor, ClassPath.SOURCE),
-        ClassPath.getClassPath(anchor, ClassPath.COMPILE));
+    this(sourcePathOf(anchor), ClassPath.getClassPath(anchor, ClassPath.COMPILE));
   }
 
   /**
@@ -73,6 +76,31 @@ final class StandaloneProject implements GlassBoxFixes.Project {
     this.sourcePath = sourcePath;
     this.classpathEntries = toFilePaths(compilePath);
     this.sourcepathEntries = toSourcepathEntries(sourcePath);
+  }
+
+  /**
+   * The source path of a file: the roots of its own SOURCE classpath plus every Java source group
+   * of its project. For a test file of a Maven or Gradle project the SOURCE classpath holds only
+   * the test roots, and the project's main classes come as compiled output on COMPILE; without the
+   * main roots the compiler binds them from those classes and they count as library code.
+   */
+  private static @Nullable ClassPath sourcePathOf(FileObject anchor) {
+    Project owner = FileOwnerQuery.getOwner(anchor);
+    return sourcePathOf(
+        ClassPath.getClassPath(anchor, ClassPath.SOURCE),
+        owner == null ? List.of() : ReflectionUsageSearch.sourceRoots(owner));
+  }
+
+  static @Nullable ClassPath sourcePathOf(@Nullable ClassPath own, List<FileObject> projectRoots) {
+    if (projectRoots.isEmpty()) {
+      return own;
+    }
+    Set<FileObject> roots = new LinkedHashSet<>();
+    if (own != null) {
+      roots.addAll(List.of(own.getRoots()));
+    }
+    roots.addAll(projectRoots);
+    return ClassPathSupport.createClassPath(roots.toArray(FileObject[]::new));
   }
 
   private static String[] toFilePaths(@Nullable ClassPath classPath) {
