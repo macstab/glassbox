@@ -121,6 +121,7 @@ public final class LibraryTransformer {
     // external class resolved at most once, even though each library entry gets its own index.
     Map<String, Optional<ClassInfo>> externalClasses = new HashMap<>();
     Map<Path, Set<String>> jarEntryNames = new HashMap<>();
+    Map<String, String> unreadable = new LinkedHashMap<>();
     for (Map.Entry<Integer, List<ForPlanner.Request>> group : byEntry.entrySet()) {
       Path entry = classpath.get(group.getKey());
       Map<String, byte[]> files = entries.read(entry);
@@ -147,6 +148,7 @@ public final class LibraryTransformer {
       Plan plan = new ForPlanner(index, library.keySet(), diagnostics).plan(group.getValue());
       new DispatchAnalyzer(index, plan, diagnostics).analyze();
       new FrameworkAnalyzer(index, plan, diagnostics).analyze();
+      unreadable.putAll(index.unreadable());
       if (!plan.isEmpty() && isSigned(files)) {
         // Reported before the hasErrors gate below: a policy that raises GB0304 to error must stop
         // the write, not just warn after the copy was already produced.
@@ -158,6 +160,8 @@ public final class LibraryTransformer {
       }
       prepared.add(new Prepared(group.getKey(), entry, files, library, plan));
     }
+
+    ClassIndex.reportUnreadable(unreadable, diagnostics);
 
     clean(outputDir);
     if (diagnostics.hasErrors()) {

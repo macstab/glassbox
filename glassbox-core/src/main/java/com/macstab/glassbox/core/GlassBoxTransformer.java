@@ -129,6 +129,7 @@ public final class GlassBoxTransformer {
     Plan plan = new Planner(index, diagnostics).plan();
     new DispatchAnalyzer(index, plan, diagnostics).analyze();
     new FrameworkAnalyzer(index, plan, diagnostics).analyze();
+    ClassIndex.reportUnreadable(index.unreadable(), diagnostics);
 
     clean(output);
     if (diagnostics.hasErrors()) {

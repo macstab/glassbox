@@ -64,6 +64,8 @@ public enum RuleId {
   GB0304(Severity.WARN, "signature removed"),
   /** A subclass would override an opened final method; the JVM refuses to load it. */
   GB0305(Severity.ERROR, "final method override"),
+  /** A class outside the output could not be read and is treated as not found. */
+  GB0306(Severity.WARN, "class not read"),
   /** The element is not used by any test. */
   GB0501(Severity.NONE, "unused"),
   /** The element expired. */

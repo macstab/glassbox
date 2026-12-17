@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
 
@@ -59,6 +60,50 @@ class DispatchAnalysisTest {
 
   static IntStream releases() {
     return Fixtures.releases();
+  }
+
+  @Test
+  void aSupertypeOfANewerClassFileVersionThanAsmReadsIsUnresolvedAndWarnedOnce(@TempDir Path dir)
+      throws Exception {
+    Path lib =
+        Fixtures.compile(
+            dir.resolve("lib"),
+            17,
+            Map.of("com/lib/Base.java", "package com.lib; public class Base {}"));
+    Path main =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/Port.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                @GlassBox("exercised by the test")
+                interface Port {
+                  default int send(int value) { return twice(value); }
+                  @GlassBox("exercised by the test") private int twice(int value) { return 2 * value; }
+                }
+                """,
+                "com/acme/Adapter.java",
+                "package com.acme; class Adapter extends com.lib.Base implements Port {}"),
+            lib);
+    Path base = lib.resolve("com/lib/Base.class");
+    byte[] bytes = Files.readAllBytes(base);
+    bytes[6] = 0;
+    bytes[7] = 74;
+    Files.write(base, bytes);
+
+    Report report =
+        GlassBoxTransformer.transform(
+            main, dir.resolve("out"), Options.defaults().withClasspath(List.of(lib)));
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0306);
+          assertThat(d.element()).isEqualTo("com.lib.Base");
+        });
   }
 
   @ParameterizedTest(name = "--release {0}")

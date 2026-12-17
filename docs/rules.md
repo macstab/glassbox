@@ -72,6 +72,7 @@ JSON reports carry the location as `file` and `line`; `line` is `0` when only th
 | <a id="gb0303"></a>GB0303 | error | T L | Class file newer than major 72 (Java 28). No output is written. | Upgrade GlassBox. |
 | <a id="gb0304"></a>GB0304 | warn | L | Jar signature removed from the test copy; code that verifies its signature at runtime fails in tests. | None needed; raise to `error` to forbid it. |
 | <a id="gb0305"></a>GB0305 | error | T L | A subclass declares a method that would override an opened `final` method; the JVM refuses to load the subclass in tests, with or without calls ([dispatch](semantics.md#dispatch)). No `accept`: accepting it cannot stop the JVM from refusing to load the class. | Narrow the selection, or rename or make the subclass method private or static. |
+| <a id="gb0306"></a>GB0306 | warn | T L | A class outside the output (a JDK or classpath class, read to resolve supertypes) could not be read, for example because the JDK that runs the build is newer than the bundled ASM supports. It is treated as not found, so the dispatch and framework checks may miss what it declares. One warning names the first class. | Upgrade GlassBox, or build with a JDK it supports. |
 
 ## Runtime and governance
 

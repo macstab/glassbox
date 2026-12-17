@@ -9,8 +9,10 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -19,7 +21,11 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
+
+import com.macstab.glassbox.rules.Diagnostics;
+import com.macstab.glassbox.rules.RuleId;
 
 /**
  * All classes of the transformed output plus lazy lookup of supertypes on the classpath and in the
@@ -35,6 +41,7 @@ public final class ClassIndex {
   private final Map<String, Optional<ClassInfo>> external;
   private final Map<Path, Set<String>> jarEntryNames;
   private final Map<String, List<String>> directSubclasses = new HashMap<>();
+  private final Map<String, String> unreadable = new LinkedHashMap<>();
 
   /**
    * Creates an index.
@@ -181,7 +188,7 @@ public final class ClassIndex {
     for (Path entry : classpath) {
       Optional<byte[]> bytes = read(entry, resource);
       if (bytes.isPresent()) {
-        return Optional.of(ClassScanner.scan(bytes.get(), false));
+        return scanExternal(name, bytes.get());
       }
     }
     // JDK supertypes come from the JDK that runs the build, read through the platform class loader:
@@ -191,12 +198,60 @@ public final class ClassIndex {
     // a way that decides whether a method overrides another.
     try (InputStream in = ClassLoader.getPlatformClassLoader().getResourceAsStream(resource)) {
       if (in != null) {
-        return Optional.of(ClassScanner.scan(in.readAllBytes(), false));
+        return scanExternal(name, in.readAllBytes());
       }
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read " + resource + " from the JDK", e);
     }
     return Optional.empty();
+  }
+
+  /**
+   * Scans an external class. One ASM cannot read, such as a JDK class newer than the bundled ASM
+   * supports, is unresolved like a class that was not found, and is recorded for {@link
+   * #unreadable()}.
+   */
+  private Optional<ClassInfo> scanExternal(String name, byte[] bytes) {
+    try {
+      return Optional.of(ClassScanner.scan(bytes, false));
+    } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+      unreadable.put(name, e.getMessage());
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * The external classes this index could not read and treated as unresolved, by internal name,
+   * with the reason.
+   *
+   * @return the classes in the order they were met
+   */
+  public Map<String, String> unreadable() {
+    return Collections.unmodifiableMap(unreadable);
+  }
+
+  /**
+   * Reports the unreadable classes of one or more indexes as a single warning ({@link
+   * RuleId#GB0306}) that names the first class and counts the others; reports nothing if there are
+   * none.
+   *
+   * @param unreadable the classes and reasons, as {@link #unreadable()} returns them
+   * @param diagnostics where to report
+   */
+  public static void reportUnreadable(Map<String, String> unreadable, Diagnostics diagnostics) {
+    if (unreadable.isEmpty()) {
+      return;
+    }
+    Map.Entry<String, String> first = unreadable.entrySet().iterator().next();
+    int others = unreadable.size() - 1;
+    diagnostics.report(
+        RuleId.GB0306,
+        first.getKey().replace('/', '.'),
+        "cannot read the class ("
+            + first.getValue()
+            + "); it is treated as not found, so the dispatch and framework checks may miss what"
+            + " it declares"
+            + (others == 0 ? "" : "; " + others + " more classes could not be read either"));
   }
 
   private Optional<byte[]> read(Path entry, String resource) {
@@ -230,6 +285,8 @@ public final class ClassIndex {
         path -> {
           try (ZipFile zip = new ZipFile(path.toFile())) {
             return zip.stream().map(ZipEntry::getName).collect(Collectors.toSet());
+          } catch (ZipException e) {
+            return Set.of(); // a file that is no archive has no class, like a missing entry
           } catch (IOException e) {
             throw new UncheckedIOException("Cannot read " + path, e);
           }
