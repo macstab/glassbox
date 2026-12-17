@@ -171,7 +171,7 @@ final class ReflectionEdits {
             replaced.add(statement);
             session.rewrite().remove(statement, null);
           }
-          unwrapTry(anchor, replaced);
+          unwrapTries(anchor, replaced);
           dropImports(replaced);
         });
   }
@@ -202,19 +202,26 @@ final class ReflectionEdits {
   }
 
   /**
-   * A {@code try} that only caught reflection exceptions and no longer can is unwrapped, if {@link
-   * #canUnwrap} allows it.
+   * The {@code try} statements around the anchor and the replaced nodes that only caught reflection
+   * exceptions and no longer can are unwrapped, if {@link #canUnwrap} allows it.
    */
-  private void unwrapTry(ASTNode anchor, Set<ASTNode> replaced) {
-    TryStatement tryStatement = null;
-    for (ASTNode current = anchor; current != null; current = current.getParent()) {
-      if (current instanceof TryStatement found) {
-        tryStatement = found;
-        break;
+  private void unwrapTries(ASTNode anchor, Set<ASTNode> replaced) {
+    Set<TryStatement> tries = Collections.newSetFromMap(new IdentityHashMap<>());
+    List<ASTNode> starts = new ArrayList<>(replaced);
+    starts.add(anchor);
+    for (ASTNode start : starts) {
+      for (ASTNode current = start; current != null; current = current.getParent()) {
+        if (current instanceof TryStatement found) {
+          tries.add(found);
+          break;
+        }
       }
     }
-    if (tryStatement == null
-        || tryStatement.getFinally() != null
+    tries.forEach(tryStatement -> unwrapTry(tryStatement, replaced));
+  }
+
+  private void unwrapTry(TryStatement tryStatement, Set<ASTNode> replaced) {
+    if (tryStatement.getFinally() != null
         || !tryStatement.resources().isEmpty()
         || !(tryStatement.getParent() instanceof Block parent)
         || !catchesOnlyReflectionExceptions(tryStatement)

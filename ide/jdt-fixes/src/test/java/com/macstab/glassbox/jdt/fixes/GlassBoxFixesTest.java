@@ -572,6 +572,31 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void unwrapsATryAroundTheUsesOfAHandleDeclaredOutsideIt() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void test(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                try {
+                  field.set(calc, 2);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test).contains("calc.state = 2;").doesNotContain("try").doesNotContain("catch");
+  }
+
+  @Test
   void aTryIsKeptWhenAHoistedLocalClashesWithALaterOne() {
     Workspace workspace =
         reflection(
