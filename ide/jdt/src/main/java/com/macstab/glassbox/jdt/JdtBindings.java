@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
@@ -27,6 +28,24 @@ final class JdtBindings {
   private static final int ACC_PUBLIC = 0x0001;
   private static final int ACC_PRIVATE = 0x0002;
   private static final int ACC_PROTECTED = 0x0004;
+
+  /** {@code LookupEnvironment.getType(char[][])} per class, found once; a miss is cached too. */
+  private static final ClassValue<Optional<Method>> GET_TYPE =
+      new ClassValue<>() {
+        @Override
+        protected Optional<Method> computeValue(Class<?> type) {
+          for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            try {
+              Method method = current.getDeclaredMethod("getType", char[][].class);
+              method.setAccessible(true);
+              return Optional.of(method);
+            } catch (NoSuchMethodException e) {
+              // Try the superclass.
+            }
+          }
+          return Optional.empty();
+        }
+      };
 
   private JdtBindings() {}
 
@@ -119,18 +138,12 @@ final class JdtBindings {
     }
     char[][] compoundName =
         Arrays.stream(name.split("\\.")).map(String::toCharArray).toArray(char[][]::new);
-    for (Class<?> type = environment.getClass(); type != null; type = type.getSuperclass()) {
-      try {
-        Method method = type.getDeclaredMethod("getType", char[][].class);
-        method.setAccessible(true);
-        return method.invoke(environment, (Object) compoundName) != null;
-      } catch (NoSuchMethodException e) {
-        // Try the superclass.
-      } catch (ReflectiveOperationException | RuntimeException e) {
-        return false;
-      }
+    Method method = GET_TYPE.get(environment.getClass()).orElse(null);
+    try {
+      return method != null && method.invoke(environment, (Object) compoundName) != null;
+    } catch (ReflectiveOperationException | RuntimeException e) {
+      return false;
     }
-    return false;
   }
 
   static ElementInfo describe(Object binding, Object owner) {
