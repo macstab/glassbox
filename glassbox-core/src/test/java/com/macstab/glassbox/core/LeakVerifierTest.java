@@ -451,6 +451,29 @@ class LeakVerifierTest {
   }
 
   @Test
+  void aClassEntryThatCannotBeReadIsReportedAsNotCheckedAndVerificationContinues()
+      throws IOException {
+    byte[] tooNew = plain.clone();
+    tooNew[6] = 0;
+    tooNew[7] = 74;
+    byte[] truncated = Arrays.copyOf(plain, 20);
+    Path main =
+        jar(
+            "main.jar",
+            Map.of(
+                "com/acme/TooNew.class", tooNew,
+                "com/acme/Truncated.class", truncated,
+                "com/acme/Calc.class", openedCalc));
+
+    assertThat(verify(List.of(main), null))
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactlyInAnyOrder(
+            Tuple.tuple(RuleId.GB0603, "main.jar!/com/acme/TooNew.class"),
+            Tuple.tuple(RuleId.GB0603, "main.jar!/com/acme/Truncated.class"),
+            Tuple.tuple(RuleId.GB0601, "main.jar!/com/acme/Calc.class"));
+  }
+
+  @Test
   void aTopLevelFileNamedJarButNotAZipAtAllIsReportedAsNotChecked() throws IOException {
     Path garbage = dir.resolve("app.jar");
     Files.writeString(garbage, "not a zip at all");

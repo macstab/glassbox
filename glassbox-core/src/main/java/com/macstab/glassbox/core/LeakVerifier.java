@@ -495,7 +495,34 @@ public final class LeakVerifier {
         .collect(Collectors.toSet());
   }
 
+  /**
+   * Checks one class entry. A class file ASM cannot read (malformed, or compiled for a newer JDK
+   * than the bundled ASM supports) is reported as not checked ({@link RuleId#GB0603}); the other
+   * entries are still checked.
+   */
   private static void checkClassEntry(
+      String location,
+      String entryPath,
+      byte[] bytes,
+      boolean main,
+      Set<String> archiveClasses,
+      Set<String> ancestorClasses,
+      Catalog catalog,
+      Diagnostics diagnostics) {
+    try {
+      inspectClassEntry(
+          location, entryPath, bytes, main, archiveClasses, ancestorClasses, catalog, diagnostics);
+    } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+      diagnostics.report(
+          RuleId.GB0603,
+          location,
+          "the class file cannot be read ("
+              + e.getMessage()
+              + "); it was not checked for opened classes");
+    }
+  }
+
+  private static void inspectClassEntry(
       String location,
       String entryPath,
       byte[] bytes,
