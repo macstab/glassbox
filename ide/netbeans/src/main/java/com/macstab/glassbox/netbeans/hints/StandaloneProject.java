@@ -103,6 +103,15 @@ final class StandaloneProject implements GlassBoxFixes.Project {
     return ClassPathSupport.createClassPath(roots.toArray(FileObject[]::new));
   }
 
+  private StandaloneProject(StandaloneProject origin) {
+    this.sourcePath = origin.sourcePath;
+    this.classpathEntries = origin.classpathEntries;
+    this.sourcepathEntries = origin.sourcepathEntries;
+    this.unitFiles.putAll(origin.unitFiles);
+    this.unitSources.putAll(origin.unitSources);
+    this.policy = origin.policy;
+  }
+
   private static String[] toFilePaths(@Nullable ClassPath classPath) {
     if (classPath == null) {
       return new String[0];
@@ -193,12 +202,15 @@ final class StandaloneProject implements GlassBoxFixes.Project {
   }
 
   /**
-   * Forgets the sessions of the files a fix edited. A session collects the edits made to its file,
-   * so one that outlives a fix would add the next fix's edits to this one's (an annotation twice).
-   * The parse of the anchor stays: it is read-only.
+   * A view for one computation: it shares the environment and the parsed anchor with this project,
+   * but owns its sessions and unit bookkeeping. A session collects the edits made to its file, so
+   * one that outlived or was shared between fixes would add the next fix's edits to this one's (an
+   * annotation twice).
+   *
+   * @return the view
    */
-  void forgetSessions() {
-    sessions.clear();
+  StandaloneProject fork() {
+    return new StandaloneProject(this);
   }
 
   /**
