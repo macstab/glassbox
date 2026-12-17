@@ -23,7 +23,7 @@ plugin needs Maven 3.9 or newer.
 | `access { denyTestClass(...) }`, list `denyTestClasses` | `<denyTestClasses><denyTestClass>` | empty | denied test class names |
 | `severity("GB0301", "warn")` | `<severities><GB0301>warn</GB0301>` | per [rule](rules.md) | `none`, `info`, `warn`, `error`; `GB0601` only `error`. `severity("GB0112", "warn")` turns a missing reason into a warning, `severity("GB0113", "warn")` a missing required attribute such as `until` |
 | `frameworkPackages` | `<frameworkPackages><frameworkPackage>` | 14 prefixes ([frameworks](semantics.md#frameworks)) | annotation prefixes for `GB0302`; setting replaces the defaults (Maven: empty means defaults) |
-| `allowAccept` | `<allowAccept>` | `true` | `false` makes every `accept` a `GB0104` |
+| `allowAccept` | `<allowAccept>` | `true` | `false` makes every `accept` a `GB0104` and ignores it |
 | `closeExpired` | `<closeExpired>` | `false` | `true`: an expired `until` stops opening instead of only reporting `GB0502` |
 | `requiredAttributes` | `<requiredAttributes><requiredAttribute>` | empty | attributes beyond the reason that every `@GlassBox` must carry: `until` (a version); missing is `GB0113`. The reason (`value`, `reason` on `@GlassBoxFor`) is always required and needs no entry; `value` is accepted here for older configurations and changes nothing. The IDE fixes insert the missing ones as empty placeholders |
 | `requiredAudit` | `<requiredAudit><requiredAuditItem>` | empty | audit data every `@GlassBox` element must carry in its own `@GlassBoxAudit`: `risk` (a level above `UNRATED`), `ticket` (non-blank); missing is `GB0108`. Checked by the javac plugin and by the IDE declaration checks, which read the annotation from the source, since it is not in the class files |
