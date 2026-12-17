@@ -528,6 +528,74 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void aFieldHandleThatIsReadAsAnAnnotationIsNotRewritten() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              Object test() throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                return field.getAnnotation(Deprecated.class);
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "getDeclaredField")).isEmpty();
+    assertThat(noRewrite(workspace, "getAnnotation")).isEmpty();
+  }
+
+  @Test
+  void aTryWhoseCatchInspectsTheExceptionIsNotRewritten() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.InvocationTargetException;
+            import java.lang.reflect.Method;
+            class CalcTest {
+              void test(Calc calc) throws Exception {
+                Method method = Calc.class.getDeclaredMethod("twice", int.class);
+                method.setAccessible(true);
+                try {
+                  method.invoke(calc, -1);
+                  throw new AssertionError("no exception");
+                } catch (InvocationTargetException e) {
+                  System.out.println(e.getCause());
+                }
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "getDeclaredMethod")).isEmpty();
+  }
+
+  @Test
+  void aTryIsKeptWhenAHoistedLocalClashesWithALaterOne() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  int value = (int) field.get(calc);
+                } catch (NoSuchFieldException | IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+                int value = 3;
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "getDeclaredField")).isEmpty();
+  }
+
+  @Test
   void opensLibraryTargetsOfReflectionWithGlassBoxFor() {
     Workspace workspace =
         new Workspace(dir)
@@ -1110,6 +1178,12 @@ class GlassBoxFixesTest {
 
   private static Map<String, String> rewrite(Workspace workspace, String marker) {
     return workspace.apply(workspace(workspace, "test/com/acme/CalcTest.java", marker));
+  }
+
+  private static List<GlassBoxFixes.Fix> noRewrite(Workspace workspace, String marker) {
+    String path = "test/com/acme/CalcTest.java";
+    return GlassBoxFixes.forReflection(
+        workspace.unit(path), workspace.source(path), workspace.offset(path, marker), workspace);
   }
 
   private static GlassBoxFixes.Fix workspace(Workspace workspace, String path, String marker) {

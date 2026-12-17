@@ -3,6 +3,7 @@ package com.macstab.glassbox.jdt.fixes;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
@@ -11,8 +12,11 @@ import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.ASTVisitor;
 import org.eclipse.jdt.core.dom.ArrayCreation;
 import org.eclipse.jdt.core.dom.Block;
+import org.eclipse.jdt.core.dom.BooleanLiteral;
 import org.eclipse.jdt.core.dom.CastExpression;
 import org.eclipse.jdt.core.dom.CatchClause;
+import org.eclipse.jdt.core.dom.CharacterLiteral;
+import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.ExpressionStatement;
 import org.eclipse.jdt.core.dom.IBinding;
@@ -20,15 +24,23 @@ import org.eclipse.jdt.core.dom.IMethodBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jdt.core.dom.IVariableBinding;
 import org.eclipse.jdt.core.dom.ImportDeclaration;
+import org.eclipse.jdt.core.dom.InfixExpression;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.Modifier;
+import org.eclipse.jdt.core.dom.NullLiteral;
+import org.eclipse.jdt.core.dom.NumberLiteral;
 import org.eclipse.jdt.core.dom.ParenthesizedExpression;
 import org.eclipse.jdt.core.dom.SimpleName;
 import org.eclipse.jdt.core.dom.Statement;
+import org.eclipse.jdt.core.dom.StringLiteral;
+import org.eclipse.jdt.core.dom.ThrowStatement;
 import org.eclipse.jdt.core.dom.TryStatement;
 import org.eclipse.jdt.core.dom.Type;
+import org.eclipse.jdt.core.dom.TypeDeclarationStatement;
 import org.eclipse.jdt.core.dom.TypeLiteral;
 import org.eclipse.jdt.core.dom.UnionType;
+import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
+import org.eclipse.jdt.core.dom.VariableDeclarationStatement;
 import org.eclipse.jdt.core.dom.rewrite.ListRewrite;
 import org.jspecify.annotations.Nullable;
 
@@ -123,7 +135,10 @@ final class ReflectionEdits {
 
   // ------------------------------------------------------------- the edit
 
-  Rewrite rewrite(List<Use> uses, List<Statement> removals, ASTNode anchor) {
+  @Nullable Rewrite rewrite(List<Use> uses, List<Statement> removals, ASTNode anchor) {
+    if (uses.stream().anyMatch(use -> leavesBrokenTry(use.node()))) {
+      return null;
+    }
     Expression receiver = null;
     if (anchor instanceof MethodInvocation call && !call.arguments().isEmpty()) {
       receiver = (Expression) call.arguments().get(0);
@@ -186,7 +201,10 @@ final class ReflectionEdits {
     return node;
   }
 
-  /** A {@code try} that only caught reflection exceptions and no longer can is unwrapped. */
+  /**
+   * A {@code try} that only caught reflection exceptions and no longer can is unwrapped, if {@link
+   * #canUnwrap} allows it.
+   */
   private void unwrapTry(ASTNode anchor, Set<ASTNode> replaced) {
     TryStatement tryStatement = null;
     for (ASTNode current = anchor; current != null; current = current.getParent()) {
@@ -198,9 +216,25 @@ final class ReflectionEdits {
     if (tryStatement == null
         || tryStatement.getFinally() != null
         || !tryStatement.resources().isEmpty()
-        || !(tryStatement.getParent() instanceof Block parent)) {
+        || !(tryStatement.getParent() instanceof Block parent)
+        || !catchesOnlyReflectionExceptions(tryStatement)
+        || !canUnwrap(tryStatement)) {
       return;
     }
+    if (containsOtherReflection(tryStatement.getBody(), replaced)) {
+      return;
+    }
+    ListRewrite statements = session.rewrite().getListRewrite(parent, Block.STATEMENTS_PROPERTY);
+    for (Object item : tryStatement.getBody().statements()) {
+      Statement statement = (Statement) item;
+      if (!replaced.contains(statement)) {
+        statements.insertBefore(session.rewrite().createMoveTarget(statement), tryStatement, null);
+      }
+    }
+    statements.remove(tryStatement, null);
+  }
+
+  private static boolean catchesOnlyReflectionExceptions(TryStatement tryStatement) {
     for (Object item : tryStatement.catchClauses()) {
       Type type = ((CatchClause) item).getException().getType();
       List<Type> caught = new ArrayList<>();
@@ -214,21 +248,129 @@ final class ReflectionEdits {
       for (Type alternative : caught) {
         ITypeBinding binding = alternative.resolveBinding();
         if (binding == null || !REFLECTIVE_EXCEPTIONS.contains(binding.getQualifiedName())) {
-          return;
+          return false;
         }
       }
     }
-    if (containsOtherReflection(tryStatement.getBody(), replaced)) {
-      return;
-    }
-    ListRewrite statements = session.rewrite().getListRewrite(parent, Block.STATEMENTS_PROPERTY);
-    for (Object item : tryStatement.getBody().statements()) {
-      Statement statement = (Statement) item;
-      if (!replaced.contains(statement)) {
-        statements.insertBefore(session.rewrite().createMoveTarget(statement), tryStatement, null);
+    return true;
+  }
+
+  /**
+   * Whether unwrapping a {@code try} keeps the code's meaning. Its catch clauses disappear, so each
+   * must be trivial ({@link #isTrivial}), and the locals declared in its body move to the enclosing
+   * block, so none may share a name with another local declared there.
+   */
+  private static boolean canUnwrap(TryStatement tryStatement) {
+    for (Object item : tryStatement.catchClauses()) {
+      if (!isTrivial((CatchClause) item)) {
+        return false;
       }
     }
-    statements.remove(tryStatement, null);
+    if (!(tryStatement.getParent() instanceof Block parent)) {
+      return true;
+    }
+    Set<String> hoisted = new HashSet<>();
+    for (Object item : tryStatement.getBody().statements()) {
+      hoisted.addAll(declaredNames((Statement) item));
+    }
+    for (Object item : parent.statements()) {
+      if (item != tryStatement) {
+        for (String name : declaredNames((Statement) item)) {
+          if (hoisted.contains(name)) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  private static List<String> declaredNames(Statement statement) {
+    List<String> names = new ArrayList<>();
+    if (statement instanceof VariableDeclarationStatement declaration) {
+      for (Object fragment : declaration.fragments()) {
+        names.add(((VariableDeclarationFragment) fragment).getName().getIdentifier());
+      }
+    } else if (statement instanceof TypeDeclarationStatement declaration) {
+      names.add(declaration.getDeclaration().getName().getIdentifier());
+    }
+    return names;
+  }
+
+  /**
+   * A catch clause that only gives up, without looking at the exception: its body is one {@code
+   * throw} of the exception itself or of a new exception, or one call of {@code fail}, and the new
+   * exception or the call is given nothing but literals and the caught exception, as is. A clause
+   * that reads the exception ({@code e.getCause()}), asserts on it, handles it or swallows it is
+   * not trivial: the rewrite could not keep it, as the direct access throws no reflection
+   * exception.
+   */
+  private static boolean isTrivial(CatchClause clause) {
+    IVariableBinding caught = clause.getException().resolveBinding();
+    List<?> statements = clause.getBody().statements();
+    if (caught == null || statements.size() != 1) {
+      return false;
+    }
+    Object statement = statements.get(0);
+    if (statement instanceof ThrowStatement thrown) {
+      if (thrown.getExpression() instanceof ClassInstanceCreation created) {
+        return created.getAnonymousClassDeclaration() == null
+            && created.getExpression() == null
+            && isOpaque(created.arguments(), caught);
+      }
+      return isOpaque(thrown.getExpression(), caught);
+    }
+    return statement instanceof ExpressionStatement expression
+        && expression.getExpression() instanceof MethodInvocation call
+        && call.getName().getIdentifier().equals("fail")
+        && isOpaque(call.arguments(), caught);
+  }
+
+  private static boolean isOpaque(List<?> expressions, IVariableBinding caught) {
+    return expressions.stream().allMatch(expression -> isOpaque((Expression) expression, caught));
+  }
+
+  private static boolean isOpaque(Expression expression, IVariableBinding caught) {
+    if (expression instanceof InfixExpression sum) {
+      return isOpaque(sum.getLeftOperand(), caught)
+          && isOpaque(sum.getRightOperand(), caught)
+          && isOpaque(sum.extendedOperands(), caught);
+    }
+    return expression instanceof StringLiteral
+        || expression instanceof NumberLiteral
+        || expression instanceof BooleanLiteral
+        || expression instanceof CharacterLiteral
+        || expression instanceof NullLiteral
+        || expression instanceof SimpleName name && caught.isEqualTo(name.resolveBinding());
+  }
+
+  /**
+   * Whether the rewrite would leave a {@code try} that cannot stay and cannot be unwrapped: its
+   * catch clauses name only reflection exceptions, which the direct access no longer throws, so the
+   * compiler would reject them, and {@link #canUnwrap} refuses to drop them. Such a rewrite is not
+   * offered. It is also not offered when other reflection stays in the same {@code try}, which
+   * would have kept it valid: the rewrite is conservative.
+   */
+  private static boolean leavesBrokenTry(ASTNode use) {
+    for (ASTNode current = use; current != null; current = current.getParent()) {
+      if (current instanceof TryStatement tryStatement) {
+        return tryStatement.getFinally() == null
+            && tryStatement.resources().isEmpty()
+            && isInBody(tryStatement, use)
+            && catchesOnlyReflectionExceptions(tryStatement)
+            && !canUnwrap(tryStatement);
+      }
+    }
+    return false;
+  }
+
+  private static boolean isInBody(TryStatement tryStatement, ASTNode node) {
+    for (ASTNode current = node; current != null; current = current.getParent()) {
+      if (current == tryStatement.getBody()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean containsOtherReflection(Block body, Set<ASTNode> replaced) {

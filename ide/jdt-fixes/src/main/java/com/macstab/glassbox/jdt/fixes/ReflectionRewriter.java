@@ -65,6 +65,33 @@ public final class ReflectionRewriter {
   static final String CONSTRUCTOR_UTILS = "org.apache.commons.lang3.reflect.ConstructorUtils";
   static final Set<String> WHITEBOX =
       Set.of("org.mockito.internal.util.reflection.Whitebox", "org.powermock.reflect.Whitebox");
+
+  /** The accessors of {@code java.lang.reflect.Field} that read the field. */
+  private static final Set<String> FIELD_READS =
+      Set.of(
+          "get",
+          "getBoolean",
+          "getByte",
+          "getChar",
+          "getShort",
+          "getInt",
+          "getLong",
+          "getFloat",
+          "getDouble");
+
+  /** The accessors of {@code java.lang.reflect.Field} that write the field. */
+  private static final Set<String> FIELD_WRITES =
+      Set.of(
+          "set",
+          "setBoolean",
+          "setByte",
+          "setChar",
+          "setShort",
+          "setInt",
+          "setLong",
+          "setFloat",
+          "setDouble");
+
   static final Set<String> HANDLES =
       Set.of(
           "java.lang.reflect.Field",
@@ -284,15 +311,29 @@ public final class ReflectionRewriter {
     return edits.rewrite(uses, all, variable);
   }
 
+  /** Whether a call resolves, where it can be resolved, to a method of {@code Field}. */
+  private static boolean isFieldAccessor(MethodInvocation use) {
+    IMethodBinding method = use.resolveMethodBinding();
+    return method == null
+        || method
+            .getDeclaringClass()
+            .getErasure()
+            .getQualifiedName()
+            .equals("java.lang.reflect.Field");
+  }
+
   private @Nullable Use useOf(MethodInvocation use, Found found) {
     String name = use.getName().getIdentifier();
     List<Expression> args = arguments(use);
     IBinding member = found.member();
     if (member instanceof IVariableBinding field) {
-      if (name.startsWith("get") && args.size() == 1) {
+      if (!isFieldAccessor(use)) {
+        return null;
+      }
+      if (FIELD_READS.contains(name) && args.size() == 1) {
         return new Use(use, edits.target(field, args.get(0)) + "." + field.getName(), field);
       }
-      if (name.startsWith("set")
+      if (FIELD_WRITES.contains(name)
           && args.size() == 2
           && use.getParent() instanceof ExpressionStatement) {
         return new Use(
