@@ -3,6 +3,7 @@ package com.macstab.glassbox.intellij;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -42,6 +43,7 @@ import com.intellij.psi.PsiTryStatement;
 import com.intellij.psi.PsiType;
 import com.intellij.psi.PsiTypeCastExpression;
 import com.intellij.psi.PsiTypeElement;
+import com.intellij.psi.PsiVariable;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.searches.ReferencesSearch;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -259,7 +261,7 @@ final class ReflectionRewriter {
       return replaceAllUses(variable, found);
     }
     Use use = useOf(call, found);
-    return use == null || leavesBrokenTry(call)
+    return use == null || leavesBrokenTry(List.of(call))
         ? null
         : new Rewrite(found.member(), call, () -> done(replace(use.node(), use.text())));
   }
@@ -343,12 +345,22 @@ final class ReflectionRewriter {
         continue;
       }
       Use use = useOf(call, found);
-      if (use == null || leavesBrokenTry(call)) {
+      if (use == null) {
         return null;
       }
       uses.add(use);
     }
     if (uses.isEmpty()) {
+      return null;
+    }
+    List<PsiElement> replaced = new ArrayList<>(removals);
+    uses.forEach(use -> replaced.add(use.node()));
+    replaced.add(
+        variable.getParent() instanceof PsiDeclarationStatement statement
+                && statement.getDeclaredElements().length == 1
+            ? statement
+            : variable);
+    if (leavesBrokenTry(replaced)) {
       return null;
     }
     return new Rewrite(
@@ -700,10 +712,9 @@ final class ReflectionRewriter {
         statements.add(statement != null ? statement : element);
       }
     }
-    for (PsiElement statement : statements) {
-      if (statement.isValid()) {
-        unwrapTry(statement);
-      }
+    List<PsiTryStatement> tries = deadCatchTries(statements, List.of());
+    if (canUnwrapAll(tries, List.of())) {
+      tries.forEach(ReflectionRewriter::unwrapTry);
     }
     if (file instanceof com.intellij.psi.PsiJavaFile javaFile) {
       com.intellij
@@ -759,21 +770,51 @@ final class ReflectionRewriter {
   }
 
   /**
-   * A {@code try} that only caught reflection exceptions and no longer needs to is unwrapped, if
-   * {@link #canUnwrap} allows it.
+   * The {@code try} statements whose catch clauses name a reflection exception that nothing in the
+   * body throws any more once the replaced elements are gone: every enclosing {@code try} of the
+   * start elements that has such a catch clause and no other reflection left in its body.
    */
-  private static void unwrapTry(PsiElement replaced) {
-    PsiTryStatement tryStatement = PsiTreeUtil.getParentOfType(replaced, PsiTryStatement.class);
-    if (tryStatement == null
-        || tryStatement.getFinallyBlock() != null
-        || tryStatement.getResourceList() != null) {
-      return;
+  private static List<PsiTryStatement> deadCatchTries(
+      Collection<? extends PsiElement> starts, Collection<? extends PsiElement> replaced) {
+    List<PsiTryStatement> tries = new ArrayList<>();
+    for (PsiElement start : starts) {
+      PsiElement child = start;
+      for (PsiElement current = start.getParent(); current != null; current = current.getParent()) {
+        if (current instanceof PsiTryStatement tryStatement
+            && child == tryStatement.getTryBlock()
+            && catchesReflectionException(tryStatement)
+            && !containsReflection(tryStatement.getTryBlock(), replaced)
+            && !tries.contains(tryStatement)) {
+          tries.add(tryStatement);
+        }
+        child = current;
+      }
     }
+    return tries;
+  }
+
+  /**
+   * Whether every such {@code try} can go, and none is inside another, which would be unwrapped.
+   */
+  private static boolean canUnwrapAll(
+      List<PsiTryStatement> tries, Collection<? extends PsiElement> replaced) {
+    for (PsiTryStatement tryStatement : tries) {
+      if (!canUnwrap(tryStatement, replaced)) {
+        return false;
+      }
+      for (PsiTryStatement other : tries) {
+        if (other != tryStatement && PsiTreeUtil.isAncestor(tryStatement, other, true)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /** A {@code try} that only caught reflection exceptions and no longer needs to is unwrapped. */
+  private static void unwrapTry(PsiTryStatement tryStatement) {
     PsiCodeBlock body = tryStatement.getTryBlock();
-    if (body == null
-        || containsReflection(body)
-        || !catchesOnlyReflectionExceptions(tryStatement)
-        || !canUnwrap(tryStatement)) {
+    if (body == null) {
       return;
     }
     PsiElement parent = tryStatement.getParent();
@@ -794,50 +835,81 @@ final class ReflectionRewriter {
     }
   }
 
+  private static boolean catchesReflectionException(PsiTryStatement tryStatement) {
+    return reflectionCatches(tryStatement, true);
+  }
+
   private static boolean catchesOnlyReflectionExceptions(PsiTryStatement tryStatement) {
-    for (PsiCatchSection section : tryStatement.getCatchSections()) {
-      PsiType caught = section.getCatchType();
-      if (caught == null) {
-        return false;
-      }
-      for (String name : caught.getCanonicalText().split("\\s*\\|\\s*")) {
-        if (!REFLECTIVE_EXCEPTIONS.contains(name)) {
-          return false;
-        }
-      }
-    }
-    return true;
+    return reflectionCatches(tryStatement, false);
   }
 
   /**
-   * Whether unwrapping a {@code try} keeps the code's meaning. Its catch clauses disappear, so each
-   * must be trivial ({@link #isTrivial}), and the locals declared in its body move to the enclosing
-   * block, so none may share a name with another local declared there.
+   * Whether any (or, if not {@code any}, every) caught type of a {@code try} is a reflection one.
    */
-  private static boolean canUnwrap(PsiTryStatement tryStatement) {
+  private static boolean reflectionCatches(PsiTryStatement tryStatement, boolean any) {
+    for (PsiCatchSection section : tryStatement.getCatchSections()) {
+      PsiType caught = section.getCatchType();
+      if (caught == null) {
+        if (any) {
+          continue;
+        }
+        return false;
+      }
+      for (String name : caught.getCanonicalText().split("\\s*\\|\\s*")) {
+        if (REFLECTIVE_EXCEPTIONS.contains(name) == any) {
+          return any;
+        }
+      }
+    }
+    return !any;
+  }
+
+  /**
+   * Whether unwrapping a {@code try} keeps the code's meaning and compiles. It has neither a {@code
+   * finally} nor resources. Its catch clauses disappear, so each must name only reflection
+   * exceptions and be trivial ({@link #isTrivial}). The locals declared in its body move to the
+   * enclosing block, so none may share a name with any other declaration in that block, however
+   * deeply nested, the ones of other tries included. What the rewrite removes ({@code replaced})
+   * does not count.
+   */
+  private static boolean canUnwrap(
+      PsiTryStatement tryStatement, Collection<? extends PsiElement> replaced) {
+    PsiCodeBlock body = tryStatement.getTryBlock();
+    if (body == null
+        || tryStatement.getFinallyBlock() != null
+        || tryStatement.getResourceList() != null
+        || !catchesOnlyReflectionExceptions(tryStatement)) {
+      return false;
+    }
     for (PsiCatchSection section : tryStatement.getCatchSections()) {
       if (!isTrivial(section)) {
         return false;
       }
     }
-    PsiCodeBlock body = tryStatement.getTryBlock();
-    if (body == null || !(tryStatement.getParent() instanceof PsiCodeBlock parent)) {
+    if (!(tryStatement.getParent() instanceof PsiCodeBlock parent)) {
       return true;
     }
     Set<String> hoisted = new HashSet<>();
     for (PsiStatement statement : body.getStatements()) {
-      hoisted.addAll(declaredNames(statement));
+      if (!isReplaced(statement, replaced)) {
+        hoisted.addAll(declaredNames(statement));
+      }
     }
-    for (PsiStatement statement : parent.getStatements()) {
-      if (statement != tryStatement) {
-        for (String name : declaredNames(statement)) {
-          if (hoisted.contains(name)) {
-            return false;
-          }
-        }
+    for (PsiElement element :
+        PsiTreeUtil.findChildrenOfAnyType(parent, PsiVariable.class, PsiClass.class)) {
+      if (element instanceof PsiNamedElement named
+          && named.getName() != null
+          && hoisted.contains(named.getName())
+          && !PsiTreeUtil.isAncestor(tryStatement, element, false)
+          && !isReplaced(element, replaced)) {
+        return false;
       }
     }
     return true;
+  }
+
+  private static boolean isReplaced(PsiElement element, Collection<? extends PsiElement> replaced) {
+    return replaced.stream().anyMatch(node -> PsiTreeUtil.isAncestor(node, element, false));
   }
 
   private static List<String> declaredNames(PsiStatement statement) {
@@ -897,25 +969,22 @@ final class ReflectionRewriter {
   }
 
   /**
-   * Whether the rewrite would leave a {@code try} that cannot stay and cannot be unwrapped: its
-   * catch clauses name only reflection exceptions, which the direct access no longer throws, so the
-   * compiler would reject them, and {@link #canUnwrap} refuses to drop them. Such a rewrite is not
-   * offered. It is also not offered when other reflection stays in the same {@code try}, which
-   * would have kept it valid: the rewrite is conservative.
+   * Whether the rewrite would leave a {@code try} that cannot stay and cannot be unwrapped: a catch
+   * clause names a reflection exception that nothing in the body throws once the {@code replaced}
+   * elements are gone, so the compiler would reject it, and {@link #canUnwrapAll} refuses to drop
+   * it. Such a rewrite is not offered.
    */
-  private static boolean leavesBrokenTry(PsiElement use) {
-    PsiTryStatement tryStatement = PsiTreeUtil.getParentOfType(use, PsiTryStatement.class);
-    return tryStatement != null
-        && tryStatement.getFinallyBlock() == null
-        && tryStatement.getResourceList() == null
-        && PsiTreeUtil.isAncestor(tryStatement.getTryBlock(), use, true)
-        && catchesOnlyReflectionExceptions(tryStatement)
-        && !canUnwrap(tryStatement);
+  private static boolean leavesBrokenTry(Collection<? extends PsiElement> replaced) {
+    return !canUnwrapAll(deadCatchTries(replaced, replaced), replaced);
   }
 
-  private static boolean containsReflection(PsiElement element) {
+  private static boolean containsReflection(
+      PsiElement element, Collection<? extends PsiElement> replaced) {
     for (PsiMethodCallExpression call :
         PsiTreeUtil.findChildrenOfType(element, PsiMethodCallExpression.class)) {
+      if (isReplaced(call, replaced)) {
+        continue;
+      }
       PsiMethod method = call.resolveMethod();
       PsiClass owner = method == null ? null : method.getContainingClass();
       String name = owner == null ? null : owner.getQualifiedName();

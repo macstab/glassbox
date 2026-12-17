@@ -597,6 +597,171 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void twoSiblingTriesThatDeclareTheSameLocalAreNotRewritten() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void log(Exception e) {}
+              void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                try {
+                  int value = (int) field.get(calc);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+                try {
+                  int value = (int) field.get(calc);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "getDeclaredField")).isEmpty();
+  }
+
+  @Test
+  void aLocalOfANestedBlockAfterTheTryBlocksTheUnwrap() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void log(Exception e) {}
+              void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                try {
+                  int value = (int) field.get(calc);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+                if (flag) {
+                  int value = 3;
+                }
+
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "getDeclaredField")).isEmpty();
+  }
+
+  @Test
+  void aCatchThatLogsInAnOuterTryBlocksTheRewrite() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void log(Exception e) {}
+              void test(Calc calc, boolean flag) throws Exception {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  try {
+                    field.set(calc, 2);
+                  } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                  }
+                } catch (NoSuchFieldException e) {
+                  log(e);
+                }
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "getDeclaredField")).isEmpty();
+  }
+
+  @Test
+  void nestedTriesThatCouldBothBeUnwrappedAreNotRewritten() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void log(Exception e) {}
+              void test(Calc calc, boolean flag) throws Exception {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  try {
+                    field.set(calc, 2);
+                  } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                  }
+                } catch (NoSuchFieldException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "getDeclaredField")).isEmpty();
+  }
+
+  @Test
+  void aTryWithoutBracesIsNotRewritten() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void log(Exception e) {}
+              void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                if (flag)
+                  try {
+                    field.set(calc, 2);
+                  } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                  }
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "getDeclaredField")).isEmpty();
+  }
+
+  @Test
+  void aTryWithAFinallyIsNotRewritten() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void log(Exception e) {}
+              void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                try {
+                  field.set(calc, 2);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                } finally {
+                  log(null);
+                }
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "getDeclaredField")).isEmpty();
+  }
+
+  @Test
   void aTryIsKeptWhenAHoistedLocalClashesWithALaterOne() {
     Workspace workspace =
         reflection(

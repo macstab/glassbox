@@ -17,6 +17,7 @@ import org.eclipse.jdt.core.dom.CastExpression;
 import org.eclipse.jdt.core.dom.CatchClause;
 import org.eclipse.jdt.core.dom.CharacterLiteral;
 import org.eclipse.jdt.core.dom.ClassInstanceCreation;
+import org.eclipse.jdt.core.dom.EnumDeclaration;
 import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.ExpressionStatement;
 import org.eclipse.jdt.core.dom.IBinding;
@@ -30,12 +31,15 @@ import org.eclipse.jdt.core.dom.Modifier;
 import org.eclipse.jdt.core.dom.NullLiteral;
 import org.eclipse.jdt.core.dom.NumberLiteral;
 import org.eclipse.jdt.core.dom.ParenthesizedExpression;
+import org.eclipse.jdt.core.dom.RecordDeclaration;
 import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
 import org.eclipse.jdt.core.dom.Statement;
 import org.eclipse.jdt.core.dom.StringLiteral;
 import org.eclipse.jdt.core.dom.ThrowStatement;
 import org.eclipse.jdt.core.dom.TryStatement;
 import org.eclipse.jdt.core.dom.Type;
+import org.eclipse.jdt.core.dom.TypeDeclaration;
 import org.eclipse.jdt.core.dom.TypeDeclarationStatement;
 import org.eclipse.jdt.core.dom.TypeLiteral;
 import org.eclipse.jdt.core.dom.UnionType;
@@ -136,7 +140,11 @@ final class ReflectionEdits {
   // ------------------------------------------------------------- the edit
 
   @Nullable Rewrite rewrite(List<Use> uses, List<Statement> removals, ASTNode anchor) {
-    if (uses.stream().anyMatch(use -> leavesBrokenTry(use.node()))) {
+    Set<ASTNode> replaced = Collections.newSetFromMap(new IdentityHashMap<>());
+    uses.forEach(use -> replaced.add(use.node()));
+    replaced.addAll(removals);
+    List<TryStatement> tries = deadCatchTries(anchor, replaced);
+    if (!canUnwrapAll(tries, replaced)) {
       return null;
     }
     Expression receiver = null;
@@ -156,10 +164,8 @@ final class ReflectionEdits {
         anchor,
         receiver,
         () -> {
-          Set<ASTNode> replaced = Collections.newSetFromMap(new IdentityHashMap<>());
           for (Use use : uses) {
             ASTNode node = outer(use.node(), use.target());
-            replaced.add(use.node());
             Expression created =
                 (Expression)
                     session
@@ -168,10 +174,9 @@ final class ReflectionEdits {
             session.rewrite().replace(node, created, null);
           }
           for (Statement statement : removals) {
-            replaced.add(statement);
             session.rewrite().remove(statement, null);
           }
-          unwrapTries(anchor, replaced);
+          tries.forEach(tryStatement -> unwrapTry(tryStatement, replaced));
           dropImports(replaced);
         });
   }
@@ -202,35 +207,59 @@ final class ReflectionEdits {
   }
 
   /**
-   * The {@code try} statements around the anchor and the replaced nodes that only caught reflection
-   * exceptions and no longer can are unwrapped, if {@link #canUnwrap} allows it.
+   * The {@code try} statements whose catch clauses name a reflection exception that nothing in the
+   * body throws any more once the replaced nodes are gone: every enclosing {@code try} of the
+   * anchor and the replaced nodes that has such a catch clause and no other reflection left in its
+   * body.
    */
-  private void unwrapTries(ASTNode anchor, Set<ASTNode> replaced) {
-    Set<TryStatement> tries = Collections.newSetFromMap(new IdentityHashMap<>());
+  private static List<TryStatement> deadCatchTries(ASTNode anchor, Set<ASTNode> replaced) {
+    List<TryStatement> tries = new ArrayList<>();
     List<ASTNode> starts = new ArrayList<>(replaced);
     starts.add(anchor);
     for (ASTNode start : starts) {
-      for (ASTNode current = start; current != null; current = current.getParent()) {
-        if (current instanceof TryStatement found) {
-          tries.add(found);
-          break;
+      ASTNode child = start;
+      for (ASTNode current = start.getParent(); current != null; current = current.getParent()) {
+        if (current instanceof TryStatement tryStatement
+            && child == tryStatement.getBody()
+            && catchesReflectionException(tryStatement)
+            && !containsOtherReflection(tryStatement.getBody(), replaced)
+            && tries.stream().noneMatch(known -> known == tryStatement)) {
+          tries.add(tryStatement);
+        }
+        child = current;
+      }
+    }
+    return tries;
+  }
+
+  /**
+   * Whether every such {@code try} can go, and none is inside another, which would be unwrapped.
+   */
+  private static boolean canUnwrapAll(List<TryStatement> tries, Set<ASTNode> replaced) {
+    for (TryStatement tryStatement : tries) {
+      if (!canUnwrap(tryStatement, replaced)) {
+        return false;
+      }
+      for (TryStatement other : tries) {
+        if (other != tryStatement && isInside(other, tryStatement)) {
+          return false;
         }
       }
     }
-    tries.forEach(tryStatement -> unwrapTry(tryStatement, replaced));
+    return true;
+  }
+
+  private static boolean isInside(ASTNode node, ASTNode ancestor) {
+    for (ASTNode current = node.getParent(); current != null; current = current.getParent()) {
+      if (current == ancestor) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private void unwrapTry(TryStatement tryStatement, Set<ASTNode> replaced) {
-    if (tryStatement.getFinally() != null
-        || !tryStatement.resources().isEmpty()
-        || !(tryStatement.getParent() instanceof Block parent)
-        || !catchesOnlyReflectionExceptions(tryStatement)
-        || !canUnwrap(tryStatement)) {
-      return;
-    }
-    if (containsOtherReflection(tryStatement.getBody(), replaced)) {
-      return;
-    }
+    Block parent = (Block) tryStatement.getParent();
     ListRewrite statements = session.rewrite().getListRewrite(parent, Block.STATEMENTS_PROPERTY);
     for (Object item : tryStatement.getBody().statements()) {
       Statement statement = (Statement) item;
@@ -241,7 +270,18 @@ final class ReflectionEdits {
     statements.remove(tryStatement, null);
   }
 
+  private static boolean catchesReflectionException(TryStatement tryStatement) {
+    return reflectionCatches(tryStatement, true);
+  }
+
   private static boolean catchesOnlyReflectionExceptions(TryStatement tryStatement) {
+    return reflectionCatches(tryStatement, false);
+  }
+
+  /**
+   * Whether any (or, if not {@code any}, every) caught type of a {@code try} is a reflection one.
+   */
+  private static boolean reflectionCatches(TryStatement tryStatement, boolean any) {
     for (Object item : tryStatement.catchClauses()) {
       Type type = ((CatchClause) item).getException().getType();
       List<Type> caught = new ArrayList<>();
@@ -254,42 +294,84 @@ final class ReflectionEdits {
       }
       for (Type alternative : caught) {
         ITypeBinding binding = alternative.resolveBinding();
-        if (binding == null || !REFLECTIVE_EXCEPTIONS.contains(binding.getQualifiedName())) {
-          return false;
+        boolean reflective =
+            binding != null && REFLECTIVE_EXCEPTIONS.contains(binding.getQualifiedName());
+        if (reflective == any) {
+          return any;
         }
       }
     }
-    return true;
+    return !any;
   }
 
   /**
-   * Whether unwrapping a {@code try} keeps the code's meaning. Its catch clauses disappear, so each
-   * must be trivial ({@link #isTrivial}), and the locals declared in its body move to the enclosing
-   * block, so none may share a name with another local declared there.
+   * Whether unwrapping a {@code try} keeps the code's meaning and compiles. It needs a block as its
+   * parent and neither a {@code finally} nor resources. Its catch clauses disappear, so each must
+   * name only reflection exceptions and be trivial ({@link #isTrivial}). The locals declared in its
+   * body move to the enclosing block, so none may share a name with any other declaration in that
+   * block, however deeply nested, the ones of other tries included. What the rewrite removes
+   * ({@code replaced}) does not count.
    */
-  private static boolean canUnwrap(TryStatement tryStatement) {
+  private static boolean canUnwrap(TryStatement tryStatement, Set<ASTNode> replaced) {
+    if (tryStatement.getFinally() != null
+        || !tryStatement.resources().isEmpty()
+        || !(tryStatement.getParent() instanceof Block parent)
+        || !catchesOnlyReflectionExceptions(tryStatement)) {
+      return false;
+    }
     for (Object item : tryStatement.catchClauses()) {
       if (!isTrivial((CatchClause) item)) {
         return false;
       }
     }
-    if (!(tryStatement.getParent() instanceof Block parent)) {
-      return true;
-    }
     Set<String> hoisted = new HashSet<>();
     for (Object item : tryStatement.getBody().statements()) {
-      hoisted.addAll(declaredNames((Statement) item));
-    }
-    for (Object item : parent.statements()) {
-      if (item != tryStatement) {
-        for (String name : declaredNames((Statement) item)) {
-          if (hoisted.contains(name)) {
-            return false;
-          }
-        }
+      if (!replaced.contains(item)) {
+        hoisted.addAll(declaredNames((Statement) item));
       }
     }
-    return true;
+    if (hoisted.isEmpty()) {
+      return true;
+    }
+    boolean[] clash = {false};
+    parent.accept(
+        new ASTVisitor() {
+          @Override
+          public boolean preVisit2(ASTNode node) {
+            return node != tryStatement && !replaced.contains(node);
+          }
+
+          @Override
+          public boolean visit(VariableDeclarationFragment fragment) {
+            return declare(fragment.getName());
+          }
+
+          @Override
+          public boolean visit(SingleVariableDeclaration declaration) {
+            return declare(declaration.getName());
+          }
+
+          @Override
+          public boolean visit(TypeDeclaration declaration) {
+            return declare(declaration.getName());
+          }
+
+          @Override
+          public boolean visit(EnumDeclaration declaration) {
+            return declare(declaration.getName());
+          }
+
+          @Override
+          public boolean visit(RecordDeclaration declaration) {
+            return declare(declaration.getName());
+          }
+
+          private boolean declare(SimpleName name) {
+            clash[0] |= hoisted.contains(name.getIdentifier());
+            return true;
+          }
+        });
+    return !clash[0];
   }
 
   private static List<String> declaredNames(Statement statement) {
@@ -349,35 +431,6 @@ final class ReflectionEdits {
         || expression instanceof CharacterLiteral
         || expression instanceof NullLiteral
         || expression instanceof SimpleName name && caught.isEqualTo(name.resolveBinding());
-  }
-
-  /**
-   * Whether the rewrite would leave a {@code try} that cannot stay and cannot be unwrapped: its
-   * catch clauses name only reflection exceptions, which the direct access no longer throws, so the
-   * compiler would reject them, and {@link #canUnwrap} refuses to drop them. Such a rewrite is not
-   * offered. It is also not offered when other reflection stays in the same {@code try}, which
-   * would have kept it valid: the rewrite is conservative.
-   */
-  private static boolean leavesBrokenTry(ASTNode use) {
-    for (ASTNode current = use; current != null; current = current.getParent()) {
-      if (current instanceof TryStatement tryStatement) {
-        return tryStatement.getFinally() == null
-            && tryStatement.resources().isEmpty()
-            && isInBody(tryStatement, use)
-            && catchesOnlyReflectionExceptions(tryStatement)
-            && !canUnwrap(tryStatement);
-      }
-    }
-    return false;
-  }
-
-  private static boolean isInBody(TryStatement tryStatement, ASTNode node) {
-    for (ASTNode current = node; current != null; current = current.getParent()) {
-      if (current == tryStatement.getBody()) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private static boolean containsOtherReflection(Block body, Set<ASTNode> replaced) {

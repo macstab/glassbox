@@ -390,6 +390,173 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertFalse(hasIntention(ACTION));
   }
 
+  public void testTwoSiblingTriesThatDeclareTheSameLocalAreNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void log(Exception e) {}
+          void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                try {
+                  int value = (int) field.get(calc);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+                try {
+                  int value = (int) field.get(calc);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testALocalOfANestedBlockAfterTheTryBlocksTheUnwrap() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void log(Exception e) {}
+          void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                try {
+                  int value = (int) field.get(calc);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+                if (flag) {
+                  int value = 3;
+                }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testACatchThatLogsInAnOuterTryBlocksTheRewrite() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void log(Exception e) {}
+          void test(Calc calc, boolean flag) throws Exception {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  try {
+                    field.set(calc, 2);
+                  } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                  }
+                } catch (NoSuchFieldException e) {
+                  log(e);
+                }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testNestedTriesThatCouldBothBeUnwrappedAreNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void log(Exception e) {}
+          void test(Calc calc, boolean flag) throws Exception {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  try {
+                    field.set(calc, 2);
+                  } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                  }
+                } catch (NoSuchFieldException e) {
+                  throw new AssertionError(e);
+                }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testATryWithAFinallyIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void log(Exception e) {}
+          void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                try {
+                  field.set(calc, 2);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                } finally {
+                  log(null);
+                }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testATryWithoutBracesIsUnwrappedIntoABlock() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                if (flag)
+                  try {
+                    field.set(calc, 2);
+                  } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                  }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertFalse(result, result.contains("try"));
+  }
+
   public void testLibraryClassesAreOpenedWithGlassBoxFor() {
     String result =
         rewrite(
