@@ -112,6 +112,25 @@ class PolicyJsonTest {
   }
 
   @Test
+  void anUnknownRuleIsIgnoredWhateverItsValueIs() {
+    List<String> warnings = new ArrayList<>();
+
+    Policy policy =
+        PolicyJson.read(
+            "{\"severities\": {\"GB0999\": \"fatal\", \"GB0301\": \"WARN\"}}", warnings::add);
+
+    assertThat(policy.severities()).containsOnly(Map.entry(RuleId.GB0301, Severity.WARN));
+    assertThat(warnings).singleElement().asString().contains("GB0999");
+  }
+
+  @Test
+  void theFormatMayBeWrittenAsADecimalOne() {
+    assertThat(PolicyJson.read("{\"format\": 1.0}")).isEqualTo(PolicyJson.read("{\"format\": 1}"));
+    assertThatThrownBy(() -> PolicyJson.read("{\"format\": 1.5}"))
+        .hasMessageContaining("Unsupported GlassBox policy format 1.5");
+  }
+
+  @Test
   void aPolicyWithOnlyKnownEntriesWarnsAboutNothing() {
     List<String> warnings = new ArrayList<>();
 

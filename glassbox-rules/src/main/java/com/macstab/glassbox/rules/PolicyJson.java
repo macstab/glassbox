@@ -89,7 +89,7 @@ public final class PolicyJson {
     List<String> ignored = new ArrayList<>();
     Map<?, ?> root = asMap(Json.parse(json), "policy");
     Object format = root.get("format");
-    if (format != null && !Long.valueOf(FORMAT).equals(format)) {
+    if (format != null && !(format instanceof Number number && number.doubleValue() == FORMAT)) {
       throw new IllegalArgumentException(
           "Unsupported GlassBox policy format " + format + "; supported is " + FORMAT);
     }
@@ -111,11 +111,11 @@ public final class PolicyJson {
     if (severitiesValue != null) {
       for (Map.Entry<?, ?> entry : asMap(severitiesValue, "severities").entrySet()) {
         RuleId rule = knownRule(String.valueOf(entry.getKey()));
-        Severity severity = parseEnum(Severity.class, String.valueOf(entry.getValue()), "severity");
         if (rule == null) {
           ignored.add("rule " + entry.getKey());
         } else {
-          builder.severity(rule, severity);
+          builder.severity(
+              rule, parseEnum(Severity.class, String.valueOf(entry.getValue()), "severity"));
         }
       }
     }
