@@ -33,6 +33,7 @@ import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
+import com.macstab.glassbox.core.internal.AccessSummary;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
@@ -471,6 +472,74 @@ class LeakVerifierTest {
             Tuple.tuple(RuleId.GB0603, "main.jar!/com/acme/TooNew.class"),
             Tuple.tuple(RuleId.GB0603, "main.jar!/com/acme/Truncated.class"),
             Tuple.tuple(RuleId.GB0601, "main.jar!/com/acme/Calc.class"));
+  }
+
+  @Test
+  void aClassWhoseCodeCannotBeFingerprintedIsReportedAsNotCheckedAndVerificationContinues()
+      throws IOException {
+    byte[] broken = withNegativeSwitchTable(shadedCalcWithASwitch());
+    assertThatThrownBy(() -> AccessSummary.codeShape(broken))
+        .isInstanceOf(NegativeArraySizeException.class);
+    Path main = jar("main.jar", Map.of("com/shaded/Calc.class", broken));
+    Path other = jar("other.jar", Map.of("com/acme/Calc.class", openedCalc));
+
+    assertThat(verify(List.of(main, other), main))
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactlyInAnyOrder(
+            Tuple.tuple(RuleId.GB0603, "main.jar!/com/shaded/Calc.class"),
+            Tuple.tuple(RuleId.GB0601, "other.jar!/com/acme/Calc.class"));
+  }
+
+  /** A class that looks like a relocated {@code Calc}: the same name and members. */
+  private byte[] shadedCalcWithASwitch() throws IOException {
+    Path shaded =
+        Fixtures.compile(
+            dir.resolve("shaded"),
+            17,
+            Map.of(
+                "com/shaded/Calc.java",
+                """
+                package com.shaded;
+                public class Calc {
+                  private int discount(int price) {
+                    switch (price) {
+                      case 0: return 1;
+                      case 1: return 2;
+                      case 2: return 3;
+                      default: return price - 1;
+                    }
+                  }
+                }
+                """));
+    return Files.readAllBytes(shaded.resolve("com/shaded/Calc.class"));
+  }
+
+  /** Turns the {@code tableswitch} of a class into one whose high bound is below its low bound. */
+  private static byte[] withNegativeSwitchTable(byte[] classFile) {
+    byte[] copy = classFile.clone();
+    for (int i = 0; i < copy.length; i++) {
+      if ((copy[i] & 0xFF) != 0xAA) {
+        continue;
+      }
+      for (int pad = 0; pad < 4; pad++) {
+        int low = i + 1 + pad + 4;
+        if (low + 8 <= copy.length && intAt(copy, low) == 0 && intAt(copy, low + 4) == 2) {
+          copy[low + 4] = (byte) 0xFF;
+          copy[low + 5] = (byte) 0xFF;
+          copy[low + 6] = (byte) 0xFF;
+          copy[low + 7] = (byte) 0xF0;
+          return copy;
+        }
+      }
+    }
+    throw new AssertionError("no tableswitch found");
+  }
+
+  private static int intAt(byte[] bytes, int offset) {
+    return ((bytes[offset] & 0xFF) << 24)
+        | ((bytes[offset + 1] & 0xFF) << 16)
+        | ((bytes[offset + 2] & 0xFF) << 8)
+        | (bytes[offset + 3] & 0xFF);
   }
 
   @Test

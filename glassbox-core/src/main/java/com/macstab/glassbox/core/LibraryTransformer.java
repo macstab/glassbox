@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +47,7 @@ import com.macstab.glassbox.rules.Names;
 import com.macstab.glassbox.rules.OpenedElement;
 import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
 import com.macstab.glassbox.rules.SourceLocation;
 import com.macstab.glassbox.rules.TestCodeMessages;
 
@@ -125,18 +127,24 @@ public final class LibraryTransformer {
       Path entry = classpath.get(group.getKey());
       Map<String, byte[]> files = entries.read(entry);
       Map<String, ClassInfo> library = new TreeMap<>();
+      Set<String> targets = targetResources(group.getValue());
       for (Map.Entry<String, byte[]> file : files.entrySet()) {
-        if (isAnalyzedClass(file.getKey()) || ClassFiles.isVersionedClass(file.getKey())) {
+        if (!isAnalyzedClass(file.getKey()) && !ClassFiles.isVersionedClass(file.getKey())) {
+          continue;
+        }
+        String location = entry.getFileName() + "!/" + file.getKey();
+        try {
           Optional<String> unsupported = ClassFiles.unsupportedVersion(file.getValue());
           if (unsupported.isPresent()) {
-            diagnostics.report(
-                RuleId.GB0303, entry.getFileName() + "!/" + file.getKey(), unsupported.get());
+            diagnostics.report(RuleId.GB0303, location, unsupported.get());
             continue;
           }
           if (isAnalyzedClass(file.getKey())) {
             ClassInfo info = ClassScanner.scan(file.getValue(), true);
             library.put(info.name(), info);
           }
+        } catch (RuntimeException e) {
+          reportMalformed(diagnostics, targets, file.getKey(), location, e);
         }
       }
       Map<String, ClassInfo> analyzed = new TreeMap<>(project);
@@ -185,6 +193,38 @@ public final class LibraryTransformer {
         diagnostics.all(),
         OpenedElements.of(opened),
         System.nanoTime() - start);
+  }
+
+  /** The class files of the types the requests open, as the entry names them. */
+  private static Set<String> targetResources(List<ForPlanner.Request> requests) {
+    Set<String> resources = new HashSet<>();
+    for (ForPlanner.Request request : requests) {
+      resources.add(request.declaration().type().replace('.', '/') + ".class");
+    }
+    return resources;
+  }
+
+  /**
+   * A class file that cannot be read is skipped with a warning, as the rest of the library does not
+   * depend on it; one that a declaration opens stays an error, because the test cannot get what it
+   * asked for.
+   */
+  private static void reportMalformed(
+      Diagnostics diagnostics,
+      Set<String> targets,
+      String path,
+      String location,
+      RuntimeException cause) {
+    String problem = "the class file is malformed (" + cause.getMessage() + ")";
+    if (targets.contains(path)) {
+      diagnostics.report(RuleId.GB0303, location, problem);
+    } else {
+      diagnostics.reportAtMost(
+          RuleId.GB0303,
+          Severity.WARN,
+          location,
+          problem + "; the class is skipped and the test copy keeps it unchanged");
+    }
   }
 
   private record Prepared(

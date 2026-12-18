@@ -121,11 +121,56 @@ public final class Diagnostics {
     add(rule, element, message, fixed);
   }
 
+  /**
+   * Reports a finding with the severity configured for its rule, but at most {@code ceiling}: a
+   * rule configured as an error is reported as {@code ceiling}, a rule switched off stays off. For
+   * a finding that is milder than what the rule usually means.
+   *
+   * @param rule the rule
+   * @param ceiling the highest severity the finding gets
+   * @param element the display name of the element
+   * @param message the explanation
+   */
+  public void reportAtMost(RuleId rule, Severity ceiling, String element, String message) {
+    Severity configured = policy.severityOf(rule);
+    if (configured != Severity.NONE) {
+      add(rule, min(configured, ceiling), element, message, fixed);
+    }
+  }
+
+  /**
+   * Reports a finding with the severity configured for its rule, but at least {@code floor}: a rule
+   * switched off is reported as {@code floor} anyway. For a finding that must never be silent, such
+   * as a declaration that opens nothing.
+   *
+   * @param rule the rule
+   * @param floor the lowest severity the finding gets
+   * @param element the display name of the element
+   * @param message the explanation
+   */
+  public void reportAtLeast(RuleId rule, Severity floor, String element, String message) {
+    Severity configured = policy.severityOf(rule);
+    add(rule, configured.compareTo(floor) < 0 ? floor : configured, element, message, fixed);
+  }
+
+  private static Severity min(Severity a, Severity b) {
+    return a.compareTo(b) <= 0 ? a : b;
+  }
+
   private void add(RuleId rule, String element, String message, @Nullable SourceLocation location) {
     Severity severity = policy.severityOf(rule);
     if (severity != Severity.NONE) {
-      reported.add(new Diagnostic(rule, severity, element, message, location));
+      add(rule, severity, element, message, location);
     }
+  }
+
+  private void add(
+      RuleId rule,
+      Severity severity,
+      String element,
+      String message,
+      @Nullable SourceLocation location) {
+    reported.add(new Diagnostic(rule, severity, element, message, location));
   }
 
   /**

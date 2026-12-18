@@ -27,6 +27,7 @@ import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.Names;
 import com.macstab.glassbox.rules.OpenedElement;
 import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
 import com.macstab.glassbox.rules.SourceLocation;
 import com.macstab.glassbox.rules.TestCodeMessages;
 import com.macstab.glassbox.rules.Visibility;
@@ -110,7 +111,15 @@ public final class ForPlanner {
     String internalName = declaration.type().replace('.', '/');
     ClassInfo target = index.local(internalName).orElse(null);
     if (target == null) {
-      // The library skipped the class (GB0303 says why), so there is nothing to open.
+      // The library skipped the class (GB0303 says why), so there is nothing to open. With GB0303
+      // switched off nothing said so: the declaration must not vanish silently.
+      if (diagnostics.policy().severityOf(RuleId.GB0303) == Severity.NONE) {
+        atDeclaration.reportAtLeast(
+            RuleId.GB0303,
+            Severity.WARN,
+            declaredIn,
+            "the declaration was skipped and opens nothing: the class could not be read" + where);
+      }
       return;
     }
     ElementInfo type = elements.type(target);

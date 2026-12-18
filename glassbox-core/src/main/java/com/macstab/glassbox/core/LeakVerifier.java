@@ -512,7 +512,9 @@ public final class LeakVerifier {
     try {
       inspectClassEntry(
           location, entryPath, bytes, main, archiveClasses, ancestorClasses, catalog, diagnostics);
-    } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+    } catch (RuntimeException e) {
+      // ASM throws more than IllegalArgumentException and IndexOutOfBoundsException on a damaged
+      // class: a negative array size, a null attribute. None of it may fail the whole check.
       diagnostics.report(
           RuleId.GB0603,
           location,

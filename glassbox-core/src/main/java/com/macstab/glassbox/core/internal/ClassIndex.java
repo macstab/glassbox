@@ -215,7 +215,7 @@ public final class ClassIndex {
   private Optional<ClassInfo> scanExternal(String name, byte[] bytes) {
     try {
       return Optional.of(ClassScanner.scan(bytes, false));
-    } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+    } catch (RuntimeException e) {
       unreadable.put(name, e.getMessage());
       return Optional.empty();
     }
