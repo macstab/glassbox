@@ -2,7 +2,14 @@
 package com.macstab.glassbox.netbeans.hints;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
+import org.netbeans.api.java.classpath.ClassPath;
+import org.netbeans.api.java.queries.UnitTestForSourceQuery;
 import org.netbeans.api.java.source.CompilationInfo;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
@@ -38,7 +45,7 @@ final class TestCode {
    * @return {@code true} if it is test code
    */
   static boolean isTestFile(FileObject file) {
-    return TestSources.isTest(file.getPath(), policy(file).testSourceRoots());
+    return isTest(file, file.getPath()) || inTestRoot(file);
   }
 
   /**
@@ -48,7 +55,52 @@ final class TestCode {
    * @return {@code true} for a test source folder
    */
   static boolean isTestFolder(FileObject folder) {
-    return TestSources.isTest(folder.getPath() + "/Probe.java", policy(folder).testSourceRoots());
+    return isTest(folder, folder.getPath() + "/Probe.java") || inTestRoot(folder);
+  }
+
+  /**
+   * The policy's rule on the path as NetBeans names it, or, if the file is reached through a
+   * symbolic link, on the real path against the real directories: the build writes one spelling,
+   * the IDE may use the other.
+   */
+  private static boolean isTest(FileObject file, String path) {
+    List<String> roots = policy(file).testSourceRoots();
+    if (TestSources.isTest(path, roots)) {
+      return true;
+    }
+    File local = FileUtil.toFile(file);
+    if (local == null) {
+      return false;
+    }
+    try {
+      Path real = local.toPath().toRealPath();
+      String suffix = path.substring(Math.min(path.length(), file.getPath().length()));
+      List<String> realRoots = new ArrayList<>();
+      for (String root : roots) {
+        realRoots.add(realOrSame(root));
+      }
+      return TestSources.isTest(
+          real.toString().replace(File.separatorChar, '/') + suffix, realRoots);
+    } catch (IOException e) {
+      return false;
+    }
+  }
+
+  private static String realOrSame(String path) {
+    try {
+      return Path.of(path).toRealPath().toString().replace(File.separatorChar, '/');
+    } catch (IOException | InvalidPathException e) {
+      return path;
+    }
+  }
+
+  /**
+   * Whether the project's own query ({@code UnitTestForSourceQuery}) calls the file's root test.
+   */
+  private static boolean inTestRoot(FileObject file) {
+    ClassPath source = ClassPath.getClassPath(file, ClassPath.SOURCE);
+    FileObject root = source == null ? null : source.findOwnerRoot(file);
+    return root != null && UnitTestForSourceQuery.findSources(root).length > 0;
   }
 
   /**

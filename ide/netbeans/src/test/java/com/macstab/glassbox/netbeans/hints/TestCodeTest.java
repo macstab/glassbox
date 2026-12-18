@@ -52,6 +52,30 @@ class TestCodeTest {
     assertThat(TestCode.isTestFile(test)).isTrue();
   }
 
+  @Test
+  void aFileReachedThroughASymbolicLinkIsTestWhenThePolicyNamesTheRealDirectory() throws Exception {
+    HintTest.create();
+    Path real = dir.toRealPath().resolve("real");
+    Path testRoot = real.resolve("p/src/test/java");
+    Path test = testRoot.resolve("a/ATest.java");
+    Files.createDirectories(test.getParent());
+    Files.writeString(test, "class ATest {}", StandardCharsets.UTF_8);
+    Files.createDirectories(real.resolve("p/build/glassbox"));
+    Files.writeString(
+        real.resolve("p/build/glassbox/policy.json"),
+        PolicyJson.write(Policy.builder().testSourceRoots(List.of(testRoot.toString())).build()),
+        StandardCharsets.UTF_8);
+    Path link = Files.createSymbolicLink(dir.toRealPath().resolve("link"), real);
+    FileUtil.refreshFor(dir.toFile());
+    FileObject viaLink =
+        FileUtil.toFileObject(
+            FileUtil.normalizeFile(link.resolve("p/src/test/java/a/ATest.java").toFile()));
+
+    assertThat(viaLink.getPath()).startsWith(link.toString());
+    assertThat(TestCode.isTestFile(viaLink)).isTrue();
+    assertThat(TestCode.isTestFolder(viaLink.getParent().getParent())).isTrue();
+  }
+
   private FileObject file(String relative) throws Exception {
     Path path = dir.resolve(relative);
     Files.createDirectories(path.getParent());
