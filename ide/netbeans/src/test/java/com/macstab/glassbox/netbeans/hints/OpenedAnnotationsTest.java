@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import javax.swing.text.DefaultStyledDocument;
 import javax.swing.text.Position;
@@ -92,5 +93,19 @@ class OpenedAnnotationsTest {
         List.of(new DeclarationChecks.Opened(state, 5, "Opened for tests by @GlassBox")));
 
     assertThat(document.current).isEmpty();
+  }
+
+  @Test
+  void aCancelledRunDoesNotCancelTheNextRun() {
+    OpenedAnnotations.Runs runs = new OpenedAnnotations.Runs();
+    BooleanSupplier first = runs.begin();
+
+    runs.cancel();
+    BooleanSupplier second = runs.begin();
+
+    assertThat(first.getAsBoolean()).isTrue();
+    assertThat(second.getAsBoolean()).isFalse();
+    runs.cancel();
+    assertThat(second.getAsBoolean()).isTrue();
   }
 }
