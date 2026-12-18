@@ -11,6 +11,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.swing.text.BadLocationException;
 import javax.swing.text.StyledDocument;
@@ -47,6 +49,9 @@ import com.macstab.glassbox.rules.PolicyFiles;
  * of the file the hint fires on, instead of an {@code IJavaProject}.
  */
 final class StandaloneProject implements GlassBoxFixes.Project {
+
+  private static final Pattern PACKAGE =
+      Pattern.compile("^\\s*package\\s+([\\w.\\s]+?)\\s*;", Pattern.MULTILINE);
 
   private final ClassPath sourcePath;
   private final String[] classpathEntries;
@@ -361,10 +366,12 @@ final class StandaloneProject implements GlassBoxFixes.Project {
       return found;
     }
     // A source root that is not itself the package root (for example a test harness that keeps
-    // every file under one root): fall back to a search by file name.
-    String fileName = qualifiedName.substring(qualifiedName.lastIndexOf('.') + 1) + ".java";
+    // every file under one root): fall back to a search by file name, in the file of that package.
+    int lastDot = qualifiedName.lastIndexOf('.');
+    String fileName = qualifiedName.substring(lastDot + 1) + ".java";
+    String packageName = lastDot < 0 ? "" : qualifiedName.substring(0, lastDot);
     for (FileObject root : sourcePath.getRoots()) {
-      FileObject byName = findByName(root, fileName);
+      FileObject byName = findByName(root, fileName, packageName);
       if (byName != null) {
         return byName;
       }
@@ -372,18 +379,30 @@ final class StandaloneProject implements GlassBoxFixes.Project {
     return null;
   }
 
-  private static @Nullable FileObject findByName(FileObject dir, String fileName) {
+  private static @Nullable FileObject findByName(
+      FileObject dir, String fileName, String packageName) {
     for (FileObject child : dir.getChildren()) {
       if (child.isFolder()) {
-        FileObject found = findByName(child, fileName);
+        FileObject found = findByName(child, fileName, packageName);
         if (found != null) {
           return found;
         }
-      } else if (child.getNameExt().equals(fileName)) {
+      } else if (child.getNameExt().equals(fileName) && declaresPackage(child, packageName)) {
         return child;
       }
     }
     return null;
+  }
+
+  /** Whether the file's package declaration names the package; a file that cannot be read, no. */
+  private static boolean declaresPackage(FileObject file, String packageName) {
+    try {
+      Matcher declaration = PACKAGE.matcher(file.asText());
+      return packageName.equals(
+          declaration.find() ? declaration.group(1).replaceAll("\\s", "") : "");
+    } catch (IOException e) {
+      return false;
+    }
   }
 
   private static ITypeBinding topLevel(ITypeBinding type) {

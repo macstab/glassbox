@@ -137,6 +137,24 @@ class StandaloneProjectTest {
     return new Project(new StandaloneProject(sourcePath, compilePath));
   }
 
+  @Test
+  void aTypeIsFoundByNameOnlyInTheFileThatDeclaresItsPackage() throws Exception {
+    HintTest.create();
+    Path root = Files.createDirectories(dir.resolve("flat")).toRealPath();
+    Files.createDirectories(root.resolve("a"));
+    Files.createDirectories(root.resolve("b"));
+    Files.writeString(root.resolve("a/Calc.java"), "package com.other;\npublic class Calc {}\n");
+    Files.writeString(root.resolve("b/Calc.java"), "package com.acme;\npublic class Calc {}\n");
+    StandaloneProject project =
+        new StandaloneProject(ClassPathSupport.createClassPath(toFileObject(root)), null);
+
+    FileObject found = project.declaringFile("com.acme.Calc");
+
+    assertThat(found).isNotNull();
+    assertThat(found.getPath()).endsWith("b/Calc.java");
+    assertThat(project.declaringFile("com.third.Calc")).isNull();
+  }
+
   private FileObject libraryRoot() throws Exception {
     Path librarySrc = Files.createDirectories(dir.resolve("libsrc"));
     Path libraryClasses = Files.createDirectories(dir.resolve("libclasses"));
