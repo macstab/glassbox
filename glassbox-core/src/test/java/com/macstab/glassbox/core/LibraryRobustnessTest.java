@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -78,6 +79,24 @@ class LibraryRobustnessTest {
     LibraryReport report = transform(jar, Policy.defaults());
 
     assertSkippedWithWarning(report, "sdk.jar!/com/acme/sdk/Truncated.class");
+  }
+
+  @Test
+  void aTooNewVersionedClassThatIsNotTheOpenedTypeIsSkippedWithAWarning() throws IOException {
+    Path jar =
+        jar(
+            Map.of(
+                "META-INF/MANIFEST.MF",
+                "Manifest-Version: 1.0\r\nMulti-Release: true\r\n\r\n"
+                    .getBytes(StandardCharsets.UTF_8),
+                "com/acme/sdk/Client.class",
+                client,
+                "META-INF/versions/30/com/acme/sdk/Other.class",
+                tooNew(client)));
+
+    LibraryReport report = transform(jar, Policy.defaults());
+
+    assertSkippedWithWarning(report, "sdk.jar!/META-INF/versions/30/com/acme/sdk/Other.class");
   }
 
   @Test

@@ -229,5 +229,5 @@ failed tests too.
 ## Class-file versions
 
 The bundled ASM handles major versions up to 72 (Java 28). A newer class file is `GB0303`; no output is
-written. A malformed class file of a library is skipped with a `GB0303` warning; only the class that a
-`@GlassBoxFor` opens fails the build.
+written. A newer or malformed class file of a library is skipped with a `GB0303` warning, for example an
+unrelated `META-INF/versions/<N>/` class; only the class that a `@GlassBoxFor` opens fails the build.

@@ -23,6 +23,7 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -136,7 +137,7 @@ public final class LibraryTransformer {
         try {
           Optional<String> unsupported = ClassFiles.unsupportedVersion(file.getValue());
           if (unsupported.isPresent()) {
-            diagnostics.report(RuleId.GB0303, location, unsupported.get());
+            reportSkipped(diagnostics, targets, file.getKey(), location, unsupported.get());
             continue;
           }
           if (isAnalyzedClass(file.getKey())) {
@@ -144,7 +145,12 @@ public final class LibraryTransformer {
             library.put(info.name(), info);
           }
         } catch (RuntimeException e) {
-          reportMalformed(diagnostics, targets, file.getKey(), location, e);
+          reportSkipped(
+              diagnostics,
+              targets,
+              file.getKey(),
+              location,
+              "the class file is malformed (" + e.getMessage() + ")");
         }
       }
       Map<String, ClassInfo> analyzed = new TreeMap<>(project);
@@ -205,18 +211,14 @@ public final class LibraryTransformer {
   }
 
   /**
-   * A class file that cannot be read is skipped with a warning, as the rest of the library does not
-   * depend on it; one that a declaration opens stays an error, because the test cannot get what it
-   * asked for.
+   * A class file that cannot be processed, too new or malformed, is skipped with a warning, as the
+   * rest of the library does not depend on it; the class a declaration opens, also as a {@code
+   * META-INF/versions/<N>/} copy, stays an error, because the test cannot get what it asked for.
    */
-  private static void reportMalformed(
-      Diagnostics diagnostics,
-      Set<String> targets,
-      String path,
-      String location,
-      RuntimeException cause) {
-    String problem = "the class file is malformed (" + cause.getMessage() + ")";
-    if (targets.contains(path)) {
+  private static void reportSkipped(
+      Diagnostics diagnostics, Set<String> targets, String path, String location, String problem) {
+    Matcher versioned = VERSIONED_CLASS.matcher(path);
+    if (targets.contains(versioned.matches() ? versioned.group(1) : path)) {
       diagnostics.report(RuleId.GB0303, location, problem);
     } else {
       diagnostics.reportAtMost(
