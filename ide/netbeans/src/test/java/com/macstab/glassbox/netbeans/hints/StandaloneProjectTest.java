@@ -138,6 +138,54 @@ class StandaloneProjectTest {
   }
 
   @Test
+  void twoForksOfOneProjectKeepTheirEditsApart() throws Exception {
+    Project project = project();
+    write(
+        "test/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+          int created() { return com.acme.Calc.created; }
+        }
+        """);
+    Path testFile = src.resolve("test/com/acme/other/CalcTest.java");
+    String source = Files.readString(testFile, StandardCharsets.UTF_8);
+    CompilationUnit unit = project.standalone.parseAnchor(toFileObject(testFile), source);
+    StandaloneProject first = project.standalone.fork();
+    StandaloneProject second = project.standalone.fork();
+
+    String opensState =
+        calcText(
+            first,
+            first.apply(
+                GlassBoxFixes.forAccessError(unit, source, source.indexOf("state;") + 1, 0, first)
+                    .get(0)));
+    String opensCreated =
+        calcText(
+            second,
+            second.apply(
+                GlassBoxFixes.forAccessError(
+                        unit, source, source.indexOf("created;") + 1, 0, second)
+                    .get(0)));
+
+    assertThat(opensState)
+        .contains("@GlassBox(\"\") private int state;")
+        .contains("  private static int created;");
+    assertThat(opensCreated)
+        .contains("@GlassBox(\"\") private static int created;")
+        .contains("  private int state;");
+  }
+
+  private static String calcText(StandaloneProject project, Map<FileObject, String> applied) {
+    return applied.entrySet().stream()
+        .filter(entry -> entry.getKey().getNameExt().equals("Calc.java"))
+        .findFirst()
+        .orElseThrow()
+        .getValue();
+  }
+
+  @Test
   void aTypeIsFoundByNameOnlyInTheFileThatDeclaresItsPackage() throws Exception {
     HintTest.create();
     Path root = Files.createDirectories(dir.resolve("flat")).toRealPath();

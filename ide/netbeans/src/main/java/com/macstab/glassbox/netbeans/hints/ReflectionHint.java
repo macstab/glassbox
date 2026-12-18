@@ -43,6 +43,9 @@ public final class ReflectionHint {
   /** For tests: how many times {@link #parsed} actually reparsed (a cache miss). */
   static int parseCount;
 
+  /** For tests: runs inside the lock of one parse, to hold a computation there. */
+  static volatile Runnable insideLock = () -> {};
+
   /** Not a record: the annotation processor of the hints SPI does not handle record components. */
   private static final class Parsed {
     final StandaloneProject project;
@@ -109,6 +112,7 @@ public final class ReflectionHint {
     // still creates its new nodes in the shared AST, which is not thread-safe, so the
     // computations of one parse take turns.
     synchronized (parsed) {
+      insideLock.run();
       StandaloneProject project = parsed.project.fork();
       List<GlassBoxFixes.Fix> fixes =
           GlassBoxFixes.forReflection(parsed.unit, source, offset, project);

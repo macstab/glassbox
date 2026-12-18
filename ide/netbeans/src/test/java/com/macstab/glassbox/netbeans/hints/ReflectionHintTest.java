@@ -6,7 +6,10 @@ import java.lang.reflect.Field;
 import java.net.URL;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.netbeans.api.java.source.CompilationInfo;
 import org.netbeans.api.java.source.JavaSource;
 import org.netbeans.junit.NbTestCase;
 import org.netbeans.modules.java.hints.test.api.HintTest;
@@ -268,6 +271,80 @@ public class ReflectionHintTest extends NbTestCase {
     // The shared parse must not share the edits: every result opens Calc.state exactly once.
     for (HintResult result : List.of(first, second, third)) {
       assertEquals(1, count(newTextOf(result, "Calc.java"), "@GlassBox"));
+    }
+  }
+
+  public void testComputationsOnOneParseTakeTurns() throws Exception {
+    String test =
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          void test(Calc calc) {
+            ReflectionTestUtils.setField(calc, "state", 3);
+            ReflectionTestUtils.setField(calc, "state", 4);
+          }
+        }
+        """;
+    HintTest.create()
+        .input("src/test/java/com/acme/CalcTest.java", test)
+        .input("src/test/java/org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+        .input("src/main/java/com/acme/Calc.java", CALC)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+    FileObject file = testFile("src/test/java/com/acme/CalcTest.java");
+    CountDownLatch holding = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicBoolean first = new AtomicBoolean(true);
+    ReflectionHint.insideLock =
+        () -> {
+          if (first.getAndSet(false)) {
+            holding.countDown();
+            await(release);
+          }
+        };
+    try {
+      JavaSource.forFileObject(file)
+          .runUserActionTask(
+              controller -> {
+                controller.toPhase(JavaSource.Phase.RESOLVED);
+                Thread holder = computing(controller, test, "setField(calc, \"state\", 3)");
+                holder.start();
+                await(holding);
+                Thread waiter = computing(controller, test, "setField(calc, \"state\", 4)");
+                waiter.start();
+                // The waiter can only end up BLOCKED on the monitor of the parse the holder is in;
+                // without the lock it runs through to TERMINATED.
+                while (waiter.getState() != Thread.State.BLOCKED
+                    && waiter.getState() != Thread.State.TERMINATED) {
+                  Thread.onSpinWait();
+                }
+                assertEquals(Thread.State.BLOCKED, waiter.getState());
+                release.countDown();
+                holder.join();
+                waiter.join();
+              },
+              true);
+    } finally {
+      release.countDown();
+      ReflectionHint.insideLock = () -> {};
+    }
+  }
+
+  private static Thread computing(CompilationInfo info, String source, String marker) {
+    int offset = source.indexOf(marker);
+    TreePath path = info.getTreeUtilities().pathFor(offset + 1);
+    while (path != null && !(path.getLeaf() instanceof MethodInvocationTree)) {
+      path = path.getParentPath();
+    }
+    TreePath call = path;
+    return new Thread(() -> ReflectionHint.compute(info, call));
+  }
+
+  private static void await(CountDownLatch latch) {
+    try {
+      latch.await();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
     }
   }
 
