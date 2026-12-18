@@ -306,6 +306,32 @@ public class OpenForTestsTest extends NbTestCase {
     assertNull(compute(sourceFile("src/main/java/com/acme/other/Use.java"), "calc.state", 0));
   }
 
+  public void testAMemberWithoutAnAccessErrorSkipsTheProjectCheck() throws Exception {
+    String test =
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.shown; }
+        }
+        """;
+    withAnnotations(
+        HintTest.create()
+            .input("src/test/java/com/acme/other/CalcTest.java", test, false)
+            .input(
+                "src/main/java/com/acme/Calc.java",
+                "package com.acme;\npublic class Calc { public int shown; }\n"));
+    int before = GlassBoxProject.inTestsChecks.get();
+
+    HintResult result =
+        compute(sourceFile("src/test/java/com/acme/other/CalcTest.java"), "calc.shown", 0);
+
+    assertNull(result);
+    assertEquals(
+        "the classpath and policy lookups come after the access error check",
+        before,
+        GlassBoxProject.inTestsChecks.get());
+  }
+
   /** The {@link FileObject} of a file {@code HintTest.input} wrote, under its source root. */
   private FileObject sourceFile(String fileName) throws Exception {
     File file = new File(new File(getWorkDir(), "src"), fileName);

@@ -85,9 +85,6 @@ public final class ReflectionHint {
    * @return the fix, or {@code null} if nothing applies here
    */
   static HintResult compute(CompilationInfo info, TreePath path) {
-    if (!GlassBoxProject.inTests(info)) {
-      return null;
-    }
     if (!(path.getLeaf() instanceof MethodInvocationTree call)) {
       return null;
     }
@@ -97,7 +94,7 @@ public final class ReflectionHint {
     }
     String source = info.getText();
     // A file that names none of the shapes the rewrite recognizes skips the Eclipse compiler.
-    if (!ReflectionUsages.mayContain(source)) {
+    if (!ReflectionUsages.mayContain(source) || !GlassBoxProject.inTests(info)) {
       return null;
     }
     var positions = info.getTrees().getSourcePositions();

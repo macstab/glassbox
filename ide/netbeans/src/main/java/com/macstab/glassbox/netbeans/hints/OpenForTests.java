@@ -110,13 +110,17 @@ public final class OpenForTests {
    * GlassBoxFixes.describe}); {@code null} if there is no fix.
    */
   static String label(CompilationInfo info, TreePath path) {
-    if (!GlassBoxProject.inTests(info) || isInsideNewClassType(path)) {
+    if (isInsideNewClassType(path)) {
       return null;
     }
     var positions = info.getTrees().getSourcePositions();
     long start = positions.getStartPosition(info.getCompilationUnit(), path.getLeaf());
     long end = positions.getEndPosition(info.getCompilationUnit(), path.getLeaf());
-    if (start < 0 || end < 0 || !AccessErrors.at(info, start, end)) {
+    // The access error first: the project check looks at class paths and policy files.
+    if (start < 0
+        || end < 0
+        || !AccessErrors.at(info, start, end)
+        || !GlassBoxProject.inTests(info)) {
       return null;
     }
     javax.lang.model.element.Element target = info.getTrees().getElement(path);
@@ -221,9 +225,6 @@ public final class OpenForTests {
    * #labels}.
    */
   static HintResult compute(CompilationInfo info, TreePath path, int index) {
-    if (!GlassBoxProject.inTests(info)) {
-      return null;
-    }
     Tree leaf = path.getLeaf();
     if (isInsideNewClassType(path)) {
       // The NEW_CLASS trigger on the enclosing "new X(...)" already covers this span.
@@ -233,7 +234,10 @@ public final class OpenForTests {
     var compilationUnit = info.getCompilationUnit();
     long start = positions.getStartPosition(compilationUnit, leaf);
     long end = positions.getEndPosition(compilationUnit, leaf);
-    if (start < 0 || end < 0 || !AccessErrors.at(info, start, end)) {
+    if (start < 0
+        || end < 0
+        || !AccessErrors.at(info, start, end)
+        || !GlassBoxProject.inTests(info)) {
       return null;
     }
     // GlassBoxFixes.forAccessError expects a point inside the member's (or type's) own name, not

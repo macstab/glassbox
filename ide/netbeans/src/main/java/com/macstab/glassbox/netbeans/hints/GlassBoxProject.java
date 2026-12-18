@@ -2,6 +2,7 @@
 package com.macstab.glassbox.netbeans.hints;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -22,6 +23,11 @@ final class GlassBoxProject {
   private static final List<String> ANNOTATIONS =
       List.of("com/macstab/glassbox/GlassBox", "com/macstab/glassbox/api/GlassBoxFor");
 
+  /**
+   * How often {@link #inTests} ran, for tests of the order of the checks (it is the costly one).
+   */
+  static final AtomicInteger inTestsChecks = new AtomicInteger();
+
   private GlassBoxProject() {}
 
   /**
@@ -31,6 +37,7 @@ final class GlassBoxProject {
    * @return {@code true} if the GlassBox hints apply to it
    */
   static boolean inTests(CompilationInfo info) {
+    inTestsChecks.incrementAndGet();
     FileObject file = info.getFileObject();
     return file != null && TestCode.isTestFile(file) && uses(file);
   }

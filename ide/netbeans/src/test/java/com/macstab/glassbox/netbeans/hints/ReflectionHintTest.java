@@ -211,6 +211,29 @@ public class ReflectionHintTest extends NbTestCase {
         ReflectionHint.parseCount);
   }
 
+  public void testAFileWithoutReflectionMarkersSkipsTheProjectCheck() throws Exception {
+    HintTest.create()
+        .input(
+            "src/test/java/com/acme/CalcTest.java",
+            """
+            package com.acme;
+            class CalcTest {
+              Widget widget = new Widget();
+              int test() { return widget.getFoo(); }
+              static class Widget { String getFoo() { return "x"; } }
+            }
+            """);
+    FileObject file = testFile("src/test/java/com/acme/CalcTest.java");
+    int before = GlassBoxProject.inTestsChecks.get();
+
+    compute(file, "widget.getFoo()");
+
+    assertEquals(
+        "the classpath and policy lookups come after the cheap text checks",
+        before,
+        GlassBoxProject.inTestsChecks.get());
+  }
+
   public void testTwoReflectiveCallsInOneFileShareOneParse() throws Exception {
     String test =
         """
