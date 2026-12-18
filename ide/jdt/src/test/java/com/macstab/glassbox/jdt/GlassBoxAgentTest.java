@@ -372,6 +372,41 @@ class GlassBoxAgentTest {
     assertThat(output).contains("The field Calc.state is not visible");
   }
 
+  @Test
+  void aModuleWithoutGlassBoxStillSeesTheSealedErrorOfAnUnsealTypeOfItsDependency()
+      throws Exception {
+    write(
+        "pricing/com/acme/Shape.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        @GlassBox(unseal = true)
+        public abstract sealed class Shape permits Circle {}
+        """);
+    write(
+        "pricing/com/acme/Circle.java",
+        "package com.acme; public final class Circle extends Shape {}\n");
+    Path pricing = Files.createDirectories(dir.resolve("pricing-out"));
+    assertThat(compileSources(false, List.of(dir.resolve("pricing")), pricing, List.of()))
+        .isEmpty();
+    write(
+        "checkout/src/test/java/com/shop/ShapeTest.java",
+        """
+        package com.shop;
+        final class ShapeTest extends com.acme.Shape {}
+        """);
+
+    compileSources(
+        true,
+        false,
+        false,
+        List.of(dir.resolve("checkout")),
+        Files.createDirectories(dir.resolve("checkout-out")),
+        List.of(pricing));
+
+    assertThat(output).contains("as it is not a permitted subtype of Shape");
+  }
+
   private List<String> compile(boolean agent, List<Path> classpath) throws Exception {
     Path out = Files.createDirectories(dir.resolve(agent ? "with" : "without"));
     return compileSources(agent, false, List.of(dir.resolve("src")), out, classpath);

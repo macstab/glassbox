@@ -102,18 +102,20 @@ final class JdtAccess {
 
   /**
    * Tells whether a problem about extending a sealed type is dropped: in test code, for a type
-   * opened with {@code @GlassBox(unseal = true)}, which the build's test copy does not seal.
+   * opened with {@code @GlassBox(unseal = true)}, which the build's test copy does not seal, in a
+   * project that uses GlassBox.
    */
   static boolean dropsSealedProblem(Object sealed, Object reporter) {
-    Object result =
-        JdtBindings.call(JdtBindings.field(reporter, "referenceContext"), "compilationResult");
+    Object context = JdtBindings.field(reporter, "referenceContext");
+    Object result = JdtBindings.call(context, "compilationResult");
     String name = JdtBindings.string(JdtBindings.call(result, "getFileName"));
     if (name == null) {
       return false;
     }
-    Path file = JdtBindings.diskPath(JdtBindings.field(reporter, "referenceContext"), name);
+    Path file = JdtBindings.diskPath(context, name);
     Policy policy = PolicyFiles.near(file);
-    if (!TestSources.isTest(file.toString(), policy.testSourceRoots())) {
+    if (!TestSources.isTest(file.toString(), policy.testSourceRoots())
+        || !usesGlassBox(JdtBindings.field(context, "scope"), file)) {
       return false;
     }
     Map<String, Object> values =
