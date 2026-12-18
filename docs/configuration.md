@@ -44,6 +44,12 @@ The Maven extension reads `skip`, `javacPlugin` and `allowGlassBoxInMain` before
 `-Dglassbox.allowGlassBoxInMain`, the system and the project properties), so an explicit `false` is not overridden. The
 environment variable `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN` applies only when nothing else sets it; the default is `false`.
 
+On Gradle, the property `glassbox.allowGlassBoxInMain` is a Gradle property: it is read from the `gradle.properties` of
+the root project, from `-P`, from the `gradle.properties` of `GRADLE_USER_HOME`, and from the environment (as
+`ORG_GRADLE_PROJECT_glassbox.allowGlassBoxInMain`, or `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN` as above) only. The
+`gradle.properties` file of a subproject is not read: set it in the root project, or in the `glassbox { }` block of the
+subproject.
+
 ```kotlin
 glassbox {
     suites = listOf("test", "integrationTest")
