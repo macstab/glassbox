@@ -7,6 +7,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import org.netbeans.api.java.classpath.ClassPath;
 import org.netbeans.api.java.queries.UnitTestForSourceQuery;
@@ -21,7 +22,7 @@ import com.macstab.glassbox.rules.TestSources;
 /**
  * Tells test code from main code: the build's policy ({@link Policy#testSourceRoots()}) if it names
  * test source directories, otherwise a source root below {@code src/} other than {@code src/main/},
- * the same rule the other agents use without a policy yet.
+ * the same rule the other agents use without a policy yet, or the project's own test roots.
  */
 final class TestCode {
 
@@ -45,7 +46,7 @@ final class TestCode {
    * @return {@code true} if it is test code
    */
   static boolean isTestFile(FileObject file) {
-    return isTest(file, file.getPath()) || inTestRoot(file);
+    return decide(file, file.getPath(), () -> inTestRoot(file));
   }
 
   /**
@@ -55,7 +56,17 @@ final class TestCode {
    * @return {@code true} for a test source folder
    */
   static boolean isTestFolder(FileObject folder) {
-    return isTest(folder, folder.getPath() + "/Probe.java") || inTestRoot(folder);
+    return decide(folder, folder.getPath() + "/Probe.java", () -> inTestRoot(folder));
+  }
+
+  /**
+   * The build's policy is the truth: if it names test source directories, only they decide. Before
+   * the first build, the project's own query ({@code UnitTestForSourceQuery}) may call a root test
+   * code the {@code src/} layout does not.
+   */
+  private static boolean decide(FileObject file, String path, BooleanSupplier queryAnswer) {
+    List<String> roots = policy(file).testSourceRoots();
+    return isTest(file, path, roots) || (roots.isEmpty() && queryAnswer.getAsBoolean());
   }
 
   /**
@@ -63,8 +74,7 @@ final class TestCode {
    * symbolic link, on the real path against the real directories: the build writes one spelling,
    * the IDE may use the other.
    */
-  private static boolean isTest(FileObject file, String path) {
-    List<String> roots = policy(file).testSourceRoots();
+  private static boolean isTest(FileObject file, String path, List<String> roots) {
     if (TestSources.isTest(path, roots)) {
       return true;
     }
