@@ -29,7 +29,12 @@ written into the compiler output, `target/test-classes` or a dependency.
 Gradle (`SuiteWiring`): only the `JavaCompile` and `Test` tasks of the configured suites (`suites`, default
 `["test"]`). On their classpath
 the opened classes replace the main class directories and the main jar, and `@GlassBoxFor` copies replace the
-original entries; main resources stay. `jar`, sources and javadoc jars, publications and every other consumer of
+original entries; main resources stay. Another artifact of the project itself on such a classpath (a Shadow jar
+requested through the `shadowed` bundling attribute, a `runtimeElements` artifact replaced by `shadowJar`, a Spring
+Boot jar variant) is recognised by its component, not by its file: it stays, with the opened classes right before it,
+so they shadow the original classes in it. A jar that relocates the project's own packages cannot be opened this way:
+its classes are not the ones the tests compile against. Entries without a component (`files(sourceSets.main.output)`,
+a hand-built `Test` classpath) are still matched by file. `jar`, sources and javadoc jars, publications and every other consumer of
 the main source set keep the compiler output. During an IDE import (`idea.sync.active=true`) the suites get the
 plain classpath. If `glassboxClasses` is excluded from the task graph (`-x glassboxClasses`) or disabled, those
 tasks would use missing or stale opened classes; a `doFirst` check (reading the task graph once, from

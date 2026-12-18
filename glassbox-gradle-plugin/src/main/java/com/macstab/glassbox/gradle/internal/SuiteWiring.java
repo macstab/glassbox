@@ -16,6 +16,10 @@ import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
+import org.gradle.api.artifacts.ConfigurationContainer;
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
+import org.gradle.api.artifacts.result.ResolvedArtifactResult;
+import org.gradle.api.capabilities.Capability;
 import org.gradle.api.execution.TaskExecutionGraph;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.Directory;
@@ -138,6 +142,7 @@ public final class SuiteWiring {
                           sourceSets.getByName(name)::getCompileClasspath,
                           opened,
                           mainOutput,
+                          sourceSets.getByName(name),
                           name));
               requireTransformed(compile.task(), transformed);
               compile.access().from(mainAccess, LibrariesWiring.accessFile(project, name));
@@ -163,7 +168,8 @@ public final class SuiteWiring {
           }
           requireLibraries(project, project.getGradle().getTaskGraph(), task, suite.getName());
           FileCollection classpath = task.getClasspath();
-          task.setClasspath(rewire(project, () -> classpath, opened, mainOutput, suite.getName()));
+          task.setClasspath(
+              rewire(project, () -> classpath, opened, mainOutput, suite, suite.getName()));
           requireTransformed(task, transformed);
         });
   }
@@ -267,6 +273,7 @@ public final class SuiteWiring {
       Callable<FileCollection> original,
       Provider<Directory> opened,
       MainOutput mainOutput,
+      SourceSet suite,
       String suiteName) {
     Provider<RegularFile> replacements =
         LibrariesWiring.deferredLibrariesTask(project, suiteName)
@@ -279,6 +286,7 @@ public final class SuiteWiring {
     FileCollection mainJar = mainOutput.jar();
     FileCollection mainResources = mainOutput.resourcesAndDirs();
     // A provider of the replacements, so the list is only read once glassboxLibraries<Suite> ran.
+    FileCollection ownArtifacts = project.files(ownMainArtifacts(project, suite));
     Provider<List<Object>> inOriginalOrder =
         replacements.map(file ->
             inOriginalOrder(
@@ -286,6 +294,7 @@ public final class SuiteWiring {
                 GlassBoxLibrariesTask.readPairs(file.getAsFile()),
                 Set.copyOf(mainClasses.getFiles()),
                 Set.copyOf(mainJar.getFiles()),
+                Set.copyOf(ownArtifacts.getFiles()),
                 openedPart,
                 mainResources));
     return project.files(inOriginalOrder);
@@ -293,13 +302,17 @@ public final class SuiteWiring {
 
   /**
    * The classpath entries in their original order: a library by its copy, the first main output by
-   * {@code openedPart}, and the main jar also by {@code mainResources}, which it carried.
+   * {@code openedPart}, and the main jar also by {@code mainResources}, which it carried. Any other
+   * artifact of the project itself ({@code own}: a shadow jar, a Spring Boot jar) stays, with the
+   * opened classes right before it, unless they are already in front of an earlier entry: it
+   * carries the original classes, which the opened ones must shadow.
    */
   static List<Object> inOriginalOrder(
       Iterable<File> original,
       Map<File, File> replaced,
       Set<File> classes,
       Set<File> jar,
+      Set<File> own,
       Object openedPart,
       Object mainResources) {
     List<Object> result = new ArrayList<>();
@@ -315,10 +328,70 @@ public final class SuiteWiring {
           result.add(mainResources);
         }
       } else {
+        if (!opening && own.contains(entry)) {
+          result.add(openedPart);
+          opening = true;
+        }
         result.add(replaced.getOrDefault(entry, entry));
       }
     }
     return result;
+  }
+
+  /**
+   * The artifacts of this very project that the suite resolves, whichever way the classpath lists
+   * them: identified by component, not by file, so a jar that replaces the {@code jar} task output
+   * or a variant of its own is still known. Evaluated when the classpath is, only handing on files.
+   */
+  private static Provider<Set<File>> ownMainArtifacts(Project project, SourceSet suite) {
+    String buildTreePath = project.getBuildTreePath();
+    String name = project.getName();
+    ConfigurationContainer configurations = project.getConfigurations();
+    Provider<Set<ResolvedArtifactResult>> compile =
+        configurations
+            .getByName(suite.getCompileClasspathConfigurationName())
+            .getIncoming()
+            .getArtifacts()
+            .getResolvedArtifacts();
+    Provider<Set<ResolvedArtifactResult>> runtime =
+        configurations
+            .getByName(suite.getRuntimeClasspathConfigurationName())
+            .getIncoming()
+            .getArtifacts()
+            .getResolvedArtifacts();
+    return compile.zip(
+        runtime,
+        (compiled, run) -> {
+          Set<ResolvedArtifactResult> all = new LinkedHashSet<>(compiled);
+          all.addAll(run);
+          return ownMainArtifacts(all, buildTreePath, name);
+        });
+  }
+
+  /**
+   * The files of the artifacts that belong to the project with this build tree path and carry its
+   * main classes: those of its default capability, not of a capability such as test fixtures.
+   */
+  static Set<File> ownMainArtifacts(
+      Iterable<ResolvedArtifactResult> artifacts, String buildTreePath, String projectName) {
+    Set<File> files = new LinkedHashSet<>();
+    for (ResolvedArtifactResult artifact : artifacts) {
+      if (artifact.getId().getComponentIdentifier() instanceof ProjectComponentIdentifier id
+          && id.getBuildTreePath().equals(buildTreePath)
+          && hasDefaultCapability(artifact, projectName)) {
+        files.add(artifact.getFile());
+      }
+    }
+    return files;
+  }
+
+  private static boolean hasDefaultCapability(ResolvedArtifactResult artifact, String projectName) {
+    for (Capability capability : artifact.getVariant().getCapabilities()) {
+      if (!capability.getName().equals(projectName)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static void addJavacPlugin(
