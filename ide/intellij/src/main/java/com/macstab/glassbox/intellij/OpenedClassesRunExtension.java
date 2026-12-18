@@ -60,15 +60,19 @@ public final class OpenedClassesRunExtension extends RunConfigurationExtension {
   /** The classpath of a test run of the module, with the opened copies of its project. */
   static void patch(Module module, JavaParameters params) {
     List<Path> classpath = params.getClassPath().getPathList().stream().map(Path::of).toList();
-    if (!OpenedCopies.usesGlassBox(classpath)) {
+    Application application = ApplicationManager.getApplication();
+    // The annotation is often compileOnly: on the module's classpath, not on the run's.
+    boolean usesGlassBox =
+        OpenedCopies.usesGlassBox(classpath)
+            || application.runReadAction((Computable<Boolean>) () -> GlassBoxModules.uses(module));
+    if (!usesGlassBox) {
       return;
     }
-    Application application = ApplicationManager.getApplication();
     Path projectDir = application.runReadAction((Computable<Path>) () -> projectDir(module));
     if (projectDir == null) {
       return;
     }
-    OpenedCopies.Result result = OpenedCopies.testClasspath(projectDir, classpath);
+    OpenedCopies.Result result = OpenedCopies.testClasspath(projectDir, classpath, true);
     if (result.warning() != null) {
       warn(module.getProject(), result.warning());
     }

@@ -123,6 +123,18 @@ public class OpenedClassesRunExtensionTest extends LightJavaCodeInsightFixtureTe
         parameters.getClassPath().getPathList());
   }
 
+  public void testAModuleThatOnlyCompilesAgainstTheAnnotationIsPatched() throws Exception {
+    myFixture.addClass("package com.macstab.glassbox; public @interface GlassBox {}");
+    Path opened = build();
+    JavaParameters parameters = parameters(project.resolve("out/production/app"));
+
+    OpenedClassesRunExtension.patch(getModule(), parameters);
+
+    assertEquals(
+        List.of(opened.toString(), project.resolve("out/production/app").toString()),
+        parameters.getClassPath().getPathList());
+  }
+
   /** The opened classes of a build, with a marker fingerprinting the main sources now. */
   private Path build() throws IOException {
     Path opened = project.resolve("build/glassbox/classes/main");

@@ -32,9 +32,17 @@ final class GlassBoxModules {
    */
   static boolean uses(PsiElement element) {
     Module module = ModuleUtilCore.findModuleForPsiElement(element);
-    if (module == null) {
-      return false;
-    }
+    return module != null && uses(module);
+  }
+
+  /**
+   * Tells whether a module uses GlassBox.
+   *
+   * @param module a module of the project
+   * @return {@code true} if one of GlassBox's annotations resolves in it or, for a test module, in
+   *     its production module
+   */
+  static boolean uses(Module module) {
     // Gradle imports each source set as a module: the tests see the main code, but not its
     // compileOnly libraries, where glassbox-annotation usually is.
     Module production = TestModuleProperties.getInstance(module).getProductionModule();

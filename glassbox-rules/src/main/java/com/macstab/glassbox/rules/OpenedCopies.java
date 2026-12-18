@@ -134,7 +134,23 @@ public final class OpenedCopies {
    *     are missing or older than the code: the run must start without them rather than not at all
    */
   public static Result testClasspath(Path projectDir, List<Path> classpath) {
-    if (!usesGlassBox(classpath)) {
+    return testClasspath(projectDir, classpath, usesGlassBox(classpath));
+  }
+
+  /**
+   * The classpath of a test run with the opened copies of the last build, for a caller that knows
+   * the project uses GlassBox although the run's classpath does not show it, as with a {@code
+   * compileOnly} annotation.
+   *
+   * @param projectDir the Gradle or Maven project the tests belong to
+   * @param classpath the classpath the IDE computed for the run
+   * @param usesGlassBox whether the project uses GlassBox; {@code false} leaves the classpath
+   *     unchanged
+   * @return the patched classpath, or the classpath unchanged with a warning if the opened classes
+   *     are missing or older than the code
+   */
+  public static Result testClasspath(Path projectDir, List<Path> classpath, boolean usesGlassBox) {
+    if (!usesGlassBox) {
       return new Result(classpath, null);
     }
     try {
