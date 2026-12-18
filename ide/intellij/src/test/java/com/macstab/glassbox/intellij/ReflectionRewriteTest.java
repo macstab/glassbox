@@ -432,7 +432,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertContains(result, "calc.state = 2;");
     assertContains(result, "helper();");
     assertContains(result, "catch (ReflectiveOperationException e)");
-    assertEquals(List.of(), uncaught());
+    assertEquals(List.of(), errors());
   }
 
   public void testATryStaysWhenAnArgumentOfTheRewrittenCallStillThrowsTheCaughtException() {
@@ -457,7 +457,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
 
     assertContains(result, "calc.state = helper();");
     assertContains(result, "catch (ReflectiveOperationException e)");
-    assertEquals(List.of(), uncaught());
+    assertEquals(List.of(), errors());
   }
 
   public void testATryIsUnwrappedWhenTheHelperIsCaughtInsideIt() {
@@ -487,7 +487,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
 
     assertContains(result, "calc.state = 2;");
     assertFalse(result, result.contains("catch (ReflectiveOperationException e)"));
-    assertEquals(List.of(), uncaught());
+    assertEquals(List.of(), errors());
   }
 
   public void testAVoidMethodCalledAsAStatementIsRewritten() {
@@ -565,7 +565,6 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
         rewrite(
             "getDeclaredField",
             """
-            package com.acme;
             import java.lang.reflect.Field;
             class CalcTest {
               <E extends Exception> void helper() throws E {}
@@ -584,7 +583,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
 
     assertContains(result, "calc.state = 2;");
     assertContains(result, "catch (ReflectiveOperationException e)");
-    assertEquals(List.of(), uncaught());
+    assertEquals(List.of(), errors());
   }
 
   public void testATryIsUnwrappedWhenAGenericThrowsIsInferredUnchecked() {
@@ -592,7 +591,6 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
         rewrite(
             "getDeclaredField",
             """
-            package com.acme;
             import java.lang.reflect.Field;
             class CalcTest {
               <E extends Exception> void helper() throws E {}
@@ -611,7 +609,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
 
     assertContains(result, "calc.state = 2;");
     assertFalse(result, result.contains("catch (ReflectiveOperationException e)"));
-    assertEquals(List.of(), uncaught());
+    assertEquals(List.of(), errors());
   }
 
   public void testATryThatOnlyCaughtReflectionExceptionsIsUnwrapped() {
@@ -980,14 +978,17 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     myFixture.configureFromTempProjectFile(path);
     moveCaretTo(caretAt);
     myFixture.launchAction(intention(ACTION));
-    return myFixture.getFile().getText();
+    String result = myFixture.getFile().getText();
+    assertEquals(result, List.of(), errors());
+    return result;
   }
 
-  /** The compile errors about an exception that nothing handles. */
-  private List<String> uncaught() {
+  /** The compile errors of the file; the access errors GlassBox opens are not. */
+  private List<String> errors() {
     return myFixture.doHighlighting(com.intellij.lang.annotation.HighlightSeverity.ERROR).stream()
         .map(info -> String.valueOf(info.getDescription()))
-        .filter(description -> description.contains("nreported exception"))
+        .filter(description ->
+            !description.contains("has private access") && !description.startsWith("Cannot access"))
         .toList();
   }
 
