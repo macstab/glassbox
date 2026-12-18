@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.netbeans.api.java.classpath.ClassPath;
 import org.netbeans.modules.java.hints.test.api.HintTest;
@@ -118,7 +119,11 @@ class TestCodeTest {
         FileUtil.toFileObject(
             FileUtil.normalizeFile(link.resolve("p/src/test/java/a/ATest.java").toFile()));
 
-    assertThat(viaLink.getPath()).startsWith(link.toString());
+    // NetBeans keeps the link in the path on Unix; on Windows it resolves it, so there the
+    // result must hold all the more.
+    if (!OS.WINDOWS.isCurrentOs()) {
+      assertThat(Path.of(viaLink.getPath())).startsWith(link);
+    }
     assertThat(TestCode.isTestFile(viaLink)).isTrue();
     assertThat(TestCode.isTestFolder(viaLink.getParent().getParent())).isTrue();
   }
