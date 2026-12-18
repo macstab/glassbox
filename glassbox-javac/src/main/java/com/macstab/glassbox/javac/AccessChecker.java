@@ -337,9 +337,10 @@ final class AccessChecker {
         && types.isSubtype(types.erasure(qualifierType), types.erasure(subclass.asType()));
   }
 
-  private static boolean isSuper(ExpressionTree expression) {
-    return expression instanceof IdentifierTree identifier
-        && identifier.getName().contentEquals("super");
+  /** Bare {@code super} or the qualified {@code Type.super}. */
+  private static boolean isSuper(ExpressionTree tree) {
+    return tree instanceof IdentifierTree identifier && identifier.getName().contentEquals("super")
+        || tree instanceof MemberSelectTree select && select.getIdentifier().contentEquals("super");
   }
 
   private Optional<OpenedElement> lookup(Element element) {

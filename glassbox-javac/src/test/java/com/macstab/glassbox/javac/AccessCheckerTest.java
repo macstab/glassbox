@@ -390,6 +390,55 @@ class AccessCheckerTest {
         .containsExactly(tuple(8L, "[GB0202]"));
   }
 
+  @Test
+  void aQualifiedSuperOfAnEnclosingSubclassAndAQualifiedSuperConstructorCallAreAllowed()
+      throws IOException {
+    OpenedElements opened = protectedBase();
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/base/Base.java",
+        """
+        package com.acme.base;
+
+        public class Base {
+          public int state;
+          public void run() {}
+          public Base() {}
+          public class Member {
+            protected Member() {}
+          }
+        }
+        """);
+    sources.put(
+        "com/acme/SubTest.java",
+        """
+        package com.acme;
+
+        import com.acme.base.Base;
+
+        class SubTest extends Base {
+          class Inner {
+            void viaQualifiedSuper() { SubTest.super.run(); }
+          }
+        }
+        """);
+    sources.put(
+        "com/acme/MemberTest.java",
+        """
+        package com.acme;
+
+        import com.acme.base.Base;
+
+        class MemberTest extends Base.Member {
+          MemberTest(Base outer) { outer.super(); }        }
+        """);
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.success()).as(result.findings().toString()).isTrue();
+    assertThat(result.glassBox()).isEmpty();
+  }
+
   /** Everything of {@code Base} was protected and is public after opening, allowed for BaseTest. */
   private OpenedElements protectedBase() {
     AccessRules rules =
@@ -411,7 +460,8 @@ class AccessCheckerTest {
                 Set.of()),
             method("com.acme.base.Base", "run", "()V", Visibility.PROTECTED),
             method("com.acme.base.Base", "<init>", "()V", Visibility.PROTECTED),
-            method("com.acme.base.Base", "<init>", "(I)V", Visibility.PROTECTED))) {
+            method("com.acme.base.Base", "<init>", "(I)V", Visibility.PROTECTED),
+            method("com.acme.base.Base$Member", "<init>", "()V", Visibility.PROTECTED))) {
       elements.add(
           new OpenedElement(
               info,
