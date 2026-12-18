@@ -188,6 +188,90 @@ class ClasspathWiringFunctionalTest {
   }
 
   @Test
+  void aClassOfTheSuiteWithTheNameOfAMainClassStillWinsAtRuntime() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                testing {
+                    suites {
+                        register<JvmTestSuite>("integrationTest") {
+                            useJUnitJupiter("6.1.3")
+                            dependencies { implementation(project()) }
+                        }
+                    }
+                }
+                glassbox { suites = listOf("test", "integrationTest") }
+                """)
+            .file(
+                "src/main/java/com/acme/shop/Origin.java",
+                """
+                package com.acme.shop;
+                public class Origin { public static String name() { return "main"; } }
+                """)
+            .file(
+                "src/integrationTest/java/com/acme/shop/Origin.java",
+                """
+                package com.acme.shop;
+                public class Origin { public static String name() { return "suite"; } }
+                """)
+            .file(
+                "src/integrationTest/java/com/acme/shop/it/OriginIT.java",
+                """
+                package com.acme.shop.it;
+                import static org.junit.jupiter.api.Assertions.assertEquals;
+                import com.acme.shop.Origin;
+                import org.junit.jupiter.api.Test;
+                class OriginIT {
+                  @Test void theSuiteComesBeforeTheMainOutput() {
+                    assertEquals("suite", Origin.name());
+                  }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "integrationTest").build();
+
+    assertThat(result.task(":integrationTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void aSuiteWithoutTheMainOutputGetsNoOpenedClasses() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                testing {
+                    suites {
+                        register<JvmTestSuite>("isolatedTest") {
+                            useJUnitJupiter("6.1.3")
+                        }
+                    }
+                }
+                glassbox { suites = listOf("test", "isolatedTest") }
+                """)
+            .file(
+                "src/isolatedTest/java/com/acme/shop/it/IsolationIT.java",
+                """
+                package com.acme.shop.it;
+                import static org.junit.jupiter.api.Assertions.assertThrows;
+                import org.junit.jupiter.api.Test;
+                class IsolationIT {
+                  @Test void theMainClassesAreNotOnTheClasspath() {
+                    assertThrows(
+                        ClassNotFoundException.class,
+                        () -> Class.forName("com.acme.shop.PriceCalculator"));
+                  }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "isolatedTest").build();
+
+    assertThat(result.task(":isolatedTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
   void theMainReportNamesSourceFilesRelativeToTheProject() throws IOException {
     FixtureProject project =
         FixtureProject.in(dir)
