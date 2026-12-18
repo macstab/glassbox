@@ -46,6 +46,14 @@ public final class PolicyFiles {
   private static final long LOOKUP_MILLIS = 2_000;
 
   /**
+   * How much older than the read a file's modification time must be for the cached policy to be
+   * trusted: the racy window {@link GlassBoxWorkDir} and {@link SourceFingerprint} use. On a file
+   * system with coarse timestamps a rewrite of the same size in the tick of the first read leaves
+   * time and size unchanged.
+   */
+  private static final long RACY_WINDOW_MILLIS = 2_000;
+
+  /**
    * How many directories, respectively policy files, the caches below keep: an IDE session that
    * walks many projects (a large workspace, a monorepo) must not grow these without bound; the
    * least recently used entry is dropped first.
@@ -65,9 +73,22 @@ public final class PolicyFiles {
         return new Stamp(-1, -1);
       }
     }
+
+    /** Whether a read at {@code readAt} saw the file clear of the racy window of its own save. */
+    boolean settledAt(long readAt) {
+      return modified < readAt - RACY_WINDOW_MILLIS;
+    }
   }
 
-  private record Cached(Stamp policyStamp, Stamp versionStamp, Policy policy) {}
+  private record Cached(Stamp policyStamp, Stamp versionStamp, long readAt, Policy policy) {
+    /** The stamps equal the current ones and neither file was saved within the racy window. */
+    boolean validFor(Stamp policyNow, Stamp versionNow) {
+      return policyStamp.equals(policyNow)
+          && versionStamp.equals(versionNow)
+          && policyStamp.settledAt(readAt)
+          && versionStamp.settledAt(readAt);
+    }
+  }
 
   private record Lookup(@Nullable Path file, Policy policy, long at) {}
 
@@ -211,11 +232,10 @@ public final class PolicyFiles {
       Path versionFile = file.resolveSibling(VERSION_FILE);
       Stamp versionStamp = Stamp.of(versionFile);
       Cached cached = CACHE.get(file);
-      if (cached != null
-          && cached.policyStamp().equals(policyStamp)
-          && cached.versionStamp().equals(versionStamp)) {
+      if (cached != null && cached.validFor(policyStamp, versionStamp)) {
         return cached.policy();
       }
+      long readAt = System.currentTimeMillis();
       // Parsed once per version of the file, so a warning about unknown entries comes once too.
       Policy policy =
           resolved(
@@ -225,7 +245,7 @@ public final class PolicyFiles {
                       Logger.getLogger(PolicyJson.class.getName()).warning(file + ": " + warning)),
               file);
       Policy versioned = withVersionOf(policy, versionFile);
-      CACHE.put(file, new Cached(policyStamp, versionStamp, versioned));
+      CACHE.put(file, new Cached(policyStamp, versionStamp, readAt, versioned));
       return versioned;
     } catch (IOException | IllegalArgumentException e) {
       return Policy.defaults();

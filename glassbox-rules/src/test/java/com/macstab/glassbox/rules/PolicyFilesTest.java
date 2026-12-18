@@ -55,6 +55,21 @@ class PolicyFilesTest {
   }
 
   @Test
+  void aPolicyRewrittenWithTheSameSizeInTheSameTimestampTickIsReadAgain(@TempDir Path dir)
+      throws Exception {
+    Path file = dir.resolve("policy.json");
+    FileTime tick = FileTime.fromMillis(System.currentTimeMillis());
+    Files.writeString(file, "{\"testSourceRoots\": [\"/p/src/aaaa\"]}");
+    Files.setLastModifiedTime(file, tick);
+    assertThat(PolicyFiles.read(file).testSourceRoots()).containsExactly(abs(dir, "/p/src/aaaa"));
+
+    Files.writeString(file, "{\"testSourceRoots\": [\"/p/src/bbbb\"]}");
+    Files.setLastModifiedTime(file, tick);
+
+    assertThat(PolicyFiles.read(file).testSourceRoots()).containsExactly(abs(dir, "/p/src/bbbb"));
+  }
+
+  @Test
   void theProjectVersionComesFromTheFileBesideThePolicyAndFallsBackToTheOldField(@TempDir Path dir)
       throws Exception {
     Path file = dir.resolve("policy.json");
@@ -79,6 +94,7 @@ class PolicyFilesTest {
       @TempDir Path dir) throws Exception {
     Path file = dir.resolve("policy.json");
     Files.writeString(file, "{\"severities\": {\"GB9999\": \"ERROR\", \"GB0301\": \"WARN\"}}");
+    Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() - 60_000));
     Logger logger = Logger.getLogger(PolicyJson.class.getName());
     List<String> warnings = new ArrayList<>();
     Handler handler =
