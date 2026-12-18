@@ -318,6 +318,335 @@ class AccessCheckerTest {
   }
 
   @Test
+  void aProtectedMemberIsOnlyAccessibleThroughTheSubclassOrItsSubclassesAsQualifier()
+      throws IOException {
+    OpenedElements opened = protectedBase();
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/base/Base.java",
+        """
+        package com.acme.base;
+
+        public class Base {
+          public int state;
+          public void run() {}
+          public Base() {}
+        }
+        """);
+    sources.put(
+        "com/acme/SubTest.java",
+        """
+        package com.acme;
+
+        import com.acme.base.Base;
+
+        class SubTest extends Base {
+          int viaThis() { run(); return this.state + super.state; }
+          int viaSubclass(SubTest other) { other.run(); return other.state; }
+          int viaBase(Base other) { other.run(); return other.state; }
+        }
+        """);
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactlyInAnyOrder(tuple(8L, "[GB0202]"), tuple(8L, "[GB0202]"));
+  }
+
+  @Test
+  void aProtectedConstructorOfAnotherPackageIsOnlyAccessibleThroughSuperOrAnAnonymousClass()
+      throws IOException {
+    OpenedElements opened = protectedBase();
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/base/Base.java",
+        """
+        package com.acme.base;
+
+        public class Base {
+          public Base(int unused) {}
+          public Base() {}
+        }
+        """);
+    sources.put(
+        "com/acme/SubTest.java",
+        """
+        package com.acme;
+
+        import com.acme.base.Base;
+
+        class SubTest extends Base {
+          SubTest() { super(1); }
+          Base anonymous() { return new Base() {}; }
+          Base plain() { return new Base(); }
+        }
+        """);
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(tuple(8L, "[GB0202]"));
+  }
+
+  @Test
+  void aQualifiedSuperOfAnEnclosingSubclassAndAQualifiedSuperConstructorCallAreAllowed()
+      throws IOException {
+    OpenedElements opened = protectedBase();
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/base/Base.java",
+        """
+        package com.acme.base;
+
+        public class Base {
+          public int state;
+          public void run() {}
+          public Base() {}
+          public class Member {
+            protected Member() {}
+          }
+        }
+        """);
+    sources.put(
+        "com/acme/SubTest.java",
+        """
+        package com.acme;
+
+        import com.acme.base.Base;
+
+        class SubTest extends Base {
+          class Inner {
+            void viaQualifiedSuper() { SubTest.super.run(); }
+          }
+        }
+        """);
+    sources.put(
+        "com/acme/MemberTest.java",
+        """
+        package com.acme;
+
+        import com.acme.base.Base;
+
+        class MemberTest extends Base.Member {
+          MemberTest(Base outer) { outer.super(); }        }
+        """);
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.success()).as(result.findings().toString()).isTrue();
+    assertThat(result.glassBox()).isEmpty();
+  }
+
+  @Test
+  void quarkusTestClassesCannotSeeOpenedMembersEvenWhenDeclared() throws IOException {
+    Map<String, String> sources =
+        sources(
+            "io/quarkus/test/junit/QuarkusTest.java",
+            "package io.quarkus.test.junit; public @interface QuarkusTest {}",
+            "io/quarkus/test/junit/QuarkusIntegrationTest.java",
+            "package io.quarkus.test.junit; public @interface QuarkusIntegrationTest {}",
+            "io/quarkus/test/junit/main/QuarkusMainTest.java",
+            "package io.quarkus.test.junit.main; public @interface QuarkusMainTest {}",
+            "com/acme/AppTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+            import io.quarkus.test.junit.QuarkusTest;
+
+            @QuarkusTest
+            class AppTest {
+              Client client;
+              void direct() { client.reset(); }
+              void lambda() { Runnable r = () -> client.retries++; }
+              void anonymous() { new Object() { void run() { client.reset(); } }; }
+              class Nested { void nested() { client.reset(); } }
+              void plain() { String s = "no opened member"; }
+            }
+            """,
+            "com/acme/AppIT.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+            import io.quarkus.test.junit.QuarkusIntegrationTest;
+
+            @QuarkusIntegrationTest
+            class AppIT {
+              void direct(Client client) { client.reset(); }
+            }
+            """,
+            "com/acme/AppMainTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+            import io.quarkus.test.junit.main.QuarkusMainTest;
+
+            @QuarkusMainTest
+            class AppMainTest {
+              void direct(Client client) { client.reset(); }
+            }
+            """);
+    OpenedElements opened = grantedTo("com.acme.AppTest");
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.success()).isFalse();
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactlyInAnyOrder(
+            tuple(9L, "[GB0213]"),
+            tuple(10L, "[GB0213]"),
+            tuple(11L, "[GB0213]"),
+            tuple(12L, "[GB0213]"),
+            tuple(8L, "[GB0213]"),
+            tuple(8L, "[GB0213]"));
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::message)
+        .anyMatch(m -> m.contains("@QuarkusTest loads the application classes itself"))
+        .anyMatch(m -> m.contains("@QuarkusIntegrationTest loads the application classes itself"))
+        .anyMatch(m -> m.contains("@QuarkusMainTest loads the application classes itself"))
+        .allMatch(m -> m.contains("cannot see opened members in GlassBox 2.0.0"))
+        .allMatch(m -> m.contains("plain JUnit test"));
+  }
+
+  @Test
+  void subclassesAndMetaAnnotatedClassesOfQuarkusTestsAreQuarkusTestsToo() throws IOException {
+    Map<String, String> sources =
+        sources(
+            "io/quarkus/test/junit/QuarkusTest.java",
+            "package io.quarkus.test.junit; public @interface QuarkusTest {}",
+            "com/acme/Custom.java",
+            "package com.acme; @io.quarkus.test.junit.QuarkusTest public @interface Custom {}",
+            "com/acme/TwoLevel.java",
+            "package com.acme; @Custom public @interface TwoLevel {}",
+            "com/acme/Cyclic.java",
+            "package com.acme; @CyclicBack public @interface Cyclic {}",
+            "com/acme/CyclicBack.java",
+            "package com.acme; @Cyclic public @interface CyclicBack {}",
+            "com/acme/BaseTest.java",
+            """
+            package com.acme;
+
+            @io.quarkus.test.junit.QuarkusTest
+            class BaseTest {}
+            """,
+            "com/acme/SubTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class SubTest extends BaseTest {
+              void direct(Client client) { client.reset(); }
+              class Nested { void nested(Client client) { client.reset(); } }
+            }
+            """,
+            "com/acme/CustomTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            @TwoLevel
+            class CustomTest {
+              void direct(Client client) { client.reset(); }
+            }
+            """,
+            "com/acme/CyclicTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            @Cyclic
+            class CyclicTest {
+              void direct(Client client) { client.reset(); }
+            }
+            """);
+    OpenedElements opened = grantedTo("com.acme.SubTest");
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactlyInAnyOrder(
+            tuple(6L, "[GB0213]"),
+            tuple(7L, "[GB0213]"),
+            tuple(7L, "[GB0213]"),
+            // The meta-annotation cycle without @QuarkusTest ends; it is a plain, undeclared test.
+            tuple(7L, "[GB0201]"));
+    assertThat(result.glassBox())
+        .filteredOn(f -> f.message().contains("@QuarkusTest loads"))
+        .hasSize(3);
+  }
+
+  @Test
+  void aSimilarlyNamedAnnotationAndPlainTestsAreNotAffected() throws IOException {
+    Map<String, String> sources =
+        sources(
+            "com/acme/QuarkusTest.java",
+            "package com.acme; public @interface QuarkusTest {}",
+            "com/acme/AppTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            @QuarkusTest
+            class AppTest {
+              void direct(Client client) { client.reset(); }
+            }
+            """);
+
+    PluginCompiler.Result result =
+        compile(sources, grantedTo("com.acme.AppTest"), Policy.defaults());
+
+    assertThat(result.glassBox()).isEmpty();
+    assertThat(result.success()).as(result.findings().toString()).isTrue();
+  }
+
+  /** Everything of {@code Base} was protected and is public after opening, allowed for BaseTest. */
+  private OpenedElements protectedBase() {
+    AccessRules rules =
+        new AccessRules(
+            PatternList.EMPTY,
+            PatternList.of(List.of("{class}Test")),
+            PatternList.EMPTY,
+            PatternList.EMPTY);
+    List<OpenedElement> elements = new java.util.ArrayList<>();
+    for (ElementInfo info :
+        List.of(
+            new ElementInfo(
+                ElementKind.FIELD,
+                "com.acme.base.Base",
+                "state",
+                "I",
+                Visibility.PROTECTED,
+                ElementKind.CLASS,
+                Set.of()),
+            method("com.acme.base.Base", "run", "()V", Visibility.PROTECTED),
+            method("com.acme.base.Base", "<init>", "()V", Visibility.PROTECTED),
+            method("com.acme.base.Base", "<init>", "(I)V", Visibility.PROTECTED),
+            method("com.acme.base.Base$Member", "<init>", "()V", Visibility.PROTECTED))) {
+      elements.add(
+          new OpenedElement(
+              info,
+              Visibility.PUBLIC,
+              OpenedElement.Origin.GLASSBOX,
+              rules,
+              Set.of(),
+              Set.of(),
+              List.of(),
+              Set.of()));
+    }
+    return OpenedElements.of(elements);
+  }
+
+  @Test
   void withoutAccessFilesNothingIsChecked() {
     Map<String, String> sources =
         sources(

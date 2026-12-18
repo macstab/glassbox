@@ -7,11 +7,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.OpenedCopies;
 
 /**
  * {@code @GlassBoxFor} end to end: a test suite opens private members of a class in another project
@@ -129,6 +136,257 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void aTestSourceExcludedFromTheCompilationStillRerunsTheScanThatSnapshotsIt() throws IOException {
+    FixtureProject project =
+        project()
+            .build("sourceSets.test { java.exclude(\"**/Ignored.java\") }")
+            .file("src/test/java/com/acme/shop/Ignored.java", "class Ignored {}\n")
+            .write();
+    Path snapshot = dir.resolve("build/glassbox/declarations/test.sources");
+    project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+    String before = Files.readString(snapshot);
+
+    BuildResult unchanged = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+
+    assertThat(unchanged.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+    // The IDE side walks every Java file of the roots, so the snapshot must follow every one.
+    assertThat(before).contains("src/test/java/com/acme/shop/Ignored.java");
+
+    Files.writeString(
+        dir.resolve("src/test/java/com/acme/shop/Ignored.java"), "class Ignored { int x; }\n");
+    BuildResult edited = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+
+    assertThat(edited.task(":glassboxScanTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(Files.readString(snapshot)).isNotEqualTo(before);
+  }
+
+  @Test
+  void anIdeSwapsLibraryCopiesOnlyWhileTheyMatchTheTestSources() throws IOException {
+    FixtureProject project = project().write();
+    project.runner(CURRENT_GRADLE, "glassboxClasses", "glassboxLibrariesTest").build();
+    Path replaced = dir.resolve("build/glassbox/libraries/test.replaced");
+    String[] pair = Files.readAllLines(replaced).get(0).split("\t");
+    Path original = Path.of(pair[0]);
+    Path copy = Path.of(pair[1]);
+    Path annotation = Path.of(System.getProperty("glassbox.annotationJar"));
+    List<Path> classpath = List.of(original, annotation);
+
+    OpenedCopies.Result fresh = OpenedCopies.testClasspath(dir, classpath);
+
+    assertThat(fresh.warning()).isNull();
+    assertThat(fresh.classpath()).contains(copy).doesNotContain(original);
+
+    // The record names the test file that declares @GlassBoxFor: only a change to it, or a new
+    // declaration elsewhere, makes the copies stale.
+    assertThat(Files.readAllLines(dir.resolve("build/glassbox/libraries/test.fingerprint")))
+        .contains("library-format=2", "declares=src/test/java/com/acme/shop/ClientTest.java");
+
+    Path test = dir.resolve("src/test/java/com/acme/shop/ClientTest.java");
+    Files.writeString(
+        test,
+        Files.readString(test)
+            .replace("reason = \"retry logic\"", "reason = \"retry logic, reworded\""));
+    OpenedCopies.Result stale = OpenedCopies.testClasspath(dir, classpath);
+
+    assertThat(stale.classpath()).contains(original).doesNotContain(copy);
+    assertThat(stale.warning())
+        .contains("the library copies of " + dir)
+        .contains("src/test/java/com/acme/shop/ClientTest.java changed since the last build")
+        .contains("`./gradlew glassboxLibrariesTest`");
+
+    project.runner(CURRENT_GRADLE, "glassboxLibrariesTest").build();
+    OpenedCopies.Result rebuilt = OpenedCopies.testClasspath(dir, classpath);
+
+    assertThat(rebuilt.warning()).isNull();
+    assertThat(rebuilt.classpath()).contains(copy).doesNotContain(original);
+  }
+
+  @Test
+  void theTestApiInsideAnArchiveFailsOnlyWhenThisBuildProducedIt() {
+    FixtureProject project =
+        project()
+            .build(
+                """
+                tasks.register<Jar>("apiJar") {
+                    archiveClassifier = "api"
+                    from({
+                        configurations.testRuntimeClasspath.get()
+                            .filter { it.name.startsWith("glassbox-api") }
+                            .map { zipTree(it) }
+                    })
+                }
+                """)
+            .write();
+    project.runner(CURRENT_GRADLE, "apiJar").build();
+
+    // A jar an earlier build left behind may be anything by now: only what this build produced is
+    // held to GB0212.
+    BuildResult leftOver = project.runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak").build();
+
+    assertThat(leftOver.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+
+    BuildResult built =
+        project.runner(CURRENT_GRADLE, "apiJar", "verifyGlassBoxNoLeak").buildAndFail();
+
+    assertThat(built.getOutput()).contains("[GB0212]").contains("the artifact contains");
+  }
+
+  @Test
+  void aZipPackingAnOpenedLibraryCopyFailsTheAggregateVerification() {
+    FixtureProject project =
+        project()
+            .build(
+                """
+                tasks.register<Zip>("leakyLibraryZip") {
+                    archiveClassifier = "leaky"
+                    dependsOn("glassboxLibrariesTest")
+                    from(layout.buildDirectory.dir("glassbox/libraries/test/opened"))
+                }
+                tasks.check { dependsOn("leakyLibraryZip") }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check", "--continue").buildAndFail();
+
+    // leakyLibraryZip packs a @GlassBoxFor library copy, not the main code. Its self-check
+    // compares only against this project's own classes, but every opened class carries the
+    // GlassBoxOpened marker, so it finds the copy on its own; the aggregate verifyGlassBoxNoLeak,
+    // which also checks every library's opened classes, finds it too.
+    assertThat(result.task(":leakyLibraryZip").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput()).contains("[GB0601]").contains("leaky.zip");
+  }
+
+  @Test
+  void aLeakyZipLeftOverFromAnEarlierBuildStillFailsTheAggregateVerification() {
+    FixtureProject project =
+        project()
+            .build(
+                """
+                tasks.register<Zip>("leakyLibraryZip") {
+                    archiveClassifier = "leaky"
+                    dependsOn("glassboxLibrariesTest")
+                    from(layout.buildDirectory.dir("glassbox/libraries/test/opened"))
+                }
+                """)
+            .write();
+
+    // Built once, directly, in a build of its own: check never asks for it. Its self-check fails
+    // that build, and the file stays on disk.
+    project.runner(CURRENT_GRADLE, "leakyLibraryZip").buildAndFail();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check").buildAndFail();
+
+    // leakyLibraryZip's task is not part of this build's graph at all, yet its file from the
+    // earlier build is still on disk, and its task is still registered; verifyGlassBoxNoLeak
+    // still finds and checks it, exactly as it would a leaking artifact kept around to publish.
+    assertThat(result.task(":leakyLibraryZip")).isNull();
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput()).contains("[GB0601]").contains("leaky.zip");
+  }
+
+  @Test
+  void aSuiteConfiguredAfterEagerTaskRealizationStillChecksItsLibraryCopies() {
+    // tasks.all { } realizes verifyGlassBoxNoLeak before the glassbox block below sets the suites;
+    // the library copies of integrationTest, the only suite declaring Other, must still be checked.
+    FixtureProject project =
+        project()
+            .file(
+                "sdk/src/main/java/com/acme/sdk/Other.java",
+                """
+                package com.acme.sdk;
+
+                public class Other {
+                  private int secret() { return 1; }
+                }
+                """)
+            .file(
+                "src/integrationTest/java/com/acme/shop/OtherIT.java",
+                """
+                package com.acme.shop;
+
+                import com.acme.sdk.Other;
+                import com.macstab.glassbox.api.GlassBoxFor;
+
+                class OtherIT {
+                  @GlassBoxFor(methods = "secret", reason = "exercised by the integration suite")
+                  Other other = new Other();
+                }
+                """)
+            .build(
+                """
+                tasks.all { }
+
+                testing {
+                    suites {
+                        register<JvmTestSuite>("integrationTest") {
+                            useJUnitJupiter("6.1.3")
+                            dependencies {
+                                implementation(project(":sdk"))
+                                implementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}")
+                            }
+                        }
+                    }
+                }
+
+                glassbox {
+                    suites = listOf("test", "integrationTest")
+                }
+
+                tasks.register<Zip>("leakyLibraryZip") {
+                    archiveClassifier = "leaky"
+                    dependsOn("glassboxLibrariesIntegrationTest")
+                    from(layout.buildDirectory.dir("glassbox/libraries/integrationTest/opened"))
+                }
+                """)
+            .write();
+
+    BuildResult result =
+        project
+            .runner(CURRENT_GRADLE, "leakyLibraryZip", "verifyGlassBoxNoLeak", "--continue")
+            .buildAndFail();
+
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput()).contains("[GB0601]").contains("leaky.zip");
+  }
+
+  @Test
+  void publishingALeakyLibraryZipArtifactFailsThePublish() {
+    FixtureProject project =
+        project()
+            .plugins("`maven-publish`")
+            .build(
+                """
+                tasks.register<Zip>("leakyLibraryZip") {
+                    archiveClassifier = "leaky"
+                    dependsOn("glassboxLibrariesTest")
+                    from(layout.buildDirectory.dir("glassbox/libraries/test/opened"))
+                }
+                publishing {
+                    publications {
+                        create<MavenPublication>("maven") {
+                            from(components["java"])
+                            artifact(tasks.named("leakyLibraryZip"))
+                        }
+                    }
+                    repositories { maven { url = uri(layout.buildDirectory.dir("repo")) } }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "publish", "--continue").buildAndFail();
+
+    // leakyLibraryZip packs a library copy and its own self-check finds the marker; the
+    // aggregate verifyGlassBoxNoLeak, ordered after it, finds it as well, before any publish
+    // task of that publication can run.
+    assertThat(result.task(":leakyLibraryZip").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+    assertThat(result.getOutput()).contains("[GB0601]").contains("leaky.zip");
+    assertThat(result.taskPaths(TaskOutcome.SUCCESS))
+        .noneMatch(path -> path.startsWith(":publish"));
+  }
+
+  @Test
   void otherTestClassesCannotUseMembersTheyDidNotDeclare() {
     FixtureProject project =
         project()
@@ -154,7 +412,7 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
-  void invalidDeclarationsFailBeforeTheTestsCompile() {
+  void invalidDeclarationsFailBeforeTheTestsCompile() throws IOException {
     FixtureProject project =
         project()
             .file(
@@ -166,7 +424,7 @@ class GlassBoxForFunctionalTest {
                 import com.macstab.glassbox.api.GlassBoxFor;
 
                 class TypoTest {
-                  @GlassBoxFor(methods = "rest") Client client;
+                  @GlassBoxFor(reason = "exercised by the test", methods = "rest") Client client;
                 }
                 """)
             .write();
@@ -175,8 +433,13 @@ class GlassBoxForFunctionalTest {
 
     assertThat(result.task(":glassboxLibrariesTest").getOutcome()).isEqualTo(TaskOutcome.FAILED);
     assertThat(result.getOutput())
-        .contains("[GB0203] com.acme.sdk.Client: methods pattern \"rest\" matches nothing")
+        .contains(
+            dir.toRealPath().resolve("src/test/java/com/acme/shop/TypoTest.java")
+                + ":7: [GB0203] com.acme.shop.TypoTest: methods pattern \"rest\" matches nothing in Client")
         .contains("com/acme/shop/TypoTest.java:7");
+    // A failed step leaves no record the IDE support could take for fresh copies.
+    assertThat(dir.resolve("build/glassbox/libraries/test.fingerprint")).doesNotExist();
+    assertThat(dir.resolve("build/glassbox/libraries/test.replaced")).doesNotExist();
   }
 
   @Test
@@ -255,7 +518,7 @@ class GlassBoxForFunctionalTest {
         misused
             .runner(CURRENT_GRADLE, "verifyGlassBoxNoLeak", "-Pglassbox.allowGlassBoxInMain=true")
             .build();
-    java.util.Map<String, String> environment = new java.util.HashMap<>(System.getenv());
+    Map<String, String> environment = new HashMap<>(System.getenv());
     environment.put("GLASSBOX_ALLOW_GLASSBOX_IN_MAIN", "true");
     BuildResult byVariable =
         misused
@@ -263,7 +526,7 @@ class GlassBoxForFunctionalTest {
             .withEnvironment(environment)
             .build();
 
-    for (BuildResult result : java.util.List.of(byProperty, byVariable)) {
+    for (BuildResult result : List.of(byProperty, byVariable)) {
       assertThat(result.getOutput())
           .contains("[GB0212] the check that GlassBox's test API and engine stay out of the main")
           .contains("glassbox-core is on the runtime classpath of the main code");
@@ -312,7 +575,7 @@ class GlassBoxForFunctionalTest {
                 import com.macstab.glassbox.api.GlassBoxFor;
 
                 public class Shop {
-                  @GlassBoxFor(methods = "value") Widget widget = new Widget();
+                  @GlassBoxFor(reason = "exercised by the test", methods = "value") Widget widget = new Widget();
                 }
                 """)
             .write();
@@ -401,7 +664,7 @@ class GlassBoxForFunctionalTest {
                 import com.macstab.glassbox.api.GlassBoxFor;
 
                 class CompileOnlyLibTest {
-                  @GlassBoxFor(methods = "hidden") CompileOnlyLib lib = new CompileOnlyLib();
+                  @GlassBoxFor(reason = "exercised by the test", methods = "hidden") CompileOnlyLib lib = new CompileOnlyLib();
                 }
                 """)
             .file(
@@ -413,7 +676,10 @@ class GlassBoxForFunctionalTest {
 
                 // Not on the compile classpath: declared by type name, found only when the
                 // task scans the runtime classpath.
-                @GlassBoxFor(typeName = "com.acme.runtimeonly.RuntimeOnlyLib", methods = "hidden")
+                @GlassBoxFor(
+                    typeName = "com.acme.runtimeonly.RuntimeOnlyLib",
+                    methods = "hidden",
+                    reason = "exercised by the test")
                 class RuntimeOnlyLibTest {}
                 """)
             .write();
@@ -437,6 +703,31 @@ class GlassBoxForFunctionalTest {
     assertThat(first.getOutput()).contains("Configuration cache entry stored");
     assertThat(second.getOutput()).contains("Configuration cache entry reused");
     assertThat(second.task(":test").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+  }
+
+  @Test
+  void theAggregatedCoverageReportCoversTheOpenedClassesOfAnotherProject() throws IOException {
+    FixtureProject project =
+        project()
+            .plugins("jacoco\n`jacoco-report-aggregation`")
+            .build(
+                """
+                dependencies { jacocoAggregation(project(":sdk")) }
+                tasks.withType<JacocoReport>().configureEach { reports { xml.required = true } }
+                """)
+            .write();
+
+    project.runner(CURRENT_GRADLE, "test", "testCodeCoverageReport").build();
+
+    String xml =
+        Files.readString(
+            dir.resolve("build/reports/jacoco/testCodeCoverageReport/testCodeCoverageReport.xml"));
+    Matcher client =
+        Pattern.compile("<class name=\"com/acme/sdk/Client\".*?</class>", Pattern.DOTALL)
+            .matcher(xml);
+    assertThat(client.find()).as("Client in the aggregated report").isTrue();
+    assertThat(client.group())
+        .containsPattern("<counter type=\"LINE\" missed=\"\\d+\" covered=\"[1-9]");
   }
 
   private FixtureProject project() {

@@ -17,6 +17,93 @@ test('asks about the not visible problems only', () => {
   ]);
 });
 
+test('asks about declarations that lack attributes their conflicts or the policy require', () => {
+  const diagnostics = [
+    { message: '[GB0110] accept = [OVERRIDE] requires a reason', start: 10, end: 40 },
+    { message: "[GB0113] the project's GlassBox policy requires a version in until", start: 50, end: 60 },
+    // One fix adds every missing attribute of a declaration: one request per annotation.
+    { message: "[GB0112] the project's GlassBox policy requires a reason in value", start: 50, end: 60 },
+    { message: '[GB0102] already public', start: 70, end: 80 },
+  ];
+  assert.deepStrictEqual(requests(diagnostics, 12, 'int x;'), [
+    { kind: 'attributes', start: 10, length: 30 },
+    { kind: 'attributes', start: 50, length: 10 },
+  ]);
+});
+
+test('asks about a declaration that lacks only the attribute the policy requires', () => {
+  const diagnostics = [
+    { message: "[GB0113] the project's GlassBox policy requires a version in until", start: 50, end: 60 },
+  ];
+  assert.deepStrictEqual(requests(diagnostics, 12, 'int x;'), [
+    { kind: 'attributes', start: 50, length: 10 },
+  ]);
+});
+
+test('offers the optional audit in the header of an element that @GlassBox opens', () => {
+  const audit = (text) => fixes.auditRequest(text.replace('|', ''), text.indexOf('|'));
+  const request = (text) => ({ kind: 'audit', start: text.indexOf('|'), length: 0 });
+  for (const text of [
+    '@GlassBox("why") private int |state;',
+    '@GlassBox("why") private int state|;',
+    '@com.macstab.glassbox.GlassBox("why") int st|ate;',
+    '@Glass|Box("why") int state;',
+    '@GlassBox(accept = {GlassBox.OVERRIDE}, value = "x"|) private void step() { }',
+    '@GlassBox("why")\nprivate void st|ep() { }',
+    '@GlassBox("why") @Other(a = {1}) int |state;',
+    '@GlassBox("a ; { b") int |state;',
+    '@GlassBox("why") class Calc extends |Base {',
+    // The audit of the neighbour element is no audit of this one.
+    '@GlassBoxAudit(risk = 1) @GlassBox("a") int a;\n@GlassBox("b") int |b;',
+    '@GlassBox("a") @GlassBoxAudit(risk = 1) int a;\n@GlassBox("b") int |b;',
+    '@GlassBoxAudit(risk = 1)\n@GlassBox("a") int a;\n@GlassBox("b")\nint |b;',
+  ]) {
+    assert.deepStrictEqual(audit(text), request(text), text);
+  }
+  for (const text of [
+    // The body of the element, and what comes after it.
+    '@GlassBox("why") void step() {\n  int |x;',
+    '@GlassBox("why") int state; int |other;',
+    '@GlassBox("why") class Calc {\n  int |x;',
+    // @GlassBoxFor and @GlassBoxAudit are not the opening of a member of the main code.
+    '@GlassBoxFor(methods = "reset") Client |client;',
+    '@GlassBoxAudit(risk = 1) int |state;',
+    '@GlassBoxAudit(risk = 1) @GlassBox("why") int |state;',
+    '@GlassBox("why") @GlassBoxAudit(risk = 1) int |state;',
+    'private int |state;',
+  ]) {
+    assert.strictEqual(audit(text), null, text);
+  }
+  // The audit is no part of the requests made on every code-action request.
+  assert.deepStrictEqual(requests([], 20, '@GlassBox("why") private int state;'), []);
+});
+
+test('asks for annotation completion only inside the open arguments of a GlassBox annotation', () => {
+  const inside = (text) => fixes.inGlassBoxArguments(text.replace('|', ''), text.indexOf('|'));
+  assert.ok(inside('@GlassBox(accept = |'));
+  assert.ok(inside('@GlassBox(value = "a (b", until = "|'));
+  assert.ok(inside('@GlassBoxFor(methods = "reset", accept = |'));
+  assert.ok(inside('@GlassBoxAudit(risk = GlassBoxAudit.|'));
+  assert.ok(inside('@com.macstab.glassbox.GlassBox(accept = |'));
+  assert.ok(!inside('@GlassBox("why") int |'));
+  assert.ok(!inside('int x = foo(|'));
+  assert.ok(!inside('@Other(accept = |'));
+});
+
+test('a string ending in an escaped backslash is closed, an escaped quote is not', () => {
+  const inside = (text) => fixes.inGlassBoxArguments(text.replace('|', ''), text.indexOf('|'));
+  assert.ok(inside('@GlassBox(value = "C:\\\\", |'));
+  assert.ok(!inside('@GlassBox(value = "C:\\\\") int |'));
+  assert.ok(inside('@GlassBox(value = "a\\" ) |'));
+});
+
+test('a text block with a lone quote stays one string', () => {
+  const inside = (text) => fixes.inGlassBoxArguments(text.replace('|', ''), text.indexOf('|'));
+  assert.ok(inside('@GlassBox(value = """\n  say " hi ) \n  """, |'));
+  assert.ok(!inside('@GlassBox(value = """\n  say " hi\n  """) int |'));
+  assert.ok(inside('@GlassBox(value = """\n  open " |'));
+});
+
 test('asks about reflection in documents that may hold it', () => {
   assert.deepStrictEqual(requests([], 7, 'Field f = Calc.class.getDeclaredField("state");'), [
     { kind: 'reflection', start: 7, length: 0 },
@@ -28,6 +115,33 @@ test('asks about reflection in documents that may hold it', () => {
     requests([], 7, 'Field f = C.class.getDeclaredField("s");\nreturn f.getInt(c);'),
     [{ kind: 'reflection', start: 7, length: 0 }]);
   assert.deepStrictEqual(requests([], 7, 'int x = calc.state();'), []);
+});
+
+test('asks about reflection the three-line window shows only by method name', () => {
+  // The import that names the library is far from the cursor: the call alone must trigger it.
+  const ask = (text) => requests([], 3, text);
+  assert.strictEqual(ask('field.setAccessible(true);').length, 1);
+  assert.strictEqual(ask('invokeMethod(calc, "reset");').length, 1);
+  assert.strictEqual(ask('setInternalState(calc, "state", 3);').length, 1);
+  assert.strictEqual(ask('int s = getInternalState(calc, "state");').length, 1);
+});
+
+test('asks about the shapes the language server recognizes, constructors and forName too', () => {
+  const ask = (text) => requests([], 3, text);
+  assert.strictEqual(ask('ConstructorUtils.invokeConstructor(Calc.class, 1);').length, 1);
+  assert.strictEqual(ask('Class<?> c = Class.forName("acme.Calc");').length, 1);
+  assert.strictEqual(ask('c.getConstructor(int.class);').length, 1);
+  assert.strictEqual(ask('c.getMethod("state");').length, 1);
+});
+
+test('asks about the reflection "Find reflection usages" listed, at its start', () => {
+  // A statically imported setField: nothing near the cursor names reflection, the diagnostic does.
+  assert.deepStrictEqual(
+    requests([{ code: fixes.REFLECTION_USAGE, start: 4, end: 30 }], 12, 'setField(calc, "state", 3);'),
+    [{ kind: 'reflection', start: 4, length: 0 }]);
+  assert.deepStrictEqual(
+    requests([{ code: fixes.REFLECTION_USAGE, start: 4, end: 30 }], 12, 'ReflectionTestUtils.setField(c, "s", 3);'),
+    [{ kind: 'reflection', start: 4, length: 0 }]);
 });
 
 test('passes the URI, the place and the kind', () => {

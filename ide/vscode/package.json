@@ -45,6 +45,7 @@
   ],
   "activationEvents": [
     "onLanguage:java",
+    "onDebugResolve:java",
     "workspaceContains:**/*.java"
   ],
   "main": "./extension.js",
@@ -57,6 +58,10 @@
       {
         "command": "glassbox.disable",
         "title": "GlassBox: Remove the agent from the Java language server"
+      },
+      {
+        "command": "glassbox.findReflectionUsages",
+        "title": "GlassBox: Find reflection usages"
       }
     ],
     "javaExtensions": [

@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.rules;
 
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -70,7 +71,7 @@ public final class AccessDecider {
       diagnostics.report(
           RuleId.GB0206,
           target,
-          kind.name().toLowerCase(java.util.Locale.ROOT)
+          kind.name().toLowerCase(Locale.ROOT)
               + " access from "
               + Names.sourceName(testClassName)
               + " is not allowed (allow = "

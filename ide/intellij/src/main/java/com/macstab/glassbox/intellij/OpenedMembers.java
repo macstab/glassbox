@@ -1,8 +1,6 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.intellij;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -16,9 +14,7 @@ import java.util.stream.Collectors;
 
 import org.jetbrains.annotations.Nullable;
 
-import com.intellij.openapi.module.Module;
-import com.intellij.openapi.module.ModuleUtilCore;
-import com.intellij.openapi.roots.ModuleRootManager;
+import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
@@ -54,7 +50,6 @@ import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.Policy;
-import com.macstab.glassbox.rules.PolicyFiles;
 import com.macstab.glassbox.rules.Visibility;
 
 /**
@@ -495,25 +490,29 @@ final class OpenedMembers {
           JavaPsiFacade.getInstance(value.getProject())
               .getConstantEvaluationHelper()
               .computeConstantExpression(expression);
-      return constant instanceof String || constant instanceof Boolean ? constant : null;
+      return constant instanceof String
+              || constant instanceof Boolean
+              || constant instanceof Integer
+          ? constant
+          : null;
     }
     return null;
   }
 
-  /** The policy the build wrote, or the defaults before the first build. */
+  /**
+   * The policy the build wrote, or the defaults before the first build; see {@link PolicyLookup}.
+   */
   static Policy policy(PsiElement place) {
-    Module module = ModuleUtilCore.findModuleForPsiElement(place);
-    if (module == null) {
-      return Policy.defaults();
-    }
-    for (VirtualFile root : ModuleRootManager.getInstance(module).getContentRoots()) {
-      for (String candidate : PolicyFiles.LOCATIONS) {
-        Path file = Path.of(root.getPath(), candidate);
-        if (Files.isRegularFile(file)) {
-          return PolicyFiles.read(file);
-        }
-      }
-    }
-    return Policy.defaults();
+    return PolicyLookup.of(place);
+  }
+
+  /** The virtual-only policy lookups of a project's content roots. Visible for tests. */
+  static Map<VirtualFile, PolicyLookup.VirtualPolicy> virtualPolicies(Project project) {
+    return PolicyLookup.virtualPolicies(project);
+  }
+
+  /** The directories a content root's policy is looked for in. Visible for tests. */
+  static List<VirtualFile> ancestorsWithinProject(VirtualFile root, Project project) {
+    return PolicyLookup.ancestorsWithinProject(root, project);
   }
 }

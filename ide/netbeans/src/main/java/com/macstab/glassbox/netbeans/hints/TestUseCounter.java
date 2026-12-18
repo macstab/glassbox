@@ -8,7 +8,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
 import org.eclipse.jdt.core.dom.CompilationUnit;
@@ -33,13 +32,15 @@ import com.macstab.glassbox.jdt.fixes.TestUses;
 final class TestUseCounter {
 
   /**
-   * Parsed test files, replaced only when a file's size or last-modified time changes: ECJ-parsing
-   * every test file on every run (every keystroke, through {@link OpenedAnnotations}) is the
-   * expensive part this counting does, and most runs touch the same, unchanged test files.
+   * How often each declaration is used per test file, for the file's size and last-modified time:
+   * ECJ-parsing every test file on every run (every keystroke, through {@link OpenedAnnotations})
+   * is the expensive part this counting does, and most runs touch the same, unchanged test files.
+   * The counts are kept, not the parsed trees, which hold the whole compiler environment; and the
+   * cache is bounded.
    */
-  private static final Map<FileObject, Cached> PARSED = new ConcurrentHashMap<>();
+  private static final FileCache<Map<String, Integer>> USES = new FileCache<>(1000);
 
-  private record Cached(long lastModified, long size, CompilationUnit unit) {}
+  private record Stamp(long lastModified, long size) {}
 
   private TestUseCounter() {}
 
@@ -106,6 +107,7 @@ final class TestUseCounter {
     if (opened.isEmpty()) {
       return opened;
     }
+    USES.prune();
     StandaloneProject main = new StandaloneProject(mainSources, compile);
     CompilationUnit mainUnit = main.parse(text, StandaloneProject.unitName(file));
     Map<DeclarationChecks.Opened, String> keys = new HashMap<>();
@@ -135,8 +137,13 @@ final class TestUseCounter {
           String source = textOf(test);
           // Only files that name an opened member at all are parsed.
           if (source != null && names.stream().anyMatch(source::contains)) {
-            TestUses.count(parsed(tests, test, source), wanted)
-                .forEach((key, count) -> uses.merge(key, count, Integer::sum));
+            Map<String, Integer> counted = counted(tests, test, source);
+            wanted.forEach(key -> {
+              Integer count = counted.get(key);
+              if (count != null) {
+                uses.merge(key, count, Integer::sum);
+              }
+            });
           }
         }
       }
@@ -158,17 +165,25 @@ final class TestUseCounter {
     return result;
   }
 
-  /** {@code test}, parsed with {@code tests}, reusing the cache while its file is unchanged. */
-  private static CompilationUnit parsed(StandaloneProject tests, FileObject test, String source) {
-    long lastModified = test.lastModified().getTime();
-    long size = test.getSize();
-    Cached cached = PARSED.get(test);
-    if (cached != null && cached.lastModified() == lastModified && cached.size() == size) {
-      return cached.unit();
+  /**
+   * The uses in {@code test}, counted with {@code tests}, reusing them while its file is unchanged.
+   */
+  private static Map<String, Integer> counted(
+      StandaloneProject tests, FileObject test, String source) {
+    Stamp stamp = new Stamp(test.lastModified().getTime(), test.getSize());
+    Map<String, Integer> cached = USES.get(test, stamp);
+    if (cached != null) {
+      return cached;
     }
-    CompilationUnit unit = tests.parse(source, StandaloneProject.unitName(test));
-    PARSED.put(test, new Cached(lastModified, size, unit));
-    return unit;
+    Map<String, Integer> counted =
+        Map.copyOf(TestUses.countAll(tests.parse(source, StandaloneProject.unitName(test))));
+    USES.put(test, stamp, counted);
+    return counted;
+  }
+
+  /** For tests: whether the uses of a test file are cached. */
+  static boolean cached(FileObject test) {
+    return USES.contains(test);
   }
 
   /**

@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import javax.swing.text.StyledDocument;
 
@@ -17,14 +18,19 @@ import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.netbeans.api.java.classpath.ClassPath;
+import org.netbeans.modules.java.hints.test.Utilities;
 import org.netbeans.modules.java.hints.test.api.HintTest;
 import org.netbeans.spi.java.classpath.support.ClassPathSupport;
 import org.openide.cookies.EditorCookie;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 import org.openide.loaders.DataObject;
+import org.openide.util.Lookup;
+import org.openide.util.lookup.Lookups;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyJson;
 
 /**
  * Exercises {@link StandaloneProject} and {@code glassbox-jdt-fixes} directly (no {@code HintTest},
@@ -135,6 +141,72 @@ class StandaloneProjectTest {
     return new Project(new StandaloneProject(sourcePath, compilePath));
   }
 
+  @Test
+  void twoForksOfOneProjectKeepTheirEditsApart() throws Exception {
+    Project project = project();
+    write(
+        "test/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+          int created() { return com.acme.Calc.created; }
+        }
+        """);
+    Path testFile = src.resolve("test/com/acme/other/CalcTest.java");
+    String source = Files.readString(testFile, StandardCharsets.UTF_8);
+    CompilationUnit unit = project.standalone.parseAnchor(toFileObject(testFile), source);
+    StandaloneProject first = project.standalone.fork();
+    StandaloneProject second = project.standalone.fork();
+
+    String opensState =
+        calcText(
+            first,
+            first.apply(
+                GlassBoxFixes.forAccessError(unit, source, source.indexOf("state;") + 1, 0, first)
+                    .get(0)));
+    String opensCreated =
+        calcText(
+            second,
+            second.apply(
+                GlassBoxFixes.forAccessError(
+                        unit, source, source.indexOf("created;") + 1, 0, second)
+                    .get(0)));
+
+    assertThat(opensState)
+        .contains("@GlassBox(\"\") private int state;")
+        .contains("  private static int created;");
+    assertThat(opensCreated)
+        .contains("@GlassBox(\"\") private static int created;")
+        .contains("  private int state;");
+  }
+
+  private static String calcText(StandaloneProject project, Map<FileObject, String> applied) {
+    return applied.entrySet().stream()
+        .filter(entry -> entry.getKey().getNameExt().equals("Calc.java"))
+        .findFirst()
+        .orElseThrow()
+        .getValue();
+  }
+
+  @Test
+  void aTypeIsFoundByNameOnlyInTheFileThatDeclaresItsPackage() throws Exception {
+    HintTest.create();
+    Path root = Files.createDirectories(dir.resolve("flat")).toRealPath();
+    Files.createDirectories(root.resolve("a"));
+    Files.createDirectories(root.resolve("b"));
+    Files.writeString(root.resolve("a/Calc.java"), "package com.other;\npublic class Calc {}\n");
+    Files.writeString(root.resolve("b/Calc.java"), "package com.acme;\npublic class Calc {}\n");
+    StandaloneProject project =
+        new StandaloneProject(ClassPathSupport.createClassPath(toFileObject(root)), null);
+
+    FileObject found = project.declaringFile("com.acme.Calc");
+
+    assertThat(found).isNotNull();
+    assertThat(found.getPath()).endsWith("b/Calc.java");
+    assertThat(project.declaringFile("com.third.Calc")).isNull();
+  }
+
   private FileObject libraryRoot() throws Exception {
     Path librarySrc = Files.createDirectories(dir.resolve("libsrc"));
     Path libraryClasses = Files.createDirectories(dir.resolve("libclasses"));
@@ -221,6 +293,136 @@ class StandaloneProjectTest {
   }
 
   @Test
+  void readsThePolicyTheBuildWroteForTheProject() throws Exception {
+    Project project = project();
+    Files.createDirectories(dir.resolve("build/glassbox"));
+    Files.writeString(
+        dir.resolve("build/glassbox/policy.json"),
+        PolicyJson.write(Policy.builder().requiredAttributes(List.of("value", "until")).build()),
+        StandardCharsets.UTF_8);
+
+    assertThat(project.standalone.policy().requiredAttributes()).containsExactly("value", "until");
+  }
+
+  @Test
+  void theOpenFixInsertsThePlaceholdersThePolicyRequires() throws Exception {
+    Project project = project();
+    requireAttributes("value", "until");
+    write(
+        "test/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+
+    Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
+
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(value = \"\", until = \"\") private int state;")
+        .doesNotContain("used directly by");
+  }
+
+  @Test
+  void theOpenFixAcceptsAFrameworkConflict() throws Exception {
+    Project project = project();
+    write(
+        "main/org/springframework/stereotype/Component.java",
+        "package org.springframework.stereotype; public @interface Component {}");
+    write(
+        "main/com/acme/Calc.java",
+        """
+        package com.acme;
+        @org.springframework.stereotype.Component
+        public class Calc {
+          private int state;
+        }
+        """);
+    write(
+        "test/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """);
+
+    Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
+
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(value = \"\", accept = GlassBox.FRAMEWORK) private int state;");
+  }
+
+  @Test
+  void theReflectionRewriteNeverAcceptsAnOverridingSubclassOnItsOwn() throws Exception {
+    Project project = project();
+    write(
+        "main/com/acme/Calc.java",
+        """
+        package com.acme;
+        public class Calc {
+          private int twice(int value) { return 2 * value; }
+          int quadruple(int value) { return twice(twice(value)); }
+        }
+        """);
+    write(
+        "main/com/acme/FastCalc.java",
+        """
+        package com.acme;
+        class FastCalc extends Calc {
+          int twice(int value) { return value << 1; }
+        }
+        """);
+    write(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          Object test(Calc calc) { return ReflectionTestUtils.invokeMethod(calc, "twice", 21); }
+        }
+        """);
+
+    Map<String, String> result =
+        project.reflectionFix("test/com/acme/CalcTest.java", "invokeMethod");
+
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(\"\") private int twice(int value)");
+  }
+
+  @Test
+  void aNewGlassBoxForGetsAnEmptyReasonWhenThePolicyRequiresOne() throws Exception {
+    Project project = project("library");
+    requireAttributes("value");
+    write(
+        "test/com/acme/ClientTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        class ClientTest {
+          Client client = new Client();
+          void use() { client.reset(); }
+        }
+        """);
+
+    Map<String, String> result = project.accessFix("test/com/acme/ClientTest.java", "reset()");
+
+    assertThat(result.get("test/com/acme/ClientTest.java"))
+        .contains("reason = \"\"")
+        .doesNotContain("used directly by");
+  }
+
+  /** Writes the policy of the build with these required attributes. */
+  private void requireAttributes(String... attributes) throws Exception {
+    Files.createDirectories(dir.resolve("build/glassbox"));
+    Files.writeString(
+        dir.resolve("build/glassbox/policy.json"),
+        PolicyJson.write(Policy.builder().requiredAttributes(List.of(attributes)).build()),
+        StandardCharsets.UTF_8);
+  }
+
+  @Test
   void theFixOnlyForTheTestClassWritesOneAnnotation() throws Exception {
     Project project = project();
     write(
@@ -236,8 +438,7 @@ class StandaloneProjectTest {
         project.accessFix("test/com/acme/other/CalcTest.java", "state;", 1);
 
     assertThat(result.get("main/com/acme/Calc.java"))
-        .contains(
-            "@GlassBox(value = \"used directly by CalcTest\", testClasses = \"CalcTest\") private int state;")
+        .contains("@GlassBox(value = \"\", testClasses = \"CalcTest\") private int state;")
         .doesNotContain("@GlassBox(\"used directly by CalcTest\")");
   }
 
@@ -257,7 +458,7 @@ class StandaloneProjectTest {
 
     assertThat(result.get("main/com/acme/Calc.java"))
         .contains("import com.macstab.glassbox.GlassBox;")
-        .contains("@GlassBox(\"used directly by CalcTest\") private int state;");
+        .contains("@GlassBox(\"\") private int state;");
   }
 
   @Test
@@ -278,8 +479,7 @@ class StandaloneProjectTest {
 
     assertThat(result.get("test/com/acme/ClientTest.java"))
         .contains("import com.macstab.glassbox.api.GlassBoxFor;")
-        .contains(
-            "@GlassBoxFor(methods = \"reset\", reason = \"used directly by ClientTest\") Client client = new Client();");
+        .contains("@GlassBoxFor(methods = \"reset\", reason = \"\") Client client = new Client();");
   }
 
   @Test
@@ -311,7 +511,7 @@ class StandaloneProjectTest {
         .contains("@GlassBoxFor(methods = \"reset\", fields = \"retries\", reason = \"retries\")");
     assertThat(constructor)
         .contains(
-            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"used directly by ClientTest\")\nclass ClientTest");
+            "@GlassBoxFor(type = Client.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\", reason = \"\")\nclass ClientTest");
   }
 
   @Test
@@ -333,7 +533,8 @@ class StandaloneProjectTest {
     Map<String, String> result = project.reflectionFix("test/com/acme/CalcTest.java", "setField");
 
     assertThat(result.get("test/com/acme/CalcTest.java")).contains("calc.state = 3;");
-    assertThat(result.get("main/com/acme/Calc.java")).contains("@GlassBox private int state;");
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(\"\") private int state;");
   }
 
   @Test
@@ -456,10 +657,10 @@ class StandaloneProjectTest {
 
     assertThat(method.get("test/com/acme/CalcTest.java")).contains("return calc.twice(21);");
     assertThat(method.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox private int twice(int value)");
+        .contains("@GlassBox(\"\") private int twice(int value)");
     assertThat(constructor.get("test/com/acme/CalcTest.java")).contains("return new Calc(1);");
     assertThat(constructor.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox private Calc(int state)");
+        .contains("@GlassBox(\"\") private Calc(int state)");
   }
 
   @Test
@@ -486,9 +687,11 @@ class StandaloneProjectTest {
 
     assertThat(rate.get("test/com/acme/CalcTest.java")).contains("return new Calc.Rate();");
     assertThat(rate.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox\n  private static class Rate { @GlassBox private Rate() {} }");
+        .contains(
+            "@GlassBox(\"\")\n  private static class Rate { @GlassBox(\"\") private Rate() {} }");
     assertThat(modes.get("test/com/acme/CalcTest.java")).contains("return Calc.Mode.values();");
-    assertThat(modes.get("main/com/acme/Calc.java")).contains("@GlassBox\n  private enum Mode");
+    assertThat(modes.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(\"\")\n  private enum Mode");
   }
 
   @Test
@@ -544,7 +747,8 @@ class StandaloneProjectTest {
 
     assertThat(result)
         .contains("client.retries = 3;")
-        .contains("@GlassBoxFor(fields = \"retries\") Client client = new Client();");
+        .contains(
+            "@GlassBoxFor(fields = \"retries\", reason = \"\") Client client = new Client();");
   }
 
   @Test
@@ -569,7 +773,7 @@ class StandaloneProjectTest {
     Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
 
     assertThat(result.get("main/com/acme/Calc.java"))
-        .contains("@GlassBox(\"used directly by CalcTest\") private int state;")
+        .contains("@GlassBox(\"\") private int state;")
         .contains("private int extra;");
   }
 
@@ -607,7 +811,119 @@ class StandaloneProjectTest {
 
     assertThat(result.get("main/com/acme/Calc.java"))
         .contains("// café")
-        .contains("@GlassBox(\"used directly by CalcTest\") private int state;")
+        .contains("@GlassBox(\"\") private int state;")
         .doesNotContain("�");
+  }
+
+  /**
+   * What NetBeans' Maven and Gradle support give a test file: SOURCE holds the test roots only, and
+   * the project's own main classes come as compiled output on COMPILE. The main roots are still
+   * source groups of the project.
+   */
+  @Test
+  void ownMainClassesStayOpenableWhenTheTestFilesSourcePathHasOnlyTestRoots() throws Exception {
+    HintTest.create();
+    src = Files.createDirectories(dir.resolve("src")).toRealPath();
+    write("main/com/acme/Calc.java", CALC);
+    write("main/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+    write("test/com/macstab/glassbox/api/GlassBoxFor.java", API);
+    String test =
+        "package com.acme;\nclass CalcTest {\n  int use(Calc calc) { return calc.state; }\n}\n";
+    write("test/com/acme/CalcTest.java", test);
+    Path classes = Files.createDirectories(dir.resolve("target/classes"));
+    int compiled =
+        javax.tools.ToolProvider.getSystemJavaCompiler()
+            .run(
+                null,
+                null,
+                null,
+                "-d",
+                classes.toString(),
+                src.resolve("main/com/acme/Calc.java").toString(),
+                src.resolve("main/com/macstab/glassbox/GlassBox.java").toString());
+    assertThat(compiled).isZero();
+    FileObject mainRoot = toFileObject(src.resolve("main"));
+    FileObject testRoot = toFileObject(src.resolve("test"));
+    StandaloneProject standalone =
+        new StandaloneProject(
+            StandaloneProject.sourcePathOf(
+                ClassPathSupport.createClassPath(testRoot), List.of(mainRoot, testRoot)),
+            ClassPathSupport.createClassPath(toFileObject(classes)));
+    FileObject testFile = toFileObject(src.resolve("test/com/acme/CalcTest.java"));
+    CompilationUnit unit = standalone.parseAnchor(testFile, test);
+
+    var fixes = GlassBoxFixes.forAccessError(unit, test, test.indexOf("state;") + 1, 0, standalone);
+
+    assertThat(fixes).isNotEmpty();
+    assertThat(fixes.get(0).label()).contains("@GlassBox").doesNotContain("@GlassBoxFor");
+    Map<FileObject, String> applied = standalone.apply(fixes.get(0));
+    assertThat(applied).hasSize(1);
+    var entry = applied.entrySet().iterator().next();
+    assertThat(entry.getKey().getNameExt()).isEqualTo("Calc.java");
+    assertThat(entry.getValue()).contains("@GlassBox(\"\") private int state;");
+  }
+
+  /**
+   * What NetBeans' Maven and Gradle support give a module that depends on a sibling module: the
+   * sibling's compiled output on COMPILE, and the query for the sources of a binary root maps it
+   * back to the sibling's source root.
+   */
+  private StandaloneProject withSiblingModule(Predicate<FileObject> siblingUsesGlassBox)
+      throws Exception {
+    HintTest.create();
+    src = Files.createDirectories(dir.resolve("src")).toRealPath();
+    write("sibling/com/acme/Calc.java", CALC);
+    write("sibling/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+    write("test/com/macstab/glassbox/api/GlassBoxFor.java", API);
+    write(
+        "test/com/acme/other/CalcTest.java",
+        "package com.acme.other;\nclass CalcTest {\n"
+            + "  int use(com.acme.Calc calc) { return calc.state; }\n}\n");
+    Path classes = Files.createDirectories(dir.resolve("sibling-target/classes")).toRealPath();
+    int compiled =
+        javax.tools.ToolProvider.getSystemJavaCompiler()
+            .run(
+                null,
+                null,
+                null,
+                "-d",
+                classes.toString(),
+                src.resolve("sibling/com/acme/Calc.java").toString(),
+                src.resolve("sibling/com/macstab/glassbox/GlassBox.java").toString());
+    assertThat(compiled).isZero();
+    FileObject classesRoot = toFileObject(classes);
+    MappedSourceForBinaryQuery query = new MappedSourceForBinaryQuery();
+    query.map(classesRoot, toFileObject(src.resolve("sibling")));
+    ((Utilities.TestLookup) Lookup.getDefault())
+        .setLookupsImpl(
+            Lookups.fixed(query),
+            Lookups.metaInfServices(StandaloneProjectTest.class.getClassLoader()));
+    return new StandaloneProject(
+        ClassPathSupport.createClassPath(toFileObject(src.resolve("test"))),
+        ClassPathSupport.createClassPath(classesRoot),
+        siblingUsesGlassBox);
+  }
+
+  @Test
+  void aSiblingModuleThatUsesGlassBoxIsOpenedInItsOwnSource() throws Exception {
+    StandaloneProject standalone = withSiblingModule(file -> true);
+    Project project = new Project(standalone);
+
+    Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
+
+    assertThat(result).containsOnlyKeys("sibling/com/acme/Calc.java");
+    assertThat(result.get("sibling/com/acme/Calc.java"))
+        .contains("@GlassBox(\"\") private int state;");
+  }
+
+  @Test
+  void aSiblingModuleThatDoesNotUseGlassBoxIsOpenedFromTheTestClass() throws Exception {
+    StandaloneProject standalone = withSiblingModule(file -> false);
+    Project project = new Project(standalone);
+
+    Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
+
+    assertThat(result).containsOnlyKeys("test/com/acme/other/CalcTest.java");
+    assertThat(result.get("test/com/acme/other/CalcTest.java")).contains("@GlassBoxFor");
   }
 }

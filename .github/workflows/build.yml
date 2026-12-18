@@ -136,7 +136,10 @@ jobs:
 
       - name: Fetch the newest early-access JDK
         shell: bash
-        run: echo "GLASSBOX_JDK_EA=$(scripts/fetch-ea-jdk.sh)" >> "$GITHUB_ENV"
+        # An assignment fails the step when the download fails; inside echo the error would be lost.
+        run: |
+          home="$(scripts/fetch-ea-jdk.sh)"
+          echo "GLASSBOX_JDK_EA=$home" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 

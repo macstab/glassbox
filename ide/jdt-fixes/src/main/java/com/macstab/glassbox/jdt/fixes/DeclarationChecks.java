@@ -2,6 +2,7 @@
 package com.macstab.glassbox.jdt.fixes;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -10,11 +11,22 @@ import org.eclipse.jdt.core.dom.ASTVisitor;
 import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
 import org.eclipse.jdt.core.dom.Annotation;
 import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.EnumConstantDeclaration;
 import org.eclipse.jdt.core.dom.FieldDeclaration;
 import org.eclipse.jdt.core.dom.IAnnotationBinding;
 import org.eclipse.jdt.core.dom.IBinding;
+import org.eclipse.jdt.core.dom.ITypeBinding;
+import org.eclipse.jdt.core.dom.ImportDeclaration;
+import org.eclipse.jdt.core.dom.MarkerAnnotation;
 import org.eclipse.jdt.core.dom.MethodDeclaration;
+import org.eclipse.jdt.core.dom.Name;
+import org.eclipse.jdt.core.dom.NormalAnnotation;
+import org.eclipse.jdt.core.dom.QualifiedName;
+import org.eclipse.jdt.core.dom.RecordDeclaration;
+import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.jdt.core.dom.SingleMemberAnnotation;
 import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
+import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.DeclarationValidator;
@@ -22,7 +34,9 @@ import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.TestApi;
 
 /**
  * The declaration checks of the build, on the Eclipse DOM, for the editors: finds the
@@ -72,17 +86,17 @@ public final class DeclarationChecks {
     unit.accept(
         new ASTVisitor() {
           @Override
-          public void endVisit(org.eclipse.jdt.core.dom.NormalAnnotation node) {
+          public void endVisit(NormalAnnotation node) {
             checkAnnotation(node);
           }
 
           @Override
-          public void endVisit(org.eclipse.jdt.core.dom.MarkerAnnotation node) {
+          public void endVisit(MarkerAnnotation node) {
             checkAnnotation(node);
           }
 
           @Override
-          public void endVisit(org.eclipse.jdt.core.dom.SingleMemberAnnotation node) {
+          public void endVisit(SingleMemberAnnotation node) {
             checkAnnotation(node);
           }
 
@@ -94,20 +108,52 @@ public final class DeclarationChecks {
             String name = binding.getAnnotationType().getQualifiedName();
             if (GLASSBOX.equals(name) && !test) {
               AnnotationChecks.glassBox(annotation, binding, policy, problems);
-            } else if (GLASSBOX_FOR.equals(name)) {
-              if (test) {
-                AnnotationChecks.glassBoxFor(annotation, binding, types, policy, problems);
-              } else {
-                problems.add(
-                    problem(
-                        annotation,
-                        Severity.ERROR,
-                        "[GB0212] @GlassBoxFor is GlassBox's test API; it belongs to test code"));
-              }
+            } else if (GLASSBOX_FOR.equals(name) && test) {
+              AnnotationChecks.glassBoxFor(annotation, binding, types, policy, problems);
             }
           }
+
+          @Override
+          public boolean visit(ImportDeclaration node) {
+            return false;
+          }
+
+          @Override
+          public boolean visit(QualifiedName node) {
+            // As the compiler plugin: a qualified name that is a test API type counts once.
+            return test || !testApiType(node);
+          }
+
+          @Override
+          public boolean visit(SimpleName node) {
+            if (!test) {
+              testApiType(node);
+            }
+            return true;
+          }
+
+          /** GB0212: reports a name of a test API type in main code; {@code true} if it is one. */
+          private boolean testApiType(Name name) {
+            if (!(name.resolveBinding() instanceof ITypeBinding type)) {
+              return false;
+            }
+            String qualifiedName = type.getTypeDeclaration().getQualifiedName();
+            if (!TestApi.isTestApi(qualifiedName)) {
+              return false;
+            }
+            Severity severity = policy.severityOf(RuleId.GB0212);
+            if (severity != Severity.NONE) {
+              problems.add(
+                  new Problem(
+                      name.getStartPosition(),
+                      name.getLength(),
+                      severity,
+                      TestApi.format(qualifiedName)));
+            }
+            return true;
+          }
         });
-    problems.sort(java.util.Comparator.comparingInt(Problem::start));
+    problems.sort(Comparator.comparingInt(Problem::start));
     return problems;
   }
 
@@ -122,17 +168,17 @@ public final class DeclarationChecks {
     unit.accept(
         new ASTVisitor() {
           @Override
-          public void endVisit(org.eclipse.jdt.core.dom.NormalAnnotation node) {
+          public void endVisit(NormalAnnotation node) {
             mark(node);
           }
 
           @Override
-          public void endVisit(org.eclipse.jdt.core.dom.MarkerAnnotation node) {
+          public void endVisit(MarkerAnnotation node) {
             mark(node);
           }
 
           @Override
-          public void endVisit(org.eclipse.jdt.core.dom.SingleMemberAnnotation node) {
+          public void endVisit(SingleMemberAnnotation node) {
             mark(node);
           }
 
@@ -168,7 +214,7 @@ public final class DeclarationChecks {
                     "Opened for tests by @GlassBox" + reason));
           }
         });
-    result.sort(java.util.Comparator.comparingInt(Opened::start));
+    result.sort(Comparator.comparingInt(Opened::start));
     return result;
   }
 
@@ -181,14 +227,13 @@ public final class DeclarationChecks {
       return method.getName();
     }
     if (declaration instanceof FieldDeclaration field && !field.fragments().isEmpty()) {
-      return ((org.eclipse.jdt.core.dom.VariableDeclarationFragment) field.fragments().get(0))
-          .getName();
+      return ((VariableDeclarationFragment) field.fragments().get(0)).getName();
     }
-    if (declaration instanceof org.eclipse.jdt.core.dom.EnumConstantDeclaration constant) {
+    if (declaration instanceof EnumConstantDeclaration constant) {
       return constant.getName();
     }
     if (declaration instanceof SingleVariableDeclaration component
-        && component.getParent() instanceof org.eclipse.jdt.core.dom.RecordDeclaration) {
+        && component.getParent() instanceof RecordDeclaration) {
       return component.getName();
     }
     return null;

@@ -27,7 +27,8 @@ public final class GlassBoxFixProvider implements JavaErrorFixProvider {
   public void registerFixes(
       JavaCompilationError<?, ?> error, Consumer<? super CommonIntentionAction> sink) {
     PsiElement place = error.psi();
-    if (!GlassBoxErrorFilter.isTestCode(place.getContainingFile())) {
+    if (!GlassBoxErrorFilter.isTestCode(place.getContainingFile())
+        || !GlassBoxModules.uses(place)) {
       return;
     }
     Optional<JavaCompilationError<PsiElement, JavaResolveResult>> access =

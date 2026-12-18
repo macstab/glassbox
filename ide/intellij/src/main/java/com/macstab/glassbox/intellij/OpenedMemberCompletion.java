@@ -42,6 +42,7 @@ public final class OpenedMemberCompletion extends CompletionContributor {
               CompletionResultSet result) {
             PsiElement position = parameters.getPosition();
             if (!GlassBoxErrorFilter.isTestCode(parameters.getOriginalFile())
+                || !GlassBoxModules.uses(parameters.getOriginalFile())
                 || !(position.getParent() instanceof PsiReferenceExpression reference)) {
               return;
             }
@@ -147,9 +148,9 @@ public final class OpenedMemberCompletion extends CompletionContributor {
               }
               Openers.Way way = Openers.way(target, at);
               if (way == Openers.Way.GLASSBOX) {
-                Openers.openWithGlassBox(target, at, false);
+                Openers.openWithGlassBox(target, target, at, false);
               } else if (way == Openers.Way.GLASSBOX_FOR) {
-                Openers.openWithGlassBoxFor(target, at, true);
+                Openers.openWithGlassBoxFor(target, at);
               }
             });
     // Below the members the test can use already.

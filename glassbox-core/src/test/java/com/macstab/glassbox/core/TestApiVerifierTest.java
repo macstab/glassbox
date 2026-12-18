@@ -3,15 +3,19 @@ package com.macstab.glassbox.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -82,16 +86,94 @@ class TestApiVerifierTest {
     assertThat(findings)
         .extracting(Diagnostic::element, d -> d.message().substring(0, d.message().indexOf(';')))
         .containsExactly(
+            Tuple.tuple("shop-1.0.0.jar", "the artifact contains glassbox-core"),
+            Tuple.tuple("shop-boot-1.0.0.jar", "the artifact contains glassbox-javac"),
+            Tuple.tuple("shop-1.0.0.war", "the artifact contains glassbox-rules"));
+  }
+
+  @Test
+  void refusesTheEngineNestedInASpringBootWarsProvidedLibraries() throws IOException {
+    Path war =
+        archive(
+            "shop-boot-1.0.0.war",
+            Map.of(
+                "WEB-INF/classes/com/acme/Shop.class", new byte[] {1},
+                "WEB-INF/lib-provided/glassbox-javac-0.1.0.jar", new byte[] {1}));
+
+    List<Diagnostic> findings = TestApiVerifier.verify(List.of(), List.of(war), Policy.defaults());
+
+    assertThat(findings)
+        .extracting(Diagnostic::element, d -> d.message().substring(0, d.message().indexOf(';')))
+        .containsExactly(
             org.assertj.core.groups.Tuple.tuple(
-                "shop-1.0.0.jar", "the artifact contains glassbox-core"),
-            org.assertj.core.groups.Tuple.tuple(
-                "shop-boot-1.0.0.jar", "the artifact contains glassbox-javac"),
-            org.assertj.core.groups.Tuple.tuple(
-                "shop-1.0.0.war", "the artifact contains glassbox-rules"));
+                "shop-boot-1.0.0.war", "the artifact contains glassbox-javac"));
+  }
+
+  @Test
+  void findsTheEngineInAJarNestedInAnEarOrADistributionByItsContent() throws IOException {
+    byte[] engine = jarBytes(Map.of("com/macstab/glassbox/core/GlassBoxTransformer.class", MAGIC));
+    byte[] api = jarBytes(Map.of("com/macstab/glassbox/api/GlassBoxFor.class", MAGIC));
+    byte[] clean = jarBytes(Map.of("com/acme/Shop.class", MAGIC));
+    Path ear =
+        archive("shop.ear", Map.of("lib/glassbox-core-0.1.0.jar", engine, "lib/a.jar", clean));
+    Path dist = archive("shop-1.0.0.zip", Map.of("shop/lib/glassbox-api-0.1.0.jar", api));
+    Path renamed = archive("shop-boot-1.0.0.jar", Map.of("BOOT-INF/lib/util.jar", api));
+    Path innocent = archive("clean.ear", Map.of("lib/a.jar", clean));
+
+    List<Diagnostic> findings =
+        TestApiVerifier.verify(List.of(), List.of(ear, dist, renamed, innocent), Policy.defaults());
+
+    assertThat(findings)
+        .extracting(Diagnostic::element, d -> d.message().substring(0, d.message().indexOf(';')))
+        .containsExactly(
+            Tuple.tuple("shop.ear", "the artifact contains glassbox-core"),
+            Tuple.tuple("shop-1.0.0.zip", "the artifact contains glassbox-api"),
+            Tuple.tuple("shop-boot-1.0.0.jar", "the artifact contains glassbox-api"));
+  }
+
+  @Test
+  void looksIntoNestedArchivesOnlyAFewLevelsDeep() throws IOException {
+    byte[] api = jarBytes(Map.of("com/macstab/glassbox/api/GlassBoxFor.class", MAGIC));
+    byte[] threeDeep = api;
+    for (int level = 1; level < 3; level++) {
+      threeDeep = jarBytes(Map.of("lib/inner.jar", threeDeep));
+    }
+    byte[] fourDeep = jarBytes(Map.of("lib/inner.jar", threeDeep));
+    Path found = archive("found.ear", Map.of("lib/inner.jar", threeDeep));
+    Path tooDeep = archive("deep.ear", Map.of("lib/inner.jar", fourDeep));
+
+    List<Diagnostic> findings =
+        TestApiVerifier.verify(List.of(), List.of(found, tooDeep), Policy.defaults());
+
+    assertThat(findings).extracting(Diagnostic::element).containsExactly("found.ear");
+  }
+
+  @Test
+  void anUnreadableNestedArchiveCountsAsNotFound() throws IOException {
+    Path ear =
+        archive(
+            "shop.ear",
+            Map.of("lib/broken.jar", new byte[] {1, 2, 3}, "lib/empty.jar", new byte[0]));
+
+    assertThat(TestApiVerifier.verify(List.of(), List.of(ear), Policy.defaults())).isEmpty();
+  }
+
+  private static final byte[] MAGIC = {(byte) 0xCA, (byte) 0xFE};
+
+  private static byte[] jarBytes(Map<String, byte[]> entries) throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    try (ZipOutputStream zip = new ZipOutputStream(out)) {
+      for (Map.Entry<String, byte[]> entry : new TreeMap<>(entries).entrySet()) {
+        zip.putNextEntry(new ZipEntry(entry.getKey()));
+        zip.write(entry.getValue());
+        zip.closeEntry();
+      }
+    }
+    return out.toByteArray();
   }
 
   private Path jar(String name, String... classes) throws IOException {
-    Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+    Map<String, byte[]> entries = new LinkedHashMap<>();
     for (String type : classes) {
       entries.put(type, new byte[] {(byte) 0xCA, (byte) 0xFE});
     }
@@ -102,7 +184,7 @@ class TestApiVerifierTest {
     Path file = dir.resolve(name);
     try (OutputStream out = Files.newOutputStream(file);
         ZipOutputStream zip = new ZipOutputStream(out)) {
-      for (Map.Entry<String, byte[]> entry : new java.util.TreeMap<>(entries).entrySet()) {
+      for (Map.Entry<String, byte[]> entry : new TreeMap<>(entries).entrySet()) {
         zip.putNextEntry(new ZipEntry(entry.getKey()));
         zip.write(entry.getValue());
         zip.closeEntry();

@@ -2,10 +2,14 @@
 package com.macstab.glassbox.core;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -42,6 +46,9 @@ public final class TestApiVerifier {
               "glassbox-core", "com/macstab/glassbox/core/GlassBoxTransformer.class", ENGINE),
           new Library("glassbox-javac", "com/macstab/glassbox/javac/GlassBoxPlugin.class", ENGINE),
           new Library("glassbox-rules", "com/macstab/glassbox/rules/RuleId.class", ENGINE));
+
+  /** How many archives deep a nested archive is read for a library. */
+  private static final int MAX_NESTING = 3;
 
   private static final List<String> ROOTS = List.of("", "BOOT-INF/classes/", "WEB-INF/classes/");
 
@@ -88,47 +95,77 @@ public final class TestApiVerifier {
    */
   public static List<Diagnostic> asWarnings(List<Diagnostic> findings) {
     return findings.stream()
-        .map(d -> new Diagnostic(d.rule(), Severity.WARN, d.element(), d.message()))
+        .map(d -> new Diagnostic(d.rule(), Severity.WARN, d.element(), d.message(), d.location()))
         .toList();
   }
 
   private static List<Library> found(Path entry, boolean nested) {
-    List<Library> result = new java.util.ArrayList<>();
-    for (Library library : LIBRARIES) {
-      if (contains(entry, library, nested)) {
-        result.add(library);
-      }
-    }
-    return result;
-  }
-
-  private static boolean contains(Path entry, Library library, boolean nested) {
     try {
       if (Files.isDirectory(entry)) {
-        return Files.isRegularFile(entry.resolve(library.marker()));
+        return LIBRARIES.stream()
+            .filter(library -> Files.isRegularFile(entry.resolve(library.marker())))
+            .toList();
       }
       if (!LeakVerifier.isArchive(entry)) {
-        return false;
+        return List.of();
       }
+      Set<Library> found = new HashSet<>();
       try (ZipFile zip = new ZipFile(entry.toFile())) {
-        for (String root : ROOTS) {
-          if (zip.getEntry(root + library.marker()) != null) {
-            return true;
-          }
-        }
-        if (nested) {
-          // Spring Boot and similar fat jars nest dependencies as jars.
-          for (ZipEntry item : zip.stream().toList()) {
-            if (item.getName()
-                .matches("(BOOT-INF|WEB-INF)/lib/" + library.name() + "-[0-9][^/]*\\.jar")) {
-              return true;
-            }
-          }
-        }
+        collect(zip, nested, 0, found);
       }
-      return false;
+      return LIBRARIES.stream().filter(found::contains).toList();
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read " + entry, e);
+    }
+  }
+
+  /**
+   * Adds the libraries an archive contains. An archive that is nested also finds a library by the
+   * name of a nested jar (Spring Boot and similar fat jars) and by the content of every nested
+   * archive, at most {@link #MAX_NESTING} levels deep: an enterprise archive's {@code lib/} or a
+   * distribution's {@code lib/} names its jars as it likes.
+   */
+  private static void collect(ZipFile zip, boolean nested, int depth, Set<Library> found)
+      throws IOException {
+    for (Library library : LIBRARIES) {
+      for (String root : ROOTS) {
+        if (zip.getEntry(root + library.marker()) != null) {
+          found.add(library);
+        }
+      }
+    }
+    if (!nested) {
+      return;
+    }
+    for (ZipEntry item : zip.stream().toList()) {
+      String name = item.getName();
+      for (Library library : LIBRARIES) {
+        if (name.matches(
+            "(BOOT-INF|WEB-INF)/lib(-provided)?/" + library.name() + "-[0-9][^/]*\\.jar")) {
+          found.add(library);
+        }
+      }
+      if (depth < MAX_NESTING && !item.isDirectory() && LeakVerifier.isNestedArchiveName(name)) {
+        collectNested(zip, item, depth + 1, found);
+      }
+    }
+  }
+
+  /** An archive that cannot be read as a zip is treated as not containing anything. */
+  private static void collectNested(ZipFile zip, ZipEntry item, int depth, Set<Library> found)
+      throws IOException {
+    Path temp = Files.createTempFile("glassbox-nested-", ".zip");
+    try {
+      try (InputStream in = zip.getInputStream(item)) {
+        Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
+      }
+      try (ZipFile inner = new ZipFile(temp.toFile())) {
+        collect(inner, true, depth, found);
+      } catch (IOException e) {
+        // Not readable as a zip, though it is named like one: there is nothing to find in it.
+      }
+    } finally {
+      Files.deleteIfExists(temp);
     }
   }
 }

@@ -1,0 +1,3 @@
+class Calc {
+  <spot>@GlassBox("why")</spot> private int state;
+}

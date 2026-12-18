@@ -3,6 +3,7 @@ package com.macstab.glassbox.netbeans.hints;
 
 import java.io.File;
 import java.net.URL;
+import java.util.Locale;
 import java.util.Map;
 
 import org.netbeans.api.java.source.JavaSource;
@@ -103,6 +104,22 @@ public class OpenForTestsTest extends NbTestCase {
             "Open 'Calc.state' only for CalcTest with @GlassBox");
   }
 
+  public void testOffersNothingInAProjectWithoutGlassBox() throws Exception {
+    HintTest.create()
+        .input(
+            "src/test/java/com/acme/other/CalcTest.java",
+            """
+            package com.acme.other;
+            class CalcTest {
+              int use(com.acme.Calc calc) { return calc.state; }
+            }
+            """,
+            false)
+        .input("src/main/java/com/acme/Calc.java", CALC)
+        .run(OpenForTests.class)
+        .assertWarnings();
+  }
+
   public void testOpensALibraryMemberOnTheFieldItIsReachedThrough() throws Exception {
     HintTest.create(); // bootstraps the NetBeans filesystem (masterfs) FileUtil.toFileObject needs
     URL library =
@@ -173,6 +190,27 @@ public class OpenForTestsTest extends NbTestCase {
             Positions.span(test, "new Client(\"x\")")
                 + ":verifier:Open 'Client.Client()' for this test class with @GlassBoxFor")
         .assertFixes("Open 'Client.Client()' for this test class with @GlassBoxFor");
+  }
+
+  public void testDeclaresConstructorsWhateverTheLanguageOfTheCompilerMessages() throws Exception {
+    HintTest.create(); // bootstraps the NetBeans filesystem (masterfs) FileUtil.toFileObject needs
+    URL library =
+        LibraryJar.compile(getWorkDir().toPath(), Map.of("com/acme/sdk/Client.java", CLIENT));
+    String test = extendsFixture();
+    Locale previous = Locale.getDefault();
+    Locale.setDefault(Locale.GERMANY);
+    try {
+      withAnnotations(
+              HintTest.create()
+                  .classpath(library)
+                  .input("src/test/java/com/acme/ClientTest.java", test, false))
+          .run(OpenForTests.class)
+          .findWarning(
+              Positions.span(test, "new Client(\"x\")")
+                  + ":verifier:Open 'Client.Client()' for this test class with @GlassBoxFor");
+    } finally {
+      Locale.setDefault(previous);
+    }
   }
 
   public void testOffersNothingForMainCode() throws Exception {
@@ -247,6 +285,32 @@ public class OpenForTestsTest extends NbTestCase {
     assertNull("there are two fixes only", compute(file, "calc.state", 2));
   }
 
+  public void testANewLibraryDeclarationNamesItsEmptyReasonForTheCaret() throws Exception {
+    HintTest hint = HintTest.create(); // also bootstraps the filesystem FileUtil.toFileObject needs
+    URL library =
+        LibraryJar.compile(getWorkDir().toPath(), Map.of("com/acme/sdk/Client.java", CLIENT));
+    String test =
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        class ClientTest {
+          Client client = new Client();
+          void use() { client.reset(); }
+        }
+        """;
+    withAnnotations(
+            hint.classpath(library).input("src/test/java/com/acme/ClientTest.java", test, false))
+        .run(OpenForTests.class);
+    FileObject file = sourceFile("src/test/java/com/acme/ClientTest.java");
+
+    HintResult result = compute(file, "client.reset", 0);
+
+    String written = result.newTexts().get(file);
+    assertTrue(written, written.contains("@GlassBoxFor(methods = \"reset\", reason = \"\")"));
+    // Between the quotes of reason = "".
+    assertEquals(written.indexOf("reason = \"") + "reason = \"".length(), result.caret());
+  }
+
   public void testComputesNothingInMainCode() throws Exception {
     String main =
         """
@@ -262,6 +326,32 @@ public class OpenForTestsTest extends NbTestCase {
         .run(OpenForTests.class);
 
     assertNull(compute(sourceFile("src/main/java/com/acme/other/Use.java"), "calc.state", 0));
+  }
+
+  public void testAMemberWithoutAnAccessErrorSkipsTheProjectCheck() throws Exception {
+    String test =
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.shown; }
+        }
+        """;
+    withAnnotations(
+        HintTest.create()
+            .input("src/test/java/com/acme/other/CalcTest.java", test, false)
+            .input(
+                "src/main/java/com/acme/Calc.java",
+                "package com.acme;\npublic class Calc { public int shown; }\n"));
+    int before = GlassBoxProject.inTestsChecks.get();
+
+    HintResult result =
+        compute(sourceFile("src/test/java/com/acme/other/CalcTest.java"), "calc.shown", 0);
+
+    assertNull(result);
+    assertEquals(
+        "the classpath and policy lookups come after the access error check",
+        before,
+        GlassBoxProject.inTestsChecks.get());
   }
 
   /** The {@link FileObject} of a file {@code HintTest.input} wrote, under its source root. */

@@ -5,6 +5,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import javax.swing.SwingUtilities;
 import javax.swing.text.BadLocationException;
@@ -55,11 +58,11 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
   @Override
   protected CancellableTask<CompilationInfo> createTask(FileObject file) {
     return new CancellableTask<>() {
-      private volatile boolean cancelled;
+      private final Runs runs = new Runs();
 
       @Override
       public void cancel() {
-        cancelled = true;
+        runs.cancel();
       }
 
       @Override
@@ -67,6 +70,7 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
         if (!(info.getDocument() instanceof StyledDocument document)) {
           return;
         }
+        BooleanSupplier cancelled = runs.begin();
         String text = info.getText();
         List<DeclarationChecks.Opened> opened = marks(info);
         // The glyph appears right away, without "N uses in tests"; counting it, below, runs off
@@ -78,8 +82,8 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
         FileObject mainFile = info.getFileObject();
         COUNTER.post(() -> {
           List<DeclarationChecks.Opened> counted =
-              TestUseCounter.withUses(mainFile, text, opened, () -> cancelled);
-          if (counted != null && !cancelled) {
+              TestUseCounter.withUses(mainFile, text, opened, cancelled);
+          if (counted != null && !cancelled.getAsBoolean()) {
             SwingUtilities.invokeLater(() -> attach(document, text, counted));
           }
         });
@@ -150,6 +154,28 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
   static List<Annotation> attached(Document document) {
     synchronized (ATTACHED) {
       return List.copyOf(ATTACHED.getOrDefault(document, List.of()));
+    }
+  }
+
+  /**
+   * The cancellation of a task's runs. NetBeans reuses one task for every run of a file and calls
+   * {@code cancel()} on the run it supersedes, so each run gets a flag of its own: a cancel must
+   * not leave the next run cancelled before it starts.
+   */
+  static final class Runs {
+    private final AtomicReference<AtomicBoolean> current =
+        new AtomicReference<>(new AtomicBoolean());
+
+    /** Starts a run; the answer turns {@code true} when this run is cancelled. */
+    BooleanSupplier begin() {
+      AtomicBoolean token = new AtomicBoolean();
+      current.set(token);
+      return token::get;
+    }
+
+    /** Cancels the run in progress, if any. */
+    void cancel() {
+      current.get().set(true);
     }
   }
 

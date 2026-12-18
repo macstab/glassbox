@@ -9,8 +9,45 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.macstab.glassbox.rules.AgentJars;
+
 /** Copying the agent to a stable location and rewriting {@code eclipse.ini}. */
 class AgentSetupTest {
+
+  @Test
+  void theRunningAgentIsTheValueOfItsMarkerProperty() {
+    String key = "com.macstab.glassbox.jdt.hooks";
+    Object before = System.getProperties().get(key);
+    try {
+      System.getProperties().remove(key);
+      assertThat(AgentSetup.runningAgent()).isNull();
+      assertThat(AgentSetup.agentRuns()).isFalse();
+
+      System.setProperty(key, "2.0.0");
+      assertThat(AgentSetup.runningAgent()).isEqualTo("2.0.0");
+      assertThat(AgentSetup.agentRuns()).isTrue();
+    } finally {
+      if (before == null) {
+        System.getProperties().remove(key);
+      } else {
+        System.getProperties().put(key, before);
+      }
+    }
+  }
+
+  @Test
+  void installReplacesTheOlderAgentOfAnUpdatedPlugin(@TempDir Path tmp) throws Exception {
+    Path ini = tmp.resolve("eclipse.ini");
+    Files.writeString(
+        ini, "-vmargs\n-javaagent:/h/.glassbox/agents/glassbox-jdt-agent-1.1.0.jar\n-Xmx2G\n");
+
+    assertThat(AgentSetup.install(ini, Path.of("/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar")))
+        .isTrue();
+
+    assertThat(Files.readString(ini))
+        .isEqualTo(
+            "-vmargs\n-javaagent:/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar\n-Xmx2G\n");
+  }
 
   @Test
   void copiesTheAgentUnderTheHomeDirectory(@TempDir Path tmp) throws Exception {
@@ -71,5 +108,80 @@ class AgentSetupTest {
 
     assertThat(Files.readString(ini))
         .isEqualTo("-startup\nlauncher.jar\n-vmargs\n-javaagent:/a/glassbox-jdt-agent.jar\n-Xmx2G");
+  }
+
+  @Test
+  void theIniFileIsNamedAfterTheLauncherWithTheFallbackLast() {
+    assertThat(AgentSetup.iniCandidates(Path.of("/opt/sts/SpringToolSuite4")))
+        .containsExactly(
+            Path.of("/opt/sts/SpringToolSuite4.ini"),
+            Path.of("/opt/sts/../Eclipse/SpringToolSuite4.ini"),
+            Path.of("/opt/sts/eclipse.ini"),
+            Path.of("/opt/sts/../Eclipse/eclipse.ini"));
+  }
+
+  @Test
+  void aWindowsLauncherLosesItsExtensionAndAnEclipseLauncherHasNoDuplicate() {
+    assertThat(AgentSetup.iniCandidates(Path.of("/c/ide/eclipse.exe")))
+        .containsExactly(Path.of("/c/ide/eclipse.ini"), Path.of("/c/ide/../Eclipse/eclipse.ini"));
+  }
+
+  @Test
+  void theIniOfAMacBundleLiesNextToTheEclipseFolderOfTheApp(@TempDir Path tmp) throws Exception {
+    Path macOs = Files.createDirectories(tmp.resolve("STS.app/Contents/MacOS"));
+    Path eclipse = Files.createDirectories(tmp.resolve("STS.app/Contents/Eclipse"));
+    Path ini = Files.writeString(eclipse.resolve("SpringToolSuite4.ini"), "-vmargs\n");
+    Files.writeString(eclipse.resolve("eclipse.ini"), "-vmargs\n");
+
+    assertThat(AgentSetup.writableIni(macOs.resolve("SpringToolSuite4")))
+        .isEqualTo(ini.normalize());
+  }
+
+  @Test
+  void withoutAnIniNamedAfterTheLauncherEclipseIniIsTheFallback(@TempDir Path tmp)
+      throws Exception {
+    Path ini = Files.writeString(tmp.resolve("eclipse.ini"), "-vmargs\n");
+
+    assertThat(AgentSetup.writableIni(tmp.resolve("MyIde"))).isEqualTo(ini.normalize());
+  }
+
+  @Test
+  void aMissingOrReadOnlyIniGivesNone(@TempDir Path tmp) throws Exception {
+    assertThat(AgentSetup.writableIni(tmp.resolve("MyIde"))).isNull();
+
+    Path ini = Files.writeString(tmp.resolve("MyIde.ini"), "-vmargs\n");
+    assertThat(ini.toFile().setWritable(false)).isTrue();
+    assertThat(AgentSetup.writableIni(tmp.resolve("MyIde"))).isNull();
+  }
+
+  @Test
+  void theManualNoticeNamesTheExactLineAndTheIniFile() {
+    Path agent = Path.of("/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar");
+
+    String message = AgentSetup.manualNotice(Path.of("/opt/sts/MyIde"), agent, false);
+
+    assertThat(message)
+        .contains("-javaagent:" + agent)
+        .contains(Path.of("/opt/sts/MyIde.ini").toString())
+        .contains("after -vmargs");
+  }
+
+  @Test
+  void theManualNoticeOfAnOutdatedAgentAsksToReplaceTheOldLine() {
+    Path agent = Path.of("/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar");
+
+    String message = AgentSetup.manualNotice(Path.of("/opt/sts/MyIde"), agent, true);
+
+    assertThat(message)
+        .contains("older than the one of the installed plugin")
+        .contains("Replace the -javaagent:")
+        .contains("-javaagent:" + agent);
+  }
+
+  @Test
+  void aManualNoticeIsDueForAnAddOrAnUpdateButNotForNothingToDo() {
+    assertThat(AgentSetup.noticeDue(AgentJars.Action.ADD)).isTrue();
+    assertThat(AgentSetup.noticeDue(AgentJars.Action.UPDATE)).isTrue();
+    assertThat(AgentSetup.noticeDue(AgentJars.Action.NONE)).isFalse();
   }
 }

@@ -42,6 +42,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
         package org.apache.commons.lang3.reflect;
         public class MethodUtils {
           public static Object invokeMethod(Object target, boolean force, String name, Object... args) { return null; }
+          public static Object invokeMethod(Object target, String name, Object[] args, Class<?>[] types) { return null; }
         }
         """);
     myFixture.addClass(
@@ -72,6 +73,15 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
           private static String name() { return "calc"; }
           private static class Rate { private Rate() {} }
           private enum Mode { FAST, SAFE }
+        }
+        """);
+    myFixture.addClass(
+        """
+        package com.acme;
+        public class Adder {
+          private int add(int a, int b) { return a + b; }
+          private int inc(int a) { return a + 1; }
+          private void reset() {}
         }
         """);
   }
@@ -295,6 +305,313 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertGlassBox("private enum Mode");
   }
 
+  public void testAFrameworkVarargsArrayLiteralPassesItsElements() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              Object test(Adder adder) {
+                return ReflectionTestUtils.invokeMethod(adder, "add", new Object[] {1, 2});
+              }
+            }
+            """);
+
+    assertContains(result, "return adder.add(1, 2);");
+  }
+
+  public void testAFrameworkVarargsArrayLiteralOfOneElementPassesTheElement() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              Object test(Adder adder) {
+                return ReflectionTestUtils.invokeMethod(adder, "inc", new Object[] {3});
+              }
+            }
+            """);
+
+    assertContains(result, "return adder.inc(3);");
+  }
+
+  public void testAConstructorUtilsArrayLiteralPassesItsElements() {
+    String result =
+        rewrite(
+            "ConstructorUtils.invoke",
+            """
+            import org.apache.commons.lang3.reflect.ConstructorUtils;
+            class CalcTest {
+              Calc test() throws Exception {
+                return ConstructorUtils.invokeConstructor(Calc.class, new Object[] {7});
+              }
+            }
+            """);
+
+    assertContains(result, "return new Calc(7);");
+  }
+
+  public void testAFrameworkArrayThatIsNotALiteralIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          Object test(Adder adder, Object[] args) {
+            return ReflectionTestUtils.invokeMethod(adder, "inc", args);
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("invokeMethod");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testACommonsOverloadWithParameterTypesIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import org.apache.commons.lang3.reflect.MethodUtils;
+        class CalcTest {
+          Object test(Adder adder) throws Exception {
+            return MethodUtils.invokeMethod(
+                adder, "add", new Object[] {1, 2}, new Class<?>[] {int.class, int.class});
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("invokeMethod");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testAJdkInvokeWithAnArrayLiteralPassesItsElements() {
+    String result =
+        rewrite(
+            "getDeclaredMethod",
+            """
+            import java.lang.reflect.Method;
+            class CalcTest {
+              Object test(Adder adder) throws Exception {
+                Method method = Adder.class.getDeclaredMethod("inc", int.class);
+                method.setAccessible(true);
+                return method.invoke(adder, new Object[] {3});
+              }
+            }
+            """);
+
+    assertContains(result, "return adder.inc(3);");
+  }
+
+  public void testATryStaysWhenAHelperInItStillThrowsTheCaughtException() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  helper();
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertContains(result, "helper();");
+    assertContains(result, "catch (ReflectiveOperationException e)");
+    assertEquals(List.of(), errors());
+  }
+
+  public void testATryStaysWhenAnArgumentOfTheRewrittenCallStillThrowsTheCaughtException() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              int helper() throws ReflectiveOperationException { return 3; }
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  field.set(calc, helper());
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = helper();");
+    assertContains(result, "catch (ReflectiveOperationException e)");
+    assertEquals(List.of(), errors());
+  }
+
+  public void testATryIsUnwrappedWhenTheHelperIsCaughtInsideIt() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  try {
+                    helper();
+                  } catch (ReflectiveOperationException ignored) {
+                    throw new AssertionError("no");
+                  }
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertFalse(result, result.contains("catch (ReflectiveOperationException e)"));
+    assertEquals(List.of(), errors());
+  }
+
+  public void testAVoidMethodCalledAsAStatementIsRewritten() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              void test(Adder adder) {
+                ReflectionTestUtils.invokeMethod(adder, "reset");
+              }
+            }
+            """);
+
+    assertContains(result, "adder.reset();");
+  }
+
+  public void testTheResultOfAVoidMethodIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Method;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          Object viaFramework(Adder adder) {
+            Object result = ReflectionTestUtils.invokeMethod(adder, "reset");
+            return result;
+          }
+          Object viaJdk(Adder adder) throws Exception {
+            Method method = Adder.class.getDeclaredMethod("reset");
+            method.setAccessible(true);
+            Object result = method.invoke(adder);
+            return result;
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("ReflectionTestUtils.invokeMethod");
+    assertFalse(hasIntention(ACTION));
+    moveCaretTo("getDeclaredMethod");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testATryWhoseMultiCatchIsOnlyPartlyThrownIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void helper() throws NoSuchFieldException {}
+          void test(Calc calc) {
+            try {
+              Field field = Calc.class.getDeclaredField("state");
+              field.setAccessible(true);
+              helper();
+              field.set(calc, 2);
+            } catch (NoSuchFieldException | IllegalAccessException e) {
+              throw new AssertionError(e);
+            }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testATryStaysWhenAGenericThrowsIsGivenTheCaughtType() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              <E extends Exception> void helper() throws E {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  this.<NoSuchFieldException>helper();
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertContains(result, "catch (ReflectiveOperationException e)");
+    assertEquals(List.of(), errors());
+  }
+
+  public void testATryIsUnwrappedWhenAGenericThrowsIsInferredUnchecked() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              <E extends Exception> void helper() throws E {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  helper();
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertFalse(result, result.contains("catch (ReflectiveOperationException e)"));
+    assertEquals(List.of(), errors());
+  }
+
   public void testATryThatOnlyCaughtReflectionExceptionsIsUnwrapped() {
     String result =
         rewrite(
@@ -310,6 +627,245 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
                 } catch (NoSuchFieldException | IllegalAccessException e) {
                   throw new AssertionError(e);
                 }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertFalse(result, result.contains("try"));
+  }
+
+  public void testAFieldHandleThatIsReadAsAnAnnotationIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          Object test() throws Exception {
+            Field field = Calc.class.getDeclaredField("state");
+            return field.getAnnotation(Deprecated.class);
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+    moveCaretTo("getAnnotation");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testATryWhoseCatchInspectsTheExceptionIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.InvocationTargetException;
+        import java.lang.reflect.Method;
+        class CalcTest {
+          void test(Calc calc) throws Exception {
+            Method method = Calc.class.getDeclaredMethod("twice", int.class);
+            method.setAccessible(true);
+            try {
+              method.invoke(calc, -1);
+              throw new AssertionError("no exception");
+            } catch (InvocationTargetException e) {
+              System.out.println(e.getCause());
+            }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredMethod");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testATryIsKeptWhenAHoistedLocalClashesWithALaterOne() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void test(Calc calc) {
+            try {
+              Field field = Calc.class.getDeclaredField("state");
+              field.setAccessible(true);
+              int value = (int) field.get(calc);
+            } catch (NoSuchFieldException | IllegalAccessException e) {
+              throw new AssertionError(e);
+            }
+            int value = 3;
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testTwoSiblingTriesThatDeclareTheSameLocalAreNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void log(Exception e) {}
+          void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                try {
+                  int value = (int) field.get(calc);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+                try {
+                  int value = (int) field.get(calc);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testALocalOfANestedBlockAfterTheTryBlocksTheUnwrap() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void log(Exception e) {}
+          void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                try {
+                  int value = (int) field.get(calc);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+                if (flag) {
+                  int value = 3;
+                }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testACatchThatLogsInAnOuterTryBlocksTheRewrite() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void log(Exception e) {}
+          void test(Calc calc, boolean flag) throws Exception {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  try {
+                    field.set(calc, 2);
+                  } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                  }
+                } catch (NoSuchFieldException e) {
+                  log(e);
+                }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testNestedTriesThatCouldBothBeUnwrappedAreNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void log(Exception e) {}
+          void test(Calc calc, boolean flag) throws Exception {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  try {
+                    field.set(calc, 2);
+                  } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                  }
+                } catch (NoSuchFieldException e) {
+                  throw new AssertionError(e);
+                }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testATryWithAFinallyIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void log(Exception e) {}
+          void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                try {
+                  field.set(calc, 2);
+                } catch (IllegalAccessException e) {
+                  throw new AssertionError(e);
+                } finally {
+                  log(null);
+                }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testATryWithoutBracesIsUnwrappedIntoABlock() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void test(Calc calc, boolean flag) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                if (flag)
+                  try {
+                    field.set(calc, 2);
+                  } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                  }
               }
             }
             """);
@@ -335,7 +891,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
             "ClientTest");
 
     assertContains(result, "client.retries = 3;");
-    assertContains(result, "@GlassBoxFor(fields = \"retries\")");
+    assertContains(result, "@GlassBoxFor(fields = \"retries\", reason = \"\")");
     assertEquals(List.of(), accessErrors());
   }
 
@@ -365,6 +921,37 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertTrue(warnings.get(0).getDescription().contains("'Calc.state'"));
   }
 
+  public void testTheInspectionReportsALookupOnAClassVariable() {
+    myFixture.enableInspections(new ReflectionInspection());
+    myFixture.addFileToProject(
+        "test/com/acme/ClassVariableTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class ClassVariableTest {
+          void test(Calc calc) throws Exception {
+            Class<Calc> type = Calc.class;
+            var inferred = Calc.class;
+            Field first = type.getDeclaredField("state");
+            Field second = inferred.getDeclaredField("state");
+            first.setInt(calc, 1);
+            second.setInt(calc, 2);
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/ClassVariableTest.java");
+
+    var warnings =
+        myFixture.doHighlighting().stream()
+            .filter(info ->
+                info.getDescription() != null
+                    && info.getDescription().startsWith("Reflective access"))
+            .toList();
+
+    // The two lookups, not the use of the Field variable that belongs to the first.
+    assertEquals(2, warnings.size());
+  }
+
   public void testMainCodeIsNotRewritten() {
     myFixture.addFileToProject(
         "com/acme/Main.java",
@@ -391,7 +978,18 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     myFixture.configureFromTempProjectFile(path);
     moveCaretTo(caretAt);
     myFixture.launchAction(intention(ACTION));
-    return myFixture.getFile().getText();
+    String result = myFixture.getFile().getText();
+    assertEquals(result, List.of(), errors());
+    return result;
+  }
+
+  /** The compile errors of the file; the access errors GlassBox opens are not. */
+  private List<String> errors() {
+    return myFixture.doHighlighting(com.intellij.lang.annotation.HighlightSeverity.ERROR).stream()
+        .map(info -> String.valueOf(info.getDescription()))
+        .filter(description ->
+            !description.contains("has private access") && !description.startsWith("Cannot access"))
+        .toList();
   }
 
   private void assertGlassBox(String declaration) {

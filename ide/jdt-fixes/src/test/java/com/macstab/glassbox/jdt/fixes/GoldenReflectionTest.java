@@ -14,11 +14,15 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyJson;
+
 /**
  * Runs every case of {@code ide/golden/reflection} through {@link GlassBoxFixes#forReflection} on
  * the Eclipse DOM and compares the rewritten test source to the case's {@code Expected.java}, and
- * the opened declarations to its {@code expected-openings.txt}. One data format, shared with the
- * IntelliJ golden test.
+ * the opened declarations to its {@code expected-openings.txt}. A case may bring its own main class
+ * ({@code Calc.java}) and the project's policy ({@code policy.json}). One data format, shared with
+ * the IntelliJ golden test.
  */
 class GoldenReflectionTest {
 
@@ -85,10 +89,18 @@ class GoldenReflectionTest {
     String input = Files.readString(caseDir.resolve("Input.java"));
     String expectedTest = Files.readString(caseDir.resolve("Expected.java"));
     List<String> expectedOpenings = Files.readAllLines(caseDir.resolve("expected-openings.txt"));
+    // Optional: the case's own main class, and the policy the build wrote.
+    Path ownCalc = caseDir.resolve("Calc.java");
+    String calc = Files.exists(ownCalc) ? Files.readString(ownCalc) : CALC;
+    Path policy = caseDir.resolve("policy.json");
 
     Workspace workspace =
         new Workspace(dir)
-            .main("com/acme/Calc.java", CALC)
+            .policy(
+                Files.exists(policy)
+                    ? PolicyJson.read(Files.readString(policy))
+                    : Policy.defaults())
+            .main("com/acme/Calc.java", calc)
             .test("org/springframework/test/util/ReflectionTestUtils.java", SPRING)
             .test("org/powermock/reflect/Whitebox.java", WHITEBOX)
             .test("com/acme/CalcTest.java", input)
@@ -105,7 +117,7 @@ class GoldenReflectionTest {
     assertThat(normalize(result.getOrDefault(test, input)))
         .as(id)
         .isEqualTo(normalize(expectedTest));
-    String main = result.getOrDefault("main/com/acme/Calc.java", CALC);
+    String main = result.getOrDefault("main/com/acme/Calc.java", calc);
     for (String opening : expectedOpenings) {
       if (!opening.isBlank()) {
         assertThat(normalize(main)).as(id + ": " + opening).contains(normalize(opening));

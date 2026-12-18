@@ -17,14 +17,14 @@ class JdtHookTest {
   void handlesAreNullBeforePublishAndAFreshArrayAfterward() {
     assertThat(JdtHook.handles()).isNull();
 
-    JdtHook.publish();
+    JdtHook.publish("2.0.0");
     MethodHandle[] first = JdtHook.handles();
     MethodHandle[] second = JdtHook.handles();
 
     assertThat(first).isNotNull().hasSize(JdtHook.HOOKS.size());
     // Cloned on every read: the woven field assignment must not alias the published array.
     assertThat(first).isNotSameAs(second).isEqualTo(second);
-    assertThat(System.getProperty(JdtHook.KEY)).isEqualTo("true");
+    assertThat(System.getProperty(JdtHook.KEY)).isEqualTo("2.0.0");
   }
 
   @Test

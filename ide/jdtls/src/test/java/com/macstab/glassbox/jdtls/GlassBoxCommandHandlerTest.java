@@ -10,6 +10,10 @@ import java.util.Map;
 
 import org.eclipse.jdt.core.search.SearchMatch;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** The parts of the command handler that need no language server. */
 class GlassBoxCommandHandlerTest {
@@ -30,10 +34,83 @@ class GlassBoxCommandHandlerTest {
   }
 
   @Test
+  void aDocumentUriKeepsItsFileAndNonFileUrisStay() {
+    URI encoded = GlassBoxCommandHandler.location("file:///tmp/a%20b/C.java");
+
+    assertThat(Path.of(encoded).endsWith(Path.of("a b", "C.java"))).isTrue();
+    assertThat(GlassBoxCommandHandler.location("jdt://contents/x"))
+        .isEqualTo(URI.create("jdt://contents/x"));
+  }
+
+  @Test
+  @EnabledOnOs(OS.WINDOWS)
+  void aWindowsDriveWithAnEncodedColonBecomesTheFormOfTheWorkspace() {
+    URI location = GlassBoxCommandHandler.location("file:///c%3A/Users/a%20b/C.java");
+
+    assertThat(location.getRawPath()).doesNotContain("%3A");
+    assertThat(Path.of(location).toString()).endsWith("Users\\a b\\C.java");
+    assertThat(Path.of(location).getRoot().toString()).isEqualToIgnoringCase("c:\\");
+  }
+
+  @Test
+  void aCompletionNeedingAnImportCarriesTheShortFormAndTheImportEdit() {
+    String source = "package a;\n\nimport x.Y;\n\n@GlassBoxFor(accept = ) class A {}";
+    String qualified = "com.macstab.glassbox.api.Conflict";
+
+    Map<String, Object> entry =
+        GlassBoxCommandHandler.annotationCompletion(
+            source,
+            new com.macstab.glassbox.jdt.fixes.AnnotationCompletions.Item(
+                "Conflict.OVERRIDE", qualified + ".OVERRIDE", "Conflict.OVERRIDE", qualified));
+
+    assertThat(entry)
+        .containsEntry("label", "Conflict.OVERRIDE")
+        .containsEntry("text", qualified + ".OVERRIDE")
+        .containsEntry("shortText", "Conflict.OVERRIDE")
+        .containsEntry(
+            "importEdit",
+            Map.of(
+                "start",
+                Map.of("line", 3, "character", 0),
+                "newText",
+                "import " + qualified + ";\n"));
+    // Nothing to import: the plain pair, as before.
+    assertThat(
+            GlassBoxCommandHandler.annotationCompletion(
+                source,
+                new com.macstab.glassbox.jdt.fixes.AnnotationCompletions.Item("1.3.0", "1.3.0")))
+        .containsOnlyKeys("label", "text");
+  }
+
+  @Test
   void otherCommandsAndMissingArgumentsGiveNothing() throws Exception {
     GlassBoxCommandHandler handler = new GlassBoxCommandHandler();
     assertThat(handler.executeCommand("other", List.of(), null)).isEqualTo(List.of());
     assertThat(handler.executeCommand(GlassBoxCommandHandler.FIXES, List.of("x"), null))
+        .isEqualTo(List.of());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        GlassBoxCommandHandler.OPENED,
+        GlassBoxCommandHandler.USES,
+        GlassBoxCommandHandler.COMPLETIONS,
+        GlassBoxCommandHandler.TEST_CLASSPATH,
+        GlassBoxCommandHandler.DECLARATIONS,
+      })
+  void aCommandWithoutItsArgumentsGivesNothingWithoutTouchingTheWorkspace(String command)
+      throws Exception {
+    GlassBoxCommandHandler handler = new GlassBoxCommandHandler();
+
+    assertThat(handler.executeCommand(command, List.of(), null)).isEqualTo(List.of());
+  }
+
+  @Test
+  void aTestClasspathNeedsTheProjectAndTheLaunchClassPath() throws Exception {
+    assertThat(
+            new GlassBoxCommandHandler()
+                .executeCommand(GlassBoxCommandHandler.TEST_CLASSPATH, List.of("demo"), null))
         .isEqualTo(List.of());
   }
 

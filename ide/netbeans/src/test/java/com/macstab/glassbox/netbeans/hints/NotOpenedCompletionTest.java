@@ -20,6 +20,8 @@ import org.netbeans.spi.java.classpath.support.ClassPathSupport;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
+import com.macstab.glassbox.rules.Policy;
+
 class NotOpenedCompletionTest {
 
   private static final String CALC =
@@ -72,8 +74,7 @@ class NotOpenedCompletionTest {
             fixture.project());
 
     assertThat(texts).containsKey(fixture.calc);
-    assertThat(texts.get(fixture.calc))
-        .contains("@GlassBox(\"used directly by CalcTest\") private int state;");
+    assertThat(texts.get(fixture.calc)).contains("@GlassBox(\"\") private int state;");
   }
 
   @Test
@@ -117,12 +118,57 @@ class NotOpenedCompletionTest {
   }
 
   @Test
+  void insideAGlassBoxAnnotationTheConflictsAndVersionsReplaceWhatWasTyped() {
+    String text = "class C { @GlassBox(value = \"why\", until = \"1.\") int x; }";
+    int caret = text.indexOf("1.") + "1.".length();
+    Policy snapshot = Policy.builder().projectVersion("1.2.0-SNAPSHOT").build();
+
+    var items = NotOpenedCompletion.annotationItems(text, caret, snapshot);
+
+    assertThat(items)
+        .extracting(NotOpenedCompletion.AnnotationItem::text)
+        .containsExactly("1.2.0", "1.3.0");
+    JEditorPane editor = new JEditorPane();
+    editor.setText(text);
+    editor.setCaretPosition(caret);
+    items.get(1).defaultAction(editor);
+    assertThat(editor.getText()).isEqualTo(text.replace("\"1.\"", "\"1.3.0\""));
+    assertThat(
+            NotOpenedCompletion.annotationItems(
+                "@GlassBox(accept = ) int x;", "@GlassBox(accept = ".length(), snapshot))
+        .extracting(NotOpenedCompletion.AnnotationItem::text)
+        .containsExactly("GlassBox.OVERRIDE", "GlassBox.FRAMEWORK");
+    assertThat(NotOpenedCompletion.annotationItems("int x = 1;", 5, snapshot)).isEmpty();
+  }
+
+  @Test
   void queriesOnlyCompletionAfterADot() {
     NotOpenedCompletion provider = new NotOpenedCompletion();
     JEditorPane editor = new JEditorPane();
 
     assertThat(provider.getAutoQueryTypes(editor, "calc."))
         .isEqualTo(CompletionProvider.COMPLETION_QUERY_TYPE);
+    assertThat(provider.getAutoQueryTypes(editor, "calc")).isZero();
+    // The equals sign and the quote start a query only inside the arguments of a GlassBox
+    // annotation, never in plain code, where Java's own popup would open for nothing.
+    editor.setText("class A { void f() { int total =");
+    editor.setCaretPosition(editor.getText().length());
+    assertThat(provider.getAutoQueryTypes(editor, "=")).isZero();
+    editor.setText("class A { @GlassBoxAudit(ticket = \"\") int total =");
+    editor.setCaretPosition(editor.getText().length());
+    assertThat(provider.getAutoQueryTypes(editor, "=")).isZero();
+    editor.setText("class A { @GlassBox(accept =");
+    editor.setCaretPosition(editor.getText().length());
+    assertThat(provider.getAutoQueryTypes(editor, "="))
+        .isEqualTo(CompletionProvider.COMPLETION_QUERY_TYPE);
+    editor.setText("class A { @GlassBoxAudit(risk =");
+    editor.setCaretPosition(editor.getText().length());
+    assertThat(provider.getAutoQueryTypes(editor, "="))
+        .isEqualTo(CompletionProvider.COMPLETION_QUERY_TYPE);
+    // The editor closes the quote: the caret stands between the two.
+    editor.setText("class A { @GlassBox(reason = \"\")");
+    editor.setCaretPosition(editor.getText().length() - 1);
+    assertThat(provider.getAutoQueryTypes(editor, "\"")).isZero();
     assertThat(provider.getAutoQueryTypes(editor, "calc")).isZero();
     assertThat(provider.createTask(CompletionProvider.COMPLETION_QUERY_TYPE, editor)).isNotNull();
     assertThat(provider.createTask(CompletionProvider.DOCUMENTATION_QUERY_TYPE, editor)).isNull();

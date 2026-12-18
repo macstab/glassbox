@@ -1,0 +1,2 @@
+GB0212@Main.java:6 [GB0212] com.macstab.glassbox.api.Conflict: is GlassBox's test API; use it in test code only, main code ships with the product
+GB0212@Main.java:6 [GB0212] com.macstab.glassbox.api.Conflict: is GlassBox's test API; use it in test code only, main code ships with the product

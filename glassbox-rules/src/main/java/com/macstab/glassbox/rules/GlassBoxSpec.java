@@ -50,6 +50,40 @@ public record GlassBoxSpec(
   public static final String ANNOTATION_DESCRIPTOR = "Lcom/macstab/glassbox/GlassBox;";
 
   /**
+   * Creates the spec of an opening that was requested from outside the class, by
+   * {@code @GlassBoxFor}: it selects nothing itself and carries only what the dispatch and
+   * framework analyses read.
+   *
+   * @param reason the reason
+   * @param visibility the visibility the element is opened to
+   * @param allow the allowed access kinds
+   * @param deny the denied access kinds
+   * @param accept the accepted conflicts
+   * @return the spec
+   */
+  public static GlassBoxSpec forOpening(
+      String reason,
+      Visibility visibility,
+      Set<AccessKind> allow,
+      Set<AccessKind> deny,
+      Set<ConflictKind> accept) {
+    return new GlassBoxSpec(
+        reason,
+        visibility,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        AccessRules.UNRESTRICTED,
+        allow,
+        deny,
+        Optional.empty(),
+        accept);
+  }
+
+  /**
    * Creates a spec, copying the sets.
    *
    * @param reason the reason
@@ -162,6 +196,14 @@ public record GlassBoxSpec(
             reader.patterns("testClasses"),
             reader.patterns("denyTestPackages"),
             reader.patterns("denyTestClasses"));
+    Set<ConflictKind> accept = reader.conflicts("accept");
+    if (!accept.isEmpty() && !diagnostics.policy().allowAccept()) {
+      // Dropped as GlassBoxForSpec does: a forbidden accept must suppress nothing, even if the
+      // user lowered GB0104.
+      diagnostics.report(
+          RuleId.GB0104, element, "accept is not allowed by the project's GlassBox policy");
+      accept = Set.of();
+    }
     return new GlassBoxSpec(
         reader.text("value").orElse(""),
         visibility,
@@ -175,7 +217,7 @@ public record GlassBoxSpec(
         reader.accessKinds("allow"),
         reader.accessKinds("deny"),
         until,
-        reader.conflicts("accept"));
+        accept);
   }
 
   private static final class Reader {

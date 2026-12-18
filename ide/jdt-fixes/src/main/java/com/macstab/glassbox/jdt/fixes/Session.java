@@ -36,6 +36,7 @@ public final class Session {
   private final Set<String> added = new LinkedHashSet<>();
   private final Set<String> removed = new LinkedHashSet<>();
   private final List<InsertEdit> inserts = new ArrayList<>();
+  private final List<String> annotations = new ArrayList<>();
 
   /**
    * Starts the changes of a unit.
@@ -146,6 +147,7 @@ public final class Session {
    * @param annotation the annotation's source text
    */
   public void annotate(ASTNode declaration, String annotation) {
+    annotations.add(annotation);
     int offset = declaration.getStartPosition();
     if (declaration instanceof org.eclipse.jdt.core.dom.BodyDeclaration body
         && body.getJavadoc() != null) {
@@ -227,6 +229,49 @@ public final class Session {
       return edit;
     } catch (IllegalArgumentException e) {
       throw new IllegalStateException("GlassBox: cannot compute the changes of " + name(), e);
+    }
+  }
+
+  /**
+   * The offsets, in the text after {@code edit} is applied, between the quotes of every empty
+   * string literal ({@code ""}) of the annotations added with {@link #annotate}: the places for the
+   * author's caret. Only for the edit this session just produced; imports and other changes in
+   * front of an annotation are accounted for.
+   *
+   * @param edit the edit of {@link #edit()}, which is left untouched
+   * @return the offsets in ascending order, empty if no annotation has an empty literal
+   */
+  public List<Integer> placeholders(TextEdit edit) {
+    if (annotations.isEmpty()) {
+      return List.of();
+    }
+    TextEdit probe = edit.copy();
+    try {
+      probe.apply(new Document(source));
+    } catch (BadLocationException e) {
+      return List.of();
+    }
+    List<Integer> offsets = new ArrayList<>();
+    collectPlaceholders(probe, offsets);
+    offsets.sort(null);
+    return offsets;
+  }
+
+  private void collectPlaceholders(TextEdit edit, List<Integer> offsets) {
+    if (edit instanceof InsertEdit insert) {
+      for (String annotation : annotations) {
+        if (insert.getText().startsWith(annotation)) {
+          for (int at = annotation.indexOf("\"\"");
+              at >= 0;
+              at = annotation.indexOf("\"\"", at + 2)) {
+            offsets.add(insert.getOffset() + at + 1);
+          }
+          return;
+        }
+      }
+    }
+    for (TextEdit child : edit.getChildren()) {
+      collectPlaceholders(child, offsets);
     }
   }
 

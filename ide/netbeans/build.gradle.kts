@@ -1,3 +1,4 @@
+import java.util.Properties
 import java.util.concurrent.TimeUnit
 import java.net.URI
 import java.util.zip.ZipFile
@@ -34,6 +35,8 @@ val jdtBundled: Configuration = configurations.create("jdtBundled") {
     exclude(group = "org.eclipse.platform", module = "org.eclipse.equinox.app")
     exclude(group = "org.eclipse.platform", module = "org.eclipse.equinox.registry")
     exclude(group = "org.eclipse.platform", module = "org.eclipse.core.jobs")
+    // Only annotations for building bundles; nothing loads them at run time.
+    exclude(group = "org.osgi", module = "osgi.annotation")
 }
 
 dependencies {
@@ -47,10 +50,12 @@ dependencies {
     annotationProcessor(netbeans("org-netbeans-spi-java-hints"))
     annotationProcessor(netbeans("org-openide-modules"))
     annotationProcessor(netbeans("org-netbeans-modules-editor-mimelookup"))
+    annotationProcessor(netbeans("org-openide-awt"))
     compileOnly(netbeans("org-netbeans-spi-java-hints"))
     compileOnly(netbeans("org-netbeans-libs-javacapi"))
     compileOnly(netbeans("org-netbeans-modules-java-source-base"))
     compileOnly(netbeans("org-netbeans-api-java-classpath"))
+    compileOnly(netbeans("org-netbeans-api-progress"))
     compileOnly(netbeans("org-netbeans-modules-projectapi"))
     compileOnly(netbeans("org-netbeans-modules-queries"))
     compileOnly(netbeans("org-openide-filesystems"))
@@ -59,6 +64,8 @@ dependencies {
     compileOnly(netbeans("org-openide-util-lookup"))
     compileOnly(netbeans("org-openide-modules"))
     compileOnly(netbeans("org-openide-awt"))
+    compileOnly(netbeans("org-openide-io"))
+    compileOnly(netbeans("org-netbeans-modules-projectuiapi-base"))
     compileOnly(netbeans("org-openide-text"))
     compileOnly(netbeans("org-netbeans-spi-editor-hints"))
     compileOnly(netbeans("org-netbeans-modules-editor-completion"))
@@ -93,10 +100,15 @@ val javacOpens = listOf("code", "comp", "file", "main", "model", "processing", "
 
 // org-netbeans-modules-java-source-base of RELEASE320 only works on the exact javac it was built
 // against (NoJavacHelper checks for SourceVersion.RELEASE_27); the hint tests need that JDK.
+// The reader of the golden cases' expected.txt, shared with the jdt-fixes and IntelliJ tests.
+sourceSets.test {
+    java.srcDir(rootDir.resolve("ide/golden/support"))
+}
 tasks.named<Test>("test") {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(27) }
     jvmArgs(javacExports)
     jvmArgs(javacOpens)
+    systemProperty("glassbox.goldenDeclarations", rootDir.resolve("ide/golden/declarations").absolutePath)
 }
 tasks.matching { it.name in setOf("testJdk17", "testJdk21", "testJdk27", "testJdkEa") }.configureEach {
     enabled = false
@@ -112,6 +124,7 @@ val moduleDependencies = listOf(
     "org.netbeans.libs.javacapi > 8.58.0.3",
     "org.netbeans.modules.java.source.base > 2.85.0.6.4.3.8.1",
     "org.netbeans.api.java.classpath/1 > 1.88",
+    "org.netbeans.api.progress/1 > 1.82",
     "org.netbeans.modules.projectapi/1 > 1.106",
     "org.netbeans.modules.queries/1 > 1.77",
     "org.openide.filesystems > 9.47",
@@ -120,6 +133,8 @@ val moduleDependencies = listOf(
     "org.openide.util.lookup > 8.68",
     "org.openide.modules > 7.82",
     "org.openide.awt > 7.102",
+    "org.openide.io > 1.83",
+    "org.netbeans.modules.projectuiapi.base/1 > 1.120.0.9",
     "org.openide.text > 6.80",
     "org.netbeans.spi.editor.hints/0 > 1.76",
     "org.netbeans.modules.java.source > 0.199",
@@ -184,9 +199,22 @@ val infoXml = tasks.register("nbmInfoXml") {
     inputs.files(extJars).withPropertyName("extJars").withNormalizer(ClasspathNormalizer::class)
     inputs.files(jdtJars).withPropertyName("jdtJars").withNormalizer(ClasspathNormalizer::class)
     inputs.file(moduleJar).withPropertyName("moduleJar").withNormalizer(ClasspathNormalizer::class)
+    // The texts of the module are in Bundle.properties, which is what NetBeans shows once the module
+    // is installed; the update center descriptor takes them from there, XML-escaped.
+    val bundleFile = layout.projectDirectory.file(
+        "src/main/resources/com/macstab/glassbox/netbeans/Bundle.properties")
+    inputs.file(bundleFile).withPropertyName("bundleFile")
     val outputFile = layout.buildDirectory.file("nbm-info/Info/info.xml")
     outputs.file(outputFile)
     doLast {
+        val texts = Properties().apply {
+            bundleFile.asFile.reader(Charsets.UTF_8).use { load(it) }
+        }
+        fun xml(key: String) = texts.getProperty(key)
+            .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        val moduleName = xml("OpenIDE-Module-Name")
+        val shortDescription = xml("OpenIDE-Module-Short-Description")
+        val longDescription = xml("OpenIDE-Module-Long-Description")
         // The NBM is not built yet (it embeds this file), so the real archive size is not known;
         // the sum of its uncompressed contents is a closer estimate than the "0" this used to say.
         val downloadSize = moduleJar.get().asFile.length() + extJars.files.sumOf { it.length() } +
@@ -198,7 +226,7 @@ val infoXml = tasks.register("nbmInfoXml") {
                 <?xml version="1.0" encoding="UTF-8"?>
                 <!DOCTYPE module PUBLIC "-//NetBeans//DTD Module Info 2.0//EN" "http://www.netbeans.org/dtds/module-info-2_0.dtd">
                 <module codenamebase="$codeNameBaseForXml" distribution="$distributionName" downloadsize="$downloadSize" homepage="https://github.com/macstab/glassbox" moduleauthor="Macstab GmbH / Christian Schnapka" needsrestart="true" targetcluster="extra">
-                    <manifest AutoUpdate-Show-In-Client="true" OpenIDE-Module="$codeNameBaseForXml" OpenIDE-Module-Implementation-Version="$version" OpenIDE-Module-Java-Dependencies="Java &gt; 21" OpenIDE-Module-Long-Description="&lt;p&gt;&lt;b&gt;Test private code directly &amp;mdash; without reflection, and without changing what you ship.&lt;/b&gt;&lt;/p&gt;&lt;p&gt;GlassBox opens private fields, methods, constructors and types for your tests only. This plugin lets NetBeans&#x27; compiler accept the access in tests exactly where the GlassBox build allows it; main code keeps every access check.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Hints with fixes that open a member with @GlassBox or, for a library class, @GlassBoxFor&lt;/li&gt;&lt;li&gt;Reflection in tests rewritten into plain Java&lt;/li&gt;&lt;li&gt;Completion of opened members, and a glyph in the margin on every opened member&lt;/li&gt;&lt;li&gt;Declaration checks with the rule ids of the build&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href=&quot;https://github.com/macstab/glassbox&quot;&gt;Documentation&lt;/a&gt; &amp;middot; &lt;a href=&quot;https://github.com/macstab/glassbox/blob/main/docs/ide.md&quot;&gt;IDE support&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Created by &lt;a href=&quot;https://www.linkedin.com/in/christian-schnapka/&quot;&gt;Christian Schnapka&lt;/a&gt; (&lt;a href=&quot;https://github.com/nolem&quot;&gt;GitHub&lt;/a&gt;) &amp;middot; &lt;a href=&quot;https://macstab.com&quot;&gt;Macstab GmbH&lt;/a&gt;&lt;/p&gt;" OpenIDE-Module-Module-Dependencies="$dependenciesForXml" OpenIDE-Module-Name="GlassBox" OpenIDE-Module-Short-Description="Test private code directly: GlassBox support for NetBeans." OpenIDE-Module-Display-Category="Java" OpenIDE-Module-Specification-Version="$version"/>
+                    <manifest AutoUpdate-Show-In-Client="true" OpenIDE-Module="$codeNameBaseForXml" OpenIDE-Module-Implementation-Version="$version" OpenIDE-Module-Java-Dependencies="Java &gt; 21" OpenIDE-Module-Long-Description="$longDescription" OpenIDE-Module-Module-Dependencies="$dependenciesForXml" OpenIDE-Module-Name="$moduleName" OpenIDE-Module-Short-Description="$shortDescription" OpenIDE-Module-Display-Category="Java" OpenIDE-Module-Specification-Version="$version"/>
                     <license name="Apache-2.0">
                 Licensed under the Apache License, Version 2.0 (the "License");
                 you may not use this file except in compliance with the License.
@@ -207,7 +235,8 @@ val infoXml = tasks.register("nbmInfoXml") {
                     http://www.apache.org/licenses/LICENSE-2.0
 
                 This module bundles the Eclipse JDT compiler (org.eclipse.jdt.core, ecj and their
-                runtime dependencies) under the Eclipse Public License 2.0, unmodified; see
+                runtime dependencies) under the Eclipse Public License 2.0, unmodified, and the
+                OSGi Preferences Service API under the Apache License 2.0; see
                 https://www.eclipse.org/legal/epl-2.0/ and THIRD-PARTY-NOTICES in this NBM.
                     </license>
                 </module>
@@ -462,7 +491,8 @@ val netbeansIntegrationTest = tasks.register("netbeansIntegrationTest") {
         val log = File(userdir, "var/log/messages.log").let { if (it.isFile) it.readText() else "" }
         val problems = buildList {
             if ("DONE" !in lines) add("the probe did not finish: $lines")
-            if ("agent true" !in lines) add("the javac agent is not active: $lines")
+            // The agent publishes the version of its jar, the module's own.
+            if ("agent $moduleVersion" !in lines) add("the javac agent is not active or has no version: $lines")
             if ("completion NotOpenedCompletion" !in lines) add("GlassBox's completion is not registered: $lines")
             if ("plugin GlassBox" !in lines) add("Tools > Plugins (Show Details) does not list GlassBox: $lines")
             // With GlassBox: only the members the rules keep closed (nearby: package visibility, hidden: not

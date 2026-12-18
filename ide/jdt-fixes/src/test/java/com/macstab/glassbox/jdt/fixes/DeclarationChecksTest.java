@@ -19,6 +19,28 @@ class DeclarationChecksTest {
   @TempDir Path dir;
 
   @Test
+  void aBlankReasonIsAnErrorWithTheDefaultPolicy() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                class Calc {
+                  @GlassBox("") private int blank;
+                  @GlassBox private int bare;
+                  @GlassBox("because") private int fine;
+                }
+                """)
+            .parse();
+
+    assertThat(messages(workspace, "main/com/acme/Calc.java", false))
+        .filteredOn(message -> message.startsWith("ERROR [GB0112]"))
+        .hasSize(2);
+  }
+
+  @Test
   void glassBoxInMainCodeIsCheckedWithTheRulesOfTheBuild() {
     Workspace workspace =
         new Workspace(dir)
@@ -27,10 +49,10 @@ class DeclarationChecksTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox
+                @GlassBox("why")
                 class Calc {
-                  @GlassBox private int state;
-                  @GlassBox public int visible() { return 1; }
+                  @GlassBox("why") private int state;
+                  @GlassBox("why") public int visible() { return 1; }
                 }
                 """)
             .main(
@@ -38,13 +60,13 @@ class DeclarationChecksTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                enum Color { RED; @GlassBox private Color() {} }
+                enum Color { RED; @GlassBox("why") private Color() {} }
                 """)
             .main(
                 "com/acme/Misplaced.java",
                 """
                 package com.acme;
-                class Misplaced { @com.macstab.glassbox.api.GlassBoxFor Object client; }
+                class Misplaced { @com.macstab.glassbox.api.GlassBoxFor(reason = "why") Object client; }
                 """)
             .parse();
 
@@ -58,6 +80,46 @@ class DeclarationChecksTest {
     assertThat(messages(workspace, "main/com/acme/Misplaced.java", false))
         .singleElement()
         .satisfies(m -> assertThat(m).startsWith("ERROR [GB0212]"));
+  }
+
+  @Test
+  void anyUseOfTheTestApiInMainCodeIsReportedWithTheMessageOfTheBuild() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Shop.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.api.Conflict;
+                class Shop {
+                  Conflict conflict = Conflict.FRAMEWORK;
+                  Object qualified = com.macstab.glassbox.api.Conflict.OVERRIDE;
+                }
+                """)
+            .parse();
+    String message =
+        "ERROR [GB0212] com.macstab.glassbox.api.Conflict: is GlassBox's test API; use it in test"
+            + " code only, main code ships with the product";
+
+    assertThat(messages(workspace, "main/com/acme/Shop.java", false))
+        .containsExactly(message, message, message);
+  }
+
+  @Test
+  void theTestApiIsFreeToUseInTestCode() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main("com/acme/Shop.java", "package com.acme;\nclass Shop {}\n")
+            .test(
+                "com/acme/ShopTest.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.api.Conflict;
+                class ShopTest { Conflict conflict = Conflict.FRAMEWORK; }
+                """)
+            .parse();
+
+    assertThat(messages(workspace, "test/com/acme/ShopTest.java", true)).isEmpty();
   }
 
   @Test
@@ -77,13 +139,13 @@ class DeclarationChecksTest {
                 import com.acme.sdk.Client;
                 import com.macstab.glassbox.api.GlassBoxFor;
                 class ClientTest {
-                  @GlassBoxFor(methods = "reset", fields = "retries") Client fine;
-                  @GlassBoxFor(methods = "missing") Client nothing;
-                  @GlassBoxFor(fields = "inheritedOnly") Client parent;
-                  @GlassBoxFor(fields = "inheritedOnly", inherited = true) Client inherited;
-                  @GlassBoxFor String jdk;
+                  @GlassBoxFor(reason = "why", methods = "reset", fields = "retries") Client fine;
+                  @GlassBoxFor(reason = "why", methods = "missing") Client nothing;
+                  @GlassBoxFor(reason = "why", fields = "inheritedOnly") Client parent;
+                  @GlassBoxFor(reason = "why", fields = "inheritedOnly", inherited = true) Client inherited;
+                  @GlassBoxFor(reason = "why") String jdk;
                   void local() {
-                    @GlassBoxFor var client = new Client();
+                    @GlassBoxFor(reason = "why") var client = new Client();
                   }
                 }
                 """)
@@ -94,10 +156,21 @@ class DeclarationChecksTest {
             m ->
                 assertThat(m)
                     .isEqualTo(
-                        "ERROR [GB0203] methods pattern \"missing\" matches nothing in Client"),
-            m -> assertThat(m).startsWith("ERROR [GB0207] fields pattern \"inheritedOnly\""),
-            m -> assertThat(m).startsWith("ERROR [GB0204] java.lang.String is a JDK class"),
-            m -> assertThat(m).startsWith("ERROR [GB0204] @GlassBoxFor needs the declared type"));
+                        "ERROR [GB0203] com.acme.ClientTest.nothing: methods pattern \"missing\" matches nothing in"
+                            + " Client"),
+            m ->
+                assertThat(m)
+                    .startsWith(
+                        "ERROR [GB0207] com.acme.ClientTest.parent: fields pattern \"inheritedOnly\""),
+            m ->
+                assertThat(m)
+                    .isEqualTo(
+                        "ERROR [GB0204] com.acme.ClientTest.jdk: java.lang.String is a JDK class; JDK classes cannot"
+                            + " be opened"),
+            m ->
+                assertThat(m)
+                    .startsWith(
+                        "ERROR [GB0204] com.acme.ClientTest.client: @GlassBoxFor needs the declared type"));
   }
 
   @Test
@@ -126,7 +199,7 @@ class DeclarationChecksTest {
                 import com.macstab.glassbox.GlassBox;
                 class Calc {
                   @GlassBox("the cache is reset per test") private int state;
-                  @GlassBox private int step() { return 1; }
+                  @GlassBox("why") private int step() { return 1; }
                   private int hidden;
                 }
                 """)
@@ -138,7 +211,35 @@ class DeclarationChecksTest {
         .containsExactly(
             org.assertj.core.groups.Tuple.tuple(
                 "state", "Opened for tests by @GlassBox: the cache is reset per test"),
-            org.assertj.core.groups.Tuple.tuple("step", "Opened for tests by @GlassBox"));
+            org.assertj.core.groups.Tuple.tuple("step", "Opened for tests by @GlassBox: why"));
+  }
+
+  @Test
+  void anAuditWhoseValueCannotBeResolvedIsNotReportedAsMissing() {
+    Policy audited = Policy.builder().requiredAudit(List.of("risk", "ticket")).build();
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                import com.macstab.glassbox.GlassBoxAudit;
+                class Calc {
+                  @GlassBoxAudit(risk = Missing.LEVEL, ticket = "T-1") @GlassBox("why") private int unreadable;
+                  @GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "T-1") @GlassBox("why") private int audited;
+                  @GlassBox("why") private int none;
+                }
+                """)
+            .parse();
+
+    assertThat(
+            DeclarationChecks.check(
+                    workspace.unit("main/com/acme/Calc.java"), false, workspace, audited)
+                .stream()
+                .filter(p -> p.message().startsWith("[GB0108]"))
+                .toList())
+        .hasSize(1);
   }
 
   private static List<String> messages(Workspace workspace, String path, boolean test) {

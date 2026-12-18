@@ -56,12 +56,14 @@ final class JdtAccess {
   static boolean allows(Object binding, Object scope) {
     Object unit =
         JdtBindings.field(JdtBindings.call(scope, "compilationUnitScope"), "referenceContext");
-    String file = JdtBindings.fileOf(unit);
-    if (file == null) {
+    String name = JdtBindings.fileOf(unit);
+    if (name == null) {
       return false;
     }
-    Policy policy = PolicyFiles.near(Path.of(file));
-    if (!TestSources.isTest(file, policy.testSourceRoots())) {
+    Path file = JdtBindings.diskPath(unit, name);
+    Policy policy = PolicyFiles.near(file);
+    if (!TestSources.isTest(file.toString(), policy.testSourceRoots())
+        || !usesGlassBox(scope, file)) {
       return false;
     }
     Object accessing = JdtBindings.call(scope, "enclosingSourceType");
@@ -87,18 +89,33 @@ final class JdtAccess {
   }
 
   /**
+   * Tells whether the project of an accessing file uses GlassBox, as the build does: only a module
+   * with the plugin gets the test copy that opens members, and the plugin writes its {@code
+   * policy.json}. Before the first build there is none, so the annotation resolving in the
+   * accessing compilation decides.
+   */
+  static boolean usesGlassBox(Object scope, Path file) {
+    return PolicyFiles.exists(file)
+        || JdtBindings.resolves(scope, GLASSBOX)
+        || JdtBindings.resolves(scope, GLASSBOX_FOR);
+  }
+
+  /**
    * Tells whether a problem about extending a sealed type is dropped: in test code, for a type
-   * opened with {@code @GlassBox(unseal = true)}, which the build's test copy does not seal.
+   * opened with {@code @GlassBox(unseal = true)}, which the build's test copy does not seal, in a
+   * project that uses GlassBox.
    */
   static boolean dropsSealedProblem(Object sealed, Object reporter) {
-    Object result =
-        JdtBindings.call(JdtBindings.field(reporter, "referenceContext"), "compilationResult");
-    String file = JdtBindings.string(JdtBindings.call(result, "getFileName"));
-    if (file == null) {
+    Object context = JdtBindings.field(reporter, "referenceContext");
+    Object result = JdtBindings.call(context, "compilationResult");
+    String name = JdtBindings.string(JdtBindings.call(result, "getFileName"));
+    if (name == null) {
       return false;
     }
-    Policy policy = PolicyFiles.near(Path.of(file));
-    if (!TestSources.isTest(file, policy.testSourceRoots())) {
+    Path file = JdtBindings.diskPath(context, name);
+    Policy policy = PolicyFiles.near(file);
+    if (!TestSources.isTest(file.toString(), policy.testSourceRoots())
+        || !usesGlassBox(JdtBindings.field(context, "scope"), file)) {
       return false;
     }
     Map<String, Object> values =
@@ -118,7 +135,7 @@ final class JdtAccess {
     for (Object type : types) {
       Object actual = JdtBindings.call(type, "actualType");
       if (actual != null
-          && actual.getClass().getSimpleName().equals("SourceTypeBinding")
+          && isSourceType(actual)
           && Boolean.TRUE.equals(JdtBindings.call(actual, "isSealed"))
           && JdtBindings.field(actual, "scope") == null) {
         defect = true;
@@ -138,6 +155,16 @@ final class JdtAccess {
       }
     }
     return true;
+  }
+
+  /** A top-level, member or local type of the sources: {@code SourceTypeBinding} or a subclass. */
+  private static boolean isSourceType(Object type) {
+    for (Class<?> c = type.getClass(); c != null; c = c.getSuperclass()) {
+      if (c.getSimpleName().equals("SourceTypeBinding")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static boolean isAllowedPair(Object accessing, Object declaring) {

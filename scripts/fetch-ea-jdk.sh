@@ -39,7 +39,8 @@ if [ ! -d "$target" ]; then
   mkdir -p "$target.tmp"
   if [ "$archive" = zip ]; then
     curl -fsSL "$url" -o "$target.tmp/jdk.zip"
-    (cd "$target.tmp" && unzip -q jdk.zip && rm jdk.zip)
+    # python3 is needed above anyway; unzip is not on every runner image.
+    (cd "$target.tmp" && python3 -m zipfile -e jdk.zip . && rm jdk.zip)
   else
     curl -fsSL "$url" | tar -xz -C "$target.tmp"
   fi

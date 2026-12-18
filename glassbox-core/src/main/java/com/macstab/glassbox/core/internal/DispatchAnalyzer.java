@@ -15,11 +15,13 @@ import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.Names;
+import com.macstab.glassbox.rules.Overriding;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Visibility;
 
 /**
- * Finds methods whose opening changes virtual dispatch ({@link RuleId#GB0301}).
+ * Finds methods whose opening changes virtual dispatch ({@link RuleId#GB0301}) or would make a
+ * subclass unloadable because it overrides an opened final method ({@link RuleId#GB0305}).
  *
  * <p>Since Java 11 javac compiles calls to private methods, also inside the declaring class, to
  * {@code invokevirtual}. Once such a method is opened, a subclass method with the same name and
@@ -27,7 +29,10 @@ import com.macstab.glassbox.rules.Visibility;
  *
  * <ol>
  *   <li>a subclass declares the method, and the opened method was private, or package-private while
- *       the subclass lives in another package; existing virtual call sites must exist,
+ *       the subclass lives in another package; existing virtual call sites must exist ({@link
+ *       RuleId#GB0301}), unless the opened method is {@code final}: then the JVM refuses to load
+ *       the subclass regardless of calls ({@link RuleId#GB0305}; {@code accept = OVERRIDE} cannot
+ *       prevent that and so does not silence it),
  *   <li>a subclass inherits a {@code default} method with the same signature from an interface the
  *       opened class does not implement; the opened method then wins over the default method,
  *   <li>a private instance method of an interface: opened, it is a {@code default} method. A class
@@ -41,6 +46,7 @@ public final class DispatchAnalyzer {
   private final ClassIndex index;
   private final Plan plan;
   private final Diagnostics diagnostics;
+  private final ElementFactory elements;
 
   /**
    * Creates an analyzer.
@@ -53,6 +59,7 @@ public final class DispatchAnalyzer {
     this.index = index;
     this.plan = plan;
     this.diagnostics = diagnostics;
+    this.elements = new ElementFactory(index);
   }
 
   /** Analyzes all planned method changes. */
@@ -60,12 +67,17 @@ public final class DispatchAnalyzer {
     for (Map.Entry<Plan.MemberKey, Plan.Change> entry : plan.methods().entrySet()) {
       Plan.Change change = entry.getValue();
       ElementInfo method = change.element();
-      boolean candidate =
+      boolean overridable =
           method.kind() == ElementKind.METHOD
               && !method.has(ElementInfo.Flag.STATIC)
               && (method.visibility() == Visibility.PRIVATE
-                  || method.visibility() == Visibility.PACKAGE)
-              && !change.spec().accepts(ConflictKind.OVERRIDE);
+                  || method.visibility() == Visibility.PACKAGE);
+      // accept = OVERRIDE silences a genuine dispatch change (GB0301), but an opened final method
+      // stays unloadable either way (GB0305), so accepting it must not silence that.
+      boolean candidate =
+          overridable
+              && (method.has(ElementInfo.Flag.FINAL)
+                  || !change.spec().accepts(ConflictKind.OVERRIDE));
       if (candidate) {
         index
             .local(entry.getKey().owner())
@@ -85,15 +97,20 @@ public final class DispatchAnalyzer {
     for (ClassInfo subclass : index.subclassesOf(owner.name())) {
       Optional<ClassInfo.MethodInfo> declared = subclass.method(key.name(), key.descriptor());
       if (declared.isPresent()) {
-        if (declared.get().isInstanceMethod()
-            && overridesOnlyAfterOpening(owner, subclass, declared.get(), change)
-            && hasVirtualCallSites(owner, key)) {
+        if (!declared.get().isInstanceMethod()
+            || !overridesOnlyAfterOpening(owner, subclass, declared.get(), change)) {
+          continue;
+        }
+        if (change.element().has(ElementInfo.Flag.FINAL)) {
+          reportFinalOverride(change, key, subclass, at(subclass, declared.get()));
+        } else if (hasVirtualCallSites(owner, key)) {
           report(
               change,
               Names.sourceName(Names.binaryName(subclass.name()))
-                  + " declares the same method and overrides it once it is opened; existing calls"
-                  + " in the main code use invokevirtual and would dispatch to the subclass in"
-                  + " tests");
+                  + " declares the same method"
+                  + at(subclass, declared.get())
+                  + " and overrides it once it is opened; existing calls in the main code use"
+                  + " invokevirtual and would dispatch to the subclass in tests");
         }
       } else if (!declaredBetween(subclass, owner, key)) {
         for (ClassInfo iface : introducedInterfaces(subclass)) {
@@ -124,14 +141,20 @@ public final class DispatchAnalyzer {
       String name = Names.sourceName(Names.binaryName(implementer.name()));
       Optional<String> declaring = declaringInHierarchy(implementer, key);
       if (declaring.isPresent()) {
+        String at =
+            index
+                .resolve(declaring.get())
+                .flatMap(type -> type.method(key.name(), key.descriptor()).map(m -> at(type, m)))
+                .orElse("");
         report(
             change,
             name
                 + (declaring.get().equals(implementer.name())
                     ? " declares"
                     : " inherits from " + Names.sourceName(Names.binaryName(declaring.get())))
-                + " a method with the same signature, which overrides it once it is opened as a"
-                + " default method");
+                + " a method with the same signature"
+                + at
+                + ", which overrides it once it is opened as a default method");
         continue;
       }
       for (ClassInfo other : index.allInterfaces(implementer.name())) {
@@ -189,9 +212,7 @@ public final class DispatchAnalyzer {
       return false;
     }
     boolean samePackage = owner.packageName().equals(subclass.packageName());
-    boolean before = change.element().visibility() == Visibility.PACKAGE && samePackage;
-    boolean after = change.target() != Visibility.PACKAGE || samePackage;
-    return after && !before;
+    return Overriding.createdByOpening(change.element().visibility(), change.target(), samePackage);
   }
 
   private boolean hasVirtualCallSites(ClassInfo owner, Plan.MemberKey key) {
@@ -245,12 +266,49 @@ public final class DispatchAnalyzer {
         .isPresent();
   }
 
+  /** Where a conflicting method is, as {@code " (path:line)"}; empty if its source is unknown. */
+  private String at(ClassInfo owner, ClassInfo.MethodInfo method) {
+    return diagnostics
+        .locate(elements.method(owner, method))
+        .map(location -> " (" + location + ")")
+        .orElse("");
+  }
+
   private void report(Plan.Change change, String detail) {
+    // A final method stays a candidate even when accept = OVERRIDE (GB0305 cannot be silenced),
+    // but GB0301 itself still is: it must not fire just because the method happens to be final.
+    if (change.spec().accepts(ConflictKind.OVERRIDE)) {
+      return;
+    }
     diagnostics.report(
         RuleId.GB0301,
         change.element(),
         "opening this method changes virtual dispatch: "
             + detail
             + ". Narrow the selection or add accept = GlassBox.OVERRIDE with a reason");
+  }
+
+  /**
+   * Reports a subclass that would override an opened final method. There is no {@code accept}
+   * escape: the JVM refuses to load the subclass regardless, so the only way out is to change the
+   * selection or the subclass.
+   */
+  private void reportFinalOverride(
+      Plan.Change change, Plan.MemberKey key, ClassInfo subclass, String subclassLocation) {
+    String subclassName = Names.sourceName(Names.binaryName(subclass.name()));
+    diagnostics.report(
+        RuleId.GB0305,
+        change.element(),
+        subclassName
+            + " declares "
+            + key.name()
+            + "("
+            + Descriptors.toJavaParameters(key.descriptor())
+            + ")"
+            + subclassLocation
+            + ", which would override the opened final method; the JVM refuses to load "
+            + subclassName
+            + " in tests. Narrow the selection, or rename or make the subclass method private or"
+            + " static.");
   }
 }

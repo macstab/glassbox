@@ -1,1 +1,1 @@
-@GlassBox private int state;
+@GlassBox("") private int state;

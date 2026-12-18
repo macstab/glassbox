@@ -42,23 +42,46 @@ function stableAgentPath(agentJar, name, home) {
 }
 
 /**
- * What to do on activation.
- *
- * @param settings {global, workspace}: the vmargs of both scopes (undefined if not set there)
- * @param agent the stable path of the agent
- * @param declined whether the user chose "Never"
- * @returns {action: 'none'} | {action: 'ask', outdated: true, scope} | {action: 'ask'}
+ * The value of the narrowest workspace scope that is set: it replaces the user value completely,
+ * VS Code does not merge them. Undefined if neither scope sets it.
  */
-function plan(settings, agent, declined) {
+function overriding(settings) {
+  return settings.workspaceFolder !== undefined ? settings.workspaceFolder : settings.workspace;
+}
+
+/** Whether a workspace value replaces the user value and so leaves the agent out. */
+function overrides(settings) {
+  const value = overriding(settings);
+  return value !== undefined && agentIn(value) === null;
+}
+
+/**
+ * What to do on activation. The agent belongs in the user settings: a path in the workspace
+ * settings is one of a single machine, and the settings file is often committed.
+ *
+ * @param settings {global, workspace, workspaceFolder}: the vmargs of the scopes (undefined if not
+ *     set there)
+ * @param agent the stable path of the agent
+ * @param declined whether the user chose "Don't Ask Again"
+ * @param overrideDeclined whether the user chose "Don't Ask Again" for the override of this workspace
+ * @returns {action: 'none'} | {action: 'ask', move: true} | {action: 'ask', override: true}
+ *     | {action: 'ask', outdated: true} | {action: 'ask'}
+ */
+function plan(settings, agent, declined, overrideDeclined = false) {
   const current = agent.replace(/\\/g, '/');
-  for (const scope of ['workspace', 'global']) {
-    const found = agentIn(settings[scope]);
-    if (found !== null) {
-      // An older GlassBox agent is configured: ask before updating the setting to the new one.
-      return found === current ? { action: 'none' } : { action: 'ask', outdated: true, scope };
+  if (agentIn(settings.workspace) !== null || agentIn(settings.workspaceFolder) !== null) {
+    // Added there by an older version: offer to move it, whatever its path.
+    return { action: 'ask', move: true };
+  }
+  const found = agentIn(settings.global);
+  if (found !== null) {
+    // An older GlassBox agent is configured: ask before updating the setting to the new one.
+    if (found !== current) {
+      return { action: 'ask', outdated: true };
     }
+    return overrides(settings) && !overrideDeclined ? { action: 'ask', override: true } : { action: 'none' };
   }
   return declined ? { action: 'none' } : { action: 'ask' };
 }
 
-module.exports = { plan, agentIn, stableAgentPath };
+module.exports = { plan, agentIn, overrides, overriding, stableAgentPath };

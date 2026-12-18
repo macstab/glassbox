@@ -10,10 +10,14 @@ import java.util.Map;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
+import org.eclipse.core.commands.IHandler;
 import org.eclipse.jdt.core.compiler.IProblem;
+import org.eclipse.jdt.junit.TestRunListener;
+import org.eclipse.jdt.ui.text.java.IJavaCompletionProposalComputer;
 import org.eclipse.jdt.ui.text.java.IQuickAssistProcessor;
 import org.eclipse.jdt.ui.text.java.IQuickFixProcessor;
 import org.eclipse.jface.text.codemining.ICodeMiningProvider;
+import org.eclipse.ui.IMarkerResolutionGenerator2;
 import org.eclipse.ui.IStartup;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Element;
@@ -26,8 +30,12 @@ class PluginDescriptorTest {
       Map.of(
           "quickFixProcessor", IQuickFixProcessor.class,
           "quickAssistProcessor", IQuickAssistProcessor.class,
+          "javaCompletionProposalComputer", IJavaCompletionProposalComputer.class,
           "startup", IStartup.class,
-          "codeMiningProvider", ICodeMiningProvider.class);
+          "codeMiningProvider", ICodeMiningProvider.class,
+          "handler", IHandler.class,
+          "markerResolutionGenerator", IMarkerResolutionGenerator2.class,
+          "testRunListener", TestRunListener.class);
 
   @Test
   void everyExtensionNamesAClassOfItsKind() throws Exception {
@@ -45,7 +53,40 @@ class PluginDescriptorTest {
       assertThat(type.getConstructor()).isNotNull();
       found.add(name);
     }
-    assertThat(found).hasSize(4);
+    assertThat(found).hasSize(8);
+  }
+
+  @Test
+  void findReflectionUsagesIsAGlassBoxCommandInTheSearchMenuWithItsMarkerType() throws Exception {
+    var document =
+        DocumentBuilderFactory.newInstance()
+            .newDocumentBuilder()
+            .parse(Path.of("plugin.xml").toFile());
+    Element command = (Element) document.getElementsByTagName("command").item(0);
+    Element handler = (Element) document.getElementsByTagName("handler").item(0);
+    Element contribution = (Element) document.getElementsByTagName("menuContribution").item(0);
+    Element resolutions =
+        (Element) document.getElementsByTagName("markerResolutionGenerator").item(0);
+
+    assertThat(command.getAttribute("name")).isEqualTo("GlassBox: Find Reflection Usages");
+    assertThat(handler.getAttribute("commandId")).isEqualTo(command.getAttribute("id"));
+    assertThat(contribution.getAttribute("locationURI"))
+        .isEqualTo("menu:org.eclipse.search.menu?after=extraSearchGroup");
+    assertThat(
+            ((Element) contribution.getElementsByTagName("command").item(0))
+                .getAttribute("commandId"))
+        .isEqualTo(command.getAttribute("id"));
+    // A marker type's id is the bundle's symbolic name and the extension's id.
+    assertThat(resolutions.getAttribute("markerType")).isEqualTo(ReflectionMarkers.TYPE);
+    NodeList extensions = document.getElementsByTagName("extension");
+    List<String> markerTypes = new ArrayList<>();
+    for (int i = 0; i < extensions.getLength(); i++) {
+      Element extension = (Element) extensions.item(i);
+      if ("org.eclipse.core.resources.markers".equals(extension.getAttribute("point"))) {
+        markerTypes.add("com.macstab.glassbox.eclipse." + extension.getAttribute("id"));
+      }
+    }
+    assertThat(markerTypes).containsExactly(ReflectionMarkers.TYPE);
   }
 
   @Test

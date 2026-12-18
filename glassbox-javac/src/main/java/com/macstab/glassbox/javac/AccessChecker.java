@@ -3,12 +3,15 @@ package com.macstab.glassbox.javac;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -17,15 +20,16 @@ import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
-import javax.tools.Diagnostic.Kind;
 
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.AccessDecider;
 import com.macstab.glassbox.rules.AccessKind;
-import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.Names;
@@ -38,6 +42,7 @@ import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.CompoundAssignmentTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -65,9 +70,19 @@ import com.sun.source.util.Trees;
  *   <li>{@code @GlassBoxFor}: the accessing class, one of its enclosing classes or one of their
  *       superclasses must have declared it ({@link RuleId#GB0201}); then the declaration's access
  *       kinds and the project rules decide.
+ *   <li>A Quarkus test class (annotated, annotated through a meta-annotation, a subclass of one, or
+ *       nested in one): {@link RuleId#GB0213} instead, because Quarkus loads the application
+ *       classes itself, not the opened copies.
  * </ul>
  */
 final class AccessChecker {
+
+  /** Matched by name: Quarkus is not a dependency. */
+  private static final Set<String> QUARKUS_TEST_ANNOTATIONS =
+      Set.of(
+          "io.quarkus.test.junit.QuarkusTest",
+          "io.quarkus.test.junit.QuarkusIntegrationTest",
+          "io.quarkus.test.junit.main.QuarkusMainTest");
 
   private final Trees trees;
   private final Elements elements;
@@ -208,19 +223,75 @@ final class AccessChecker {
         return;
       }
       OpenedElement target = found.get();
-      if (originallyAccessible(element, target.element().visibility(), accessing)) {
+      if (originallyAccessible(
+          element, target.element().visibility(), accessing, getCurrentPath())) {
         return;
       }
       Diagnostics diagnostics = new Diagnostics(policy);
+      String quarkusTest = quarkusTestAnnotation(accessing);
+      if (quarkusTest != null) {
+        diagnostics.report(
+            RuleId.GB0213,
+            target.element(),
+            "@"
+                + quarkusTest
+                + " loads the application classes itself and cannot see opened members in"
+                + " GlassBox 2.0.0; move the access into a plain JUnit test");
+        DiagnosticReporter.print(trees, unit, leaf, diagnostics);
+        return;
+      }
       for (AccessKind kind : kinds) {
         if (!decide(target, accessing, kind, diagnostics)) {
           break;
         }
       }
-      for (Diagnostic diagnostic : diagnostics.all()) {
-        trees.printMessage(kind(diagnostic), diagnostic.format(), leaf, unit);
+      DiagnosticReporter.print(trees, unit, leaf, diagnostics);
+    }
+  }
+
+  /**
+   * The simple name of the Quarkus test annotation that makes the class, or one of its enclosing
+   * classes, a Quarkus test, or {@code null}. JUnit finds the extension on superclasses and through
+   * meta-annotations, so both count; lambdas, anonymous and nested classes of a Quarkus test run in
+   * the application class loader of that test.
+   */
+  private @Nullable String quarkusTestAnnotation(TypeElement accessing) {
+    for (TypeElement current = accessing; current != null; current = enclosingType(current)) {
+      Set<Element> seen = new HashSet<>();
+      for (TypeElement type = current; type != null; type = superclass(type)) {
+        String found = quarkusTestAnnotation(type, seen);
+        if (found != null) {
+          return found;
+        }
       }
     }
+    return null;
+  }
+
+  /**
+   * Looks through the annotations of an element and their annotations; {@code seen} ends cycles.
+   */
+  private @Nullable String quarkusTestAnnotation(Element annotated, Set<Element> seen) {
+    for (AnnotationMirror annotation : annotated.getAnnotationMirrors()) {
+      TypeElement type = (TypeElement) annotation.getAnnotationType().asElement();
+      if (QUARKUS_TEST_ANNOTATIONS.contains(type.getQualifiedName().toString())) {
+        return type.getSimpleName().toString();
+      }
+      if (seen.add(type)) {
+        String found = quarkusTestAnnotation(type, seen);
+        if (found != null) {
+          return found;
+        }
+      }
+    }
+    return null;
+  }
+
+  private @Nullable TypeElement superclass(TypeElement type) {
+    TypeMirror superclass = type.getSuperclass();
+    return superclass.getKind() == TypeKind.DECLARED
+        ? (TypeElement) ((DeclaredType) superclass).asElement()
+        : null;
   }
 
   private boolean decide(
@@ -258,7 +329,7 @@ final class AccessChecker {
       diagnostics.report(
           RuleId.GB0206,
           element,
-          kind.name().toLowerCase(java.util.Locale.ROOT)
+          kind.name().toLowerCase(Locale.ROOT)
               + " access is not allowed by the @GlassBoxFor of "
               + covering.stream()
                   .map(grant -> Names.sourceName(grant.testClass()))
@@ -285,7 +356,7 @@ final class AccessChecker {
 
   /** Tells whether the access compiles without the opening, as javac decides it. */
   private boolean originallyAccessible(
-      Element element, Visibility original, TypeElement accessing) {
+      Element element, Visibility original, TypeElement accessing, TreePath path) {
     TypeElement owner =
         element instanceof TypeElement type
             ? enclosingType(type)
@@ -300,13 +371,47 @@ final class AccessChecker {
         }
         for (TypeElement current = accessing; current != null; current = enclosingType(current)) {
           if (owner != null
-              && types.isSubtype(types.erasure(current.asType()), types.erasure(owner.asType()))) {
+              && types.isSubtype(types.erasure(current.asType()), types.erasure(owner.asType()))
+              && protectedAccessAllowed(element, current, path)) {
             yield true;
           }
         }
         yield false;
       }
     };
+  }
+
+  /**
+   * Outside the package, a protected member needs more than a subclass (JLS 6.6.2): an instance
+   * member is reached through a qualifier of the subclass type, and a constructor only by {@code
+   * super(...)} or an anonymous class body, which has a constructor of its own.
+   */
+  private boolean protectedAccessAllowed(Element element, TypeElement subclass, TreePath path) {
+    Tree leaf = path.getLeaf();
+    if (element.getKind() == ElementKind.CONSTRUCTOR) {
+      return leaf instanceof IdentifierTree;
+    }
+    if (element instanceof TypeElement || element.getModifiers().contains(Modifier.STATIC)) {
+      return true;
+    }
+    ExpressionTree qualifier = null;
+    if (leaf instanceof MemberSelectTree select) {
+      qualifier = select.getExpression();
+    } else if (leaf instanceof MemberReferenceTree reference) {
+      qualifier = reference.getQualifierExpression();
+    }
+    if (qualifier == null || isSuper(qualifier)) {
+      return true;
+    }
+    TypeMirror qualifierType = trees.getTypeMirror(new TreePath(path, qualifier));
+    return qualifierType != null
+        && types.isSubtype(types.erasure(qualifierType), types.erasure(subclass.asType()));
+  }
+
+  /** Bare {@code super} or the qualified {@code Type.super}. */
+  private static boolean isSuper(ExpressionTree tree) {
+    return tree instanceof IdentifierTree identifier && identifier.getName().contentEquals("super")
+        || tree instanceof MemberSelectTree select && select.getIdentifier().contentEquals("super");
   }
 
   private Optional<OpenedElement> lookup(Element element) {
@@ -376,13 +481,5 @@ final class AccessChecker {
 
   private String binaryName(TypeElement type) {
     return elements.getBinaryName(type).toString();
-  }
-
-  private static Kind kind(Diagnostic diagnostic) {
-    return switch (diagnostic.severity()) {
-      case ERROR -> Kind.ERROR;
-      case WARN -> Kind.WARNING;
-      default -> Kind.NOTE;
-    };
   }
 }

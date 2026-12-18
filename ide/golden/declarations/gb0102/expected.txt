@@ -1,3 +1,1 @@
-javac: GB0102@Main.java:7
-jdt: GB0102@Main.java:7
-intellij: GB0102@Main.java:7
+GB0102@Main.java:7 [GB0102] acme.gb0102.Main.value: already public; @GlassBox(visibility = public) has no effect

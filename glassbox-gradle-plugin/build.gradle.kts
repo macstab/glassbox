@@ -10,6 +10,8 @@ description = "Gradle plugin: opens @GlassBox elements for test compilation and 
 dependencies {
     implementation(project(":glassbox-core"))
     implementation(project(":glassbox-javac"))
+    // The plain unit tests of the helpers touch Gradle types (tasks, loggers).
+    testImplementation(gradleApi())
 }
 
 gradlePlugin {
@@ -63,6 +65,11 @@ publishing {
         }
     }
 }
+// The internal package is not API: its javadoc is neither published nor linted.
+tasks.javadoc {
+    exclude("com/macstab/glassbox/gradle/internal/**")
+}
+
 tasks.withType<GenerateModuleMetadata>().configureEach {
     enabled = false
 }
@@ -88,6 +95,8 @@ testing {
             dependencies {
                 implementation(gradleTestKit())
                 implementation(libs.assertj)
+                // OpenedCopies, to check an opened copy the way an IDE would, straight after a build.
+                implementation(project(":glassbox-rules"))
             }
             targets.all {
                 testTask.configure {

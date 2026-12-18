@@ -4,6 +4,6 @@ import com.macstab.glassbox.GlassBox;
 
 class Main {
 
-  @GlassBox
+  @GlassBox("exercised by the test")
   public int value;
 }

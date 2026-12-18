@@ -39,6 +39,12 @@ class GlassBoxAgentTest {
 
   @TempDir Path dir;
 
+  /** The compiler's output of the last compile. */
+  private String output = "";
+
+  /** Further {@code -javaagent} jars, placed after the GlassBox agent of a compile with it. */
+  private final List<Path> furtherAgents = new ArrayList<>();
+
   @BeforeEach
   void needsAModernJdk() {
     // ECJ 3.46 runs on Java 21 and newer.
@@ -310,12 +316,13 @@ class GlassBoxAgentTest {
   void localAndAnonymousSubclassesOfSealedTypesAreReportedInsteadOfCrashingTheCompiler()
       throws Exception {
     // ECJ fails with an internal error (NullPointerException in SourceTypeBinding.setSuperClass)
-    // when the sealed type was compiled earlier in the same run; the agent guards against it.
+    // when the sealed type was compiled earlier in the same run; the agent guards against it. Its
+    // source root is compiled first, so that is always the case.
     write(
-        "src/main/java/com/acme/Shape.java",
+        "sealed/com/acme/Shape.java",
         "package com.acme; public sealed class Shape permits Circle {}\n");
     write(
-        "src/main/java/com/acme/Circle.java",
+        "sealed/com/acme/Circle.java",
         "package com.acme; public final class Circle extends Shape {}\n");
     write(
         "src/main/java/com/acme/Use.java",
@@ -327,7 +334,157 @@ class GlassBoxAgentTest {
         }
         """);
 
-    List<String> with = compile(true, List.of());
+    List<String> with =
+        compileSources(
+            true,
+            false,
+            List.of(dir.resolve("sealed"), dir.resolve("src")),
+            Files.createDirectories(dir.resolve("with")),
+            List.of());
+
+    assertThat(with).containsExactlyInAnyOrder("Use.java:3", "Use.java:4");
+  }
+
+  @Test
+  void theAgentLoadedTwiceUnderTwoJarNamesWorksAsOnce() throws Exception {
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox private int state;
+          private int hidden;
+        }
+        """);
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state + calc.hidden; }
+        }
+        """);
+    List<String> once = compile(true, List.of());
+    furtherAgents.add(
+        Files.copy(
+            Path.of(System.getProperty("glassbox.jdtAgent")), dir.resolve("renamed-agent.jar")));
+
+    List<String> twice =
+        compileSources(
+            true,
+            false,
+            List.of(dir.resolve("src")),
+            Files.createDirectories(dir.resolve("twice")),
+            List.of());
+
+    assertThat(once).containsExactly("CalcTest.java:3");
+    assertThat(twice).isEqualTo(once);
+  }
+
+  @Test
+  void aModuleWhoseDependencyWasBuiltWithGlassBoxButDoesNotUseItIsNotOpened() throws Exception {
+    // The dependency's classes carry the retained @GlassBox annotation, so the compiler resolves
+    // the annotation type as a missing type from them; that is no GlassBox on the module's own
+    // classpath.
+    write(
+        "pricing/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc { @GlassBox private int state; }
+        """);
+    Path pricing = Files.createDirectories(dir.resolve("pricing-out"));
+    assertThat(compileSources(false, List.of(dir.resolve("pricing")), pricing, List.of()))
+        .isEmpty();
+    write(
+        "checkout/src/test/java/com/shop/CheckoutTest.java",
+        """
+        package com.shop;
+        class CheckoutTest { int use(com.acme.Calc c) { return c.state; } }
+        """);
+
+    List<String> with =
+        compileSources(
+            true,
+            false,
+            false,
+            List.of(dir.resolve("checkout")),
+            Files.createDirectories(dir.resolve("checkout-out")),
+            List.of(pricing));
+
+    // Opened, the access would not be reported as invisible. (The compiler also reports the
+    // missing annotation type of the dependency's class once annotations are stored.)
+    assertThat(with).containsOnly("CheckoutTest.java:2");
+    assertThat(output).contains("The field Calc.state is not visible");
+  }
+
+  @Test
+  void aModuleWithoutGlassBoxStillSeesTheSealedErrorOfAnUnsealTypeOfItsDependency()
+      throws Exception {
+    write(
+        "pricing/com/acme/Shape.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        @GlassBox(unseal = true)
+        public abstract sealed class Shape permits Circle {}
+        """);
+    write(
+        "pricing/com/acme/Circle.java",
+        "package com.acme; public final class Circle extends Shape {}\n");
+    Path pricing = Files.createDirectories(dir.resolve("pricing-out"));
+    assertThat(compileSources(false, List.of(dir.resolve("pricing")), pricing, List.of()))
+        .isEmpty();
+    write(
+        "checkout/src/test/java/com/shop/ShapeTest.java",
+        """
+        package com.shop;
+        final class ShapeTest extends com.acme.Shape {}
+        """);
+
+    compileSources(
+        true,
+        false,
+        false,
+        List.of(dir.resolve("checkout")),
+        Files.createDirectories(dir.resolve("checkout-out")),
+        List.of(pricing));
+
+    assertThat(output).contains("as it is not a permitted subtype of Shape");
+  }
+
+  @Test
+  void localAndAnonymousSubclassesOfNestedSealedTypesAreReportedInsteadOfCrashingTheCompiler()
+      throws Exception {
+    // A member type is a MemberTypeBinding, not a SourceTypeBinding itself; the defect is the same.
+    // Its source root is compiled first, so the type is complete when the subclasses come.
+    write(
+        "sealed/com/acme/Outer.java",
+        """
+        package com.acme;
+        public class Outer {
+          public sealed static class Shape permits Circle {}
+          public static final class Circle extends Shape {}
+        }
+        """);
+    write(
+        "src/main/java/com/acme/Use.java",
+        """
+        package com.acme;
+        class Use {
+          Object anonymous() { return new Outer.Shape() {}; }
+          Object local() { class Named extends Outer.Shape {} return new Named(); }
+        }
+        """);
+
+    List<String> with =
+        compileSources(
+            true,
+            false,
+            List.of(dir.resolve("sealed"), dir.resolve("src")),
+            Files.createDirectories(dir.resolve("with")),
+            List.of());
 
     assertThat(with).containsExactlyInAnyOrder("Use.java:3", "Use.java:4");
   }
@@ -345,6 +502,20 @@ class GlassBoxAgentTest {
   private List<String> compileSources(
       boolean agent, boolean removeHooks, List<Path> roots, Path out, List<Path> classpath)
       throws Exception {
+    return compileSources(agent, removeHooks, true, roots, out, classpath);
+  }
+
+  /**
+   * @param testClasspath whether the compile sees the test's own classpath, GlassBox included
+   */
+  private List<String> compileSources(
+      boolean agent,
+      boolean removeHooks,
+      boolean testClasspath,
+      List<Path> roots,
+      Path out,
+      List<Path> classpath)
+      throws Exception {
     List<String> sources = new ArrayList<>();
     for (Path root : roots) {
       try (Stream<Path> files = Files.walk(root)) {
@@ -356,6 +527,7 @@ class GlassBoxAgentTest {
     forkedJvmArgs(command);
     if (agent) {
       command.add("-javaagent:" + System.getProperty("glassbox.jdtAgent"));
+      furtherAgents.forEach(jar -> command.add("-javaagent:" + jar));
     }
     if (removeHooks) {
       // Listed after the GlassBox agent: its premain runs after JdtHook.publish, but before ECJ's
@@ -377,11 +549,13 @@ class GlassBoxAgentTest {
                 File.pathSeparator,
                 Stream.concat(
                         classpath.stream().map(Path::toString),
-                        Stream.of(System.getProperty("java.class.path")))
+                        testClasspath
+                            ? Stream.of(System.getProperty("java.class.path"))
+                            : Stream.<String>empty())
                     .toList())));
     command.addAll(sources);
     Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     process.waitFor();
     if (agent) {
       // Without the agent, ECJ itself may fail with an internal error (see the sealed tests).

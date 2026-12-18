@@ -49,18 +49,18 @@ class TestCodeCheckerTest {
         import com.macstab.glassbox.api.Visibility;
         import java.util.HashMap;
 
-        @GlassBoxFor(methods = "reset")
+        @GlassBoxFor(reason = "exercised by the test", methods = "reset")
         class ClientTest {
           static final String NAME = "reset";
 
-          @GlassBoxFor(methods = NAME, visibility = Visibility.PACKAGE) Client constant;
-          @GlassBoxFor HashMap<String, String> jdk;
-          @GlassBoxFor ClientTest own;
-          @GlassBoxFor int primitive;
-          @GlassBoxFor(type = Client.class) Client valid;
+          @GlassBoxFor(reason = "exercised by the test", methods = NAME, visibility = Visibility.PACKAGE) Client constant;
+          @GlassBoxFor(reason = "exercised by the test") HashMap<String, String> jdk;
+          @GlassBoxFor(reason = "exercised by the test") ClientTest own;
+          @GlassBoxFor(reason = "exercised by the test") int primitive;
+          @GlassBoxFor(reason = "exercised by the test", type = Client.class) Client valid;
 
           void test() {
-            @GlassBoxFor var inferred = new Client();
+            @GlassBoxFor(reason = "exercised by the test") var inferred = new Client();
           }
         }
         """);
@@ -80,13 +80,59 @@ class TestCodeCheckerTest {
     assertThat(result.glassBox())
         .extracting(PluginCompiler.Finding::message)
         .contains(
-            "[GB0205] @GlassBoxFor: methods must be a literal: GlassBox reads the declarations"
+            "[GB0205] com.acme.ClientTest.constant: methods must be a literal: GlassBox reads the declarations"
                 + " before the tests compile",
-            "[GB0204] jdk: java.util.HashMap is a JDK class; JDK classes cannot be opened",
-            "[GB0204] own: com.acme.ClientTest is compiled together with the tests; @GlassBoxFor"
+            "[GB0204] com.acme.ClientTest.jdk: java.util.HashMap is a JDK class; JDK classes cannot be opened",
+            "[GB0204] com.acme.ClientTest.own: com.acme.ClientTest is compiled together with the tests; @GlassBoxFor"
                 + " opens library classes",
-            "[GB0204] inferred: @GlassBoxFor needs the declared type; write the type instead of"
+            "[GB0204] com.acme.ClientTest.inferred: @GlassBoxFor needs the declared type; write the type instead of"
                 + " var");
+  }
+
+  @Test
+  void everyDeclarationNeedsANonBlankReason() {
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/ClientTest.java",
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.Conflict;
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class ClientTest {
+          @GlassBoxFor Client missing;
+          @GlassBoxFor(reason = "") Client empty;
+          @GlassBoxFor(reason = "  ") Client blank;
+          @GlassBoxFor(reason = "retry counter is internal") Client given;
+          @GlassBoxFor(accept = Conflict.OVERRIDE) Client accepted;
+          @GlassBoxFor(accept = {}) Client noAccept;
+        }
+        """);
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(dir.resolve("test"), 17, sources, List.of(library()), true);
+
+    assertThat(result.success()).isFalse();
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                8L,
+                "[GB0112] com.acme.ClientTest.missing: a reason is required: add reason = \"why the test needs this\""),
+            tuple(
+                9L,
+                "[GB0112] com.acme.ClientTest.empty: a reason is required: add reason = \"why the test needs this\""),
+            tuple(
+                10L,
+                "[GB0112] com.acme.ClientTest.blank: a reason is required: add reason = \"why the test needs this\""),
+            tuple(
+                12L,
+                "[GB0110] com.acme.ClientTest.accepted: accept requires a reason; add reason = \"...\""),
+            tuple(
+                13L,
+                "[GB0112] com.acme.ClientTest.noAccept: a reason is required: add reason = \"why the test needs this\""));
   }
 
   @Test
@@ -141,29 +187,141 @@ class TestCodeCheckerTest {
     assertThat(accepted.glassBox()).isEmpty();
   }
 
+  @Test
+  void packagePrivateOpeningDoesNotOverrideAcrossPackages() throws IOException {
+    ElementInfo reset =
+        new ElementInfo(
+            ElementKind.METHOD,
+            "com.acme.sdk.Client",
+            "reset",
+            "()V",
+            Visibility.PRIVATE,
+            ElementKind.CLASS,
+            Set.of());
+    String source =
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+
+        class ClientTest {
+          static class Fake extends Client {
+            void reset() {}
+          }
+        }
+        """;
+
+    PluginCompiler.Result opened =
+        compile(Map.of("com/acme/ClientTest.java", source), reset, Visibility.PACKAGE, Set.of());
+
+    assertThat(opened.glassBox()).isEmpty();
+  }
+
+  @Test
+  void testClassesMustNotTakeOverOpenedInterfaceMethods() throws IOException {
+    ElementInfo reset =
+        new ElementInfo(
+            ElementKind.METHOD,
+            "com.acme.sdk.Session",
+            "reset",
+            "()V",
+            Visibility.PRIVATE,
+            ElementKind.INTERFACE,
+            Set.of());
+    Map<String, String> library =
+        Map.of(
+            "com/acme/sdk/Session.java",
+            """
+            package com.acme.sdk;
+
+            public interface Session {
+              private void reset() {}
+              default void run() { reset(); }
+            }
+            """,
+            "com/acme/sdk/Base.java",
+            "package com.acme.sdk;\npublic class Base implements Session {}\n");
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/SessionTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Base;
+            import com.acme.sdk.Session;
+
+            class SessionTest {
+              static class Direct implements Session {
+                public void reset() {}
+              }
+
+              static class Inherited extends Base {
+                public void reset() {}
+              }
+            }
+            """);
+
+    PluginCompiler.Result conflict = compile(sources, library, reset, Visibility.PUBLIC, Set.of());
+
+    assertThat(conflict.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                8L,
+                "[GB0301] com.acme.sdk.Session.reset(): opening this method changes virtual"
+                    + " dispatch: com.acme.SessionTest.Direct declares the same method and"
+                    + " overrides it once it is opened. Rename the test method or accept OVERRIDE"
+                    + " with a reason"),
+            tuple(
+                12L,
+                "[GB0301] com.acme.sdk.Session.reset(): opening this method changes virtual"
+                    + " dispatch: com.acme.SessionTest.Inherited declares the same method and"
+                    + " overrides it once it is opened. Rename the test method or accept OVERRIDE"
+                    + " with a reason"));
+  }
+
   private PluginCompiler.Result compile(
       Map<String, String> sources, ElementInfo method, Set<ConflictKind> accept)
+      throws IOException {
+    return compile(sources, method, Visibility.PUBLIC, accept);
+  }
+
+  private PluginCompiler.Result compile(
+      Map<String, String> sources, ElementInfo method, Visibility target, Set<ConflictKind> accept)
+      throws IOException {
+    return compile(sources, Map.of("com/acme/sdk/Client.java", CLIENT), method, target, accept);
+  }
+
+  private PluginCompiler.Result compile(
+      Map<String, String> sources,
+      Map<String, String> librarySources,
+      ElementInfo method,
+      Visibility target,
+      Set<ConflictKind> accept)
       throws IOException {
     OpenedElements opened =
         OpenedElements.of(
             List.of(
                 OpenedElement.glassBoxFor(
                     method,
-                    Visibility.PUBLIC,
+                    target,
                     List.of(new OpenedElement.Grant("com.acme.ClientTest", Set.of(), Set.of())),
                     accept)));
     Path work = Files.createDirectories(dir.resolve(accept.isEmpty() ? "conflict" : "accepted"));
     Path access = Files.writeString(work.resolve("access.json"), opened.toJson());
     return PluginCompiler.compile(
-        work, 17, sources, List.of(library()), true, "access=" + access.toUri());
+        work, 17, sources, List.of(library(librarySources)), true, "access=" + access.toUri());
+  }
+
+  private Path library() {
+    return library(Map.of("com/acme/sdk/Client.java", CLIENT));
   }
 
   /** The library as a separate classpath entry, as the tests see it. */
-  private Path library() {
+  private Path library(Map<String, String> sources) {
     Path classes = dir.resolve("library/classes");
     if (!Files.isDirectory(classes)) {
-      PluginCompiler.compile(
-          dir.resolve("library"), 17, Map.of("com/acme/sdk/Client.java", CLIENT), false);
+      PluginCompiler.compile(dir.resolve("library"), 17, sources, false);
     }
     return classes;
   }

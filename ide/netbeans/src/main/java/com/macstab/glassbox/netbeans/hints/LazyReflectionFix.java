@@ -34,7 +34,7 @@ final class LazyReflectionFix extends JavaFix {
     if (result == null) {
       return;
     }
-    ApplyFileEditsFix.write(ctx.getWorkingCopy(), result.newTexts());
+    ApplyFileEditsFix.write(ctx.getWorkingCopy(), result);
   }
 
   /** For tests: the changes the fix makes, without a hints engine. */

@@ -17,7 +17,7 @@ import org.gradle.api.tasks.Nested;
  *     suites = listOf("test", "integrationTest")
  *     targets { deny(".*\\.api\\..*") }
  *     members { deny("(?i).*(password|secret|token).*"); denyTypes("char\\[\\]") }
- *     access { testClasses.add("{class}(Test|IT)") }
+ *     access { testClass("{class}(Test|IT)"); denyTestPackage("com.acme.legacy") }
  *     severity("GB0301", "warn")
  * }
  * }</pre>
@@ -75,6 +75,23 @@ public abstract class GlassBoxExtension {
    * @return the flag
    */
   public abstract Property<Boolean> getCloseExpired();
+
+  /**
+   * Attributes every {@code @GlassBox} must carry besides the reason, which is always required:
+   * {@code until}. {@code value} is accepted and changes nothing. Default: none.
+   *
+   * @return the attribute names
+   */
+  public abstract ListProperty<String> getRequiredAttributes();
+
+  /**
+   * Audit data every {@code @GlassBox} element must carry in its own {@code @GlassBoxAudit}: {@code
+   * risk} (a level above {@code UNRATED}) and {@code ticket} (non-blank). Checked by the javac
+   * plugin only, since the annotation is not in the class files. Default: none.
+   *
+   * @return the audit items
+   */
+  public abstract ListProperty<String> getRequiredAudit();
 
   /**
    * Package prefixes whose annotations cause a framework conflict. Defaults to Spring, Jakarta
@@ -248,5 +265,41 @@ public abstract class GlassBoxExtension {
      * @return the patterns
      */
     public abstract ListProperty<String> getDenyTestClasses();
+
+    /**
+     * Adds allowed test packages; the same list as {@link #getTestPackages()}.
+     *
+     * @param patterns the patterns, for example {@code com.acme.{module}.*}
+     */
+    public void testPackage(String... patterns) {
+      getTestPackages().addAll(Arrays.asList(patterns));
+    }
+
+    /**
+     * Adds allowed simple names of test classes; the same list as {@link #getTestClasses()}.
+     *
+     * @param patterns the patterns, for example {@code {class}(Test|IT)}
+     */
+    public void testClass(String... patterns) {
+      getTestClasses().addAll(Arrays.asList(patterns));
+    }
+
+    /**
+     * Adds denied test packages; the same list as {@link #getDenyTestPackages()}.
+     *
+     * @param patterns the patterns
+     */
+    public void denyTestPackage(String... patterns) {
+      getDenyTestPackages().addAll(Arrays.asList(patterns));
+    }
+
+    /**
+     * Adds denied simple names of test classes; the same list as {@link #getDenyTestClasses()}.
+     *
+     * @param patterns the patterns
+     */
+    public void denyTestClass(String... patterns) {
+      getDenyTestClasses().addAll(Arrays.asList(patterns));
+    }
   }
 }

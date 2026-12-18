@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,14 +38,14 @@ final class FixtureProject {
           return cache.computeIfAbsent(code, c -> applyDiscount(base));
         }
 
-        @GlassBox
+        @GlassBox("exercised by the test")
         private BigDecimal applyDiscount(BigDecimal price) {
           return price.multiply(new BigDecimal("0.9"));
         }
 
-        @GlassBox(constructors = true)
+        @GlassBox(value = "exercised by the test", constructors = true)
         private static final class RateKey {
-          @GlassBox private final String code;
+          @GlassBox("exercised by the test") private final String code;
 
           RateKey(String code) {
             this.code = code;
@@ -230,7 +231,7 @@ final class FixtureProject {
 
   /** Consumer toolchains under test: the LTS releases, the latest GA and the early-access JDK. */
   static List<Integer> toolchains() {
-    List<Integer> result = new java.util.ArrayList<>(List.of(17, 21, 25, 27));
+    List<Integer> result = new ArrayList<>(List.of(17, 21, 25, 27));
     if (eaJdk() > 0) {
       result.add(eaJdk());
     }

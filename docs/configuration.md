@@ -4,38 +4,60 @@ Gradle and Maven build the same `Policy` (`glassbox-rules`); an invalid regex, r
 build before anything runs. Patterns are Java regexes with full match (`(?i)` for case-insensitive) and accept
 the [placeholders](semantics.md#test-access); `{module}` is the Gradle project name or the Maven `artifactId`.
 
+## Requirements
+
+The Gradle plugin needs Gradle 8.13 or newer and builds the tests with a JDK 17 or newer toolchain; the Maven
+plugin needs Maven 3.9 or newer.
+
 ## Options
 
 | Gradle `glassbox { }` | Maven `<configuration>` | Default | Effect |
 |---|---|---|---|
-| `suites` | | `["test"]` | source sets with a same-named test task that see the opened classes |
+| `suites` | | `["test"]` | source sets whose test tasks see the opened classes; a test task named like a source set belongs to that source set, and any other one to the suite whose class directories it runs, so a task such as `testJdk17` or an extra `jvm-test-suite` target is included; a suite whose classpath has no main output (it does not use the main code) gets no opened classes, only the library copies |
 | `targets { deny(...) }` | `<denyTargets><denyTarget>` | empty | types never opened, by source name `com.acme.Outer.Inner` (`GB0106`) |
 | `members { deny(...) }` | `<denyMemberNames><denyMemberName>` | empty | members never opened, by name (`GB0107`) |
 | `members { denyTypes(...) }` | `<denyMemberTypes><denyMemberType>` | empty | fields never opened, by Java type such as `char\[\]` (`GB0107`) |
-| `access { testPackages }` | `<testPackages><testPackage>` | empty | allowed test packages |
-| `access { testClasses }` | `<testClasses><testClass>` | empty | simple names of allowed test classes |
-| `access { denyTestPackages }` | `<denyTestPackages><denyTestPackage>` | empty | denied test packages; deny wins |
-| `access { denyTestClasses }` | `<denyTestClasses><denyTestClass>` | empty | denied test class names |
-| `severity("GB0301", "warn")` | `<severities><GB0301>warn</GB0301>` | per [rule](rules.md) | `none`, `info`, `warn`, `error`; `GB0601` only `error` |
+| `access { testPackage(...) }`, list `testPackages` | `<testPackages><testPackage>` | empty | allowed test packages |
+| `access { testClass(...) }`, list `testClasses` | `<testClasses><testClass>` | empty | simple names of allowed test classes |
+| `access { denyTestPackage(...) }`, list `denyTestPackages` | `<denyTestPackages><denyTestPackage>` | empty | denied test packages; deny wins |
+| `access { denyTestClass(...) }`, list `denyTestClasses` | `<denyTestClasses><denyTestClass>` | empty | denied test class names |
+| `severity("GB0301", "warn")` | `<severities><GB0301>warn</GB0301>` | per [rule](rules.md) | `none`, `info`, `warn`, `error`; `GB0601` only `error`. `severity("GB0112", "warn")` turns a missing reason into a warning, `severity("GB0113", "warn")` a missing required attribute such as `until` |
 | `frameworkPackages` | `<frameworkPackages><frameworkPackage>` | 14 prefixes ([frameworks](semantics.md#frameworks)) | annotation prefixes for `GB0302`; setting replaces the defaults (Maven: empty means defaults) |
-| `allowAccept` | `<allowAccept>` | `true` | `false` makes every `accept` a `GB0104` |
+| `allowAccept` | `<allowAccept>` | `true` | `false` makes every `accept` a `GB0104` and ignores it |
 | `closeExpired` | `<closeExpired>` | `false` | `true`: an expired `until` stops opening instead of only reporting `GB0502` |
+| `requiredAttributes` | `<requiredAttributes><requiredAttribute>` | empty | attributes beyond the reason that every `@GlassBox` must carry: `until` (a version); missing is `GB0113`. The reason (`value`, `reason` on `@GlassBoxFor`) is always required and needs no entry; `value` is accepted here for older configurations and changes nothing. The IDE fixes insert the missing ones as empty placeholders |
+| `requiredAudit` | `<requiredAudit><requiredAuditItem>` | empty | audit data every `@GlassBox` element must carry in its own `@GlassBoxAudit`: `risk` (a level above `UNRATED`), `ticket` (non-blank); missing is `GB0108`. Checked by the javac plugin and by the IDE declaration checks, which read the annotation from the source, since it is not in the class files |
 | `javacPlugin` | `<javacPlugin>`, `glassbox.javacPlugin` | `true` | `false` removes the javac plugin: no compile-time checks, no [test access](semantics.md#test-access) rules |
-| `failOnLeak` | `<failOnLeak>`, `glassbox.failOnLeak` (`verify`) | `true` | `false` reports leaks as warnings and logs `GB0602` on every build; the only way to turn off the leak check |
-| `allowGlassBoxInMain`, `-Pglassbox.allowGlassBoxInMain` | `<allowGlassBoxInMain>`, `glassbox.allowGlassBoxInMain` | `false` | `true` downgrades `GB0212` to warnings, logged on every build; also env `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN=true` |
+| `failOnLeak` | `<failOnLeak>` (plugin or `verify` execution), `glassbox.failOnLeak` (`verify`) | `true` | `false` reports leaks as warnings and logs `GB0602` on every build; the only way to turn off the leak check, since on Gradle every archive checks itself regardless of whether `verifyGlassBoxNoLeak` runs. Also the only way to go on when the check itself would not run: a missing, skipped or unbound `glassbox:verify` (Maven), or `verifyGlassBoxNoLeak` excluded or disabled while something is published (Gradle) |
+| `allowGlassBoxInMain`, `-Pglassbox.allowGlassBoxInMain` | `<allowGlassBoxInMain>`, `glassbox.allowGlassBoxInMain` | `false` | `true` downgrades `GB0212` to warnings, logged on every build, and writes it as a warning to `policy.json`, so the IDEs agree; also env `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN=true` (precedence below). A `severity("GB0212", "none")` stays `none`; a `GB0212` set to `info` is raised to `warn` |
+| | `<allowConcurrentBuilder>`, `glassbox.allowConcurrentBuilder` (`transform`) | `false` | `true` lets a Maven 4 concurrent build (`-b concurrent`) go on when the project artifact has no file, so other modules could see the opened classes; logged as a warning on every build ([release safety](release-safety.md)) |
+| | | | Maven 4 with `-b concurrent`: `verify` executions without a `<phase>` run at `after:package`, not `verify` ([release safety](release-safety.md)) |
 | | `<skip>`, `glassbox.skip` | `false` | skips all goals and the extension for the project |
 | | `<openedClasses>`, `glassbox.openedClasses` | `${project.build.directory}/glassbox-classes` | directory of the opened main classes |
 | | `<additionalArtifacts><additionalArtifact>` (`verify`) | empty | further archives to check, such as an unattached assembly; non-zip files are skipped |
 
-The Maven extension reads `skip`, `javacPlugin` and `allowGlassBoxInMain` before any goal runs, from `-D`, a
-project property or the plugin-level `<configuration>`, in that order; `<execution>` values are not seen.
+The Maven extension reads `skip`, `javacPlugin` and `allowGlassBoxInMain` before any goal runs, from the plugin-level
+`<configuration>`, then `-D`, then a project property; `<execution>` values are not seen.
+
+`allowGlassBoxInMain` is resolved the same way on Gradle and Maven: a value set in the build file wins (Gradle: the
+`glassbox { }` block, then `-Pglassbox.allowGlassBoxInMain`; Maven: the execution, then the plugin `<configuration>`, then
+`-Dglassbox.allowGlassBoxInMain`, the system and the project properties), so an explicit `false` is not overridden. The
+environment variable `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN` applies only when nothing else sets it; the default is `false`.
+
+On Gradle, the property `glassbox.allowGlassBoxInMain` is a Gradle property: it is read from the `gradle.properties` of
+the root project, from `-P`, from the `gradle.properties` of `GRADLE_USER_HOME`, and from the environment (as
+`ORG_GRADLE_PROJECT_glassbox.allowGlassBoxInMain`, or `GLASSBOX_ALLOW_GLASSBOX_IN_MAIN` as above) only. The
+`gradle.properties` file of a subproject is not read: set it in the root project, or in the `glassbox { }` block of the
+subproject.
 
 ```kotlin
 glassbox {
     suites = listOf("test", "integrationTest")
     targets { deny(".*\\.api\\..*") }
     members { deny("(?i).*(password|secret|token|privateKey).*"); denyTypes("char\\[\\]", "javax\\.crypto\\..*") }
-    access { testClasses.add("{outer}Test"); denyTestPackages.add(".*\\.legacy") }
+    access { testClass("{outer}Test"); denyTestPackage(".*\\.legacy") }
+    requiredAttributes = listOf("until")
+    requiredAudit = listOf("risk", "ticket")
     severity("GB0301", "warn")
 }
 ```
@@ -49,10 +71,12 @@ glassbox {
   <configuration>
     <denyTargets><denyTarget>.*\.api\..*</denyTarget></denyTargets>
     <testClasses><testClass>{outer}Test</testClass></testClasses>
+    <requiredAttributes><requiredAttribute>until</requiredAttribute></requiredAttributes>
+    <requiredAudit><requiredAuditItem>risk</requiredAuditItem><requiredAuditItem>ticket</requiredAuditItem></requiredAudit>
     <severities><GB0301>warn</GB0301></severities>
   </configuration>
   <executions>
-    <execution><goals><goal>policy</goal><goal>transform</goal><goal>verify</goal></goals></execution>
+    <execution><goals><goal>policy</goal><goal>fingerprint</goal><goal>transform</goal><goal>verify</goal></goals></execution>
   </executions>
 </plugin>
 ```
@@ -61,29 +85,59 @@ glassbox {
 
 | Task | Runs | Output below `build/glassbox/` |
 |---|---|---|
-| `glassboxPolicy` | before compilation | `policy.json` |
+| `glassboxPolicy` | before compilation | `policy.json`, `project.version` |
+| `glassboxFingerprint` | before `compileJava` | `fingerprint/main.snapshot` |
 | `glassboxClasses` | after `compileJava` | `classes/main`, `reports/main.json`, `access/opened-main.json` |
 | `glassboxScan<Suite>` | before `compile<Suite>Java` | `@GlassBoxFor` declarations, `declarations/<suite>.json` |
 | `glassboxLibraries<Suite>` | before `compile<Suite>Java` | opened copies in `libraries/<suite>`, `reports/<suite>-libraries.json` |
 | `verifyGlassBoxNoLeak` | `check`, before every `publish*` | `reports/leaks.json` |
 
-Only the compile and test tasks of the configured suites are rewired. With the `jacoco` plugin,
-`jacoco<Suite>Report` and `jacoco<Suite>CoverageVerification` of those suites read the opened classes.
+Every `AbstractArchiveTask` also checks the archive it just wrote on its own, right after writing it, whether or
+not `verifyGlassBoxNoLeak` runs in that build.
+
+Only the compile and test tasks of the configured suites are rewired. With the `jacoco` plugin, the last action
+of each of those test tasks translates its execution data (`destinationFile`) to the original classes; every
+JaCoCo report reads the main classes ([semantics](semantics.md#coverage)).
 
 ## Maven goals
 
 | Goal | Default phase | Output |
 |---|---|---|
-| `glassbox:policy` | `initialize` | `target/glassbox/policy.json` |
+| `glassbox:policy` | `initialize` | `target/glassbox/policy.json`, `target/glassbox/project.version` |
+| `glassbox:fingerprint` | `process-sources` | hands its fingerprint to `glassbox:transform` in memory, nothing on disk |
 | `glassbox:transform` | `process-classes` | `target/glassbox-classes`, `target/glassbox/report.json`; `@GlassBoxFor` copies in `target/glassbox/libraries`, `libraries.json` |
 | `glassbox:verify` | `verify` | checks the main artifact and every attached archive |
 
-The extension (`<extensions>true</extensions>`) switches `project.build.outputDirectory` to the opened
-classes and replaced dependency files to their copies only for the duration of
-`maven-compiler-plugin:testCompile`, `maven-surefire-plugin:test`, `maven-failsafe-plugin:integration-test` and
-`jacoco-maven-plugin:report`, `report-integration`, `check`. It adds `glassbox-javac` to every
+The extension (`<extensions>true</extensions>`) adds `policy` (at `initialize`, the compiler reads its file) and
+`fingerprint` (at `process-sources`) to the model of every project that does not bind them already, so a POM that
+forgot to list a goal still compiles and still gets the before-compile snapshot [ide.md](ide.md#troubleshooting)
+describes, not only the after-compile fallback. It switches
+`project.build.outputDirectory` to the opened classes and replaced dependency files to their copies only for the
+duration of `maven-compiler-plugin:testCompile`, `maven-surefire-plugin:test` and
+`maven-failsafe-plugin:integration-test`. For both test goals it also sets the `classesDirectory` of that execution to the opened classes, so Failsafe does not
+run against the packaged jar; a `classesDirectory` left unset or blank, left as an unresolved `${...}` expression, or
+equal to the original output directory is replaced, while any other directory the POM names is kept. After Surefire and Failsafe it translates the JaCoCo execution data of
+the run to the original classes ([semantics](semantics.md#coverage)). It adds `glassbox-javac` to every
 `maven-compiler-plugin` execution: to `annotationProcessorPaths` when configured, otherwise as a `provided`
 dependency, which stays out of the installed and deployed POM.
+
+That injected `provided` dependency is not used by any class of the project, so `maven-dependency-plugin`'s
+`analyze-only` reports it as an unused declared dependency, and a build with `failOnWarning=true` fails. Add
+`com.macstab.glassbox:glassbox-javac` to `ignoredUnusedDeclaredDependencies` of the analyze configuration, or
+configure `annotationProcessorPaths` on the compiler plugin, where GlassBox adds it to the processor paths
+instead and no dependency is injected.
+
+Every setting follows Maven's own precedence for a mojo parameter, in the extension as in the goals: a value the POM
+sets (the execution, then the plugin level) wins, and `-Dglassbox.<name>` (command line, then `MAVEN_OPTS`, then the
+project's properties) applies only to a parameter the POM leaves unset. `<skip>false</skip>` in the POM therefore
+keeps GlassBox on despite `-Dglassbox.skip=true`.
+
+Maven 4's concurrent builder (`-b concurrent`, 4.0.0-rc-7) does not reliably order a module's `clean` before its
+first default-lifecycle step in a multi-module build with an aggregator parent. A plugin that writes to `target`
+in `initialize`, `glassbox:policy` included, can then fail with a missing file. Run `clean` separately
+(`mvn clean`, then `mvn -b concurrent verify`) or build without `-b concurrent`. The leak check under that
+builder and the one limit it brings for integration-test coverage are described in
+[release safety](release-safety.md).
 
 ## Policy file
 
@@ -91,3 +145,21 @@ Both plugins write the policy as JSON (`"format": 1`) with `testSourceRoots` (Gr
 configured suites, all languages; Maven: `getTestCompileSourceRoots()`), the single rule GlassBox uses to tell
 test code from main code. The javac plugin gets `-Xplugin:GlassBox policy=<file URI>`, `scope=main|test` and,
 for test compilation, one `access=<file URI>` per file of opened elements.
+
+### The project version
+
+The project version is not part of `policy.json`: the policy is an input of every compilation and archive
+task, and a release bump must not invalidate their caches. It is written to its own file next to the policy,
+`project.version` (`build/glassbox/project.version`, `target/glassbox/project.version`), which holds the
+version and a newline.
+
+- The javac plugin gets it as `version=<percent-encoded version>` (only `%XX` escapes are decoded, a `+`
+  stays a plus, so `1.0.0+build.1` is a valid version) only when `requiredAttributes` lists
+  `until`; then a version change recompiles (Gradle: the argument is an `@Input` of the compile task, empty
+  otherwise) and `until` is checked against it during compilation (`GB0502`). Without `until` in
+  `requiredAttributes` the compiler does not know the version, so an `until` that is used anyway is checked by
+  `glassboxClasses` / `glassbox:transform` only, which take the version as an input of their own.
+- The IDEs read `project.version` for the `until` suggestions and the `until` check. A `policy.json` written
+  by GlassBox 1.x still carries a `projectVersion`; it is used when no `project.version` is beside it (or
+  that file is empty), so a project built with 1.x keeps working until its next build. `"format"` stays `1`:
+  the field is optional and nothing else changed.

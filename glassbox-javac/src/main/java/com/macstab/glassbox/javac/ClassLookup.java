@@ -12,20 +12,26 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import javax.lang.model.util.Elements;
+
 import org.jspecify.annotations.Nullable;
 
 /**
- * Tells whether a class exists on a classpath, in the running JDK or in the scanned sources.
+ * Tells whether a class exists on a classpath, in the JDK or in the scanned sources.
  *
- * <p>Jar contents are listed once; directories are checked per lookup.
+ * <p>Jar contents are listed once; directories are checked per lookup. JDK classes are resolved by
+ * the javac of the scan ({@link Elements}), never through the class loaders of the build tool: its
+ * own classes are not on the classpath of the tests.
  */
 final class ClassLookup {
 
   private final List<Path> directories;
+  private final Elements elements;
   private final Set<String> jarClasses = new HashSet<>();
   private final Set<String> sourceTypes = new HashSet<>();
 
-  ClassLookup(List<Path> classpath) {
+  ClassLookup(List<Path> classpath, Elements elements) {
+    this.elements = elements;
     this.directories = classpath.stream().filter(Files::isDirectory).toList();
     for (Path entry : classpath) {
       if (Files.isRegularFile(entry)) {
@@ -56,8 +62,7 @@ final class ClassLookup {
         return true;
       }
     }
-    return ClassLoader.getPlatformClassLoader().getResource(resource) != null
-        || ClassLoader.getSystemClassLoader().getResource(resource) != null;
+    return elements.getTypeElement(binaryName.replace('$', '.')) != null;
   }
 
   /**
