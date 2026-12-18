@@ -107,4 +107,60 @@ class AgentSetupTest {
     assertThat(Files.readString(ini))
         .isEqualTo("-startup\nlauncher.jar\n-vmargs\n-javaagent:/a/glassbox-jdt-agent.jar\n-Xmx2G");
   }
+
+  @Test
+  void theIniFileIsNamedAfterTheLauncherWithTheFallbackLast() {
+    assertThat(AgentSetup.iniCandidates(Path.of("/opt/sts/SpringToolSuite4")))
+        .containsExactly(
+            Path.of("/opt/sts/SpringToolSuite4.ini"),
+            Path.of("/opt/sts/../Eclipse/SpringToolSuite4.ini"),
+            Path.of("/opt/sts/eclipse.ini"),
+            Path.of("/opt/sts/../Eclipse/eclipse.ini"));
+  }
+
+  @Test
+  void aWindowsLauncherLosesItsExtensionAndAnEclipseLauncherHasNoDuplicate() {
+    assertThat(AgentSetup.iniCandidates(Path.of("/c/ide/eclipse.exe")))
+        .containsExactly(Path.of("/c/ide/eclipse.ini"), Path.of("/c/ide/../Eclipse/eclipse.ini"));
+  }
+
+  @Test
+  void theIniOfAMacBundleLiesNextToTheEclipseFolderOfTheApp(@TempDir Path tmp) throws Exception {
+    Path macOs = Files.createDirectories(tmp.resolve("STS.app/Contents/MacOS"));
+    Path eclipse = Files.createDirectories(tmp.resolve("STS.app/Contents/Eclipse"));
+    Path ini = Files.writeString(eclipse.resolve("SpringToolSuite4.ini"), "-vmargs\n");
+    Files.writeString(eclipse.resolve("eclipse.ini"), "-vmargs\n");
+
+    assertThat(AgentSetup.writableIni(macOs.resolve("SpringToolSuite4")))
+        .isEqualTo(ini.normalize());
+  }
+
+  @Test
+  void withoutAnIniNamedAfterTheLauncherEclipseIniIsTheFallback(@TempDir Path tmp)
+      throws Exception {
+    Path ini = Files.writeString(tmp.resolve("eclipse.ini"), "-vmargs\n");
+
+    assertThat(AgentSetup.writableIni(tmp.resolve("MyIde"))).isEqualTo(ini.normalize());
+  }
+
+  @Test
+  void aMissingOrReadOnlyIniGivesNone(@TempDir Path tmp) throws Exception {
+    assertThat(AgentSetup.writableIni(tmp.resolve("MyIde"))).isNull();
+
+    Path ini = Files.writeString(tmp.resolve("MyIde.ini"), "-vmargs\n");
+    assertThat(ini.toFile().setWritable(false)).isTrue();
+    assertThat(AgentSetup.writableIni(tmp.resolve("MyIde"))).isNull();
+  }
+
+  @Test
+  void theManualNoticeNamesTheExactLineAndTheIniFile() {
+    Path agent = Path.of("/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar");
+
+    String message = AgentSetup.manualNotice(Path.of("/opt/sts/MyIde"), agent);
+
+    assertThat(message)
+        .contains("-javaagent:/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar")
+        .contains(Path.of("/opt/sts/MyIde.ini").toString())
+        .contains("after -vmargs");
+  }
 }

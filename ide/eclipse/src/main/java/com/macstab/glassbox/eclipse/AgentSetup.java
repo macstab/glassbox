@@ -9,10 +9,13 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 import org.eclipse.core.runtime.FileLocator;
+import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Platform;
+import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.URIUtil;
 import org.eclipse.core.runtime.preferences.IEclipsePreferences;
 import org.eclipse.core.runtime.preferences.InstanceScope;
@@ -20,6 +23,7 @@ import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.IStartup;
 import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.statushandlers.StatusManager;
 import org.jspecify.annotations.Nullable;
 import org.osgi.framework.Bundle;
 import org.osgi.service.prefs.BackingStoreException;
@@ -30,13 +34,16 @@ import com.macstab.glassbox.rules.AgentJars;
  * Checks at startup that the GlassBox agent runs in this Eclipse, and that it is the one of the
  * installed plugin; without it the compiler reports opened members as not visible. If it is
  * missing, offers to add it to {@code eclipse.ini} and to restart; if an older one runs (the plugin
- * was updated, the agent is still the one of the old version), offers to update it the same way.
+ * was updated, the agent is still the one of the old version), offers to update it the same way. If
+ * the ini file is missing or read-only, a one-time notification names the manual {@code
+ * -javaagent:} line.
  */
 public final class AgentSetup implements IStartup {
 
   private static final String AGENT = "lib/glassbox-jdt-agent.jar";
   private static final String PLUGIN = "com.macstab.glassbox.eclipse";
   private static final String DECLINED = "agentDeclined";
+  private static final String MANUAL_NOTICE_SHOWN = "manualNoticeShown";
 
   private static final String ADD = "Add and Restart";
   private static final String UPDATE = "Update and Restart";
@@ -49,14 +56,25 @@ public final class AgentSetup implements IStartup {
   @Override
   public void earlyStartup() {
     Path bundled = bundledAgent();
-    Path ini = eclipseIni();
-    if (bundled == null || ini == null) {
+    if (bundled == null) {
       return;
     }
+    Path launcher = launcher();
+    Path ini = launcher == null ? null : writableIni(launcher);
     AgentJars.Action action =
         AgentJars.decide(runningAgent(), AgentJars.version(bundled), declined());
+    if (ini == null && action != AgentJars.Action.ADD) {
+      return;
+    }
     Path agent = action == AgentJars.Action.NONE ? null : stableAgent(bundled);
-    if (agent == null || alreadyConfigured(ini, agent)) {
+    if (agent == null) {
+      return;
+    }
+    if (ini == null) {
+      noticeManualSetup(launcher, agent);
+      return;
+    }
+    if (alreadyConfigured(ini, agent)) {
       return;
     }
     boolean update = action == AgentJars.Action.UPDATE;
@@ -106,6 +124,47 @@ public final class AgentSetup implements IStartup {
 
   private static IEclipsePreferences preferences() {
     return InstanceScope.INSTANCE.getNode(PLUGIN);
+  }
+
+  /**
+   * Tells once, without blocking the workbench, how to add the agent by hand: the ini file cannot
+   * be written, so the dialog that would do it is of no use. The status is logged as well; the
+   * notice is remembered across restarts.
+   */
+  private static void noticeManualSetup(@Nullable Path launcher, Path agent) {
+    if (preferences().getBoolean(MANUAL_NOTICE_SHOWN, false)) {
+      return;
+    }
+    String message = manualNotice(launcher, agent);
+    StatusManager.getManager()
+        .handle(
+            new Status(IStatus.WARNING, PLUGIN, message), StatusManager.LOG | StatusManager.SHOW);
+    try {
+      preferences().putBoolean(MANUAL_NOTICE_SHOWN, true);
+      preferences().flush();
+    } catch (BackingStoreException e) {
+      Platform.getLog(AgentSetup.class).error("GlassBox: cannot save the choice", e);
+    }
+  }
+
+  /** The text of the notice: the file to edit and the exact line to add to it. */
+  static String manualNotice(@Nullable Path launcher, Path agent) {
+    String file =
+        launcher == null
+            ? "the eclipse.ini of this installation"
+            : iniCandidates(launcher).stream()
+                .filter(Files::isRegularFile)
+                .findFirst()
+                .orElse(iniCandidates(launcher).get(0))
+                .normalize()
+                .toString();
+    return "The GlassBox agent is not active, and "
+        + file
+        + " cannot be changed from here (missing or read-only), so the compiler reports members"
+        + " opened by @GlassBox and @GlassBoxFor as not visible in tests.\n\nAdd this line to "
+        + file
+        + " after -vmargs and restart Eclipse:\n-javaagent:"
+        + agent;
   }
 
   /** Whether the user chose not to be asked to add the agent. */
@@ -173,14 +232,32 @@ public final class AgentSetup implements IStartup {
     }
   }
 
-  private static @Nullable Path eclipseIni() {
+  private static @Nullable Path launcher() {
     String launcher = System.getProperty("eclipse.launcher");
-    if (launcher == null) {
-      return null;
+    return launcher == null ? null : Path.of(launcher);
+  }
+
+  /**
+   * The ini files of the installation the launcher starts, best first: named after the launcher
+   * (SpringToolSuite4.ini), beside it or, on macOS, in the app's {@code Eclipse} folder; then
+   * {@code eclipse.ini} in both places.
+   */
+  static List<Path> iniCandidates(Path launcher) {
+    Path directory = launcher.getParent();
+    String name = launcher.getFileName().toString();
+    int dot = name.lastIndexOf('.');
+    String executable = dot > 0 ? name.substring(0, dot) : name;
+    LinkedHashSet<Path> candidates = new LinkedHashSet<>();
+    for (String ini : List.of(executable + ".ini", "eclipse.ini")) {
+      candidates.add(directory.resolve(ini));
+      candidates.add(directory.resolve("../Eclipse").resolve(ini));
     }
-    Path directory = Path.of(launcher).getParent();
-    for (Path candidate :
-        List.of(directory.resolve("eclipse.ini"), directory.resolve("../Eclipse/eclipse.ini"))) {
+    return List.copyOf(candidates);
+  }
+
+  /** The first ini file of {@link #iniCandidates} that can be written, or {@code null}. */
+  static @Nullable Path writableIni(Path launcher) {
+    for (Path candidate : iniCandidates(launcher)) {
       if (Files.isWritable(candidate)) {
         return candidate.normalize();
       }
