@@ -423,9 +423,22 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     return GlassBoxProjects.usesGlassBox(unit.getJavaProject());
   }
 
+  /**
+   * The location of a document URI in the form of the platform. VS Code writes a Windows file as
+   * {@code file:///c%3A/dir/F.java}, which the workspace does not find; going through the path
+   * gives {@code file:///C:/dir/F.java}. Other URIs stay as they are.
+   */
+  static URI location(String uri) {
+    URI raw = URI.create(uri);
+    try {
+      return Path.of(raw).toUri();
+    } catch (RuntimeException e) {
+      return raw;
+    }
+  }
+
   private static @Nullable ICompilationUnit unit(String uri) {
-    IFile[] files =
-        ResourcesPlugin.getWorkspace().getRoot().findFilesForLocationURI(URI.create(uri));
+    IFile[] files = ResourcesPlugin.getWorkspace().getRoot().findFilesForLocationURI(location(uri));
     // A file can lie in several projects: a root project that contains the folders of its
     // subprojects, or of an included build, is not a Java project, but JavaCore still hands out a
     // handle for it. Only a unit that exists belongs to a Java project's source folder.

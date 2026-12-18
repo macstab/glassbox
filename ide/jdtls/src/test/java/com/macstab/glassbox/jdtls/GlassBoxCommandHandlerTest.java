@@ -10,6 +10,8 @@ import java.util.Map;
 
 import org.eclipse.jdt.core.search.SearchMatch;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -29,6 +31,25 @@ class GlassBoxCommandHandlerTest {
         .endsWith("/tmp/a%20b/C.java");
     assertThat(GlassBoxCommandHandler.lspUri(URI.create("jdt://contents/x")))
         .isEqualTo("jdt://contents/x");
+  }
+
+  @Test
+  void aDocumentUriKeepsItsFileAndNonFileUrisStay() {
+    URI encoded = GlassBoxCommandHandler.location("file:///tmp/a%20b/C.java");
+
+    assertThat(Path.of(encoded).endsWith(Path.of("a b", "C.java"))).isTrue();
+    assertThat(GlassBoxCommandHandler.location("jdt://contents/x"))
+        .isEqualTo(URI.create("jdt://contents/x"));
+  }
+
+  @Test
+  @EnabledOnOs(OS.WINDOWS)
+  void aWindowsDriveWithAnEncodedColonBecomesTheFormOfTheWorkspace() {
+    URI location = GlassBoxCommandHandler.location("file:///c%3A/Users/a%20b/C.java");
+
+    assertThat(location.getRawPath()).doesNotContain("%3A");
+    assertThat(Path.of(location).toString()).endsWith("Users\\a b\\C.java");
+    assertThat(Path.of(location).getRoot().toString()).isEqualToIgnoringCase("c:\\");
   }
 
   @Test
