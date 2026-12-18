@@ -144,6 +144,14 @@ load the subclass.
 `io.micronaut.`, `io.quarkus.`, `jakarta.enterprise.`, `jakarta.inject.`, `javax.inject.`. Accept one case
 with `accept = GlassBox.FRAMEWORK` and a reason.
 
+## Quarkus tests
+
+Quarkus test extensions load the application classes themselves from the compiler output, not from the opened
+copies on the test classpath. A class annotated with `io.quarkus.test.junit.QuarkusTest`,
+`io.quarkus.test.junit.QuarkusIntegrationTest` or `io.quarkus.test.junit.main.QuarkusMainTest` (also its nested
+classes, lambdas and anonymous classes) therefore cannot use opened members in 2.0.0; the javac plugin reports
+`GB0213` at each such access. Plain JUnit tests in the same project work.
+
 ## Mockito
 
 No integration. `GlassBox` only widens visibility; Mockito sees an ordinary public method. The default inline
