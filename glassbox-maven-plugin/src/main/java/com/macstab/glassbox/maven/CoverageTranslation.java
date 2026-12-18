@@ -79,6 +79,8 @@ final class CoverageTranslation {
         }
       }
     } catch (RuntimeException e) {
+      // The warning has the message only; the stack trace tells a GlassBox bug from a bad file.
+      LOG.debug("GlassBox: the coverage translation failed", e);
       String message = "GlassBox: " + e.getMessage();
       LOG.warn(
           warning(
