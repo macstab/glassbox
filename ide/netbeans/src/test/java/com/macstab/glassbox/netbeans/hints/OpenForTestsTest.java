@@ -3,6 +3,7 @@ package com.macstab.glassbox.netbeans.hints;
 
 import java.io.File;
 import java.net.URL;
+import java.util.Locale;
 import java.util.Map;
 
 import org.netbeans.api.java.source.JavaSource;
@@ -189,6 +190,27 @@ public class OpenForTestsTest extends NbTestCase {
             Positions.span(test, "new Client(\"x\")")
                 + ":verifier:Open 'Client.Client()' for this test class with @GlassBoxFor")
         .assertFixes("Open 'Client.Client()' for this test class with @GlassBoxFor");
+  }
+
+  public void testDeclaresConstructorsWhateverTheLanguageOfTheCompilerMessages() throws Exception {
+    HintTest.create(); // bootstraps the NetBeans filesystem (masterfs) FileUtil.toFileObject needs
+    URL library =
+        LibraryJar.compile(getWorkDir().toPath(), Map.of("com/acme/sdk/Client.java", CLIENT));
+    String test = extendsFixture();
+    Locale previous = Locale.getDefault();
+    Locale.setDefault(Locale.GERMANY);
+    try {
+      withAnnotations(
+              HintTest.create()
+                  .classpath(library)
+                  .input("src/test/java/com/acme/ClientTest.java", test, false))
+          .run(OpenForTests.class)
+          .findWarning(
+              Positions.span(test, "new Client(\"x\")")
+                  + ":verifier:Open 'Client.Client()' for this test class with @GlassBoxFor");
+    } finally {
+      Locale.setDefault(previous);
+    }
   }
 
   public void testOffersNothingForMainCode() throws Exception {

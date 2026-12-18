@@ -119,7 +119,7 @@ public final class OpenForTests {
     // The access error first: the project check looks at class paths and policy files.
     if (start < 0
         || end < 0
-        || !AccessErrors.at(info, start, end)
+        || !AccessErrors.at(info, path, start, end)
         || !GlassBoxProject.inTests(info)) {
       return null;
     }
@@ -236,7 +236,7 @@ public final class OpenForTests {
     long end = positions.getEndPosition(compilationUnit, leaf);
     if (start < 0
         || end < 0
-        || !AccessErrors.at(info, start, end)
+        || !AccessErrors.at(info, path, start, end)
         || !GlassBoxProject.inTests(info)) {
       return null;
     }
