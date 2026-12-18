@@ -106,10 +106,13 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       if (concurrent) {
         rebound |= BindingGuard.bindVerifyAfterPackage(session, project, plugin, verifyMustBeBound);
       }
-      if (transformMustBeBound) {
+      // A pom packaging project (a parent that only declares the plugin for its modules) compiles
+      // no tests and builds no archive of its own, so it has nothing to bind either goal to.
+      boolean buildsCode = !"pom".equals(project.getPackaging());
+      if (transformMustBeBound && buildsCode) {
         BindingGuard.checkTransformBinding(project, plugin);
       }
-      if (verifyMustBeBound) {
+      if (verifyMustBeBound && buildsCode) {
         BindingGuard.checkVerifyBinding(session, project, plugin);
       }
       if (concurrent && requested.mayRunIntegrationTests()) {

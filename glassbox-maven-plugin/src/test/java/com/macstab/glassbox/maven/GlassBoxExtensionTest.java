@@ -75,6 +75,17 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void aPomPackagingProjectNeedsNeitherTransformNorVerifyBound() throws Exception {
+    MavenProject project = project(plugin());
+    project.setPackaging("pom");
+
+    maven("3.9.16").afterProjectsRead(session(project, "verify"));
+    maven("4.0.0-rc-7").afterProjectsRead(session(project, "all"));
+
+    assertEquals(Boolean.TRUE, project.getContextValue(ContextKeys.ACTIVE));
+  }
+
+  @Test
   void mavenFourAggregatePhasesNeedTheVerifyBindingToo() {
     for (String goal : List.of("all", "build", "before:all", "after:package", "at:deploy")) {
       MavenProject project = project(plugin(execution("transform", null)));
