@@ -76,6 +76,19 @@ public final class DeclarationValidator {
     if (!element.kind().isType() && !checkMemberAllowed(element, diagnostics)) {
       return false;
     }
+    if (spec.until().isPresent()
+        && !policy.projectVersion().isBlank()
+        && Version.parse(policy.projectVersion()).isEmpty()) {
+      diagnostics.reportAtMost(
+          RuleId.GB0502,
+          Severity.WARN,
+          element.displayName(),
+          "the project version \""
+              + policy.projectVersion()
+              + "\" does not start with a number, so until = "
+              + spec.until().get()
+              + " is not checked");
+    }
     if (isExpired(spec, policy)) {
       diagnostics.report(
           RuleId.GB0502,

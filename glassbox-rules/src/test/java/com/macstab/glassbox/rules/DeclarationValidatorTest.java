@@ -387,6 +387,34 @@ class DeclarationValidatorTest {
   }
 
   @Test
+  void aProjectVersionWithoutLeadingNumbersWarnsThatUntilCannotBeChecked() {
+    Map<String, Object> raw = Map.of("value", "legacy", "until", "2.0.0");
+    Diagnostics diagnostics =
+        new Diagnostics(Policy.builder().projectVersion("unspecified").closeExpired(true).build());
+
+    assertThat(validate(PRIVATE_METHOD, raw, diagnostics)).isTrue();
+
+    assertThat(diagnostics.all())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0502);
+          assertThat(d.severity()).isEqualTo(Severity.WARN);
+          assertThat(d.message()).contains("unspecified").contains("until").contains("not checked");
+        });
+  }
+
+  @Test
+  void aProjectVersionWithAQualifierExpiresByItsNumbers() {
+    Map<String, Object> raw = Map.of("value", "legacy", "until", "6.4.0");
+    Diagnostics diagnostics =
+        new Diagnostics(Policy.builder().projectVersion("6.4.0.Final").build());
+
+    validate(PRIVATE_METHOD, raw, diagnostics);
+
+    assertThat(rules(diagnostics)).containsExactly(RuleId.GB0502);
+  }
+
+  @Test
   void policyCanChangeSeverities() {
     Policy policy = Policy.builder().severity(RuleId.GB0102, Severity.NONE).build();
     Diagnostics diagnostics = new Diagnostics(policy);

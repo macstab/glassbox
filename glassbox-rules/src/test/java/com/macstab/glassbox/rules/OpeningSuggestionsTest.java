@@ -85,8 +85,9 @@ class OpeningSuggestionsTest {
     assertThat(OpeningSuggestions.untilVersions("1.2")).containsExactly("1.3.0", "2.0.0");
     assertThat(OpeningSuggestions.untilVersions("2-SNAPSHOT"))
         .containsExactly("2.0.0", "2.1.0", "3.0.0");
-    assertThat(OpeningSuggestions.untilVersions("1.2.0.Final")).isEmpty();
-    assertThat(OpeningSuggestions.untilVersions("1.2.0.RELEASE")).isEmpty();
+    // A qualifier that is no SemVer pre-release is cut: 1.2.0.Final counts as the release 1.2.0.
+    assertThat(OpeningSuggestions.untilVersions("1.2.0.Final")).containsExactly("1.3.0", "2.0.0");
+    assertThat(OpeningSuggestions.untilVersions("1.2.0.RELEASE")).containsExactly("1.3.0", "2.0.0");
     assertThat(OpeningSuggestions.untilVersions("")).isEmpty();
     assertThat(OpeningSuggestions.untilVersions("unspecified")).isEmpty();
   }

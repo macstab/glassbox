@@ -14,12 +14,15 @@ import java.util.regex.Pattern;
  * <p>Accepted form: numeric segments separated by dots, an optional pre-release after {@code -} and
  * optional build metadata after {@code +}, for example {@code 2.0}, {@code 2.0.0-SNAPSHOT} or
  * {@code 1.4.2-rc.1+build.7}. Missing segments count as zero, a pre-release is lower than the
- * release, build metadata is ignored.
+ * release, build metadata is ignored. Anything else is cut after its leading numbers, see {@link
+ * #parse}.
  */
 public final class Version implements Comparable<Version> {
 
   private static final Pattern FORMAT =
       Pattern.compile("(\\d+(?:\\.\\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?");
+
+  private static final Pattern LEADING_NUMBERS = Pattern.compile("\\d+(?:\\.\\d+)*");
 
   private final String text;
   private final List<Long> numbers;
@@ -32,27 +35,40 @@ public final class Version implements Comparable<Version> {
   }
 
   /**
-   * Parses a version.
+   * Parses a version. A text that is no semantic version is cut at the first character after its
+   * leading numbers, so {@code 6.4.0.Final} and {@code 5.3.0.RELEASE} count as {@code 6.4.0} and
+   * {@code 5.3.0}; what is cut is no pre-release.
    *
    * @param text the version text
-   * @return the version, or empty if the text is not a valid version
+   * @return the version, or empty if the text does not start with a number
    */
   public static Optional<Version> parse(String text) {
-    Matcher matcher = FORMAT.matcher(text.trim());
-    if (!matcher.matches()) {
-      return Optional.empty();
+    String trimmed = text.trim();
+    Matcher matcher = FORMAT.matcher(trimmed);
+    if (matcher.matches()) {
+      String pre = matcher.group(2);
+      return numbers(matcher.group(1))
+          .map(numbers ->
+              new Version(trimmed, numbers, pre == null ? List.of() : List.of(pre.split("\\."))));
     }
+    Matcher leading = LEADING_NUMBERS.matcher(trimmed);
+    if (leading.lookingAt()) {
+      return numbers(leading.group())
+          .map(numbers -> new Version(leading.group(), numbers, List.of()));
+    }
+    return Optional.empty();
+  }
+
+  private static Optional<List<Long>> numbers(String dotted) {
     List<Long> numbers = new ArrayList<>();
-    for (String segment : matcher.group(1).split("\\.")) {
+    for (String segment : dotted.split("\\.")) {
       try {
         numbers.add(Long.parseLong(segment));
       } catch (NumberFormatException e) {
         return Optional.empty();
       }
     }
-    String pre = matcher.group(2);
-    List<String> preRelease = pre == null ? List.of() : List.of(pre.split("\\."));
-    return Optional.of(new Version(text.trim(), List.copyOf(numbers), preRelease));
+    return Optional.of(List.copyOf(numbers));
   }
 
   /** The numeric segments, at least one. */

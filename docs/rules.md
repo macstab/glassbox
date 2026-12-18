@@ -79,7 +79,7 @@ JSON reports carry the location as `file` and `line`; `line` is `0` when only th
 | Id | Default | By | Trigger |
 |---|---|---|---|
 | <a id="gb0501"></a>GB0501 | none | - | Reserved: opened element not used by any test. |
-| <a id="gb0502"></a>GB0502 | error | J T | Project version reached `until` (`2.0.0-SNAPSHOT < 2.0.0`). With `closeExpired` the element is no longer opened. javac reports it only when `requiredAttributes` lists `until` ([the project version](configuration.md#the-project-version)); otherwise the transform step reports it. Fix: remove the declaration or raise `until`. |
+| <a id="gb0502"></a>GB0502 | error | J T | Project version reached `until` (`2.0.0-SNAPSHOT < 2.0.0`; a version that is no semantic version is cut after its leading numbers, so `6.4.0.Final` equals `6.4.0`, see [semantics](semantics.md)). If the project version does not start with a number (`unspecified`), the rule is a warning: `until` is not checked. With `closeExpired` the element is no longer opened. javac reports it only when `requiredAttributes` lists `until` ([the project version](configuration.md#the-project-version)); otherwise the transform step reports it. Fix: remove the declaration or raise `until`. |
 | <a id="gb0503"></a>GB0503 | error | - | Reserved: budget exceeded. |
 | <a id="gb0504"></a>GB0504 | error | - | Reserved: baseline exceeded. |
 

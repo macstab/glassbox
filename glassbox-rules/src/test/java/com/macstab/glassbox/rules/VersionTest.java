@@ -3,6 +3,7 @@ package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -49,8 +50,31 @@ class VersionTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "v1.0", "1..0", "1.0-", "latest", "1.0.0-SNAP SHOT"})
+  @ValueSource(strings = {"", "v1.0", "latest", "unspecified", ".1"})
   void rejectsInvalidVersions(String text) {
     assertThat(Version.parse(text)).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0} counts as {1}")
+  @CsvSource({
+    "6.4.0.Final, 6.4.0",
+    "5.3.0.RELEASE, 5.3.0",
+    "1.2.3.4.Final, 1.2.3.4",
+    "1.0.0-SNAP SHOT, 1.0.0",
+    "1..0, 1",
+    "1.0-, 1.0",
+    "7_beta, 7"
+  })
+  void cutsAVersionThatIsNotSemVerAfterItsLeadingNumbers(String text, String counted) {
+    Version version = Version.parse(text).orElseThrow();
+
+    assertThat(version).isEqualByComparingTo(Version.parse(counted).orElseThrow());
+    assertThat(version.isPreRelease()).isFalse();
+  }
+
+  @Test
+  void aSemVerPreReleaseStaysBelowItsRelease() {
+    assertThat(Version.parse("6.4.0-SNAPSHOT").orElseThrow())
+        .isLessThan(Version.parse("6.4.0").orElseThrow());
   }
 }
