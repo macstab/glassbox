@@ -4,9 +4,37 @@ package com.macstab.glassbox.maven;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
+import java.nio.file.Path;
+
+import org.apache.maven.execution.MavenSession;
+import org.apache.maven.model.Plugin;
+import org.apache.maven.plugin.MojoExecution;
+import org.apache.maven.project.MavenProject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class CoverageTranslationTest {
+
+  @TempDir Path dir;
+
+  @Test
+  void aDestinationThatIsNoPathIsRecordedAsACoverageFailureInsteadOfThrown() {
+    MavenProject project = new MavenProject();
+    project.setFile(new File(dir.toFile(), "pom.xml"));
+    project.setContextValue(ContextKeys.OPENED_CLASSES, dir.resolve("opened").toString());
+    project
+        .getProperties()
+        .setProperty("argLine", "-javaagent:/agents/jacocoagent.jar=destfile=jacoco\0.exec");
+    MavenSession session = GlassBoxExtensionTest.session(project);
+    MojoExecution execution = new MojoExecution(new Plugin(), "test", "default-test");
+
+    CoverageTranslation.afterTests(session, project, execution);
+
+    assertTrue(
+        String.valueOf(project.getContextValue(ContextKeys.COVERAGE_FAILURE))
+            .startsWith("GlassBox: "));
+  }
 
   @Test
   void aFailureBeforeVerifyIsReportedByVerifyAndNeedsNoExplanation() {

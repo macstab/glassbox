@@ -1,7 +1,6 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.maven;
 
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -36,11 +35,12 @@ final class CoverageTranslation {
   private CoverageTranslation() {}
 
   /**
-   * Translates the execution data of a finished test run. A file that cannot be translated is left
-   * as it is and recorded in the project ({@link ContextKeys#COVERAGE_FAILURE}) for {@link
-   * VerifyMojo} to report, and logged as a warning: nothing in this build may run {@code
-   * glassbox:verify} (for example {@code mvn test}), and an exception thrown from the listener
-   * would stop the whole reactor as an internal error.
+   * Translates the execution data of a finished test run. A file that cannot be translated, or a
+   * destination that cannot be read from the agent arguments, is left as it is and recorded in the
+   * project ({@link ContextKeys#COVERAGE_FAILURE}) for {@link VerifyMojo} to report, and logged as
+   * a warning: nothing in this build may run {@code glassbox:verify} (for example {@code mvn
+   * test}), and an exception thrown from the listener would stop the whole reactor as an internal
+   * error.
    *
    * @param session the build session
    * @param project the project, with its original output directory restored
@@ -50,24 +50,24 @@ final class CoverageTranslation {
     if (!(project.getContextValue(ContextKeys.OPENED_CLASSES) instanceof String opened)) {
       return;
     }
-    List<Path> files =
-        CoverageTranslator.destinationFiles(
-                project.getBasedir().toPath(), agentArguments(session, project, execution))
-            .stream()
-            .filter(Files::isRegularFile)
-            .toList();
-    if (files.isEmpty()) {
-      return;
-    }
-    List<Path> originals = new ArrayList<>();
-    List<Path> openedDirs = new ArrayList<>();
-    originals.add(Path.of(project.getBuild().getOutputDirectory()));
-    openedDirs.add(Path.of(opened));
-    if (project.getContextValue(ContextKeys.LIBRARIES) instanceof String libraries) {
-      originals.add(Path.of(libraries, "original"));
-      openedDirs.add(Path.of(libraries, "opened"));
-    }
     try {
+      List<Path> files =
+          CoverageTranslator.destinationFiles(
+                  project.getBasedir().toPath(), agentArguments(session, project, execution))
+              .stream()
+              .filter(Files::isRegularFile)
+              .toList();
+      if (files.isEmpty()) {
+        return;
+      }
+      List<Path> originals = new ArrayList<>();
+      List<Path> openedDirs = new ArrayList<>();
+      originals.add(Path.of(project.getBuild().getOutputDirectory()));
+      openedDirs.add(Path.of(opened));
+      if (project.getContextValue(ContextKeys.LIBRARIES) instanceof String libraries) {
+        originals.add(Path.of(libraries, "original"));
+        openedDirs.add(Path.of(libraries, "opened"));
+      }
       Map<Long, Long> ids = CoverageTranslator.classIds(originals, openedDirs);
       for (Path file : files) {
         int translated = CoverageTranslator.translate(file, ids);
@@ -78,7 +78,7 @@ final class CoverageTranslation {
               file);
         }
       }
-    } catch (UncheckedIOException e) {
+    } catch (RuntimeException e) {
       String message = "GlassBox: " + e.getMessage();
       LOG.warn(
           warning(
