@@ -63,7 +63,7 @@ public final class AgentSetup implements IStartup {
     Path ini = launcher == null ? null : writableIni(launcher);
     AgentJars.Action action =
         AgentJars.decide(runningAgent(), AgentJars.version(bundled), declined());
-    if (ini == null && action != AgentJars.Action.ADD) {
+    if (ini == null && !noticeDue(action)) {
       return;
     }
     Path agent = action == AgentJars.Action.NONE ? null : stableAgent(bundled);
@@ -71,7 +71,7 @@ public final class AgentSetup implements IStartup {
       return;
     }
     if (ini == null) {
-      noticeManualSetup(launcher, agent);
+      noticeManualSetup(launcher, agent, action == AgentJars.Action.UPDATE);
       return;
     }
     if (alreadyConfigured(ini, agent)) {
@@ -131,11 +131,11 @@ public final class AgentSetup implements IStartup {
    * be written, so the dialog that would do it is of no use. The status is logged as well; the
    * notice is remembered across restarts.
    */
-  private static void noticeManualSetup(@Nullable Path launcher, Path agent) {
+  private static void noticeManualSetup(@Nullable Path launcher, Path agent, boolean update) {
     if (preferences().getBoolean(MANUAL_NOTICE_SHOWN, false)) {
       return;
     }
-    String message = manualNotice(launcher, agent);
+    String message = manualNotice(launcher, agent, update);
     StatusManager.getManager()
         .handle(
             new Status(IStatus.WARNING, PLUGIN, message), StatusManager.LOG | StatusManager.SHOW);
@@ -147,8 +147,13 @@ public final class AgentSetup implements IStartup {
     }
   }
 
-  /** The text of the notice: the file to edit and the exact line to add to it. */
-  static String manualNotice(@Nullable Path launcher, Path agent) {
+  /** Whether an ini file that cannot be written leaves the user something to do by hand. */
+  static boolean noticeDue(AgentJars.Action action) {
+    return action != AgentJars.Action.NONE;
+  }
+
+  /** The text of the notice: the file to edit and the exact line to add to it or to replace. */
+  static String manualNotice(@Nullable Path launcher, Path agent, boolean update) {
     String file =
         launcher == null
             ? "the eclipse.ini of this installation"
@@ -158,13 +163,25 @@ public final class AgentSetup implements IStartup {
                 .orElse(iniCandidates(launcher).get(0))
                 .normalize()
                 .toString();
-    return "The GlassBox agent is not active, and "
-        + file
-        + " cannot be changed from here (missing or read-only), so the compiler reports members"
-        + " opened by @GlassBox and @GlassBoxFor as not visible in tests.\n\nAdd this line to "
-        + file
-        + " after -vmargs and restart Eclipse:\n-javaagent:"
-        + agent;
+    String cause = " cannot be changed from here (missing or read-only)";
+    String line = "-javaagent:" + agent;
+    return update
+        ? "The GlassBox agent that runs in this Eclipse is older than the one of the installed"
+            + " plugin, and "
+            + file
+            + cause
+            + ".\n\nReplace the -javaagent: line of the GlassBox agent in "
+            + file
+            + " with the following and restart Eclipse:\n"
+            + line
+        : "The GlassBox agent is not active, and "
+            + file
+            + cause
+            + ", so the compiler reports members opened by @GlassBox and @GlassBoxFor as not"
+            + " visible in tests.\n\nAdd this line to "
+            + file
+            + " after -vmargs and restart Eclipse:\n"
+            + line;
   }
 
   /** Whether the user chose not to be asked to add the agent. */

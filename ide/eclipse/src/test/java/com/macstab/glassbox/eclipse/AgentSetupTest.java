@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.macstab.glassbox.rules.AgentJars;
+
 /** Copying the agent to a stable location and rewriting {@code eclipse.ini}. */
 class AgentSetupTest {
 
@@ -156,11 +158,30 @@ class AgentSetupTest {
   void theManualNoticeNamesTheExactLineAndTheIniFile() {
     Path agent = Path.of("/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar");
 
-    String message = AgentSetup.manualNotice(Path.of("/opt/sts/MyIde"), agent);
+    String message = AgentSetup.manualNotice(Path.of("/opt/sts/MyIde"), agent, false);
 
     assertThat(message)
         .contains("-javaagent:/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar")
         .contains(Path.of("/opt/sts/MyIde.ini").toString())
         .contains("after -vmargs");
+  }
+
+  @Test
+  void theManualNoticeOfAnOutdatedAgentAsksToReplaceTheOldLine() {
+    Path agent = Path.of("/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar");
+
+    String message = AgentSetup.manualNotice(Path.of("/opt/sts/MyIde"), agent, true);
+
+    assertThat(message)
+        .contains("older than the one of the installed plugin")
+        .contains("Replace the -javaagent:")
+        .contains("-javaagent:/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar");
+  }
+
+  @Test
+  void aManualNoticeIsDueForAnAddOrAnUpdateButNotForNothingToDo() {
+    assertThat(AgentSetup.noticeDue(AgentJars.Action.ADD)).isTrue();
+    assertThat(AgentSetup.noticeDue(AgentJars.Action.UPDATE)).isTrue();
+    assertThat(AgentSetup.noticeDue(AgentJars.Action.NONE)).isFalse();
   }
 }
