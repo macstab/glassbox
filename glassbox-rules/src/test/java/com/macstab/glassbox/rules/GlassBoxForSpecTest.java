@@ -106,7 +106,7 @@ class GlassBoxForSpecTest {
 
     assertThat(strict.all())
         .extracting(Diagnostic::rule)
-        .containsExactly(RuleId.GB0104, RuleId.GB0110);
+        .containsExactly(RuleId.GB0104, RuleId.GB0112);
   }
 
   @Test

@@ -112,12 +112,11 @@ public record GlassBoxForSpec(
             "accept value \"" + value + "\" is invalid; use OVERRIDE or FRAMEWORK");
       }
     }
-    boolean accepts = !accept.isEmpty();
-    if (accepts && !diagnostics.policy().allowAccept()) {
+    if (!accept.isEmpty() && !diagnostics.policy().allowAccept()) {
       diagnostics.report(RuleId.GB0104, element, "the project does not allow accepting conflicts");
       accept.clear();
     }
-    if (accepts && reason.isBlank()) {
+    if (!accept.isEmpty() && reason.isBlank()) {
       diagnostics.report(RuleId.GB0110, element, "accept requires a reason; add reason = \"...\"");
     } else if (reason.isBlank()) {
       diagnostics.report(
