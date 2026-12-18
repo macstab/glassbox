@@ -108,7 +108,9 @@ forgot to list a goal still compiles and still gets the before-compile snapshot 
 describes, not only the after-compile fallback. It switches
 `project.build.outputDirectory` to the opened classes and replaced dependency files to their copies only for the
 duration of `maven-compiler-plugin:testCompile`, `maven-surefire-plugin:test` and
-`maven-failsafe-plugin:integration-test`. After Surefire and Failsafe it translates the JaCoCo execution data of
+`maven-failsafe-plugin:integration-test`. For both test goals it also sets the `classesDirectory` of that execution to the opened classes, so Failsafe does not
+run against the packaged jar; a `classesDirectory` left unset or blank, left as an unresolved `${...}` expression, or
+equal to the original output directory is replaced, while any other directory the POM names is kept. After Surefire and Failsafe it translates the JaCoCo execution data of
 the run to the original classes ([semantics](semantics.md#coverage)). It adds `glassbox-javac` to every
 `maven-compiler-plugin` execution: to `annotationProcessorPaths` when configured, otherwise as a `provided`
 dependency, which stays out of the installed and deployed POM.

@@ -18,8 +18,9 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 /**
  * Points {@code project.build.outputDirectory} to the opened classes and the dependency artifacts
  * opened with {@code @GlassBoxFor} to their opened copies, for the duration of exactly the mojo
- * executions that compile or run tests, and restores them right after. Failsafe gets its {@code
- * classesDirectory} instead, because it otherwise runs against the packaged jar.
+ * executions that compile or run tests, and restores them right after. Every goal that runs tests
+ * (Surefire and Failsafe) also gets its {@code classesDirectory} set, because Failsafe otherwise
+ * runs against the packaged jar.
  *
  * <p>Maven configures a mojo after the {@code MojoStarted} event, so expressions such as {@code
  * ${project.testClasspathElements}} and {@code ${project.build.outputDirectory}} see the opened
@@ -235,11 +236,13 @@ final class OutputDirectorySwitch implements ExecutionListener {
 
   /**
    * Failsafe runs against the packaged jar, not {@code project.build.outputDirectory}, unless its
-   * {@code classesDirectory} is set. Sets it to the opened classes for this execution only, unless
-   * the POM sets a directory of its own: the project artifact stays untouched, so no other module
-   * of the reactor can resolve the opened classes through it. A value that is the original output
-   * directory is no choice of its own (spring-boot-starter-parent sets {@code
-   * ${project.build.outputDirectory}}, which Maven has expanded by now) and is replaced too.
+   * {@code classesDirectory} is set. Sets it, for every test-running goal (Surefire as well), to
+   * the opened classes for this execution only, unless the POM sets a directory of its own: the
+   * project artifact stays untouched, so no other module of the reactor can resolve the opened
+   * classes through it. A value that is blank, still contains an unresolved {@code ${...}}
+   * expression, or is the original output directory is no choice of its own
+   * (spring-boot-starter-parent sets {@code ${project.build.outputDirectory}}, which Maven has
+   * expanded by now) and is replaced too.
    */
   private static void useOpenedClasses(
       MojoExecution execution, MavenProject project, String opened, Switched switched) {

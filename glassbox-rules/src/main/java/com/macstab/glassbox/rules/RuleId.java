@@ -78,7 +78,10 @@ public enum RuleId {
   GB0601(Severity.ERROR, "leak detected"),
   /** Leak verification is disabled. */
   GB0602(Severity.WARN, "leak verification disabled"),
-  /** An artifact is not a zip-based archive, so it was not checked for leaks. */
+  /**
+   * An artifact is not a zip-based archive, or a class file inside an archive cannot be read, so it
+   * was not checked for leaks.
+   */
   GB0603(Severity.WARN, "artifact not checked");
 
   private final Severity defaultSeverity;
