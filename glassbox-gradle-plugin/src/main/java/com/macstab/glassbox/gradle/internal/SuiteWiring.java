@@ -16,6 +16,7 @@ import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
+import org.gradle.api.execution.TaskExecutionGraph;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
@@ -128,6 +129,7 @@ public final class SuiteWiring {
           for (CompileSuite compile : compiles) {
             String name = compile.suite();
             if (graph.hasTask(compile.task()) && extension.getSuites().get().contains(name)) {
+              requireLibraries(project, graph, compile.task(), name);
               compile
                   .task()
                   .setClasspath(
@@ -159,6 +161,7 @@ public final class SuiteWiring {
           if (ideImport) {
             return;
           }
+          requireLibraries(project, project.getGradle().getTaskGraph(), task, suite.getName());
           FileCollection classpath = task.getClasspath();
           task.setClasspath(rewire(project, () -> classpath, opened, mainOutput, suite.getName()));
           requireTransformed(task, transformed);
@@ -213,6 +216,28 @@ public final class SuiteWiring {
                 + "'.");
       }
     });
+  }
+
+  /**
+   * Refuses a task of a suite whose {@code glassboxLibraries<Suite>} is not part of the build, as
+   * {@link #requireTransformed} does for {@code glassboxClasses}: its replacements are what the
+   * classpath is made of, and Gradle only reports that they cannot be read yet. Checked while the
+   * graph is made ready, as the classpath is read before the task's own actions start.
+   */
+  private static void requireLibraries(
+      Project project, TaskExecutionGraph graph, Task task, String suiteName) {
+    GlassBoxLibrariesTask libraries =
+        LibrariesWiring.deferredLibrariesTask(project, suiteName).get();
+    if (!graph.hasTask(libraries) || !libraries.getEnabled()) {
+      throw new GradleException(
+          "GlassBox: the opened classes are needed for "
+              + task.getName()
+              + ", but "
+              + libraries.getName()
+              + " did not run in this build: it is disabled, or excluded with '-x "
+              + libraries.getName()
+              + "'.");
+    }
   }
 
   /**

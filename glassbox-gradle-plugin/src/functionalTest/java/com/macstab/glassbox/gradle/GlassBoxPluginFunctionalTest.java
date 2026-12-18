@@ -474,6 +474,19 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void excludingTheLibrariesTaskOfASuiteFailsTheDependentTaskWithAClearMessage() {
+    FixtureProject project = FixtureProject.in(dir).write();
+
+    BuildResult result =
+        project.runner(CURRENT_GRADLE, "test", "-x", "glassboxLibrariesTest").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("GlassBox: the opened classes are needed for")
+        .contains("glassboxLibrariesTest")
+        .doesNotContain("Configuration cache problems");
+  }
+
+  @Test
   void disablingGlassboxClassesFailsTheDependentTaskWithAClearMessage() {
     FixtureProject project =
         FixtureProject.in(dir)
