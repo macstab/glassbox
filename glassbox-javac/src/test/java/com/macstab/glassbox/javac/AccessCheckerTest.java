@@ -318,6 +318,115 @@ class AccessCheckerTest {
   }
 
   @Test
+  void aProtectedMemberIsOnlyAccessibleThroughTheSubclassOrItsSubclassesAsQualifier()
+      throws IOException {
+    OpenedElements opened = protectedBase();
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/base/Base.java",
+        """
+        package com.acme.base;
+
+        public class Base {
+          public int state;
+          public void run() {}
+          public Base() {}
+        }
+        """);
+    sources.put(
+        "com/acme/SubTest.java",
+        """
+        package com.acme;
+
+        import com.acme.base.Base;
+
+        class SubTest extends Base {
+          int viaThis() { run(); return this.state + super.state; }
+          int viaSubclass(SubTest other) { other.run(); return other.state; }
+          int viaBase(Base other) { other.run(); return other.state; }
+        }
+        """);
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactlyInAnyOrder(tuple(8L, "[GB0202]"), tuple(8L, "[GB0202]"));
+  }
+
+  @Test
+  void aProtectedConstructorOfAnotherPackageIsOnlyAccessibleThroughSuperOrAnAnonymousClass()
+      throws IOException {
+    OpenedElements opened = protectedBase();
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/base/Base.java",
+        """
+        package com.acme.base;
+
+        public class Base {
+          public Base(int unused) {}
+          public Base() {}
+        }
+        """);
+    sources.put(
+        "com/acme/SubTest.java",
+        """
+        package com.acme;
+
+        import com.acme.base.Base;
+
+        class SubTest extends Base {
+          SubTest() { super(1); }
+          Base anonymous() { return new Base() {}; }
+          Base plain() { return new Base(); }
+        }
+        """);
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(tuple(8L, "[GB0202]"));
+  }
+
+  /** Everything of {@code Base} was protected and is public after opening, allowed for BaseTest. */
+  private OpenedElements protectedBase() {
+    AccessRules rules =
+        new AccessRules(
+            PatternList.EMPTY,
+            PatternList.of(List.of("{class}Test")),
+            PatternList.EMPTY,
+            PatternList.EMPTY);
+    List<OpenedElement> elements = new java.util.ArrayList<>();
+    for (ElementInfo info :
+        List.of(
+            new ElementInfo(
+                ElementKind.FIELD,
+                "com.acme.base.Base",
+                "state",
+                "I",
+                Visibility.PROTECTED,
+                ElementKind.CLASS,
+                Set.of()),
+            method("com.acme.base.Base", "run", "()V", Visibility.PROTECTED),
+            method("com.acme.base.Base", "<init>", "()V", Visibility.PROTECTED),
+            method("com.acme.base.Base", "<init>", "(I)V", Visibility.PROTECTED))) {
+      elements.add(
+          new OpenedElement(
+              info,
+              Visibility.PUBLIC,
+              OpenedElement.Origin.GLASSBOX,
+              rules,
+              Set.of(),
+              Set.of(),
+              List.of(),
+              Set.of()));
+    }
+    return OpenedElements.of(elements);
+  }
+
+  @Test
   void withoutAccessFilesNothingIsChecked() {
     Map<String, String> sources =
         sources(

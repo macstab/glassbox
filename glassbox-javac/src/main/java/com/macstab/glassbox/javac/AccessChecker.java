@@ -18,6 +18,7 @@ import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 
@@ -37,6 +38,7 @@ import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.CompoundAssignmentTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -207,7 +209,8 @@ final class AccessChecker {
         return;
       }
       OpenedElement target = found.get();
-      if (originallyAccessible(element, target.element().visibility(), accessing)) {
+      if (originallyAccessible(
+          element, target.element().visibility(), accessing, getCurrentPath())) {
         return;
       }
       Diagnostics diagnostics = new Diagnostics(policy);
@@ -282,7 +285,7 @@ final class AccessChecker {
 
   /** Tells whether the access compiles without the opening, as javac decides it. */
   private boolean originallyAccessible(
-      Element element, Visibility original, TypeElement accessing) {
+      Element element, Visibility original, TypeElement accessing, TreePath path) {
     TypeElement owner =
         element instanceof TypeElement type
             ? enclosingType(type)
@@ -297,13 +300,46 @@ final class AccessChecker {
         }
         for (TypeElement current = accessing; current != null; current = enclosingType(current)) {
           if (owner != null
-              && types.isSubtype(types.erasure(current.asType()), types.erasure(owner.asType()))) {
+              && types.isSubtype(types.erasure(current.asType()), types.erasure(owner.asType()))
+              && protectedAccessAllowed(element, current, path)) {
             yield true;
           }
         }
         yield false;
       }
     };
+  }
+
+  /**
+   * Outside the package, a protected member needs more than a subclass (JLS 6.6.2): an instance
+   * member is reached through a qualifier of the subclass type, and a constructor only by {@code
+   * super(...)} or an anonymous class body, which has a constructor of its own.
+   */
+  private boolean protectedAccessAllowed(Element element, TypeElement subclass, TreePath path) {
+    Tree leaf = path.getLeaf();
+    if (element.getKind() == ElementKind.CONSTRUCTOR) {
+      return leaf instanceof IdentifierTree;
+    }
+    if (element instanceof TypeElement || element.getModifiers().contains(Modifier.STATIC)) {
+      return true;
+    }
+    ExpressionTree qualifier = null;
+    if (leaf instanceof MemberSelectTree select) {
+      qualifier = select.getExpression();
+    } else if (leaf instanceof MemberReferenceTree reference) {
+      qualifier = reference.getQualifierExpression();
+    }
+    if (qualifier == null || isSuper(qualifier)) {
+      return true;
+    }
+    TypeMirror qualifierType = trees.getTypeMirror(new TreePath(path, qualifier));
+    return qualifierType != null
+        && types.isSubtype(types.erasure(qualifierType), types.erasure(subclass.asType()));
+  }
+
+  private static boolean isSuper(ExpressionTree expression) {
+    return expression instanceof IdentifierTree identifier
+        && identifier.getName().contentEquals("super");
   }
 
   private Optional<OpenedElement> lookup(Element element) {
