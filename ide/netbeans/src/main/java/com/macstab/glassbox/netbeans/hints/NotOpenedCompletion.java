@@ -324,9 +324,10 @@ public final class NotOpenedCompletion implements CompletionProvider {
         String text = document.getText(0, document.getLength());
         Map<FileObject, String> texts = opening(file, text, start, new StandaloneProject(file));
         for (Map.Entry<FileObject, String> entry : texts.entrySet()) {
-          Document target = entry.getKey().equals(file) ? document : openDocument(entry.getKey());
+          boolean own = entry.getKey().equals(file);
+          Document target = own ? document : openDocument(entry.getKey());
           if (target != null) {
-            ApplyFileEditsFix.replaceChanged(target, entry.getValue());
+            ApplyFileEditsFix.replaceChanged(target, own ? text : null, entry.getValue());
           } else {
             ApplyFileEditsFix.write(entry.getKey(), entry.getValue());
           }

@@ -2,6 +2,7 @@
 package com.macstab.glassbox.netbeans.hints;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -41,6 +42,49 @@ class ApplyFileEditsFixTest {
     // Positions outside the change keep pointing at the same text.
     assertThat(before.getOffset()).isZero();
     assertThat(document.getText(after.getOffset(), 9)).isEqualTo("int other");
+  }
+
+  @Test
+  void textTypedSinceTheSnapshotStays() throws Exception {
+    String snapshot = "class A {\n  int a = x.twice();\n  int b;\n}\n";
+    String fixed = "class A {\n  int a = x.twice();\n  @Open int b;\n}\n";
+    Document document = new DefaultStyledDocument();
+    document.insertString(0, snapshot, null);
+    document.insertString(snapshot.indexOf(")"), "5", null);
+
+    ApplyFileEditsFix.replaceChanged(document, snapshot, fixed);
+
+    assertThat(document.getText(0, document.getLength()))
+        .isEqualTo("class A {\n  int a = x.twice(5);\n  @Open int b;\n}\n");
+  }
+
+  @Test
+  void aFixChangeBeforeTheTypedTextKeepsItToo() throws Exception {
+    String snapshot = "class A {\n  int b;\n  int a = x.twice();\n}\n";
+    String fixed = "class A {\n  @Open int b;\n  int a = x.twice();\n}\n";
+    Document document = new PlainDocument();
+    document.insertString(0, snapshot, null);
+    document.insertString(snapshot.indexOf(")"), "5", null);
+
+    ApplyFileEditsFix.replaceChanged(document, snapshot, fixed);
+
+    assertThat(document.getText(0, document.getLength()))
+        .isEqualTo("class A {\n  @Open int b;\n  int a = x.twice(5);\n}\n");
+  }
+
+  @Test
+  void aFixOverTextEditedSinceTheSnapshotWritesNothing() throws Exception {
+    String snapshot = "class A {\n  int b;\n}\n";
+    Document document = new PlainDocument();
+    document.insertString(0, snapshot, null);
+    int type = snapshot.indexOf("int");
+    document.remove(type, 3);
+    document.insertString(type, "byte", null);
+
+    assertThatThrownBy(
+            () -> ApplyFileEditsFix.replaceChanged(document, snapshot, "class A {\n  long b;\n}\n"))
+        .isInstanceOf(java.io.IOException.class);
+    assertThat(document.getText(0, document.getLength())).isEqualTo("class A {\n  byte b;\n}\n");
   }
 
   @Test

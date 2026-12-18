@@ -11,6 +11,7 @@ import javax.swing.text.BadLocationException;
 import javax.swing.text.Document;
 import javax.swing.text.StyledDocument;
 
+import org.jspecify.annotations.Nullable;
 import org.netbeans.api.java.source.CompilationInfo;
 import org.netbeans.api.java.source.JavaSource;
 import org.netbeans.api.queries.FileEncodingQuery;
@@ -100,29 +101,39 @@ final class ApplyFileEditsFix {
    * document stay, and undo restores the old text in one step.
    */
   static void replaceChanged(Document document, String newText) throws IOException {
+    replaceChanged(document, null, newText);
+  }
+
+  /**
+   * Like {@link #replaceChanged(Document, String)}, for a {@code newText} computed from {@code
+   * snapshot}, the text the document had then. If the document was edited since (typing after
+   * picking a completion item), the fix's change is moved past that edit instead of writing the
+   * snapshot's text over it; if both changed the same text, nothing is written.
+   */
+  static void replaceChanged(Document document, @Nullable String snapshot, String newText)
+      throws IOException {
     IOException[] failure = new IOException[1];
     Runnable edit =
         () -> {
           try {
-            String old = document.getText(0, document.getLength());
-            int start = 0;
-            int limit = Math.min(old.length(), newText.length());
-            while (start < limit && old.charAt(start) == newText.charAt(start)) {
-              start++;
+            String current = document.getText(0, document.getLength());
+            Change change = Change.between(snapshot == null ? current : snapshot, newText);
+            if (snapshot != null && !snapshot.equals(current)) {
+              Change typed = Change.between(snapshot, current);
+              if (change.end() <= typed.start()) {
+                // before the typed text: same offsets
+              } else if (change.start() >= typed.end()) {
+                change = change.shifted(current.length() - snapshot.length());
+              } else {
+                failure[0] = new IOException("The text changed where the fix would write");
+                return;
+              }
             }
-            int endOld = old.length();
-            int endNew = newText.length();
-            while (endOld > start
-                && endNew > start
-                && old.charAt(endOld - 1) == newText.charAt(endNew - 1)) {
-              endOld--;
-              endNew--;
+            if (change.end() > change.start()) {
+              document.remove(change.start(), change.end() - change.start());
             }
-            if (endOld > start) {
-              document.remove(start, endOld - start);
-            }
-            if (endNew > start) {
-              document.insertString(start, newText.substring(start, endNew), null);
+            if (!change.replacement().isEmpty()) {
+              document.insertString(change.start(), change.replacement(), null);
             }
           } catch (BadLocationException e) {
             failure[0] = new IOException(e);
@@ -135,6 +146,33 @@ final class ApplyFileEditsFix {
     }
     if (failure[0] != null) {
       throw failure[0];
+    }
+  }
+
+  /**
+   * The one region of {@code old} ({@code start} to {@code end}) that {@code replacement} takes.
+   */
+  private record Change(int start, int end, String replacement) {
+
+    static Change between(String old, String text) {
+      int start = 0;
+      int limit = Math.min(old.length(), text.length());
+      while (start < limit && old.charAt(start) == text.charAt(start)) {
+        start++;
+      }
+      int endOld = old.length();
+      int endNew = text.length();
+      while (endOld > start
+          && endNew > start
+          && old.charAt(endOld - 1) == text.charAt(endNew - 1)) {
+        endOld--;
+        endNew--;
+      }
+      return new Change(start, endOld, text.substring(start, endNew));
+    }
+
+    Change shifted(int delta) {
+      return new Change(start + delta, end + delta, replacement);
     }
   }
 
