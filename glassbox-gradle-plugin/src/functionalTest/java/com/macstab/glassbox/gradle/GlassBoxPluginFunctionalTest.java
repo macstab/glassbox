@@ -715,25 +715,46 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
-  void distZipIsCheckedButDistTarIsReportedAsNotCheckedInstead() {
+  void theApplicationDistributionsReportNothingAsNotChecked() {
     FixtureProject project =
         FixtureProject.in(dir)
             .plugins("application")
             .build("application { mainClass = \"com.acme.shop.PriceCalculator\" }")
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "assemble").build();
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").build();
 
     // distZip is a real zip, read like any other archive; nothing in it leaks. distTar is a
-    // plain (ustar) tar, which LeakVerifier cannot read as an archive at all, so it is reported
-    // as not checked (GB0603, a warning) rather than skipped silently or treated as a leak.
+    // plain (ustar) tar, which LeakVerifier cannot read as an archive, but it holds the jars their
+    // own archive tasks have verified and nothing GlassBox wrote: there is nothing it could miss.
     assertThat(result.task(":distZip").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     assertThat(result.task(":distTar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     assertThat(result.getOutput())
+        .doesNotContain("[GB0603]")
+        .doesNotContain("artifacts not checked")
+        .doesNotContain("GlassBox: opened classes leaked into produced artifacts:");
+  }
+
+  @Test
+  void aTarThatPacksTheOpenedClassesIsStillReportedAsNotChecked() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Tar>("openedTar") {
+                    archiveClassifier = "opened"
+                    from(tasks.named("glassboxClasses"))
+                }
+                tasks.assemble { dependsOn("openedTar") }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").build();
+
+    assertThat(result.getOutput())
         .contains("GlassBox: artifacts not checked:")
         .contains("[GB0603]")
-        .contains("shop-1.0.0.tar")
-        .doesNotContain("GlassBox: opened classes leaked into produced artifacts:");
+        .contains("shop-1.0.0-opened.tar");
   }
 
   @Test

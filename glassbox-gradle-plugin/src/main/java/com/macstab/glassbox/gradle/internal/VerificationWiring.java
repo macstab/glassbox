@@ -180,6 +180,7 @@ public final class VerificationWiring {
               new ArchiveSelfCheck(
                   selfCheckOriginals,
                   selfCheckOpened,
+                  buildDir,
                   policyFile,
                   extension.getFailOnLeak(),
                   mainArtifact,
@@ -460,6 +461,7 @@ public final class VerificationWiring {
 
     private final FileCollection originals;
     private final FileCollection opened;
+    private final Provider<Directory> glassboxDirectory;
     private final Provider<RegularFile> policyFile;
     private final Provider<Boolean> failOnLeak;
     private final Provider<RegularFile> mainJar;
@@ -468,12 +470,14 @@ public final class VerificationWiring {
     ArchiveSelfCheck(
         FileCollection originals,
         FileCollection opened,
+        Provider<Directory> glassboxDirectory,
         Provider<RegularFile> policyFile,
         Provider<Boolean> failOnLeak,
         Provider<RegularFile> mainJar,
         Provider<ArchivesBuiltInThisBuild> builtArchives) {
       this.originals = originals;
       this.opened = opened;
+      this.glassboxDirectory = glassboxDirectory;
       this.policyFile = policyFile;
       this.failOnLeak = failOnLeak;
       this.mainJar = mainJar;
@@ -499,7 +503,22 @@ public final class VerificationWiring {
               List.of(archive.toPath()),
               main,
               policy);
+      // An archive LeakVerifier cannot read (a tar) is only reported as not checked if something
+      // GlassBox wrote went into it: of anything else, the jars come from archive tasks that
+      // verified them.
+      if (!packsGlassBoxFiles(task)) {
+        leaks = LeakReporting.withoutNotChecked(leaks, List.of(archive.getName()));
+      }
       LeakReporting.reportOrFail(task.getLogger(), failOnLeak.get(), leaks);
+    }
+
+    /** Whether any input but the policy, which every archive task has, is a file GlassBox wrote. */
+    private boolean packsGlassBoxFiles(Task task) {
+      Path glassbox = glassboxDirectory.get().getAsFile().toPath();
+      Path policy = policyFile.get().getAsFile().toPath();
+      return task.getInputs().getFiles().getFiles().stream()
+          .map(File::toPath)
+          .anyMatch(file -> file.startsWith(glassbox) && !file.equals(policy));
     }
   }
 }

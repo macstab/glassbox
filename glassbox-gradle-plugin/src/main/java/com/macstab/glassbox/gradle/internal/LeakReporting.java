@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.gradle.internal;
 
+import java.util.Collection;
 import java.util.List;
 
 import org.gradle.api.GradleException;
@@ -8,6 +9,7 @@ import org.gradle.api.logging.Logger;
 
 import com.macstab.glassbox.core.LeakOutcome;
 import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.RuleId;
 
 /**
  * Turns {@link Diagnostic}s found by {@code LeakVerifier} (and {@code TestApiVerifier}) into a
@@ -39,5 +41,22 @@ public final class LeakReporting {
       throw new GradleException(message);
     }
     logger.warn(message);
+  }
+
+  /**
+   * Drops the "not checked" finding ({@code GB0603}) of the archives themselves, named by their
+   * file name, for archives that need none: a format {@code LeakVerifier} cannot read (a tar) that
+   * holds only jars the archive tasks that wrote them have verified. A nested archive (named with
+   * {@code !/}) keeps its finding.
+   *
+   * @param leaks the findings
+   * @param archives file names of the archives whose own "not checked" finding is dropped
+   * @return the remaining findings
+   */
+  public static List<Diagnostic> withoutNotChecked(
+      List<Diagnostic> leaks, Collection<String> archives) {
+    return leaks.stream()
+        .filter(leak -> leak.rule() != RuleId.GB0603 || !archives.contains(leak.element()))
+        .toList();
   }
 }

@@ -250,7 +250,11 @@ compare it with the base class, while rule 4 does not apply. Only files that sta
 `PK\5\6`) are read as archives: a `Zip` (`distZip`, a custom one) is read like any other archive, but a `Tar`
 (`distTar`), a plain (`ustar`) tar with no zip header, cannot be, and is reported as not checked (`GB0603`, a
 warning) instead of being skipped silently or treated as a leak; the same is true of any other archive or
-compressed file (gzip, bzip2, xz, zstd, 7z, rpm, deb). Files that cannot hold classes, such as the Maven 4
+compressed file (gzip, bzip2, xz, zstd, 7z, rpm, deb). On Gradle, an archive task's own check leaves out that
+warning for its output when nothing GlassBox wrote (the opened classes, the library copies) is among the task's
+inputs: a distribution then holds only jars that their own archive tasks have verified, scripts and third-party
+jars, so a `Tar` such as `distTar` stays quiet. A `Tar` that packs the opened classes is still reported, by its own
+task when it is built; `verifyGlassBoxNoLeak` does not repeat the warning for the archive tasks' outputs. Files that cannot hold classes, such as the Maven 4
 consumer POM, signatures or SBOMs, are skipped.
 
 | | Archives checked | Main jar |

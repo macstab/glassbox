@@ -65,4 +65,17 @@ class LeakReportingTest {
         .doesNotThrowAnyException();
     assertThat(leaks).hasSize(1);
   }
+
+  @Test
+  void theNotCheckedFindingOfAnArchiveItselfCanBeDroppedButNotOfAnEntryOrALeak() {
+    Diagnostic tar = new Diagnostic(RuleId.GB0603, Severity.WARN, "app.tar", "not checked");
+    Diagnostic other = new Diagnostic(RuleId.GB0603, Severity.WARN, "other.tar", "not checked");
+    Diagnostic nested =
+        new Diagnostic(RuleId.GB0603, Severity.WARN, "app.zip!/lib/x.tar", "not checked");
+    Diagnostic leak = new Diagnostic(RuleId.GB0601, Severity.ERROR, "app.tar", "leaked");
+
+    assertThat(
+            LeakReporting.withoutNotChecked(List.of(tar, other, nested, leak), List.of("app.tar")))
+        .containsExactly(other, nested, leak);
+  }
 }

@@ -105,6 +105,9 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
     if (!testApi.isEmpty()) {
       leaks.addAll(testApi);
     }
+    // Not checked is the archive task's own message (ArchiveSelfCheck), made where it knows what
+    // went into the archive; repeating it here for the same file would only be noise.
+    leaks = new ArrayList<>(LeakReporting.withoutNotChecked(leaks, names(artifacts)));
     writeReport(artifacts, leftOver, leaks);
     boolean fail = getFailOnLeak().get();
     if (!fail) {
