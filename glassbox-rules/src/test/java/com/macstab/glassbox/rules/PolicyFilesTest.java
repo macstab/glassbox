@@ -95,33 +95,33 @@ class PolicyFilesTest {
     Path file = dir.resolve("policy.json");
     Files.writeString(file, "{\"severities\": {\"GB9999\": \"ERROR\", \"GB0301\": \"WARN\"}}");
     Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() - 60_000));
-    Logger logger = Logger.getLogger(PolicyJson.class.getName());
-    List<String> warnings = new ArrayList<>();
-    Handler handler =
-        new Handler() {
-          @Override
-          public void publish(LogRecord entry) {
-            if (entry.getLevel() == Level.WARNING) {
-              warnings.add(entry.getMessage());
-            }
-          }
-
-          @Override
-          public void flush() {}
-
-          @Override
-          public void close() {}
-        };
-    logger.addHandler(handler);
-    try {
-      assertThat(PolicyFiles.read(file).severities())
-          .containsOnly(Map.entry(RuleId.GB0301, Severity.WARN));
-      PolicyFiles.read(file);
-    } finally {
-      logger.removeHandler(handler);
-    }
+    List<String> warnings =
+        warningsDuring(() -> {
+          assertThat(PolicyFiles.read(file).severities())
+              .containsOnly(Map.entry(RuleId.GB0301, Severity.WARN));
+          PolicyFiles.read(file);
+        });
 
     assertThat(warnings).singleElement().asString().contains("GB9999", file.toString());
+  }
+
+  @Test
+  void aPolicyWrittenJustNowIsReadAgainButItsWarningComesOncePerVersion(@TempDir Path dir)
+      throws Exception {
+    Path file = dir.resolve("policy.json");
+    Files.writeString(file, "{\"severities\": {\"GB9999\": \"ERROR\"}}");
+    Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis()));
+
+    // Inside the racy window the file is parsed on every read, so only the stamp can tell that
+    // this version was warned about already.
+    List<String> warnings =
+        warningsDuring(() -> {
+          PolicyFiles.read(file);
+          PolicyFiles.read(file);
+          PolicyFiles.read(file);
+        });
+
+    assertThat(warnings).singleElement().asString().contains("GB9999");
   }
 
   @Test
@@ -293,5 +293,32 @@ class PolicyFilesTest {
    */
   private static String abs(Path dir, String path) {
     return dir.toAbsolutePath().resolve(path).normalize().toString().replace('\\', '/');
+  }
+
+  private static List<String> warningsDuring(Runnable action) {
+    Logger logger = Logger.getLogger(PolicyJson.class.getName());
+    List<String> warnings = new ArrayList<>();
+    Handler handler =
+        new Handler() {
+          @Override
+          public void publish(LogRecord entry) {
+            if (entry.getLevel() == Level.WARNING) {
+              warnings.add(entry.getMessage());
+            }
+          }
+
+          @Override
+          public void flush() {}
+
+          @Override
+          public void close() {}
+        };
+    logger.addHandler(handler);
+    try {
+      action.run();
+    } finally {
+      logger.removeHandler(handler);
+    }
+    return warnings;
   }
 }

@@ -61,6 +61,10 @@ public final class PolicyFiles {
   private static final int MAX_ENTRIES = 2_000;
 
   private static final Map<Path, Cached> CACHE = bounded();
+
+  /** The version of each policy file the unknown-entry warning was given for. */
+  private static final Map<Path, Stamp> WARNED = bounded();
+
   private static final Map<Path, Lookup> LOOKUPS = bounded();
 
   /** The identity of a file's content for the cache: its time and size, or -1 if it is absent. */
@@ -236,13 +240,18 @@ public final class PolicyFiles {
         return cached.policy();
       }
       long readAt = System.currentTimeMillis();
-      // Parsed once per version of the file, so a warning about unknown entries comes once too.
+      // Inside the racy window the file is parsed again on every read, so the warning about
+      // unknown entries is kept apart: it comes once per version (time and size) of the file.
+      boolean warn = !policyStamp.equals(WARNED.put(file, policyStamp));
       Policy policy =
           resolved(
               PolicyJson.read(
                   Files.readString(file, StandardCharsets.UTF_8),
-                  warning ->
-                      Logger.getLogger(PolicyJson.class.getName()).warning(file + ": " + warning)),
+                  warning -> {
+                    if (warn) {
+                      Logger.getLogger(PolicyJson.class.getName()).warning(file + ": " + warning);
+                    }
+                  }),
               file);
       Policy versioned = withVersionOf(policy, versionFile);
       CACHE.put(file, new Cached(policyStamp, versionStamp, readAt, versioned));
