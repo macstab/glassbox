@@ -23,6 +23,8 @@ import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.publish.ivy.tasks.PublishToIvyRepository;
+import org.gradle.api.publish.maven.tasks.AbstractPublishToMaven;
 import org.gradle.api.specs.Spec;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SourceSet;
@@ -353,9 +355,12 @@ public final class VerificationWiring {
   }
 
   private static boolean isPublishing(Task task) {
-    // The publishing group also holds generatePomFileFor*Publication and
-    // generateMetadataFileFor*, which write a descriptor and publish nothing.
-    return task.getName().startsWith("publish")
+    // By what a task is, not by its name: a task such as publishDocs publishes no archive. The
+    // publishing group also holds generatePomFileFor*Publication and generateMetadataFileFor*,
+    // which write a descriptor and publish nothing; other publishers (artifactoryPublish) only
+    // identify themselves by that group.
+    return task instanceof AbstractPublishToMaven
+        || task instanceof PublishToIvyRepository
         || ("publishing".equalsIgnoreCase(task.getGroup())
             && !task.getName().startsWith("generate"));
   }

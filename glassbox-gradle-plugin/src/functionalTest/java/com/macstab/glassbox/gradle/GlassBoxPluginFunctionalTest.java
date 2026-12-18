@@ -1413,6 +1413,27 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void aTaskThatOnlyHasPublishInItsNameIsNoPublishingAndSchedulesNoVerification() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register("publishDocs") {
+                    doLast { println("docs published") }
+                }
+                """)
+            .write();
+
+    BuildResult result =
+        project.runner(CURRENT_GRADLE, "publishDocs", "-x", "verifyGlassBoxNoLeak").build();
+
+    assertThat(result.getOutput())
+        .contains("docs published")
+        .doesNotContain("was excluded or disabled");
+    assertThat(result.task(":verifyGlassBoxNoLeak")).isNull();
+  }
+
+  @Test
   void generatingAPomIsNoPublishingAndSchedulesNoVerification() {
     FixtureProject project =
         FixtureProject.in(dir)
