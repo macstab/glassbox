@@ -129,7 +129,9 @@ final class JdtBindings {
 
   /**
    * Whether the {@code LookupEnvironment} behind a scope resolves a type, which is whether the
-   * scope's project has it on its classpath or in its sources.
+   * scope's project has it on its classpath or in its sources. A {@code MissingTypeBinding} does
+   * not count: the compiler creates one for an annotation type that a class file mentions but the
+   * classpath lacks.
    */
   static boolean resolves(@Nullable Object scope, String name) {
     Object environment = call(scope, "environment");
@@ -140,7 +142,10 @@ final class JdtBindings {
         Arrays.stream(name.split("\\.")).map(String::toCharArray).toArray(char[][]::new);
     Method method = GET_TYPE.get(environment.getClass()).orElse(null);
     try {
-      return method != null && method.invoke(environment, (Object) compoundName) != null;
+      Object type = method == null ? null : method.invoke(environment, (Object) compoundName);
+      return type != null
+          && Boolean.TRUE.equals(call(type, "isValidBinding"))
+          && !Boolean.TRUE.equals(call(type, "isMissingType"));
     } catch (ReflectiveOperationException | RuntimeException e) {
       return false;
     }

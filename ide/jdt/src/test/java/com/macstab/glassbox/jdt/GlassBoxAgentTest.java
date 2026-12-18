@@ -39,6 +39,9 @@ class GlassBoxAgentTest {
 
   @TempDir Path dir;
 
+  /** The compiler's output of the last compile. */
+  private String output = "";
+
   @BeforeEach
   void needsAModernJdk() {
     // ECJ 3.46 runs on Java 21 and newer.
@@ -332,6 +335,43 @@ class GlassBoxAgentTest {
     assertThat(with).containsExactlyInAnyOrder("Use.java:3", "Use.java:4");
   }
 
+  @Test
+  void aModuleWhoseDependencyWasBuiltWithGlassBoxButDoesNotUseItIsNotOpened() throws Exception {
+    // The dependency's classes carry the retained @GlassBox annotation, so the compiler resolves
+    // the annotation type as a missing type from them; that is no GlassBox on the module's own
+    // classpath.
+    write(
+        "pricing/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc { @GlassBox private int state; }
+        """);
+    Path pricing = Files.createDirectories(dir.resolve("pricing-out"));
+    assertThat(compileSources(false, List.of(dir.resolve("pricing")), pricing, List.of()))
+        .isEmpty();
+    write(
+        "checkout/src/test/java/com/shop/CheckoutTest.java",
+        """
+        package com.shop;
+        class CheckoutTest { int use(com.acme.Calc c) { return c.state; } }
+        """);
+
+    List<String> with =
+        compileSources(
+            true,
+            false,
+            false,
+            List.of(dir.resolve("checkout")),
+            Files.createDirectories(dir.resolve("checkout-out")),
+            List.of(pricing));
+
+    // Opened, the access would not be reported as invisible. (The compiler also reports the
+    // missing annotation type of the dependency's class once annotations are stored.)
+    assertThat(with).containsOnly("CheckoutTest.java:2");
+    assertThat(output).contains("The field Calc.state is not visible");
+  }
+
   private List<String> compile(boolean agent, List<Path> classpath) throws Exception {
     Path out = Files.createDirectories(dir.resolve(agent ? "with" : "without"));
     return compileSources(agent, false, List.of(dir.resolve("src")), out, classpath);
@@ -344,6 +384,20 @@ class GlassBoxAgentTest {
 
   private List<String> compileSources(
       boolean agent, boolean removeHooks, List<Path> roots, Path out, List<Path> classpath)
+      throws Exception {
+    return compileSources(agent, removeHooks, true, roots, out, classpath);
+  }
+
+  /**
+   * @param testClasspath whether the compile sees the test's own classpath, GlassBox included
+   */
+  private List<String> compileSources(
+      boolean agent,
+      boolean removeHooks,
+      boolean testClasspath,
+      List<Path> roots,
+      Path out,
+      List<Path> classpath)
       throws Exception {
     List<String> sources = new ArrayList<>();
     for (Path root : roots) {
@@ -377,11 +431,13 @@ class GlassBoxAgentTest {
                 File.pathSeparator,
                 Stream.concat(
                         classpath.stream().map(Path::toString),
-                        Stream.of(System.getProperty("java.class.path")))
+                        testClasspath
+                            ? Stream.of(System.getProperty("java.class.path"))
+                            : Stream.<String>empty())
                     .toList())));
     command.addAll(sources);
     Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     process.waitFor();
     if (agent) {
       // Without the agent, ECJ itself may fail with an internal error (see the sealed tests).
