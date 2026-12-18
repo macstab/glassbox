@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -66,9 +67,18 @@ import com.sun.source.util.Trees;
  *   <li>{@code @GlassBoxFor}: the accessing class, one of its enclosing classes or one of their
  *       superclasses must have declared it ({@link RuleId#GB0201}); then the declaration's access
  *       kinds and the project rules decide.
+ *   <li>A class annotated with a Quarkus test annotation (or nested in one): {@link RuleId#GB0213}
+ *       instead, because Quarkus loads the application classes itself, not the opened copies.
  * </ul>
  */
 final class AccessChecker {
+
+  /** Matched by name: Quarkus is not a dependency. */
+  private static final Set<String> QUARKUS_TEST_ANNOTATIONS =
+      Set.of(
+          "io.quarkus.test.junit.QuarkusTest",
+          "io.quarkus.test.junit.QuarkusIntegrationTest",
+          "io.quarkus.test.junit.main.QuarkusMainTest");
 
   private final Trees trees;
   private final Elements elements;
@@ -214,6 +224,18 @@ final class AccessChecker {
         return;
       }
       Diagnostics diagnostics = new Diagnostics(policy);
+      String quarkusTest = quarkusTestAnnotation(accessing);
+      if (quarkusTest != null) {
+        diagnostics.report(
+            RuleId.GB0213,
+            target.element(),
+            "@"
+                + quarkusTest
+                + " loads the application classes itself and cannot see opened members in"
+                + " GlassBox 2.0.0; move the access into a plain JUnit test");
+        DiagnosticReporter.print(trees, unit, leaf, diagnostics);
+        return;
+      }
       for (AccessKind kind : kinds) {
         if (!decide(target, accessing, kind, diagnostics)) {
           break;
@@ -221,6 +243,23 @@ final class AccessChecker {
       }
       DiagnosticReporter.print(trees, unit, leaf, diagnostics);
     }
+  }
+
+  /**
+   * The simple name of the Quarkus test annotation on the class or one of its enclosing classes, or
+   * {@code null}: lambdas, anonymous and nested classes of a Quarkus test run in the application
+   * class loader of that test.
+   */
+  private @Nullable String quarkusTestAnnotation(TypeElement accessing) {
+    for (TypeElement current = accessing; current != null; current = enclosingType(current)) {
+      for (AnnotationMirror annotation : current.getAnnotationMirrors()) {
+        TypeElement type = (TypeElement) annotation.getAnnotationType().asElement();
+        if (QUARKUS_TEST_ANNOTATIONS.contains(type.getQualifiedName().toString())) {
+          return type.getSimpleName().toString();
+        }
+      }
+    }
+    return null;
   }
 
   private boolean decide(

@@ -439,6 +439,105 @@ class AccessCheckerTest {
     assertThat(result.glassBox()).isEmpty();
   }
 
+  @Test
+  void quarkusTestClassesCannotSeeOpenedMembersEvenWhenDeclared() throws IOException {
+    Map<String, String> sources =
+        sources(
+            "io/quarkus/test/junit/QuarkusTest.java",
+            "package io.quarkus.test.junit; public @interface QuarkusTest {}",
+            "io/quarkus/test/junit/QuarkusIntegrationTest.java",
+            "package io.quarkus.test.junit; public @interface QuarkusIntegrationTest {}",
+            "io/quarkus/test/junit/main/QuarkusMainTest.java",
+            "package io.quarkus.test.junit.main; public @interface QuarkusMainTest {}",
+            "com/acme/AppTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+            import io.quarkus.test.junit.QuarkusTest;
+
+            @QuarkusTest
+            class AppTest {
+              Client client;
+              void direct() { client.reset(); }
+              void lambda() { Runnable r = () -> client.retries++; }
+              void anonymous() { new Object() { void run() { client.reset(); } }; }
+              class Nested { void nested() { client.reset(); } }
+              void plain() { String s = "no opened member"; }
+            }
+            """,
+            "com/acme/AppIT.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+            import io.quarkus.test.junit.QuarkusIntegrationTest;
+
+            @QuarkusIntegrationTest
+            class AppIT {
+              void direct(Client client) { client.reset(); }
+            }
+            """,
+            "com/acme/AppMainTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+            import io.quarkus.test.junit.main.QuarkusMainTest;
+
+            @QuarkusMainTest
+            class AppMainTest {
+              void direct(Client client) { client.reset(); }
+            }
+            """);
+    OpenedElements opened = grantedTo("com.acme.AppTest");
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.success()).isFalse();
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactlyInAnyOrder(
+            tuple(9L, "[GB0213]"),
+            tuple(10L, "[GB0213]"),
+            tuple(11L, "[GB0213]"),
+            tuple(12L, "[GB0213]"),
+            tuple(8L, "[GB0213]"),
+            tuple(8L, "[GB0213]"));
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::message)
+        .anyMatch(m -> m.contains("@QuarkusTest loads the application classes itself"))
+        .anyMatch(m -> m.contains("@QuarkusIntegrationTest loads the application classes itself"))
+        .anyMatch(m -> m.contains("@QuarkusMainTest loads the application classes itself"))
+        .allMatch(m -> m.contains("cannot see opened members in GlassBox 2.0.0"))
+        .allMatch(m -> m.contains("plain JUnit test"));
+  }
+
+  @Test
+  void aSimilarlyNamedAnnotationAndPlainTestsAreNotAffected() throws IOException {
+    Map<String, String> sources =
+        sources(
+            "com/acme/QuarkusTest.java",
+            "package com.acme; public @interface QuarkusTest {}",
+            "com/acme/AppTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            @QuarkusTest
+            class AppTest {
+              void direct(Client client) { client.reset(); }
+            }
+            """);
+
+    PluginCompiler.Result result =
+        compile(sources, grantedTo("com.acme.AppTest"), Policy.defaults());
+
+    assertThat(result.glassBox()).isEmpty();
+    assertThat(result.success()).as(result.findings().toString()).isTrue();
+  }
+
   /** Everything of {@code Base} was protected and is public after opening, allowed for BaseTest. */
   private OpenedElements protectedBase() {
     AccessRules rules =

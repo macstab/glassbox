@@ -54,6 +54,8 @@ public enum RuleId {
   GB0208(Severity.ERROR, "ambiguous type name"),
   /** The test API ({@code com.macstab.glassbox.api}) is used by main code or ships with it. */
   GB0212(Severity.ERROR, "test API outside test code"),
+  /** A Quarkus test class accesses an opened member; Quarkus loads the original classes. */
+  GB0213(Severity.ERROR, "opened member in Quarkus test"),
   /** Opening a method changes virtual dispatch. */
   GB0301(Severity.ERROR, "dispatch conflict"),
   /** The element or its class carries a framework annotation. */
