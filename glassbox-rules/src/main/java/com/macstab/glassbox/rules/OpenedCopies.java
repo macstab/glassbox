@@ -358,8 +358,8 @@ public final class OpenedCopies {
     }
     try (Stream<Path> children = Files.list(dir)) {
       return children.anyMatch(child -> Files.isRegularFile(child.resolve(LOCATION_FILE)));
-    } catch (IOException e) {
-      return false;
+    } catch (IOException | UncheckedIOException e) {
+      return false; // the listing fails lazily when the directory changes or vanishes meanwhile
     }
   }
 
