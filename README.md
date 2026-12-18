@@ -182,6 +182,8 @@ releases](https://github.com/macstab/glassbox/releases), setup and limits in [do
   `GB0301` fails the build unless accepted with `accept`.
 - Compile-time constants are inlined by javac (JLS §13.1); opening them lets tests name them, nothing more.
 - Kotlin tests are not supported: kotlinc reads visibility from Kotlin metadata, not from access flags.
+- Groovy tests work in Gradle, also with `@CompileStatic`: the suite's Groovy compile task sees the opened classes.
+  `@GlassBox` and `@GlassBoxFor` are read from Java sources only; a Groovy source cannot declare them.
 - `@GlassBoxFor` attribute values must be literals and the declared type must be written out (no `var`): the
   declarations are parsed before the tests compile. Signed jars lose their signature in the test copy (`GB0304`).
 

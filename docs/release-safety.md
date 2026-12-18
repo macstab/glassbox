@@ -26,7 +26,7 @@ written into the compiler output, `target/test-classes` or a dependency.
 
 ## Who sees the opened classes
 
-Gradle (`SuiteWiring`): only the `JavaCompile` and `Test` tasks of the configured suites (`suites`, default
+Gradle (`SuiteWiring`): only the `JavaCompile`, `GroovyCompile` and `Test` tasks of the configured suites (`suites`, default
 `["test"]`). On their classpath
 the opened classes replace the main class directories and the main jar, and `@GlassBoxFor` copies replace the
 original entries; main resources stay. Another artifact of the project itself on such a classpath (a Shadow jar

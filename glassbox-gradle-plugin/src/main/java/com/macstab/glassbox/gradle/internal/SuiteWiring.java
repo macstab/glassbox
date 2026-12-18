@@ -29,6 +29,8 @@ import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.SourceSetOutput;
+import org.gradle.api.tasks.compile.AbstractCompile;
+import org.gradle.api.tasks.compile.GroovyCompile;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
 
@@ -117,6 +119,24 @@ public final class SuiteWiring {
             compiles.add(new CompileSuite(task, name, access));
           }
         });
+    // A Groovy suite compiles against the opened classes too (a @CompileStatic test must see the
+    // members), but no javac plugin runs in it: Groovy sources cannot declare @GlassBox elements.
+    project
+        .getTasks()
+        .withType(GroovyCompile.class)
+        .configureEach(task -> {
+          Optional<SourceSet> sourceSet = sourceSetOfCompileTask(sourceSets, task.getName());
+          if (sourceSet.isEmpty()
+              || sourceSet.get().getName().equals(SourceSet.MAIN_SOURCE_SET_NAME)) {
+            return;
+          }
+          String name = sourceSet.get().getName();
+          task.dependsOn(
+              extension
+                  .getSuites()
+                  .map(suites -> suites.contains(name) ? suiteTasks(name) : List.of()));
+          compiles.add(new CompileSuite(task, name, project.files()));
+        });
     // Everything that makes a task use the opened classes happens once the task graph is final and
     // only for the tasks in it that belong to a configured suite: the classpaths of every other
     // source set (testFixtures, a custom one) stay untouched and pull no GlassBox task into the
@@ -192,7 +212,8 @@ public final class SuiteWiring {
     }
   }
 
-  private record CompileSuite(JavaCompile task, String suite, ConfigurableFileCollection access) {}
+  private record CompileSuite(
+      AbstractCompile task, String suite, ConfigurableFileCollection access) {}
 
   /** The tasks a suite's compile and test tasks need: the opened main classes and libraries. */
   private static List<String> suiteTasks(String suiteName) {
@@ -459,7 +480,9 @@ public final class SuiteWiring {
   private static Optional<SourceSet> sourceSetOfCompileTask(
       SourceSetContainer sourceSets, String taskName) {
     return sourceSets.stream()
-        .filter(sourceSet -> sourceSet.getCompileJavaTaskName().equals(taskName))
+        .filter(sourceSet ->
+            sourceSet.getCompileJavaTaskName().equals(taskName)
+                || sourceSet.getCompileTaskName("groovy").equals(taskName))
         .findFirst();
   }
 
