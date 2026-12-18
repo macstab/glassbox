@@ -734,7 +734,7 @@ public final class LeakVerifier {
     return true;
   }
 
-  private static boolean isNestedArchiveName(String entryName) {
+  static boolean isNestedArchiveName(String entryName) {
     String lower = entryName.toLowerCase(Locale.ROOT);
     return NESTED_ARCHIVE_SUFFIXES.stream().anyMatch(lower::endsWith);
   }

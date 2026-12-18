@@ -61,7 +61,7 @@ JSON reports carry the location as `file` and `line`; `line` is `0` when only th
 | <a id="gb0206"></a>GB0206 | error | J | Access kind (`read`, `write`, `call`, `reference`, `new`, `extend`) excluded by `allow`/`deny`. | Change the access or the declaration. |
 | <a id="gb0207"></a>GB0207 | error | L | `@GlassBoxFor` pattern matches only members of a superclass. | `inherited = true`. |
 | <a id="gb0208"></a>GB0208 | error | - | Reserved: ambiguous type name. javac reports it today. | Single-type import. |
-| <a id="gb0212"></a>GB0212 | error | J V | Main code uses `glassbox-api`; or `glassbox-api`, `glassbox-core`, `glassbox-javac` or `glassbox-rules` is on the main runtime classpath or in a produced archive (also nested in a Spring Boot jar or war). Only `glassbox-annotation` belongs in main code. | `testImplementation` / `<scope>test</scope>` for `glassbox-api`; drop engine dependencies, the plugins bring them. Deliberate opt-out, findings become warnings: see `allowGlassBoxInMain` in [configuration](configuration.md). |
+| <a id="gb0212"></a>GB0212 | error | J V | Main code uses `glassbox-api`; or `glassbox-api`, `glassbox-core`, `glassbox-javac` or `glassbox-rules` is on the main runtime classpath or in a produced archive (also nested in a Spring Boot jar or war, and found by its content inside any nested jar, for example an EAR's or a distribution's `lib/`, up to three archives deep; a nested archive that cannot be read counts as not found). Only `glassbox-annotation` belongs in main code. | `testImplementation` / `<scope>test</scope>` for `glassbox-api`; drop engine dependencies, the plugins bring them. Deliberate opt-out, findings become warnings: see `allowGlassBoxInMain` in [configuration](configuration.md). |
 
 ## Transformation
 
