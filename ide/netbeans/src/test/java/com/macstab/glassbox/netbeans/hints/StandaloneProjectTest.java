@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import javax.swing.text.StyledDocument;
 
@@ -17,12 +18,15 @@ import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.netbeans.api.java.classpath.ClassPath;
+import org.netbeans.modules.java.hints.test.Utilities;
 import org.netbeans.modules.java.hints.test.api.HintTest;
 import org.netbeans.spi.java.classpath.support.ClassPathSupport;
 import org.openide.cookies.EditorCookie;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 import org.openide.loaders.DataObject;
+import org.openide.util.Lookup;
+import org.openide.util.lookup.Lookups;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.rules.Policy;
@@ -857,5 +861,69 @@ class StandaloneProjectTest {
     var entry = applied.entrySet().iterator().next();
     assertThat(entry.getKey().getNameExt()).isEqualTo("Calc.java");
     assertThat(entry.getValue()).contains("@GlassBox(\"\") private int state;");
+  }
+
+  /**
+   * What NetBeans' Maven and Gradle support give a module that depends on a sibling module: the
+   * sibling's compiled output on COMPILE, and the query for the sources of a binary root maps it
+   * back to the sibling's source root.
+   */
+  private StandaloneProject withSiblingModule(Predicate<FileObject> siblingUsesGlassBox)
+      throws Exception {
+    HintTest.create();
+    src = Files.createDirectories(dir.resolve("src")).toRealPath();
+    write("sibling/com/acme/Calc.java", CALC);
+    write("sibling/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+    write("test/com/macstab/glassbox/api/GlassBoxFor.java", API);
+    write(
+        "test/com/acme/other/CalcTest.java",
+        "package com.acme.other;\nclass CalcTest {\n"
+            + "  int use(com.acme.Calc calc) { return calc.state; }\n}\n");
+    Path classes = Files.createDirectories(dir.resolve("sibling-target/classes")).toRealPath();
+    int compiled =
+        javax.tools.ToolProvider.getSystemJavaCompiler()
+            .run(
+                null,
+                null,
+                null,
+                "-d",
+                classes.toString(),
+                src.resolve("sibling/com/acme/Calc.java").toString(),
+                src.resolve("sibling/com/macstab/glassbox/GlassBox.java").toString());
+    assertThat(compiled).isZero();
+    FileObject classesRoot = toFileObject(classes);
+    MappedSourceForBinaryQuery query = new MappedSourceForBinaryQuery();
+    query.map(classesRoot, toFileObject(src.resolve("sibling")));
+    ((Utilities.TestLookup) Lookup.getDefault())
+        .setLookupsImpl(
+            Lookups.fixed(query),
+            Lookups.metaInfServices(StandaloneProjectTest.class.getClassLoader()));
+    return new StandaloneProject(
+        ClassPathSupport.createClassPath(toFileObject(src.resolve("test"))),
+        ClassPathSupport.createClassPath(classesRoot),
+        siblingUsesGlassBox);
+  }
+
+  @Test
+  void aSiblingModuleThatUsesGlassBoxIsOpenedInItsOwnSource() throws Exception {
+    StandaloneProject standalone = withSiblingModule(file -> true);
+    Project project = new Project(standalone);
+
+    Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
+
+    assertThat(result).containsOnlyKeys("sibling/com/acme/Calc.java");
+    assertThat(result.get("sibling/com/acme/Calc.java"))
+        .contains("@GlassBox(\"\") private int state;");
+  }
+
+  @Test
+  void aSiblingModuleThatDoesNotUseGlassBoxIsOpenedFromTheTestClass() throws Exception {
+    StandaloneProject standalone = withSiblingModule(file -> false);
+    Project project = new Project(standalone);
+
+    Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
+
+    assertThat(result).containsOnlyKeys("test/com/acme/other/CalcTest.java");
+    assertThat(result.get("test/com/acme/other/CalcTest.java")).contains("@GlassBoxFor");
   }
 }

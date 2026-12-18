@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -27,6 +28,7 @@ import org.eclipse.jdt.core.dom.TypeLiteral;
 import org.eclipse.jface.text.Document;
 import org.jspecify.annotations.Nullable;
 import org.netbeans.api.java.classpath.ClassPath;
+import org.netbeans.api.java.queries.SourceForBinaryQuery;
 import org.netbeans.api.project.FileOwnerQuery;
 import org.netbeans.api.project.Project;
 import org.netbeans.api.queries.FileEncodingQuery;
@@ -54,11 +56,13 @@ final class StandaloneProject implements GlassBoxFixes.Project {
       Pattern.compile("^\\s*package\\s+([\\w.\\s]+?)\\s*;", Pattern.MULTILINE);
 
   private final ClassPath sourcePath;
+  private final Set<FileObject> siblingRoots;
   private final String[] classpathEntries;
   private final String[] sourcepathEntries;
   private final Map<String, Session> sessions = new HashMap<>();
   private final Map<CompilationUnit, FileObject> unitFiles = new IdentityHashMap<>();
   private final Map<CompilationUnit, String> unitSources = new IdentityHashMap<>();
+  private final Predicate<FileObject> usesGlassBox;
   private @Nullable Policy policy;
 
   /**
@@ -78,9 +82,25 @@ final class StandaloneProject implements GlassBoxFixes.Project {
    * @param compilePath the compile (library) roots
    */
   StandaloneProject(@Nullable ClassPath sourcePath, @Nullable ClassPath compilePath) {
-    this.sourcePath = sourcePath;
+    this(sourcePath, compilePath, GlassBoxProject::uses);
+  }
+
+  /**
+   * The same, with the decision whether a sibling module uses GlassBox given by the caller.
+   *
+   * @param sourcePath the source roots
+   * @param compilePath the compile (library) roots
+   * @param usesGlassBox whether the module of a file uses GlassBox (see {@link GlassBoxProject})
+   */
+  StandaloneProject(
+      @Nullable ClassPath sourcePath,
+      @Nullable ClassPath compilePath,
+      Predicate<FileObject> usesGlassBox) {
+    this.usesGlassBox = usesGlassBox;
+    this.siblingRoots = siblingSourceRoots(sourcePath, compilePath);
+    this.sourcePath = withRoots(sourcePath, siblingRoots);
     this.classpathEntries = toFilePaths(compilePath);
-    this.sourcepathEntries = toSourcepathEntries(sourcePath);
+    this.sourcepathEntries = toSourcepathEntries(this.sourcePath);
   }
 
   /**
@@ -108,7 +128,40 @@ final class StandaloneProject implements GlassBoxFixes.Project {
     return ClassPathSupport.createClassPath(roots.toArray(FileObject[]::new));
   }
 
+  /**
+   * The source roots of the sibling modules this one compiles against: Maven and Gradle give a
+   * module the compiled output of a sibling ({@code target/classes}) on COMPILE, and the sources of
+   * a binary root are asked from {@link SourceForBinaryQuery}. Only folders count: a library's
+   * attached source archive is not something to edit. A root the module's own source path has
+   * already is not a sibling's.
+   */
+  private static Set<FileObject> siblingSourceRoots(
+      @Nullable ClassPath own, @Nullable ClassPath compilePath) {
+    Set<FileObject> siblings = new LinkedHashSet<>();
+    if (compilePath == null) {
+      return siblings;
+    }
+    Set<FileObject> ownRoots = own == null ? Set.of() : Set.of(own.getRoots());
+    for (FileObject binary : compilePath.getRoots()) {
+      if (FileUtil.toFile(binary) == null) {
+        continue;
+      }
+      for (FileObject root : SourceForBinaryQuery.findSourceRoots2(binary.toURL()).getRoots()) {
+        if (FileUtil.toFile(root) != null && !ownRoots.contains(root)) {
+          siblings.add(root);
+        }
+      }
+    }
+    return siblings;
+  }
+
+  private static @Nullable ClassPath withRoots(@Nullable ClassPath own, Set<FileObject> siblings) {
+    return siblings.isEmpty() ? own : sourcePathOf(own, List.copyOf(siblings));
+  }
+
   private StandaloneProject(StandaloneProject origin) {
+    this.usesGlassBox = origin.usesGlassBox;
+    this.siblingRoots = origin.siblingRoots;
     this.sourcePath = origin.sourcePath;
     this.classpathEntries = origin.classpathEntries;
     this.sourcepathEntries = origin.sourcepathEntries;
@@ -253,10 +306,16 @@ final class StandaloneProject implements GlassBoxFixes.Project {
       return Openers.Origin.LIBRARY;
     }
     FileObject file = declaringFile(topLevel(type).getQualifiedName());
-    if (file == null) {
+    if (file == null || isSiblingWithoutGlassBox(file)) {
       return Openers.Origin.LIBRARY;
     }
     return TestCode.isTestFile(file) ? Openers.Origin.TEST_SOURCE : Openers.Origin.MAIN_SOURCE;
+  }
+
+  /** A sibling module's source is opened in place only if that module uses GlassBox itself. */
+  private boolean isSiblingWithoutGlassBox(FileObject file) {
+    return siblingRoots.stream().anyMatch(root -> FileUtil.isParentOf(root, file))
+        && !usesGlassBox.test(file);
   }
 
   @Override
