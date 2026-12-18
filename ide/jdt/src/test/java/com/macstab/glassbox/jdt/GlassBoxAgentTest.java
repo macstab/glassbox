@@ -316,12 +316,13 @@ class GlassBoxAgentTest {
   void localAndAnonymousSubclassesOfSealedTypesAreReportedInsteadOfCrashingTheCompiler()
       throws Exception {
     // ECJ fails with an internal error (NullPointerException in SourceTypeBinding.setSuperClass)
-    // when the sealed type was compiled earlier in the same run; the agent guards against it.
+    // when the sealed type was compiled earlier in the same run; the agent guards against it. Its
+    // source root is compiled first, so that is always the case.
     write(
-        "src/main/java/com/acme/Shape.java",
+        "sealed/com/acme/Shape.java",
         "package com.acme; public sealed class Shape permits Circle {}\n");
     write(
-        "src/main/java/com/acme/Circle.java",
+        "sealed/com/acme/Circle.java",
         "package com.acme; public final class Circle extends Shape {}\n");
     write(
         "src/main/java/com/acme/Use.java",
@@ -333,7 +334,13 @@ class GlassBoxAgentTest {
         }
         """);
 
-    List<String> with = compile(true, List.of());
+    List<String> with =
+        compileSources(
+            true,
+            false,
+            List.of(dir.resolve("sealed"), dir.resolve("src")),
+            Files.createDirectories(dir.resolve("with")),
+            List.of());
 
     assertThat(with).containsExactlyInAnyOrder("Use.java:3", "Use.java:4");
   }
