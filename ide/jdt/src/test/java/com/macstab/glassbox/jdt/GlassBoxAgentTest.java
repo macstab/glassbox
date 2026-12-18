@@ -447,6 +447,41 @@ class GlassBoxAgentTest {
     assertThat(output).contains("as it is not a permitted subtype of Shape");
   }
 
+  @Test
+  void localAndAnonymousSubclassesOfNestedSealedTypesAreReportedInsteadOfCrashingTheCompiler()
+      throws Exception {
+    // A member type is a MemberTypeBinding, not a SourceTypeBinding itself; the defect is the same.
+    // Its source root is compiled first, so the type is complete when the subclasses come.
+    write(
+        "sealed/com/acme/Outer.java",
+        """
+        package com.acme;
+        public class Outer {
+          public sealed static class Shape permits Circle {}
+          public static final class Circle extends Shape {}
+        }
+        """);
+    write(
+        "src/main/java/com/acme/Use.java",
+        """
+        package com.acme;
+        class Use {
+          Object anonymous() { return new Outer.Shape() {}; }
+          Object local() { class Named extends Outer.Shape {} return new Named(); }
+        }
+        """);
+
+    List<String> with =
+        compileSources(
+            true,
+            false,
+            List.of(dir.resolve("sealed"), dir.resolve("src")),
+            Files.createDirectories(dir.resolve("with")),
+            List.of());
+
+    assertThat(with).containsExactlyInAnyOrder("Use.java:3", "Use.java:4");
+  }
+
   private List<String> compile(boolean agent, List<Path> classpath) throws Exception {
     Path out = Files.createDirectories(dir.resolve(agent ? "with" : "without"));
     return compileSources(agent, false, List.of(dir.resolve("src")), out, classpath);

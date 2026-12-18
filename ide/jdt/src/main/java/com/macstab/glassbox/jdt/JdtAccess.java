@@ -135,7 +135,7 @@ final class JdtAccess {
     for (Object type : types) {
       Object actual = JdtBindings.call(type, "actualType");
       if (actual != null
-          && actual.getClass().getSimpleName().equals("SourceTypeBinding")
+          && isSourceType(actual)
           && Boolean.TRUE.equals(JdtBindings.call(actual, "isSealed"))
           && JdtBindings.field(actual, "scope") == null) {
         defect = true;
@@ -155,6 +155,16 @@ final class JdtAccess {
       }
     }
     return true;
+  }
+
+  /** A top-level, member or local type of the sources: {@code SourceTypeBinding} or a subclass. */
+  private static boolean isSourceType(Object type) {
+    for (Class<?> c = type.getClass(); c != null; c = c.getSuperclass()) {
+      if (c.getSimpleName().equals("SourceTypeBinding")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static boolean isAllowedPair(Object accessing, Object declaring) {
