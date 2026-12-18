@@ -16,6 +16,7 @@ import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
 import com.macstab.glassbox.rules.OpenedCopies;
@@ -101,7 +102,10 @@ public class FingerprintWarmUpTest extends LightJavaCodeInsightFixtureTestCase {
   }
 
   private void warmUp() throws Exception {
-    getProject().getService(FingerprintWarmUp.class).schedule().get(30, TimeUnit.SECONDS);
+    // The test runs on the UI thread: wait while dispatching its events, so the read action of
+    // the warm-up is never stuck behind a blocked UI thread.
+    PlatformTestUtil.waitForFuture(
+        getProject().getService(FingerprintWarmUp.class).schedule(), TimeUnit.SECONDS.toMillis(30));
   }
 
   /** The module has GlassBox's annotations on its classpath, as a project that uses it. */
