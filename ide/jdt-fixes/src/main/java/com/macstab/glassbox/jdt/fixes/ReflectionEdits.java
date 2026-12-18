@@ -225,7 +225,7 @@ final class ReflectionEdits {
         if (current instanceof TryStatement tryStatement
             && child == tryStatement.getBody()
             && catchesReflectionException(tryStatement)
-            && !stillThrowsCaught(tryStatement, replaced)
+            && hasDeadCatch(tryStatement, replaced)
             && tries.stream().noneMatch(known -> known == tryStatement)) {
           tries.add(tryStatement);
         }
@@ -316,7 +316,8 @@ final class ReflectionEdits {
    * ({@code replaced}) does not count.
    */
   private static boolean canUnwrap(TryStatement tryStatement, Set<ASTNode> replaced) {
-    if (tryStatement.getFinally() != null
+    if (stillThrowsCaught(tryStatement, replaced)
+        || tryStatement.getFinally() != null
         || !tryStatement.resources().isEmpty()
         || !(tryStatement.getParent() instanceof Block parent)
         || !catchesOnlyReflectionExceptions(tryStatement)) {
@@ -439,9 +440,26 @@ final class ReflectionEdits {
   /**
    * Whether something that stays in the body of a {@code try} still throws one of its reflection
    * exceptions, or a supertype or subtype of it, that nothing inside the body catches first: then
-   * the catch clause is still needed. The arguments of a replaced call stay in the code.
+   * the catch clause is still needed.
    */
   private static boolean stillThrowsCaught(TryStatement tryStatement, Set<ASTNode> replaced) {
+    List<ITypeBinding> escaping = escaping(tryStatement, replaced);
+    return reflectiveCatches(tryStatement).stream()
+        .anyMatch(caught -> escaping.stream().anyMatch(thrown -> related(caught, thrown)));
+  }
+
+  /**
+   * Whether a reflection exception of a catch clause, one alternative of a multi-catch included, is
+   * thrown by nothing that stays in the body: the compiler rejects it, so the {@code try} cannot be
+   * kept as it is.
+   */
+  private static boolean hasDeadCatch(TryStatement tryStatement, Set<ASTNode> replaced) {
+    List<ITypeBinding> escaping = escaping(tryStatement, replaced);
+    return reflectiveCatches(tryStatement).stream()
+        .anyMatch(caught -> escaping.stream().noneMatch(thrown -> related(caught, thrown)));
+  }
+
+  private static List<ITypeBinding> reflectiveCatches(TryStatement tryStatement) {
     List<ITypeBinding> caught = new ArrayList<>();
     for (Object item : tryStatement.catchClauses()) {
       for (ITypeBinding type : caughtTypes((CatchClause) item)) {
@@ -450,7 +468,15 @@ final class ReflectionEdits {
         }
       }
     }
-    boolean[] found = {false};
+    return caught;
+  }
+
+  /**
+   * What the code that stays in the body of a {@code try} throws out of it. The arguments of a
+   * replaced call stay in the code.
+   */
+  private static List<ITypeBinding> escaping(TryStatement tryStatement, Set<ASTNode> replaced) {
+    List<ITypeBinding> escaping = new ArrayList<>();
     tryStatement
         .getBody()
         .accept(
@@ -467,15 +493,14 @@ final class ReflectionEdits {
                   return false;
                 }
                 for (ITypeBinding thrown : thrownBy(node)) {
-                  if (caught.stream().anyMatch(type -> related(type, thrown))
-                      && !caughtBetween(node, tryStatement.getBody(), thrown)) {
-                    found[0] = true;
+                  if (!caughtBetween(node, tryStatement.getBody(), thrown)) {
+                    escaping.add(thrown);
                   }
                 }
-                return !found[0];
+                return true;
               }
             });
-    return found[0];
+    return escaping;
   }
 
   /** The exceptions a call, a creation or a {@code throw} declares or throws. */
@@ -535,8 +560,10 @@ final class ReflectionEdits {
     return result;
   }
 
+  /** A type variable counts as its bound: it may be any exception the bound allows. */
   private static boolean related(ITypeBinding caught, ITypeBinding thrown) {
-    return thrown.isSubTypeCompatible(caught) || caught.isSubTypeCompatible(thrown);
+    ITypeBinding bound = thrown.getErasure();
+    return bound.isSubTypeCompatible(caught) || caught.isSubTypeCompatible(bound);
   }
 
   /** Imports of the reflection utilities that no remaining code uses are dropped. */

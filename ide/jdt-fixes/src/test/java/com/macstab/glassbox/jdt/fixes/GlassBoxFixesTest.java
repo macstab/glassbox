@@ -747,6 +747,85 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void aTryWhoseMultiCatchIsOnlyPartlyThrownIsNotRewritten() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void helper() throws NoSuchFieldException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  helper();
+                  field.set(calc, 2);
+                } catch (NoSuchFieldException | IllegalAccessException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "getDeclaredField")).isEmpty();
+  }
+
+  @Test
+  void aTryStaysWhenAGenericThrowsIsGivenTheCaughtType() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              <E extends Exception> void helper() throws E {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  this.<NoSuchFieldException>helper();
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test).contains("calc.state = 2;").contains("catch (");
+  }
+
+  @Test
+  void aTryIsUnwrappedWhenAGenericThrowsIsInferredUnchecked() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              <E extends Exception> void helper() throws E {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  helper();
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test).contains("calc.state = 2;").doesNotContain("catch (");
+  }
+
+  @Test
   void aTryIsUnwrappedWhenTheHelperIsCaughtInsideIt() {
     Workspace workspace =
         reflection(

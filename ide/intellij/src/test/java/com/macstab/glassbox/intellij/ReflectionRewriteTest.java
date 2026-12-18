@@ -534,6 +534,86 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertFalse(hasIntention(ACTION));
   }
 
+  public void testATryWhoseMultiCatchIsOnlyPartlyThrownIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class CalcTest {
+          void helper() throws NoSuchFieldException {}
+          void test(Calc calc) {
+            try {
+              Field field = Calc.class.getDeclaredField("state");
+              field.setAccessible(true);
+              helper();
+              field.set(calc, 2);
+            } catch (NoSuchFieldException | IllegalAccessException e) {
+              throw new AssertionError(e);
+            }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testATryStaysWhenAGenericThrowsIsGivenTheCaughtType() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              <E extends Exception> void helper() throws E {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  this.<NoSuchFieldException>helper();
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertContains(result, "catch (ReflectiveOperationException e)");
+    assertEquals(List.of(), uncaught());
+  }
+
+  public void testATryIsUnwrappedWhenAGenericThrowsIsInferredUnchecked() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              <E extends Exception> void helper() throws E {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  helper();
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertFalse(result, result.contains("catch (ReflectiveOperationException e)"));
+    assertEquals(List.of(), uncaught());
+  }
+
   public void testATryThatOnlyCaughtReflectionExceptionsIsUnwrapped() {
     String result =
         rewrite(

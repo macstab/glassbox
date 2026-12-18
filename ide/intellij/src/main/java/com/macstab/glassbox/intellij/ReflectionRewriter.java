@@ -40,6 +40,7 @@ import com.intellij.psi.PsiPolyadicExpression;
 import com.intellij.psi.PsiPrimitiveType;
 import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.PsiStatement;
+import com.intellij.psi.PsiSubstitutor;
 import com.intellij.psi.PsiThrowStatement;
 import com.intellij.psi.PsiTryStatement;
 import com.intellij.psi.PsiType;
@@ -814,7 +815,7 @@ final class ReflectionRewriter {
         if (current instanceof PsiTryStatement tryStatement
             && child == tryStatement.getTryBlock()
             && catchesReflectionException(tryStatement)
-            && !stillThrowsCaught(tryStatement, replaced)
+            && hasDeadCatch(tryStatement, replaced)
             && !tries.contains(tryStatement)) {
           tries.add(tryStatement);
         }
@@ -907,6 +908,7 @@ final class ReflectionRewriter {
       PsiTryStatement tryStatement, Collection<? extends PsiElement> replaced) {
     PsiCodeBlock body = tryStatement.getTryBlock();
     if (body == null
+        || stillThrowsCaught(tryStatement, replaced)
         || tryStatement.getFinallyBlock() != null
         || tryStatement.getResourceList() != null
         || !catchesOnlyReflectionExceptions(tryStatement)) {
@@ -1016,10 +1018,24 @@ final class ReflectionRewriter {
    */
   private static boolean stillThrowsCaught(
       PsiTryStatement tryStatement, Collection<? extends PsiElement> replaced) {
-    PsiCodeBlock body = tryStatement.getTryBlock();
-    if (body == null) {
-      return false;
-    }
+    List<PsiType> escaping = escaping(tryStatement, replaced);
+    return reflectiveCatches(tryStatement).stream()
+        .anyMatch(caught -> escaping.stream().anyMatch(thrown -> related(caught, thrown)));
+  }
+
+  /**
+   * Whether a reflection exception of a catch clause, one alternative of a multi-catch included, is
+   * thrown by nothing that stays in the body: the compiler rejects it, so the {@code try} cannot be
+   * kept as it is.
+   */
+  private static boolean hasDeadCatch(
+      PsiTryStatement tryStatement, Collection<? extends PsiElement> replaced) {
+    List<PsiType> escaping = escaping(tryStatement, replaced);
+    return reflectiveCatches(tryStatement).stream()
+        .anyMatch(caught -> escaping.stream().noneMatch(thrown -> related(caught, thrown)));
+  }
+
+  private static List<PsiType> reflectiveCatches(PsiTryStatement tryStatement) {
     List<PsiType> caught = new ArrayList<>();
     for (PsiCatchSection section : tryStatement.getCatchSections()) {
       for (PsiType type : caughtTypes(section)) {
@@ -1028,6 +1044,17 @@ final class ReflectionRewriter {
         }
       }
     }
+    return caught;
+  }
+
+  /** What the code that stays in the body of a {@code try} throws out of it. */
+  private static List<PsiType> escaping(
+      PsiTryStatement tryStatement, Collection<? extends PsiElement> replaced) {
+    PsiCodeBlock body = tryStatement.getTryBlock();
+    List<PsiType> escaping = new ArrayList<>();
+    if (body == null) {
+      return escaping;
+    }
     for (PsiElement element :
         PsiTreeUtil.findChildrenOfAnyType(
             body, PsiMethodCallExpression.class, PsiNewExpression.class, PsiThrowStatement.class)) {
@@ -1035,13 +1062,12 @@ final class ReflectionRewriter {
         continue;
       }
       for (PsiType thrown : thrownBy(element)) {
-        if (caught.stream().anyMatch(type -> related(type, thrown))
-            && !caughtBetween(element, body, thrown)) {
-          return true;
+        if (!caughtBetween(element, body, thrown)) {
+          escaping.add(thrown);
         }
       }
     }
-    return false;
+    return escaping;
   }
 
   /** The exceptions a call, a creation or a {@code throw} declares or throws. */
@@ -1051,7 +1077,14 @@ final class ReflectionRewriter {
             ? call.resolveMethod()
             : element instanceof PsiNewExpression creation ? creation.resolveConstructor() : null;
     if (method != null) {
-      return List.of(method.getThrowsList().getReferencedTypes());
+      // a generic throws type is the one the call gives or infers, not the declared variable
+      PsiSubstitutor substitutor =
+          element instanceof PsiMethodCallExpression call
+              ? call.resolveMethodGenerics().getSubstitutor()
+              : PsiSubstitutor.EMPTY;
+      return Arrays.stream(method.getThrowsList().getReferencedTypes())
+          .<PsiType>map(substitutor::substitute)
+          .toList();
     }
     if (element instanceof PsiThrowStatement thrown && thrown.getException() != null) {
       PsiType type = thrown.getException().getType();
@@ -1092,8 +1125,10 @@ final class ReflectionRewriter {
         : alternatives.stream().map(PsiTypeElement::getType).toList();
   }
 
+  /** A type variable counts as its bound: it may be any exception the bound allows. */
   private static boolean related(PsiType caught, PsiType thrown) {
-    return caught.isAssignableFrom(thrown) || thrown.isAssignableFrom(caught);
+    PsiType bound = TypeConversionUtil.erasure(thrown);
+    return caught.isAssignableFrom(bound) || bound.isAssignableFrom(caught);
   }
 
   /** {@code PsiTypes} without the platform helper, which moved between releases. */
