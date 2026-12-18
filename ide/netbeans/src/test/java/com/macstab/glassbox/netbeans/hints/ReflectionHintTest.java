@@ -274,6 +274,40 @@ public class ReflectionHintTest extends NbTestCase {
     }
   }
 
+  public void testTriggersOnOneFileParseTheOpenedMainFileOnce() throws Exception {
+    String test =
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          void test(Calc calc) {
+            ReflectionTestUtils.setField(calc, "state", 3);
+            ReflectionTestUtils.setField(calc, "state", 4);
+          }
+        }
+        """;
+    HintTest.create()
+        .input("src/test/java/com/acme/CalcTest.java", test)
+        .input("src/test/java/org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+        .input("src/main/java/com/acme/Calc.java", CALC)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+    FileObject file = testFile("src/test/java/com/acme/CalcTest.java");
+    int before = StandaloneProject.declaringFileParses;
+
+    HintResult first = compute(file, "setField(calc, \"state\", 3)");
+    HintResult second = compute(file, "setField(calc, \"state\", 4)");
+    HintResult third = compute(file, "setField(calc, \"state\", 3)");
+
+    assertEquals(
+        "the main file the fixes open is parsed once, not once per trigger",
+        before + 1,
+        StandaloneProject.declaringFileParses);
+    // Each fix keeps its own edits on the shared parse: every result opens Calc.state once.
+    for (HintResult result : List.of(first, second, third)) {
+      assertEquals(1, count(newTextOf(result, "Calc.java"), "@GlassBox"));
+    }
+  }
+
   public void testComputationsOnOneParseTakeTurns() throws Exception {
     String test =
         """

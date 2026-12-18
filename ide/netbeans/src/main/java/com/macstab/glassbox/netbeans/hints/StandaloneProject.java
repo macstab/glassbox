@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -55,10 +56,16 @@ final class StandaloneProject implements GlassBoxFixes.Project {
   private static final Pattern PACKAGE =
       Pattern.compile("^\\s*package\\s+([\\w.\\s]+?)\\s*;", Pattern.MULTILINE);
 
+  /** For tests: how many times the file that declares an opened type was actually parsed. */
+  static int declaringFileParses;
+
+  private record DeclaringParse(String text, CompilationUnit unit) {}
+
   private final ClassPath sourcePath;
   private final Set<FileObject> siblingRoots;
   private final String[] classpathEntries;
   private final String[] sourcepathEntries;
+  private final Map<String, DeclaringParse> declaringParses;
   private final Map<String, Session> sessions = new HashMap<>();
   private final Map<CompilationUnit, FileObject> unitFiles = new IdentityHashMap<>();
   private final Map<CompilationUnit, String> unitSources = new IdentityHashMap<>();
@@ -101,6 +108,7 @@ final class StandaloneProject implements GlassBoxFixes.Project {
     this.sourcePath = withRoots(sourcePath, siblingRoots);
     this.classpathEntries = toFilePaths(compilePath);
     this.sourcepathEntries = toSourcepathEntries(this.sourcePath);
+    this.declaringParses = new ConcurrentHashMap<>();
   }
 
   /**
@@ -165,6 +173,7 @@ final class StandaloneProject implements GlassBoxFixes.Project {
     this.sourcePath = origin.sourcePath;
     this.classpathEntries = origin.classpathEntries;
     this.sourcepathEntries = origin.sourcepathEntries;
+    this.declaringParses = origin.declaringParses;
     this.unitFiles.putAll(origin.unitFiles);
     this.unitSources.putAll(origin.unitSources);
     this.policy = origin.policy;
@@ -336,13 +345,30 @@ final class StandaloneProject implements GlassBoxFixes.Project {
   private @Nullable Session newSession(FileObject file) {
     try {
       String text = textOf(file);
-      CompilationUnit unit = parse(text, unitName(file));
+      CompilationUnit unit = declaringUnit(file, text);
       unitFiles.put(unit, file);
       unitSources.put(unit, text);
       return new Session(unit, text);
     } catch (IOException e) {
       return null;
     }
+  }
+
+  /**
+   * The parse of a file that declares an opened type, shared by this project's forks while the text
+   * does not change: the parse is the costly part, the edits live in each fork's own {@link
+   * Session}. Like the anchor, a shared unit must only be used by one computation at a time; the
+   * callers that fork already take turns on the parse they share (see {@code ReflectionHint}).
+   */
+  private CompilationUnit declaringUnit(FileObject file, String text) {
+    DeclaringParse cached = declaringParses.get(file.getPath());
+    if (cached != null && cached.text().equals(text)) {
+      return cached.unit();
+    }
+    CompilationUnit unit = parse(text, unitName(file));
+    declaringFileParses++;
+    declaringParses.put(file.getPath(), new DeclaringParse(text, unit));
+    return unit;
   }
 
   /**
