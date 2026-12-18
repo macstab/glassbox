@@ -618,6 +618,20 @@ class LibraryTransformerTest {
   }
 
   @Test
+  void aClasspathFileThatIsNoArchiveHasNoClassAndDoesNotStopTheTransform() throws IOException {
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
+    Path notZip = Files.writeString(dir.resolve("notes.txt"), "this is no archive");
+
+    LibraryReport report =
+        transform(
+            List.of(declaration("com.acme.ClientTest", Map.of("methods", List.of("reset")))),
+            List.of(notZip, jar));
+
+    assertThat(report.replacements()).hasSize(1);
+    assertThat(report.replacements().get(0).original()).isEqualTo(jar);
+  }
+
+  @Test
   void theCopyIsReproducible() throws IOException {
     Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
     List<Declaration> declarations = List.of(declaration("com.acme.ClientTest", Map.of()));

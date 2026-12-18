@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
@@ -470,6 +471,8 @@ public final class LibraryTransformer {
           path -> {
             try (ZipFile zip = new ZipFile(path.toFile())) {
               return zip.stream().map(ZipEntry::getName).collect(Collectors.toSet());
+            } catch (ZipException e) {
+              return Set.of(); // a file that is no archive has no class, like a missing entry
             } catch (IOException e) {
               throw new UncheckedIOException("Cannot read " + path, e);
             }
