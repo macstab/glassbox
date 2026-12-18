@@ -57,16 +57,44 @@ class JdtAccessProjectTest {
     }
   }
 
-  private record Environment(Predicate<String> types) {
+  /** A type binding: a found type, or the missing type the compiler creates for a mentioned one. */
+  private record Type(boolean valid, boolean missing) {
     @SuppressWarnings("unused")
-    Object getType(char[][] compoundName) {
-      String name =
-          String.join(".", java.util.Arrays.stream(compoundName).map(String::new).toList());
-      return types.test(name) ? new Object() : null;
+    boolean isValidBinding() {
+      return valid;
+    }
+
+    @SuppressWarnings("unused")
+    boolean isMissingType() {
+      return missing;
     }
   }
 
-  private record Scope(Environment environment) {}
+  private static String dotted(char[][] compoundName) {
+    return String.join(".", java.util.Arrays.stream(compoundName).map(String::new).toList());
+  }
+
+  private record Environment(Predicate<String> types) {
+    @SuppressWarnings("unused")
+    Object getType(char[][] compoundName) {
+      return types.test(dotted(compoundName)) ? new Type(true, false) : null;
+    }
+  }
+
+  /** The {@code getType} is declared in a superclass, as in a subclass of the environment. */
+  private static class BaseEnvironment {
+    @SuppressWarnings("unused")
+    Object getType(char[][] compoundName) {
+      return "a.B".equals(dotted(compoundName)) ? new Type(true, false) : null;
+    }
+  }
+
+  private static final class DerivedEnvironment extends BaseEnvironment {}
+
+  /** An environment of an ECJ that has no such method. */
+  private record OtherEnvironment() {}
+
+  private record Scope(Object environment) {}
 
   private Path project(String policy) throws IOException {
     Path root = Files.createDirectories(dir.resolve("pricing"));
@@ -149,5 +177,43 @@ class JdtAccessProjectTest {
             JdtAccess.usesGlassBox(
                 scopeWithTypes(name -> name.equals("com.macstab.glassbox.GlassBox")), file))
         .isTrue();
+  }
+
+  // ---- the type lookup of the access check
+
+  @Test
+  void theLookupFindsTheTypesOfEveryEnvironmentClassAndMissesTheOthers() {
+    Scope plain = scopeWithTypes(name -> name.equals("a.B"));
+    Scope derived = new Scope(new DerivedEnvironment());
+
+    assertThat(JdtBindings.resolves(plain, "a.B")).isTrue();
+    assertThat(JdtBindings.resolves(derived, "a.B")).isTrue();
+    // The method of the first class is not applied to the second, or the other way round.
+    assertThat(JdtBindings.resolves(plain, "a.B")).isTrue();
+    assertThat(JdtBindings.resolves(derived, "a.C")).isFalse();
+    assertThat(JdtBindings.resolves(plain, "a.C")).isFalse();
+  }
+
+  @Test
+  void anEnvironmentWithoutTheLookupMethodResolvesNothingEveryTime() {
+    Scope scope = new Scope(new OtherEnvironment());
+
+    assertThat(JdtBindings.resolves(scope, "a.B")).isFalse();
+    assertThat(JdtBindings.resolves(scope, "a.B")).isFalse();
+    assertThat(JdtBindings.resolves(new Scope(null), "a.B")).isFalse();
+  }
+
+  @Test
+  void aMissingOrInvalidTypeDoesNotResolve() {
+    record Fixed(Object type) {
+      @SuppressWarnings("unused")
+      Object getType(char[][] compoundName) {
+        return type;
+      }
+    }
+
+    assertThat(JdtBindings.resolves(new Scope(new Fixed(new Type(true, true))), "a.B")).isFalse();
+    assertThat(JdtBindings.resolves(new Scope(new Fixed(new Type(false, false))), "a.B")).isFalse();
+    assertThat(JdtBindings.resolves(new Scope(new Fixed(new Type(true, false))), "a.B")).isTrue();
   }
 }
