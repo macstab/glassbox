@@ -161,7 +161,7 @@ class AgentSetupTest {
     String message = AgentSetup.manualNotice(Path.of("/opt/sts/MyIde"), agent, false);
 
     assertThat(message)
-        .contains("-javaagent:/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar")
+        .contains("-javaagent:" + agent)
         .contains(Path.of("/opt/sts/MyIde.ini").toString())
         .contains("after -vmargs");
   }
@@ -175,7 +175,7 @@ class AgentSetupTest {
     assertThat(message)
         .contains("older than the one of the installed plugin")
         .contains("Replace the -javaagent:")
-        .contains("-javaagent:/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar");
+        .contains("-javaagent:" + agent);
   }
 
   @Test
