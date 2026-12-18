@@ -676,6 +676,32 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void aTryStaysWhenAnArgumentOfTheRewrittenCallStillThrowsTheCaughtException() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              int helper() throws ReflectiveOperationException { return 3; }
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  field.set(calc, helper());
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test).contains("calc.state = helper();").contains("catch (");
+  }
+
+  @Test
   void aTryIsUnwrappedWhenTheHelperIsCaughtInsideIt() {
     Workspace workspace =
         reflection(

@@ -439,7 +439,7 @@ final class ReflectionEdits {
   /**
    * Whether something that stays in the body of a {@code try} still throws one of its reflection
    * exceptions, or a supertype or subtype of it, that nothing inside the body catches first: then
-   * the catch clause is still needed.
+   * the catch clause is still needed. The arguments of a replaced call stay in the code.
    */
   private static boolean stillThrowsCaught(TryStatement tryStatement, Set<ASTNode> replaced) {
     List<ITypeBinding> caught = new ArrayList<>();
@@ -458,6 +458,12 @@ final class ReflectionEdits {
               @Override
               public boolean preVisit2(ASTNode node) {
                 if (replaced.contains(node)) {
+                  // the call goes, its arguments stay in the direct access
+                  if (node instanceof MethodInvocation call) {
+                    for (Object argument : call.arguments()) {
+                      ((ASTNode) argument).accept(this);
+                    }
+                  }
                   return false;
                 }
                 for (ITypeBinding thrown : thrownBy(node)) {

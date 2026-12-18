@@ -434,6 +434,31 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertEquals(List.of(), uncaught());
   }
 
+  public void testATryStaysWhenAnArgumentOfTheRewrittenCallStillThrowsTheCaughtException() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              int helper() throws ReflectiveOperationException { return 3; }
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  field.set(calc, helper());
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = helper();");
+    assertContains(result, "catch (ReflectiveOperationException e)");
+    assertEquals(List.of(), uncaught());
+  }
+
   public void testATryIsUnwrappedWhenTheHelperIsCaughtInsideIt() {
     String result =
         rewrite(
