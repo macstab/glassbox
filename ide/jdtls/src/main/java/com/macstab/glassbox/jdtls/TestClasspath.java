@@ -33,19 +33,20 @@ final class TestClasspath {
 
   private TestClasspath() {}
 
-  static Map<String, Object> resolve(String projectName, List<String> classPaths)
+  static Map<String, Object> resolve(
+      String projectName, List<String> classPaths, @Nullable List<String> modulePaths)
       throws JavaModelException {
     IWorkspaceRoot root = ResourcesPlugin.getWorkspace().getRoot();
     IProject resource = root.getProject(projectName);
     IJavaProject project = JavaCore.create(resource);
     IPath location = resource.getLocation();
     if (!project.exists() || location == null) {
-      return Map.of("classPaths", classPaths);
+      return unchanged(classPaths, modulePaths);
     }
     Set<Path> testOutputs =
         testOutputs(
             project.getRawClasspath(), project.getOutputLocation(), path -> locate(root, path));
-    return patch(Path.of(location.toOSString()), testOutputs, classPaths);
+    return patch(Path.of(location.toOSString()), testOutputs, classPaths, modulePaths);
   }
 
   /**
@@ -72,22 +73,58 @@ final class TestClasspath {
   }
 
   /**
-   * The answer for a launch of the project at {@code location}: the classpath patched if it holds a
-   * test output folder, else as computed.
+   * The answer for a launch of the project at {@code location}: each of the class path and the
+   * module path (if the launch has one) patched if it holds a test output folder, else as computed.
+   * {@code warning} is the first message of the two.
    */
-  static Map<String, Object> patch(Path location, Set<Path> testOutputs, List<String> classPaths) {
-    List<Path> classpath = classPaths.stream().map(Path::of).toList();
+  static Map<String, Object> patch(
+      Path location,
+      Set<Path> testOutputs,
+      List<String> classPaths,
+      @Nullable List<String> modulePaths) {
     Path projectDir = OpenedCopies.projectDir(location);
-    if (projectDir == null || classpath.stream().noneMatch(testOutputs::contains)) {
-      return Map.of("classPaths", classPaths);
-    }
-    OpenedCopies.Result result = OpenedCopies.testClasspath(projectDir, classpath);
+    OpenedCopies.Result classes = patched(projectDir, testOutputs, classPaths);
+    OpenedCopies.Result modules =
+        modulePaths == null ? null : patched(projectDir, testOutputs, modulePaths);
     Map<String, Object> response = new LinkedHashMap<>();
-    response.put("classPaths", result.classpath().stream().map(Path::toString).toList());
-    if (result.warning() != null) {
-      response.put("warning", result.warning());
+    response.put("classPaths", strings(classes.classpath()));
+    if (modules != null) {
+      response.put("modulePaths", strings(modules.classpath()));
+    }
+    String warning = classes.warning() != null ? classes.warning() : warning(modules);
+    if (warning != null) {
+      response.put("warning", warning);
     }
     return response;
+  }
+
+  /** As {@link #patch(Path, Set, List, List)} for a launch on the class path alone. */
+  static Map<String, Object> patch(Path location, Set<Path> testOutputs, List<String> classPaths) {
+    return patch(location, testOutputs, classPaths, null);
+  }
+
+  private static OpenedCopies.Result patched(
+      @Nullable Path projectDir, Set<Path> testOutputs, List<String> entries) {
+    List<Path> classpath = entries.stream().map(Path::of).toList();
+    if (projectDir == null || classpath.stream().noneMatch(testOutputs::contains)) {
+      return new OpenedCopies.Result(classpath, null);
+    }
+    return OpenedCopies.testClasspath(projectDir, classpath);
+  }
+
+  private static @Nullable String warning(OpenedCopies.@Nullable Result result) {
+    return result == null ? null : result.warning();
+  }
+
+  private static List<String> strings(List<Path> paths) {
+    return paths.stream().map(Path::toString).toList();
+  }
+
+  private static Map<String, Object> unchanged(
+      List<String> classPaths, @Nullable List<String> modulePaths) {
+    return modulePaths == null
+        ? Map.of("classPaths", classPaths)
+        : Map.of("classPaths", classPaths, "modulePaths", modulePaths);
   }
 
   /** The location on disk of a workspace path: a project or a folder in one. */

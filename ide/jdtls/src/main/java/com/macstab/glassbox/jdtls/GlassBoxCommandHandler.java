@@ -104,7 +104,8 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
     if (TEST_CLASSPATH.equals(commandId) && arguments.size() >= 2) {
       return TestClasspath.resolve(
           String.valueOf(arguments.get(0)),
-          ((List<?>) arguments.get(1)).stream().map(String::valueOf).toList());
+          paths(arguments.get(1)),
+          arguments.size() > 2 ? paths(arguments.get(2)) : null);
     }
     if (DECLARATIONS.equals(commandId) && !arguments.isEmpty()) {
       return declarations(String.valueOf(arguments.get(0)));
@@ -349,6 +350,11 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
       }
     }
     return result;
+  }
+
+  /** The entries of a launch path argument, as strings. */
+  private static List<String> paths(Object argument) {
+    return ((List<?>) argument).stream().map(String::valueOf).toList();
   }
 
   /** The offset of an LSP position argument ({@code line}, {@code character}), or {@code -1}. */

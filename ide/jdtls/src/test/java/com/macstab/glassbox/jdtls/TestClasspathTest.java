@@ -70,6 +70,35 @@ class TestClasspathTest {
   }
 
   @Test
+  void theModulePathOfAModularLaunchGetsTheOpenedClassesInFrontToo() throws Exception {
+    Path project = project();
+    Path opened = build(project);
+    Path testOutput = project.resolve("bin/test");
+    Path main = project.resolve("bin/main");
+
+    Map<String, Object> answer =
+        TestClasspath.patch(
+            project, Set.of(testOutput), strings(main), strings(testOutput, annotation()));
+
+    assertThat(answer).containsOnlyKeys("classPaths", "modulePaths");
+    assertThat(answer.get("classPaths")).isEqualTo(strings(main));
+    assertThat(answer.get("modulePaths")).isEqualTo(strings(opened, testOutput, annotation()));
+  }
+
+  @Test
+  void aModulePathWithoutTheTestOutputIsLeftAlone() throws Exception {
+    Path project = project();
+    build(project);
+    Path testOutput = project.resolve("bin/test");
+    List<String> modulePath = strings(project.resolve("bin/main"), annotation());
+
+    Map<String, Object> answer =
+        TestClasspath.patch(project, Set.of(testOutput), strings(testOutput), modulePath);
+
+    assertThat(answer.get("modulePaths")).isEqualTo(modulePath);
+  }
+
+  @Test
   void aLaunchWithoutTheTestOutputIsLeftAlone() throws Exception {
     Path project = project();
     build(project);

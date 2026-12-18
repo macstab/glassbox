@@ -59,3 +59,27 @@ test('a language server without the command does not block the launch', async ()
   assert.strictEqual(await resolve(launch, server(new Error('unknown command')).execute, () => {}), launch);
   assert.strictEqual(await resolve(launch, server(null).execute, () => {}), launch);
 });
+
+test('a modular launch gets its module path patched the same way', async () => {
+  const modular = { ...launch, modulePaths: ['/demo/bin/test', '/lib/a.jar'] };
+  const { calls, execute } = server({
+    classPaths: ['/demo/opened', '/demo/bin/main'],
+    modulePaths: ['/demo/opened', '/demo/bin/test', '/lib/a.jar'],
+  });
+
+  const resolved = await resolve(modular, execute, () => assert.fail('no message'));
+
+  assert.deepStrictEqual(calls, [
+    ['java.execute.workspaceCommand', COMMAND, 'demo', launch.classPaths, modular.modulePaths]]);
+  assert.deepStrictEqual(resolved.classPaths, ['/demo/opened', '/demo/bin/main']);
+  assert.deepStrictEqual(resolved.modulePaths, ['/demo/opened', '/demo/bin/test', '/lib/a.jar']);
+  assert.deepStrictEqual(modular.modulePaths, ['/demo/bin/test', '/lib/a.jar'], 'the input stays as it was');
+});
+
+test('an answer without a module path keeps the launch module path', async () => {
+  const modular = { ...launch, modulePaths: ['/lib/a.jar'] };
+
+  const resolved = await resolve(modular, server({ classPaths: ['/x'] }).execute, () => {});
+
+  assert.deepStrictEqual(resolved.modulePaths, ['/lib/a.jar']);
+});
