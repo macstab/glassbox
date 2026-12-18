@@ -280,29 +280,45 @@ public final class SuiteWiring {
     FileCollection mainResources = mainOutput.resourcesAndDirs();
     // A provider of the replacements, so the list is only read once glassboxLibraries<Suite> ran.
     Provider<List<Object>> inOriginalOrder =
-        replacements.map(file -> {
-          Map<File, File> replaced = GlassBoxLibrariesTask.readPairs(file.getAsFile());
-          Set<File> classes = Set.copyOf(mainClasses.getFiles());
-          Set<File> jar = Set.copyOf(mainJar.getFiles());
-          List<Object> result = new ArrayList<>();
-          boolean opening = false;
-          for (File entry : originalFiles) {
-            boolean isJar = jar.contains(entry);
-            if (isJar || classes.contains(entry)) {
-              if (!opening) {
-                result.add(openedPart);
-                opening = true;
-              }
-              if (isJar) {
-                result.add(mainResources);
-              }
-            } else {
-              result.add(replaced.getOrDefault(entry, entry));
-            }
-          }
-          return result;
-        });
+        replacements.map(file ->
+            inOriginalOrder(
+                originalFiles,
+                GlassBoxLibrariesTask.readPairs(file.getAsFile()),
+                Set.copyOf(mainClasses.getFiles()),
+                Set.copyOf(mainJar.getFiles()),
+                openedPart,
+                mainResources));
     return project.files(inOriginalOrder);
+  }
+
+  /**
+   * The classpath entries in their original order: a library by its copy, the first main output by
+   * {@code openedPart}, and the main jar also by {@code mainResources}, which it carried.
+   */
+  static List<Object> inOriginalOrder(
+      Iterable<File> original,
+      Map<File, File> replaced,
+      Set<File> classes,
+      Set<File> jar,
+      Object openedPart,
+      Object mainResources) {
+    List<Object> result = new ArrayList<>();
+    boolean opening = false;
+    for (File entry : original) {
+      boolean isJar = jar.contains(entry);
+      if (isJar || classes.contains(entry)) {
+        if (!opening) {
+          result.add(openedPart);
+          opening = true;
+        }
+        if (isJar) {
+          result.add(mainResources);
+        }
+      } else {
+        result.add(replaced.getOrDefault(entry, entry));
+      }
+    }
+    return result;
   }
 
   private static void addJavacPlugin(

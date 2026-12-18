@@ -354,7 +354,7 @@ public final class VerificationWiring {
         .anyMatch(task -> task.getProject().equals(project) && isPublishing(task));
   }
 
-  private static boolean isPublishing(Task task) {
+  static boolean isPublishing(Task task) {
     // By what a task is, not by its name: a task such as publishDocs publishes no archive. The
     // publishing group also holds generatePomFileFor*Publication and generateMetadataFileFor*,
     // which write a descriptor and publish nothing; other publishers (artifactoryPublish) only
