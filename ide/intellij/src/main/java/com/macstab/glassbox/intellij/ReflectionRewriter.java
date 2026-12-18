@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 import org.jetbrains.annotations.Nullable;
 
 import com.intellij.psi.JavaPsiFacade;
+import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiBlockStatement;
 import com.intellij.psi.PsiCatchSection;
 import com.intellij.psi.PsiClass;
@@ -36,6 +37,7 @@ import com.intellij.psi.PsiNewExpression;
 import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiParenthesizedExpression;
 import com.intellij.psi.PsiPolyadicExpression;
+import com.intellij.psi.PsiPrimitiveType;
 import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.PsiStatement;
 import com.intellij.psi.PsiThrowStatement;
@@ -158,6 +160,9 @@ final class ReflectionRewriter {
     if (ownerName == null) {
       return null;
     }
+    if (!isReflectionOwner(ownerName) && takesParameterTypes(method)) {
+      return null; // the arguments come as an array next to their types, not as the call's own
+    }
     if (ownerName.equals(SPRING)) {
       return spring(call, method.getName());
     }
@@ -229,6 +234,17 @@ final class ReflectionRewriter {
           args.length >= 1 ? construct(call, args[0], arguments(call, 1)) : null;
       default -> null;
     };
+  }
+
+  private static boolean takesParameterTypes(PsiMethod method) {
+    for (PsiParameter parameter : method.getParameterList().getParameters()) {
+      if (parameter.getType() instanceof PsiArrayType array
+          && "java.lang.Class"
+              .equals(TypeConversionUtil.erasure(array.getComponentType()).getCanonicalText())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // -------------------------------------------------------------- JDK
@@ -413,22 +429,16 @@ final class ReflectionRewriter {
       return null;
     }
     if (member instanceof PsiMethod method && method.isConstructor()) {
-      return name.equals("newInstance")
-          ? new Use(
-              use, "new " + typeName(found.owner()) + "(" + spread(method, args, 0) + ")", method)
+      String values = spread(args, 0);
+      return name.equals("newInstance") && values != null
+          ? new Use(use, "new " + typeName(found.owner()) + "(" + values + ")", method)
           : null;
     }
     if (member instanceof PsiMethod method) {
-      return name.equals("invoke") && args.length >= 1
+      String values = args.length >= 1 ? spread(args, 1) : null;
+      return name.equals("invoke") && values != null
           ? new Use(
-              use,
-              target(method, args[0])
-                  + "."
-                  + method.getName()
-                  + "("
-                  + spread(method, args, 1)
-                  + ")",
-              method)
+              use, target(method, args[0]) + "." + method.getName() + "(" + values + ")", method)
           : null;
     }
     if (member instanceof PsiClass type) {
@@ -441,10 +451,9 @@ final class ReflectionRewriter {
           && "newInstance".equals(select.getReferenceName())
           && select.getParent() instanceof PsiMethodCallExpression creation) {
         PsiMethod constructor = constructorByTypes(type, classes(args, 0));
-        if (constructor != null) {
-          PsiExpression[] values = creation.getArgumentList().getExpressions();
-          return new Use(
-              creation, "new " + typeName(type) + "(" + texts(values, 0) + ")", constructor);
+        String values = spread(creation.getArgumentList().getExpressions(), 0);
+        if (constructor != null && values != null) {
+          return new Use(creation, "new " + typeName(type) + "(" + values + ")", constructor);
         }
       }
       return null;
@@ -490,22 +499,25 @@ final class ReflectionRewriter {
     if (owner == null || name == null) {
       return null;
     }
-    PsiMethod method = methodByArguments(owner, name, args);
+    PsiExpression[] passed = passed(args);
+    PsiMethod method = passed == null ? null : methodByArguments(owner, name, passed);
     if (method == null) {
       return null;
     }
-    String text = target(method, target) + "." + name + "(" + texts(args, 0) + ")";
+    String text = target(method, target) + "." + name + "(" + texts(passed, 0) + ")";
     return new Rewrite(method, call, () -> done(replace(call, text)));
   }
 
   private static @Nullable Rewrite construct(
       PsiMethodCallExpression call, @Nullable PsiExpression type, PsiExpression[] args) {
     PsiClass owner = classOf(type);
-    PsiMethod constructor = owner == null ? null : constructorByArguments(owner, args);
+    PsiExpression[] passed = passed(args);
+    PsiMethod constructor =
+        owner == null || passed == null ? null : constructorByArguments(owner, passed);
     if (constructor == null) {
       return null;
     }
-    String text = "new " + typeName(owner) + "(" + texts(args, 0) + ")";
+    String text = "new " + typeName(owner) + "(" + texts(passed, 0) + ")";
     return new Rewrite(constructor, call, () -> done(replace(call, text)));
   }
 
@@ -596,15 +608,27 @@ final class ReflectionRewriter {
     return String.join(", ", texts);
   }
 
-  /** {@code invoke(target, new Object[] {a, b})} passes the elements, not the array. */
-  private static String spread(PsiMethod method, PsiExpression[] args, int from) {
-    if (args.length == from + 1
-        && args[from] instanceof com.intellij.psi.PsiNewExpression creation
-        && creation.getArrayInitializer() != null
-        && method.getParameterList().getParametersCount() != 1) {
-      return texts(creation.getArrayInitializer().getInitializers(), 0);
+  /** The arguments of a varargs call, spread; {@code null} if they cannot be told. */
+  private static @Nullable String spread(PsiExpression[] args, int from) {
+    PsiExpression[] passed =
+        passed(Arrays.copyOfRange(args, Math.min(from, args.length), args.length));
+    return passed == null ? null : texts(passed, 0);
+  }
+
+  /**
+   * The values a reflective varargs call ({@code Object...}) passes on. A single reference array is
+   * the whole argument list, not one value: its elements if it is written out, {@code null} if it
+   * is a variable or a call, whose length is not known here.
+   */
+  private static @Nullable PsiExpression[] passed(PsiExpression[] args) {
+    if (args.length != 1
+        || !(args[0].getType() instanceof PsiArrayType array)
+        || array.getComponentType() instanceof PsiPrimitiveType) {
+      return args;
     }
-    return texts(args, from);
+    return args[0] instanceof PsiNewExpression creation && creation.getArrayInitializer() != null
+        ? creation.getArrayInitializer().getInitializers()
+        : null;
   }
 
   /**

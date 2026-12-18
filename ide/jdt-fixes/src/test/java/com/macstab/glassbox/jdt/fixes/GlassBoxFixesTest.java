@@ -95,6 +95,31 @@ class GlassBoxFixesTest {
       }
       """;
 
+  private static final String ADDER =
+      """
+      package com.acme;
+      public class Adder {
+        private int add(int a, int b) { return a + b; }
+        private int inc(int a) { return a + 1; }
+      }
+      """;
+
+  private static final String METHOD_UTILS =
+      """
+      package org.apache.commons.lang3.reflect;
+      public class MethodUtils {
+        public static Object invokeMethod(Object target, String name, Object[] args, Class<?>[] types) { return null; }
+      }
+      """;
+
+  private static final String CONSTRUCTOR_UTILS =
+      """
+      package org.apache.commons.lang3.reflect;
+      public class ConstructorUtils {
+        public static <T> T invokeConstructor(Class<T> type, Object... args) { return null; }
+      }
+      """;
+
   @TempDir Path dir;
 
   @Test
@@ -410,6 +435,102 @@ class GlassBoxFixesTest {
         .contains("calc.state = 5;");
     assertThat(rewrite(workspace, "invokeMethod").get("test/com/acme/CalcTest.java"))
         .contains("return Calc.name();");
+  }
+
+  @Test
+  void aFrameworkVarargsArrayLiteralPassesItsElements() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              Object test(Adder adder) {
+                return ReflectionTestUtils.invokeMethod(adder, "add", new Object[] {1, 2});
+              }
+              Object one(Adder adder) {
+                return ReflectionTestUtils.invokeMethod(adder, "inc", new Object[] {3});
+              }
+            }
+            """);
+
+    assertThat(rewrite(workspace, "invokeMethod(adder, \"add\"").get("test/com/acme/CalcTest.java"))
+        .contains("return adder.add(1, 2);");
+    assertThat(rewrite(workspace, "invokeMethod(adder, \"inc\"").get("test/com/acme/CalcTest.java"))
+        .contains("return adder.inc(3);");
+  }
+
+  @Test
+  void aConstructorUtilsArrayLiteralPassesItsElements() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import org.apache.commons.lang3.reflect.ConstructorUtils;
+            class CalcTest {
+              Calc test() throws Exception {
+                return ConstructorUtils.invokeConstructor(Calc.class, new Object[] {7});
+              }
+            }
+            """);
+
+    assertThat(rewrite(workspace, "invokeConstructor").get("test/com/acme/CalcTest.java"))
+        .contains("return new Calc(7);");
+  }
+
+  @Test
+  void aFrameworkArrayThatIsNotALiteralIsNotRewritten() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              Object test(Adder adder, Object[] args) {
+                return ReflectionTestUtils.invokeMethod(adder, "inc", args);
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "invokeMethod")).isEmpty();
+  }
+
+  @Test
+  void aCommonsOverloadWithParameterTypesIsNotRewritten() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import org.apache.commons.lang3.reflect.MethodUtils;
+            class CalcTest {
+              Object test(Adder adder) throws Exception {
+                return MethodUtils.invokeMethod(
+                    adder, "add", new Object[] {1, 2}, new Class<?>[] {int.class, int.class});
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "invokeMethod")).isEmpty();
+  }
+
+  @Test
+  void aJdkInvokeWithAnArrayLiteralPassesItsElements() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Method;
+            class CalcTest {
+              Object test(Adder adder) throws Exception {
+                Method method = Adder.class.getDeclaredMethod("inc", int.class);
+                method.setAccessible(true);
+                return method.invoke(adder, new Object[] {3});
+              }
+            }
+            """);
+
+    assertThat(rewrite(workspace, "getDeclaredMethod").get("test/com/acme/CalcTest.java"))
+        .contains("return adder.inc(3);");
   }
 
   @Test
@@ -1245,6 +1366,9 @@ class GlassBoxFixesTest {
   private Workspace reflection(String test) {
     return new Workspace(dir)
         .main("com/acme/Calc.java", CALC)
+        .main("com/acme/Adder.java", ADDER)
+        .test("org/apache/commons/lang3/reflect/MethodUtils.java", METHOD_UTILS)
+        .test("org/apache/commons/lang3/reflect/ConstructorUtils.java", CONSTRUCTOR_UTILS)
         .test("org/springframework/test/util/ReflectionTestUtils.java", SPRING)
         .test("org/powermock/reflect/Whitebox.java", WHITEBOX)
         .test("org/apache/commons/lang3/reflect/FieldUtils.java", COMMONS)

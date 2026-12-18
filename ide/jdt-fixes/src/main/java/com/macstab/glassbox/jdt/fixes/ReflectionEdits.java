@@ -106,23 +106,25 @@ final class ReflectionEdits {
   @Nullable Rewrite invoke(
       MethodInvocation call, Expression target, @Nullable String name, List<Expression> args) {
     ITypeBinding owner = ReflectionRewriter.classOf(target, types);
+    List<Expression> passed = passed(args);
     IMethodBinding method =
-        owner == null || name == null
+        owner == null || name == null || passed == null
             ? null
-            : ReflectionRewriter.methodByCount(owner, name, args.size());
+            : ReflectionRewriter.methodByCount(owner, name, passed.size());
     if (method == null) {
       return null;
     }
-    String text = target(method, target) + "." + name + "(" + texts(args) + ")";
+    String text = target(method, target) + "." + name + "(" + texts(passed) + ")";
     return rewrite(List.of(new Use(call, text, method)), List.of(), call);
   }
 
   @Nullable Rewrite construct(MethodInvocation call, Expression type, List<Expression> args) {
     ITypeBinding owner = ReflectionRewriter.classOf(type, types);
     IMethodBinding constructor = null;
-    if (owner != null) {
+    List<Expression> passed = passed(args);
+    if (owner != null && passed != null) {
       for (IMethodBinding candidate : owner.getDeclaredMethods()) {
-        if (candidate.isConstructor() && candidate.getParameterTypes().length == args.size()) {
+        if (candidate.isConstructor() && candidate.getParameterTypes().length == passed.size()) {
           if (constructor != null) {
             return null;
           }
@@ -133,7 +135,7 @@ final class ReflectionEdits {
     if (constructor == null) {
       return null;
     }
-    String text = "new " + session.typeName(owner) + "(" + texts(args) + ")";
+    String text = "new " + session.typeName(owner) + "(" + texts(passed) + ")";
     return rewrite(List.of(new Use(call, text, constructor)), List.of(), call);
   }
 
@@ -531,18 +533,33 @@ final class ReflectionEdits {
         || (type != null && type.getErasure().getQualifiedName().equals("java.lang.Class"));
   }
 
-  String spread(IMethodBinding method, List<Expression> args, int from) {
-    if (args.size() == from + 1
-        && args.get(from) instanceof ArrayCreation creation
-        && creation.getInitializer() != null
-        && method.getParameterTypes().length != 1) {
-      List<Expression> items = new ArrayList<>();
-      for (Object item : creation.getInitializer().expressions()) {
-        items.add((Expression) item);
-      }
-      return texts(items);
+  /** The arguments of a varargs call, spread; {@code null} if they cannot be told. */
+  @Nullable String spread(List<Expression> args, int from) {
+    List<Expression> passed = passed(args.subList(Math.min(from, args.size()), args.size()));
+    return passed == null ? null : texts(passed);
+  }
+
+  /**
+   * The values a reflective varargs call ({@code Object...}) passes on. A single reference array is
+   * the whole argument list, not one value: its elements if it is written out, {@code null} if it
+   * is a variable or a call, whose length is not known here.
+   */
+  @Nullable List<Expression> passed(List<Expression> args) {
+    if (args.size() != 1) {
+      return args;
     }
-    return texts(args.subList(Math.min(from, args.size()), args.size()));
+    ITypeBinding type = args.get(0).resolveTypeBinding();
+    if (type == null || !type.isArray() || type.getComponentType().isPrimitive()) {
+      return args;
+    }
+    if (!(args.get(0) instanceof ArrayCreation creation) || creation.getInitializer() == null) {
+      return null;
+    }
+    List<Expression> items = new ArrayList<>();
+    for (Object item : creation.getInitializer().expressions()) {
+      items.add((Expression) item);
+    }
+    return items;
   }
 
   String texts(List<Expression> args) {

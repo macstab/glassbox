@@ -42,6 +42,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
         package org.apache.commons.lang3.reflect;
         public class MethodUtils {
           public static Object invokeMethod(Object target, boolean force, String name, Object... args) { return null; }
+          public static Object invokeMethod(Object target, String name, Object[] args, Class<?>[] types) { return null; }
         }
         """);
     myFixture.addClass(
@@ -72,6 +73,14 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
           private static String name() { return "calc"; }
           private static class Rate { private Rate() {} }
           private enum Mode { FAST, SAFE }
+        }
+        """);
+    myFixture.addClass(
+        """
+        package com.acme;
+        public class Adder {
+          private int add(int a, int b) { return a + b; }
+          private int inc(int a) { return a + 1; }
         }
         """);
   }
@@ -293,6 +302,109 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
 
     assertContains(result, "return Calc.Mode.values();");
     assertGlassBox("private enum Mode");
+  }
+
+  public void testAFrameworkVarargsArrayLiteralPassesItsElements() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              Object test(Adder adder) {
+                return ReflectionTestUtils.invokeMethod(adder, "add", new Object[] {1, 2});
+              }
+            }
+            """);
+
+    assertContains(result, "return adder.add(1, 2);");
+  }
+
+  public void testAFrameworkVarargsArrayLiteralOfOneElementPassesTheElement() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              Object test(Adder adder) {
+                return ReflectionTestUtils.invokeMethod(adder, "inc", new Object[] {3});
+              }
+            }
+            """);
+
+    assertContains(result, "return adder.inc(3);");
+  }
+
+  public void testAConstructorUtilsArrayLiteralPassesItsElements() {
+    String result =
+        rewrite(
+            "ConstructorUtils.invoke",
+            """
+            import org.apache.commons.lang3.reflect.ConstructorUtils;
+            class CalcTest {
+              Calc test() throws Exception {
+                return ConstructorUtils.invokeConstructor(Calc.class, new Object[] {7});
+              }
+            }
+            """);
+
+    assertContains(result, "return new Calc(7);");
+  }
+
+  public void testAFrameworkArrayThatIsNotALiteralIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          Object test(Adder adder, Object[] args) {
+            return ReflectionTestUtils.invokeMethod(adder, "inc", args);
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("invokeMethod");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testACommonsOverloadWithParameterTypesIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import org.apache.commons.lang3.reflect.MethodUtils;
+        class CalcTest {
+          Object test(Adder adder) throws Exception {
+            return MethodUtils.invokeMethod(
+                adder, "add", new Object[] {1, 2}, new Class<?>[] {int.class, int.class});
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("invokeMethod");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testAJdkInvokeWithAnArrayLiteralPassesItsElements() {
+    String result =
+        rewrite(
+            "getDeclaredMethod",
+            """
+            import java.lang.reflect.Method;
+            class CalcTest {
+              Object test(Adder adder) throws Exception {
+                Method method = Adder.class.getDeclaredMethod("inc", int.class);
+                method.setAccessible(true);
+                return method.invoke(adder, new Object[] {3});
+              }
+            }
+            """);
+
+    assertContains(result, "return adder.inc(3);");
   }
 
   public void testATryThatOnlyCaughtReflectionExceptionsIsUnwrapped() {
