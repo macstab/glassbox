@@ -183,6 +183,10 @@ class SessionTest { ... }
 - `reason` is required, non-blank (`GB0112`). `visibility`, `allow`/`deny`, `accept` as for `@GlassBox`, as enums.
 - Not openable (`GB0204`): annotation types, local or anonymous classes, JDK classes, project or test classes,
   `var`, primitives, arrays.
+- Known limit: if two classpath entries contain the same class that a `@GlassBoxFor` opens (two versions of a
+  library, or a class directory and a jar of another project), both entries are copied and opened, but the
+  files under `opened/` and `original/` are kept per class path, so the later copy wins there and the leak
+  verification compares with that one.
 
 Build steps:
 
