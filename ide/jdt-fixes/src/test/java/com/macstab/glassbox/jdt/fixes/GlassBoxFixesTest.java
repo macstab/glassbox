@@ -649,6 +649,66 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void aTryStaysWhenAHelperInItStillThrowsTheCaughtException() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  helper();
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test).contains("calc.state = 2;").contains("helper();").contains("catch (");
+  }
+
+  @Test
+  void aTryIsUnwrappedWhenTheHelperIsCaughtInsideIt() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  try {
+                    helper();
+                  } catch (ReflectiveOperationException ignored) {
+                    throw new AssertionError("no");
+                  }
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test)
+        .contains("calc.state = 2;")
+        .doesNotContain("catch (ReflectiveOperationException e)");
+  }
+
+  @Test
   void aFieldHandleThatIsReadAsAnAnnotationIsNotRewritten() {
     Workspace workspace =
         reflection(

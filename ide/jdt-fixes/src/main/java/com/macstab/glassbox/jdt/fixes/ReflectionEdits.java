@@ -36,6 +36,7 @@ import org.eclipse.jdt.core.dom.SimpleName;
 import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
 import org.eclipse.jdt.core.dom.Statement;
 import org.eclipse.jdt.core.dom.StringLiteral;
+import org.eclipse.jdt.core.dom.SuperMethodInvocation;
 import org.eclipse.jdt.core.dom.ThrowStatement;
 import org.eclipse.jdt.core.dom.TryStatement;
 import org.eclipse.jdt.core.dom.Type;
@@ -224,7 +225,7 @@ final class ReflectionEdits {
         if (current instanceof TryStatement tryStatement
             && child == tryStatement.getBody()
             && catchesReflectionException(tryStatement)
-            && !containsOtherReflection(tryStatement.getBody(), replaced)
+            && !stillThrowsCaught(tryStatement, replaced)
             && tries.stream().noneMatch(known -> known == tryStatement)) {
           tries.add(tryStatement);
         }
@@ -435,27 +436,101 @@ final class ReflectionEdits {
         || expression instanceof SimpleName name && caught.isEqualTo(name.resolveBinding());
   }
 
-  private static boolean containsOtherReflection(Block body, Set<ASTNode> replaced) {
+  /**
+   * Whether something that stays in the body of a {@code try} still throws one of its reflection
+   * exceptions, or a supertype or subtype of it, that nothing inside the body catches first: then
+   * the catch clause is still needed.
+   */
+  private static boolean stillThrowsCaught(TryStatement tryStatement, Set<ASTNode> replaced) {
+    List<ITypeBinding> caught = new ArrayList<>();
+    for (Object item : tryStatement.catchClauses()) {
+      for (ITypeBinding type : caughtTypes((CatchClause) item)) {
+        if (REFLECTIVE_EXCEPTIONS.contains(type.getQualifiedName())) {
+          caught.add(type);
+        }
+      }
+    }
     boolean[] found = {false};
-    body.accept(
-        new ASTVisitor() {
-          @Override
-          public boolean preVisit2(ASTNode node) {
-            return !replaced.contains(node);
-          }
-
-          @Override
-          public boolean visit(MethodInvocation call) {
-            IMethodBinding method = call.resolveMethodBinding();
-            String owner =
-                method == null ? "" : method.getDeclaringClass().getErasure().getQualifiedName();
-            if (owner.startsWith("java.lang.reflect.") || owner.equals("java.lang.Class")) {
-              found[0] = true;
-            }
-            return true;
-          }
-        });
+    tryStatement
+        .getBody()
+        .accept(
+            new ASTVisitor() {
+              @Override
+              public boolean preVisit2(ASTNode node) {
+                if (replaced.contains(node)) {
+                  return false;
+                }
+                for (ITypeBinding thrown : thrownBy(node)) {
+                  if (caught.stream().anyMatch(type -> related(type, thrown))
+                      && !caughtBetween(node, tryStatement.getBody(), thrown)) {
+                    found[0] = true;
+                  }
+                }
+                return !found[0];
+              }
+            });
     return found[0];
+  }
+
+  /** The exceptions a call, a creation or a {@code throw} declares or throws. */
+  private static List<ITypeBinding> thrownBy(ASTNode node) {
+    IMethodBinding method =
+        node instanceof MethodInvocation call
+            ? call.resolveMethodBinding()
+            : node instanceof SuperMethodInvocation call
+                ? call.resolveMethodBinding()
+                : node instanceof ClassInstanceCreation creation
+                    ? creation.resolveConstructorBinding()
+                    : null;
+    if (method != null) {
+      return List.of(method.getExceptionTypes());
+    }
+    if (node instanceof ThrowStatement thrown
+        && thrown.getExpression().resolveTypeBinding() != null) {
+      return List.of(thrown.getExpression().resolveTypeBinding());
+    }
+    return List.of();
+  }
+
+  /** Whether a {@code try} between the node and the body catches the exception. */
+  private static boolean caughtBetween(ASTNode node, Block body, ITypeBinding thrown) {
+    ASTNode child = node;
+    for (ASTNode current = node.getParent(); current != body; current = current.getParent()) {
+      if (current instanceof TryStatement inner && child == inner.getBody()) {
+        for (Object item : inner.catchClauses()) {
+          for (ITypeBinding type : caughtTypes((CatchClause) item)) {
+            if (thrown.isSubTypeCompatible(type)) {
+              return true;
+            }
+          }
+        }
+      }
+      child = current;
+    }
+    return false;
+  }
+
+  private static List<ITypeBinding> caughtTypes(CatchClause clause) {
+    Type type = clause.getException().getType();
+    List<Type> alternatives = new ArrayList<>();
+    if (type instanceof UnionType union) {
+      for (Object alternative : union.types()) {
+        alternatives.add((Type) alternative);
+      }
+    } else {
+      alternatives.add(type);
+    }
+    List<ITypeBinding> result = new ArrayList<>();
+    for (Type alternative : alternatives) {
+      if (alternative.resolveBinding() != null) {
+        result.add(alternative.resolveBinding());
+      }
+    }
+    return result;
+  }
+
+  private static boolean related(ITypeBinding caught, ITypeBinding thrown) {
+    return thrown.isSubTypeCompatible(caught) || caught.isSubTypeCompatible(thrown);
   }
 
   /** Imports of the reflection utilities that no remaining code uses are dropped. */

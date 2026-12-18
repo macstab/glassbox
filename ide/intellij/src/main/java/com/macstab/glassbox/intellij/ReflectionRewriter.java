@@ -807,7 +807,7 @@ final class ReflectionRewriter {
         if (current instanceof PsiTryStatement tryStatement
             && child == tryStatement.getTryBlock()
             && catchesReflectionException(tryStatement)
-            && !containsReflection(tryStatement.getTryBlock(), replaced)
+            && !stillThrowsCaught(tryStatement, replaced)
             && !tries.contains(tryStatement)) {
           tries.add(tryStatement);
         }
@@ -1002,30 +1002,91 @@ final class ReflectionRewriter {
     return !canUnwrapAll(deadCatchTries(replaced, replaced), replaced);
   }
 
-  private static boolean containsReflection(
-      PsiElement element, Collection<? extends PsiElement> replaced) {
-    for (PsiMethodCallExpression call :
-        PsiTreeUtil.findChildrenOfType(element, PsiMethodCallExpression.class)) {
-      if (isReplaced(call, replaced)) {
+  /**
+   * Whether something that stays in the body of a {@code try} still throws one of its reflection
+   * exceptions, or a supertype or subtype of it, that nothing inside the body catches first: then
+   * the catch clause is still needed.
+   */
+  private static boolean stillThrowsCaught(
+      PsiTryStatement tryStatement, Collection<? extends PsiElement> replaced) {
+    PsiCodeBlock body = tryStatement.getTryBlock();
+    if (body == null) {
+      return false;
+    }
+    List<PsiType> caught = new ArrayList<>();
+    for (PsiCatchSection section : tryStatement.getCatchSections()) {
+      for (PsiType type : caughtTypes(section)) {
+        if (REFLECTIVE_EXCEPTIONS.contains(type.getCanonicalText())) {
+          caught.add(type);
+        }
+      }
+    }
+    for (PsiElement element :
+        PsiTreeUtil.findChildrenOfAnyType(
+            body, PsiMethodCallExpression.class, PsiNewExpression.class, PsiThrowStatement.class)) {
+      if (isReplaced(element, replaced)) {
         continue;
       }
-      PsiMethod method = call.resolveMethod();
-      PsiClass owner = method == null ? null : method.getContainingClass();
-      String name = owner == null ? null : owner.getQualifiedName();
-      if (name != null
-          && (name.startsWith("java.lang.reflect.")
-              || name.equals("java.lang.Class")
-                  && Set.of(
-                          "forName",
-                          "getDeclaredField",
-                          "getDeclaredMethod",
-                          "getDeclaredConstructor",
-                          "newInstance")
-                      .contains(method.getName()))) {
-        return true;
+      for (PsiType thrown : thrownBy(element)) {
+        if (caught.stream().anyMatch(type -> related(type, thrown))
+            && !caughtBetween(element, body, thrown)) {
+          return true;
+        }
       }
     }
     return false;
+  }
+
+  /** The exceptions a call, a creation or a {@code throw} declares or throws. */
+  private static List<PsiType> thrownBy(PsiElement element) {
+    PsiMethod method =
+        element instanceof PsiMethodCallExpression call
+            ? call.resolveMethod()
+            : element instanceof PsiNewExpression creation ? creation.resolveConstructor() : null;
+    if (method != null) {
+      return List.of(method.getThrowsList().getReferencedTypes());
+    }
+    if (element instanceof PsiThrowStatement thrown && thrown.getException() != null) {
+      PsiType type = thrown.getException().getType();
+      return type == null ? List.of() : List.of(type);
+    }
+    return List.of();
+  }
+
+  /** Whether a {@code try} between the element and the body catches the exception. */
+  private static boolean caughtBetween(PsiElement element, PsiCodeBlock body, PsiType thrown) {
+    PsiElement child = element;
+    for (PsiElement current = element.getParent();
+        current != null && current != body;
+        current = current.getParent()) {
+      if (current instanceof PsiTryStatement inner && child == inner.getTryBlock()) {
+        for (PsiCatchSection section : inner.getCatchSections()) {
+          if (caughtTypes(section).stream().anyMatch(type -> type.isAssignableFrom(thrown))) {
+            return true;
+          }
+        }
+      }
+      child = current;
+    }
+    return false;
+  }
+
+  /** The types of a catch clause, one per alternative of a multi-catch. */
+  private static List<PsiType> caughtTypes(PsiCatchSection section) {
+    PsiParameter parameter = section.getParameter();
+    PsiTypeElement element = parameter == null ? null : parameter.getTypeElement();
+    if (element == null) {
+      return List.of();
+    }
+    List<PsiTypeElement> alternatives =
+        PsiTreeUtil.getChildrenOfTypeAsList(element, PsiTypeElement.class);
+    return alternatives.isEmpty()
+        ? List.of(element.getType())
+        : alternatives.stream().map(PsiTypeElement::getType).toList();
+  }
+
+  private static boolean related(PsiType caught, PsiType thrown) {
+    return caught.isAssignableFrom(thrown) || thrown.isAssignableFrom(caught);
   }
 
   /** {@code PsiTypes} without the platform helper, which moved between releases. */

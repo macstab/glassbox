@@ -407,6 +407,63 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertContains(result, "return adder.inc(3);");
   }
 
+  public void testATryStaysWhenAHelperInItStillThrowsTheCaughtException() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  helper();
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertContains(result, "helper();");
+    assertContains(result, "catch (ReflectiveOperationException e)");
+    assertEquals(List.of(), uncaught());
+  }
+
+  public void testATryIsUnwrappedWhenTheHelperIsCaughtInsideIt() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  try {
+                    helper();
+                  } catch (ReflectiveOperationException ignored) {
+                    throw new AssertionError("no");
+                  }
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertFalse(result, result.contains("catch (ReflectiveOperationException e)"));
+    assertEquals(List.of(), uncaught());
+  }
+
   public void testATryThatOnlyCaughtReflectionExceptionsIsUnwrapped() {
     String result =
         rewrite(
@@ -774,6 +831,14 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     moveCaretTo(caretAt);
     myFixture.launchAction(intention(ACTION));
     return myFixture.getFile().getText();
+  }
+
+  /** The compile errors about an exception that nothing handles. */
+  private List<String> uncaught() {
+    return myFixture.doHighlighting(com.intellij.lang.annotation.HighlightSeverity.ERROR).stream()
+        .map(info -> String.valueOf(info.getDescription()))
+        .filter(description -> description.contains("nreported exception"))
+        .toList();
   }
 
   private void assertGlassBox(String declaration) {
