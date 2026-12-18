@@ -4,8 +4,11 @@ package com.macstab.glassbox.netbeans.hints;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -17,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.netbeans.api.project.Project;
 import org.netbeans.api.project.SourceGroup;
 import org.netbeans.api.project.Sources;
+import org.netbeans.spi.project.SubprojectProvider;
 import org.openide.filesystems.FileObject;
 
 import com.macstab.glassbox.jdt.fixes.ReflectionUsages;
@@ -55,6 +59,33 @@ final class ReflectionUsageSearch {
       }
     }
     return roots;
+  }
+
+  /**
+   * The projects and, recursively, their subprojects ({@code SubprojectProvider}: the modules of a
+   * multi-module build, which the open-projects list does not name), each once.
+   *
+   * @param projects the projects to start from
+   * @return those and all their subprojects, a project before its subprojects
+   */
+  static List<Project> withSubprojects(Collection<? extends Project> projects) {
+    Map<FileObject, Project> byDirectory = new LinkedHashMap<>();
+    for (Project project : projects) {
+      addWithSubprojects(project, byDirectory);
+    }
+    return List.copyOf(byDirectory.values());
+  }
+
+  private static void addWithSubprojects(Project project, Map<FileObject, Project> found) {
+    if (found.putIfAbsent(project.getProjectDirectory(), project) != null) {
+      return;
+    }
+    SubprojectProvider provider = project.getLookup().lookup(SubprojectProvider.class);
+    if (provider != null) {
+      for (Project subproject : provider.getSubprojects()) {
+        addWithSubprojects(subproject, found);
+      }
+    }
   }
 
   /**

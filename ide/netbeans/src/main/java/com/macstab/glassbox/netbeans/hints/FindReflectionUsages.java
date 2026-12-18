@@ -56,7 +56,9 @@ public final class FindReflectionUsages implements ActionListener {
     progress.start();
     progress.switchToIndeterminate();
     try {
-      for (Project project : OpenProjects.getDefault().getOpenProjects()) {
+      for (Project project :
+          ReflectionUsageSearch.withSubprojects(
+              List.of(OpenProjects.getDefault().getOpenProjects()))) {
         found.addAll(
             ReflectionUsageSearch.in(
                 ReflectionUsageSearch.glassBoxRoots(project),

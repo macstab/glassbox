@@ -11,7 +11,9 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import javax.swing.Icon;
 import javax.swing.event.ChangeListener;
@@ -23,6 +25,7 @@ import org.netbeans.api.project.SourceGroup;
 import org.netbeans.api.project.Sources;
 import org.netbeans.modules.java.hints.test.api.HintTest;
 import org.netbeans.spi.java.classpath.support.ClassPathSupport;
+import org.netbeans.spi.project.SubprojectProvider;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 import org.openide.util.Lookup;
@@ -196,6 +199,47 @@ class ReflectionUsageSearchTest {
     assertThat(ReflectionUsageSearch.sourceRoots(project(Lookups.fixed(sources))))
         .containsExactly(mainRoot, testRoot);
     assertThat(ReflectionUsageSearch.sourceRoots(project(Lookup.EMPTY))).isEmpty();
+  }
+
+  @Test
+  void theSubprojectsOfEveryProjectAreSearchedOnceEach() throws Exception {
+    Project shared = projectIn("shared", Lookup.EMPTY);
+    Project app = projectIn("app", Lookups.singleton(subprojects(shared)));
+    Project lib = projectIn("lib", Lookups.singleton(subprojects(shared)));
+    Project root = projectIn("root", Lookups.singleton(subprojects(app, lib)));
+
+    assertThat(ReflectionUsageSearch.withSubprojects(List.of(root, app)))
+        .containsExactly(root, app, shared, lib);
+  }
+
+  private static SubprojectProvider subprojects(Project... projects) {
+    return new SubprojectProvider() {
+      @Override
+      public Set<? extends Project> getSubprojects() {
+        return new LinkedHashSet<>(List.of(projects));
+      }
+
+      @Override
+      public void addChangeListener(ChangeListener listener) {}
+
+      @Override
+      public void removeChangeListener(ChangeListener listener) {}
+    };
+  }
+
+  private Project projectIn(String name, Lookup lookup) throws Exception {
+    FileObject directory = toFileObject(Files.createDirectories(dir.resolve(name)));
+    return new Project() {
+      @Override
+      public FileObject getProjectDirectory() {
+        return directory;
+      }
+
+      @Override
+      public Lookup getLookup() {
+        return lookup;
+      }
+    };
   }
 
   private Project project(Lookup lookup) throws Exception {
