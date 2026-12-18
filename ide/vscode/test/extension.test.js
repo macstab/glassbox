@@ -576,6 +576,29 @@ test(
 );
 
 test(
+  'a response that arrives after the document stopped mentioning GlassBox does not bring its diagnostics back',
+  withHome(async () => {
+    const { api, state, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd) => {
+        if (cmd !== 'glassbox.declarations') return undefined;
+        await delay(100);
+        return [{ range: range(0, 0, 0, 1), severity: 1, message: 'old' }];
+      },
+    });
+    await load(api).activate(context());
+    const doc = fakeDocument('file:///A.java', 'class A { /* GlassBox */ }');
+    const slow = handlers.save(doc); // the request is in flight
+    await delay(10);
+    doc.getText = () => 'class A {}'; // the user removed every mention
+    await handlers.save(doc); // clears the diagnostics
+    await slow; // the old response arrives
+
+    assert.strictEqual(state.diagnostics.has('file:///A.java'), false);
+  }),
+);
+
+test(
   'an already open document retries while the language server is still starting',
   withHome(async () => {
     let calls = 0;

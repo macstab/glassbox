@@ -256,13 +256,14 @@ function watchDeclarations(context) {
       return;
     }
     const key = document.uri.toString();
+    // A sequence number per document: a response to an older request cannot overwrite a newer one,
+    // nor bring back what a later refresh cleared.
+    const sequence = (sequences.get(key) || 0) + 1;
+    sequences.set(key, sequence);
     if (!document.getText().includes('GlassBox')) {
       collection.delete(document.uri);
       return;
     }
-    // A sequence number per document: a response to an older request cannot overwrite a newer one.
-    const sequence = (sequences.get(key) || 0) + 1;
-    sequences.set(key, sequence);
     let problems;
     try {
       // Bounded retries with a short backoff: at startup the server answers only once it is ready.
