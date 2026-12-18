@@ -42,6 +42,9 @@ class GlassBoxAgentTest {
   /** The compiler's output of the last compile. */
   private String output = "";
 
+  /** Further {@code -javaagent} jars, placed after the GlassBox agent of a compile with it. */
+  private final List<Path> furtherAgents = new ArrayList<>();
+
   @BeforeEach
   void needsAModernJdk() {
     // ECJ 3.46 runs on Java 21 and newer.
@@ -336,6 +339,43 @@ class GlassBoxAgentTest {
   }
 
   @Test
+  void theAgentLoadedTwiceUnderTwoJarNamesWorksAsOnce() throws Exception {
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox private int state;
+          private int hidden;
+        }
+        """);
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state + calc.hidden; }
+        }
+        """);
+    List<String> once = compile(true, List.of());
+    furtherAgents.add(
+        Files.copy(
+            Path.of(System.getProperty("glassbox.jdtAgent")), dir.resolve("renamed-agent.jar")));
+
+    List<String> twice =
+        compileSources(
+            true,
+            false,
+            List.of(dir.resolve("src")),
+            Files.createDirectories(dir.resolve("twice")),
+            List.of());
+
+    assertThat(once).containsExactly("CalcTest.java:3");
+    assertThat(twice).isEqualTo(once);
+  }
+
+  @Test
   void aModuleWhoseDependencyWasBuiltWithGlassBoxButDoesNotUseItIsNotOpened() throws Exception {
     // The dependency's classes carry the retained @GlassBox annotation, so the compiler resolves
     // the annotation type as a missing type from them; that is no GlassBox on the module's own
@@ -445,6 +485,7 @@ class GlassBoxAgentTest {
     forkedJvmArgs(command);
     if (agent) {
       command.add("-javaagent:" + System.getProperty("glassbox.jdtAgent"));
+      furtherAgents.forEach(jar -> command.add("-javaagent:" + jar));
     }
     if (removeHooks) {
       // Listed after the GlassBox agent: its premain runs after JdtHook.publish, but before ECJ's

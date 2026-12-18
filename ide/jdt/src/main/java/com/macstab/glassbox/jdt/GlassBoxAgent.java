@@ -54,6 +54,11 @@ public final class GlassBoxAgent {
   }
 
   private static void install(Instrumentation instrumentation) {
+    // A second copy of the agent (another jar name, another setting that adds it) would weave every
+    // class again, which breaks the first weaving; the first copy serves the whole JVM.
+    if (System.getProperty(JdtHook.KEY) != null) {
+      return;
+    }
     String version = AgentJars.UNKNOWN;
     try {
       Path jar =
