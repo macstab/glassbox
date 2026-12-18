@@ -436,7 +436,7 @@ final class ReflectionRewriter {
     }
     if (member instanceof PsiMethod method) {
       String values = args.length >= 1 ? spread(args, 1) : null;
-      return name.equals("invoke") && values != null
+      return name.equals("invoke") && values != null && !isVoidValue(method, use)
           ? new Use(
               use, target(method, args[0]) + "." + method.getName() + "(" + values + ")", method)
           : null;
@@ -501,7 +501,7 @@ final class ReflectionRewriter {
     }
     PsiExpression[] passed = passed(args);
     PsiMethod method = passed == null ? null : methodByArguments(owner, name, passed);
-    if (method == null) {
+    if (method == null || isVoidValue(method, call)) {
       return null;
     }
     String text = target(method, target) + "." + name + "(" + texts(passed, 0) + ")";
@@ -606,6 +606,13 @@ final class ReflectionRewriter {
       texts.add(args[i].getText());
     }
     return String.join(", ", texts);
+  }
+
+  /** Whether the call's result is used although the method returns none. */
+  private static boolean isVoidValue(PsiMethod method, PsiMethodCallExpression call) {
+    return method.getReturnType() != null
+        && method.getReturnType().equalsToText("void")
+        && !(call.getParent() instanceof PsiExpressionStatement);
   }
 
   /** The arguments of a varargs call, spread; {@code null} if they cannot be told. */

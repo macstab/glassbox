@@ -112,7 +112,7 @@ final class ReflectionEdits {
         owner == null || name == null || passed == null
             ? null
             : ReflectionRewriter.methodByCount(owner, name, passed.size());
-    if (method == null) {
+    if (method == null || isVoidValue(method, call)) {
       return null;
     }
     String text = target(method, target) + "." + name + "(" + texts(passed) + ")";
@@ -612,6 +612,12 @@ final class ReflectionEdits {
     ITypeBinding type = expression.resolveTypeBinding();
     return expression instanceof TypeLiteral
         || (type != null && type.getErasure().getQualifiedName().equals("java.lang.Class"));
+  }
+
+  /** Whether the call's result is used although the method returns none. */
+  static boolean isVoidValue(IMethodBinding method, MethodInvocation call) {
+    return method.getReturnType().getName().equals("void")
+        && !(call.getParent() instanceof ExpressionStatement);
   }
 
   /** The arguments of a varargs call, spread; {@code null} if they cannot be told. */

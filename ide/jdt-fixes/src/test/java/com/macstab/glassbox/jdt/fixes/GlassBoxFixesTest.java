@@ -101,6 +101,7 @@ class GlassBoxFixesTest {
       public class Adder {
         private int add(int a, int b) { return a + b; }
         private int inc(int a) { return a + 1; }
+        private void reset() {}
       }
       """;
 
@@ -646,6 +647,50 @@ class GlassBoxFixesTest {
     String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
 
     assertThat(test).contains("calc.state = 2;").doesNotContain("try").doesNotContain("catch");
+  }
+
+  @Test
+  void aVoidMethodCalledAsAStatementIsRewritten() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              void test(Adder adder) {
+                ReflectionTestUtils.invokeMethod(adder, "reset");
+              }
+            }
+            """);
+
+    assertThat(rewrite(workspace, "invokeMethod").get("test/com/acme/CalcTest.java"))
+        .contains("adder.reset();");
+  }
+
+  @Test
+  void theResultOfAVoidMethodIsNotRewritten() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Method;
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              Object viaFramework(Adder adder) {
+                Object result = ReflectionTestUtils.invokeMethod(adder, "reset");
+                return result;
+              }
+              Object viaJdk(Adder adder) throws Exception {
+                Method method = Adder.class.getDeclaredMethod("reset");
+                method.setAccessible(true);
+                Object result = method.invoke(adder);
+                return result;
+              }
+            }
+            """);
+
+    assertThat(noRewrite(workspace, "ReflectionTestUtils.invokeMethod")).isEmpty();
+    assertThat(noRewrite(workspace, "getDeclaredMethod")).isEmpty();
   }
 
   @Test

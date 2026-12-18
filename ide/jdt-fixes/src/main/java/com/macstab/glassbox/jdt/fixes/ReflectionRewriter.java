@@ -368,7 +368,10 @@ public final class ReflectionRewriter {
     }
     if (member instanceof IMethodBinding method) {
       String values = edits.spread(args, 1);
-      return name.equals("invoke") && !args.isEmpty() && values != null
+      return name.equals("invoke")
+              && !args.isEmpty()
+              && values != null
+              && !ReflectionEdits.isVoidValue(method, use)
           ? new Use(
               use,
               edits.target(method, args.get(0)) + "." + method.getName() + "(" + values + ")",

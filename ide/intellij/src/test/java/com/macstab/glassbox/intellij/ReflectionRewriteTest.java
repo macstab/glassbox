@@ -81,6 +81,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
         public class Adder {
           private int add(int a, int b) { return a + b; }
           private int inc(int a) { return a + 1; }
+          private void reset() {}
         }
         """);
   }
@@ -487,6 +488,50 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertContains(result, "calc.state = 2;");
     assertFalse(result, result.contains("catch (ReflectiveOperationException e)"));
     assertEquals(List.of(), uncaught());
+  }
+
+  public void testAVoidMethodCalledAsAStatementIsRewritten() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              void test(Adder adder) {
+                ReflectionTestUtils.invokeMethod(adder, "reset");
+              }
+            }
+            """);
+
+    assertContains(result, "adder.reset();");
+  }
+
+  public void testTheResultOfAVoidMethodIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Method;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          Object viaFramework(Adder adder) {
+            Object result = ReflectionTestUtils.invokeMethod(adder, "reset");
+            return result;
+          }
+          Object viaJdk(Adder adder) throws Exception {
+            Method method = Adder.class.getDeclaredMethod("reset");
+            method.setAccessible(true);
+            Object result = method.invoke(adder);
+            return result;
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("ReflectionTestUtils.invokeMethod");
+    assertFalse(hasIntention(ACTION));
+    moveCaretTo("getDeclaredMethod");
+    assertFalse(hasIntention(ACTION));
   }
 
   public void testATryThatOnlyCaughtReflectionExceptionsIsUnwrapped() {
