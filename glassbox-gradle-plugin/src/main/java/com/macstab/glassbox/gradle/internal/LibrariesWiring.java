@@ -13,6 +13,7 @@ import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.FileTree;
 import org.gradle.api.file.RegularFile;
+import org.gradle.api.file.SourceDirectorySet;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
@@ -76,6 +77,12 @@ public final class LibrariesWiring {
                                               project.fileTree(
                                                   root, tree -> tree.include("**/*.java")))
                                           .toList()));
+                  // The Groovy sources are only checked for a declaration the scan would ignore.
+                  // The groovy plugin may be applied after this task is registered, so read lazily.
+                  task.getGroovySources()
+                      .from(
+                          project.files(
+                              (Callable<List<FileTree>>) () -> groovyTrees(project, suite)));
                   task.getSourceRootPaths()
                       .set(
                           project.provider(() ->
@@ -141,6 +148,18 @@ public final class LibrariesWiring {
               task.getReportFile()
                   .set(buildDir.map(dir -> dir.file("reports/" + name + "-libraries.json")));
             });
+  }
+
+  /** Every Groovy file below the Groovy source directories of a source set, if it has any. */
+  private static List<FileTree> groovyTrees(Project project, SourceSet suite) {
+    Object groovy = suite.getExtensions().findByName("groovy");
+    if (!(groovy instanceof SourceDirectorySet directories)) {
+      return List.of();
+    }
+    return directories.getSourceDirectories().getFiles().stream()
+        .sorted()
+        .<FileTree>map(root -> project.fileTree(root, tree -> tree.include("**/*.groovy")))
+        .toList();
   }
 
   /**

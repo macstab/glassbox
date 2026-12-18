@@ -71,6 +71,17 @@ public abstract class GlassBoxScanTask extends DefaultTask {
   public abstract ConfigurableFileCollection getSnapshotSources();
 
   /**
+   * The Groovy files of the suite's Groovy source directories. They are not scanned, only checked
+   * for a {@code @GlassBoxFor} the scan would ignore, so the warning follows their content.
+   *
+   * @return the Groovy sources
+   */
+  @InputFiles
+  @IgnoreEmptyDirectories
+  @PathSensitive(PathSensitivity.RELATIVE)
+  public abstract ConfigurableFileCollection getGroovySources();
+
+  /**
    * The source directories as paths relative to the project directory, as the snapshot names them:
    * relative sensitivity of {@link #getSnapshotSources()} does not see where a file's root lies.
    *
@@ -156,6 +167,7 @@ public abstract class GlassBoxScanTask extends DefaultTask {
   @TaskAction
   public void scan() {
     snapshot();
+    warnAboutGroovyDeclarations();
     List<Path> sources =
         getSources().getFiles().stream()
             .filter(file -> file.getName().endsWith(".java"))
@@ -171,6 +183,24 @@ public abstract class GlassBoxScanTask extends DefaultTask {
     FileSupport.write(
         getDeclarationsFile().get().getAsFile().toPath(), Declaration.toJson(declarations));
     getLogger().info("GlassBox: {} @GlassBoxFor declaration(s) found", declarations.size());
+  }
+
+  private void warnAboutGroovyDeclarations() {
+    Path projectDir = getProjectDirectory().get().getAsFile().toPath();
+    List<String> ignored =
+        GroovyDeclarations.mentioning(
+                getGroovySources().getFiles(),
+                getEncoding().map(Charset::forName).getOrElse(StandardCharsets.UTF_8))
+            .stream()
+            .map(file -> FileSupport.relative(projectDir.toFile(), file))
+            .toList();
+    if (!ignored.isEmpty()) {
+      getLogger()
+          .warn(
+              "GlassBox: @GlassBoxFor is read from Java sources only, so the declaration in {} is"
+                  + " ignored and the library is not opened. Move it into a Java test class.",
+              String.join(", ", ignored));
+    }
   }
 
   private void snapshot() {

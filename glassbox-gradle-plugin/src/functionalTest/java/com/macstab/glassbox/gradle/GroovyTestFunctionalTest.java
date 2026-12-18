@@ -51,4 +51,75 @@ class GroovyTestFunctionalTest {
     assertThat(result.task(":compileTestGroovy").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
   }
+
+  private static final String GROOVY_DEPENDENCY =
+      """
+      dependencies { testImplementation("org.apache.groovy:groovy:4.0.26") }
+      """;
+
+  @Test
+  void aGroovyTestThatDeclaresGlassBoxForIsReportedAsIgnored() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("groovy")
+            .build(GROOVY_DEPENDENCY)
+            .file(
+                "src/test/groovy/com/acme/shop/DeclaringTest.groovy",
+                """
+                package com.acme.shop
+
+                import com.macstab.glassbox.api.GlassBoxFor
+
+                @GlassBoxFor(typeName = "java.lang.String", reason = "r")
+                class DeclaringTest {
+                }
+                """)
+            .file(
+                "src/test/groovy/com/acme/shop/QualifiedTest.groovy",
+                """
+                package com.acme.shop
+
+                @com.macstab.glassbox.api.GlassBoxFor(typeName = "java.lang.String", reason = "r")
+                class QualifiedTest {
+                }
+                """)
+            .file(
+                "src/test/groovy/com/acme/shop/PlainTest.groovy",
+                """
+                package com.acme.shop
+
+                class PlainTest {
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+
+    assertThat(result.getOutput())
+        .contains("src/test/groovy/com/acme/shop/DeclaringTest.groovy")
+        .contains("src/test/groovy/com/acme/shop/QualifiedTest.groovy")
+        .contains("@GlassBoxFor is read from Java sources only")
+        .doesNotContain("PlainTest.groovy");
+  }
+
+  @Test
+  void aGroovyTestWithoutGlassBoxForIsNotReported() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("groovy")
+            .build(GROOVY_DEPENDENCY)
+            .file(
+                "src/test/groovy/com/acme/shop/PlainTest.groovy",
+                """
+                package com.acme.shop
+
+                class PlainTest {
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "glassboxScanTest").build();
+
+    assertThat(result.getOutput()).doesNotContain("read from Java sources only");
+  }
 }
