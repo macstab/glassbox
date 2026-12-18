@@ -514,6 +514,77 @@ class AccessCheckerTest {
   }
 
   @Test
+  void subclassesAndMetaAnnotatedClassesOfQuarkusTestsAreQuarkusTestsToo() throws IOException {
+    Map<String, String> sources =
+        sources(
+            "io/quarkus/test/junit/QuarkusTest.java",
+            "package io.quarkus.test.junit; public @interface QuarkusTest {}",
+            "com/acme/Custom.java",
+            "package com.acme; @io.quarkus.test.junit.QuarkusTest public @interface Custom {}",
+            "com/acme/TwoLevel.java",
+            "package com.acme; @Custom public @interface TwoLevel {}",
+            "com/acme/Cyclic.java",
+            "package com.acme; @CyclicBack public @interface Cyclic {}",
+            "com/acme/CyclicBack.java",
+            "package com.acme; @Cyclic public @interface CyclicBack {}",
+            "com/acme/BaseTest.java",
+            """
+            package com.acme;
+
+            @io.quarkus.test.junit.QuarkusTest
+            class BaseTest {}
+            """,
+            "com/acme/SubTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class SubTest extends BaseTest {
+              void direct(Client client) { client.reset(); }
+              class Nested { void nested(Client client) { client.reset(); } }
+            }
+            """,
+            "com/acme/CustomTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            @TwoLevel
+            class CustomTest {
+              void direct(Client client) { client.reset(); }
+            }
+            """,
+            "com/acme/CyclicTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            @Cyclic
+            class CyclicTest {
+              void direct(Client client) { client.reset(); }
+            }
+            """);
+    OpenedElements opened = grantedTo("com.acme.SubTest");
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactlyInAnyOrder(
+            tuple(6L, "[GB0213]"),
+            tuple(7L, "[GB0213]"),
+            tuple(7L, "[GB0213]"),
+            // The meta-annotation cycle without @QuarkusTest ends; it is a plain, undeclared test.
+            tuple(7L, "[GB0201]"));
+    assertThat(result.glassBox())
+        .filteredOn(f -> f.message().contains("@QuarkusTest loads"))
+        .hasSize(3);
+  }
+
+  @Test
   void aSimilarlyNamedAnnotationAndPlainTestsAreNotAffected() throws IOException {
     Map<String, String> sources =
         sources(

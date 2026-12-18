@@ -3,6 +3,7 @@ package com.macstab.glassbox.javac;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -19,6 +20,8 @@ import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -67,8 +70,9 @@ import com.sun.source.util.Trees;
  *   <li>{@code @GlassBoxFor}: the accessing class, one of its enclosing classes or one of their
  *       superclasses must have declared it ({@link RuleId#GB0201}); then the declaration's access
  *       kinds and the project rules decide.
- *   <li>A class annotated with a Quarkus test annotation (or nested in one): {@link RuleId#GB0213}
- *       instead, because Quarkus loads the application classes itself, not the opened copies.
+ *   <li>A Quarkus test class (annotated, annotated through a meta-annotation, a subclass of one, or
+ *       nested in one): {@link RuleId#GB0213} instead, because Quarkus loads the application
+ *       classes itself, not the opened copies.
  * </ul>
  */
 final class AccessChecker {
@@ -246,20 +250,48 @@ final class AccessChecker {
   }
 
   /**
-   * The simple name of the Quarkus test annotation on the class or one of its enclosing classes, or
-   * {@code null}: lambdas, anonymous and nested classes of a Quarkus test run in the application
-   * class loader of that test.
+   * The simple name of the Quarkus test annotation that makes the class, or one of its enclosing
+   * classes, a Quarkus test, or {@code null}. JUnit finds the extension on superclasses and through
+   * meta-annotations, so both count; lambdas, anonymous and nested classes of a Quarkus test run in
+   * the application class loader of that test.
    */
   private @Nullable String quarkusTestAnnotation(TypeElement accessing) {
     for (TypeElement current = accessing; current != null; current = enclosingType(current)) {
-      for (AnnotationMirror annotation : current.getAnnotationMirrors()) {
-        TypeElement type = (TypeElement) annotation.getAnnotationType().asElement();
-        if (QUARKUS_TEST_ANNOTATIONS.contains(type.getQualifiedName().toString())) {
-          return type.getSimpleName().toString();
+      Set<Element> seen = new HashSet<>();
+      for (TypeElement type = current; type != null; type = superclass(type)) {
+        String found = quarkusTestAnnotation(type, seen);
+        if (found != null) {
+          return found;
         }
       }
     }
     return null;
+  }
+
+  /**
+   * Looks through the annotations of an element and their annotations; {@code seen} ends cycles.
+   */
+  private @Nullable String quarkusTestAnnotation(Element annotated, Set<Element> seen) {
+    for (AnnotationMirror annotation : annotated.getAnnotationMirrors()) {
+      TypeElement type = (TypeElement) annotation.getAnnotationType().asElement();
+      if (QUARKUS_TEST_ANNOTATIONS.contains(type.getQualifiedName().toString())) {
+        return type.getSimpleName().toString();
+      }
+      if (seen.add(type)) {
+        String found = quarkusTestAnnotation(type, seen);
+        if (found != null) {
+          return found;
+        }
+      }
+    }
+    return null;
+  }
+
+  private @Nullable TypeElement superclass(TypeElement type) {
+    TypeMirror superclass = type.getSuperclass();
+    return superclass.getKind() == TypeKind.DECLARED
+        ? (TypeElement) ((DeclaredType) superclass).asElement()
+        : null;
   }
 
   private boolean decide(
