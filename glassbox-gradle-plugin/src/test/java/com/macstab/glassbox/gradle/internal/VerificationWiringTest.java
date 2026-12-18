@@ -56,4 +56,22 @@ class VerificationWiringTest {
     assertThat(VerificationWiring.isPublishing(artifactory)).isTrue();
     assertThat(VerificationWiring.isPublishing(docs)).isFalse();
   }
+
+  @Test
+  void aKnownPublisherIsRecognisedByNameEvenWithoutAGroup() {
+    Task pluginPortal = project.getTasks().register("publishPlugins").get();
+    Task artifactory = project.getTasks().register("artifactoryPublish").get();
+
+    assertThat(VerificationWiring.isPublishing(pluginPortal)).isTrue();
+    assertThat(VerificationWiring.isPublishing(artifactory)).isTrue();
+  }
+
+  @Test
+  void aTaskThatOnlyLooksLikeAPublisherPublishesNothing() {
+    Task docs = project.getTasks().register("publishDocs").get();
+    Task similar = project.getTasks().register("publishPluginsDryRun").get();
+
+    assertThat(VerificationWiring.isPublishing(docs)).isFalse();
+    assertThat(VerificationWiring.isPublishing(similar)).isFalse();
+  }
 }

@@ -143,7 +143,7 @@ subclasses may use an opened member; any other test class gets `GB0201`.
 ## Release safety
 
 The opened classes live in a directory that is never an output of the main source set. In Gradle,
-`verifyGlassBoxNoLeak` runs with `check` and before every publishing task (the tasks of the `publishing` group), and
+`verifyGlassBoxNoLeak` runs with `check` and before every publishing task (the Maven and Ivy publish tasks, the tasks of the `publishing` group, `publishPlugins` and `artifactoryPublish`), and
 every archive task checks the file it writes; in Maven `glassbox:verify` does. They check that no class of the main
 jar grants more access
 than the compiler output (a relocating shade rewrite that widens nothing is fine) and scan every other produced

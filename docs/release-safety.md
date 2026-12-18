@@ -109,9 +109,13 @@ also required to actually run, not only to pass:
   because either would be a real cycle. Only its self-check covers it, for as long as the build script keeps the
   dependency. The limit is the aggregate task's wider checks (a `@GlassBoxFor` library's opened classes, `GB0212`),
   not `GB0601`, which the self-check still proves.
-- Gradle, publishing: `verifyGlassBoxNoLeak` is a dependency of `check` and of every task whose name starts with
-  `publish` or whose group is `publishing`. `VerificationWiring` matches by category, not by exact task name, so a
-  plugin such as the Artifactory one is covered when it follows that Gradle convention. The dependencies are read
+- Gradle, publishing: `verifyGlassBoxNoLeak` is a dependency of `check` and of every publishing task. A task is a
+  publishing task if it is a `PublishToMavenRepository`, `PublishToMavenLocal` (`AbstractPublishToMaven`) or
+  `PublishToIvyRepository`, or if its group is `publishing` (case-insensitive) and its name does not start with
+  `generate` (`generatePomFileFor*Publication` and `generateMetadataFileFor*` write a descriptor and publish
+  nothing), or if its name is exactly `publishPlugins` (`com.gradle.plugin-publish`) or `artifactoryPublish`
+  (Artifactory), which set no such group. A name starting with `publish` is not enough: `publishDocs` publishes no
+  archive and stays free of the check. Another publisher is covered if it sets the `publishing` group. The dependencies are read
   lazily when the task graph resolves them, so a task registered later, even in a later `afterEvaluate`, is covered.
 - Gradle, guard: a `whenReady` check fails the build if something is published while `verifyGlassBoxNoLeak` was
   excluded (`-x`) or disabled (`enabled = false`). With `failOnLeak = false` it warns instead (`GB0602`). Archives

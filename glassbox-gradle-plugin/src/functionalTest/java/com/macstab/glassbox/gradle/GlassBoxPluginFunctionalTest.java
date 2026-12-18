@@ -1093,6 +1093,34 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void aKnownPublisherWithoutAGroupIsGuardedToo() {
+    FixtureProject project =
+        FixtureProject.in(dir).build("tasks.register(\"publishPlugins\")\n").write();
+
+    BuildResult result =
+        project
+            .runner(CURRENT_GRADLE, "publishPlugins", "-x", "verifyGlassBoxNoLeak", "--dry-run")
+            .buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains(
+            "verifyGlassBoxNoLeak was excluded or disabled, but this build publishes an archive");
+  }
+
+  @Test
+  void aTaskThatOnlyStartsWithPublishIsNotGuarded() {
+    FixtureProject project =
+        FixtureProject.in(dir).build("tasks.register(\"publishDocs\")\n").write();
+
+    BuildResult result =
+        project
+            .runner(CURRENT_GRADLE, "publishDocs", "-x", "verifyGlassBoxNoLeak", "--dry-run")
+            .build();
+
+    assertThat(result.getOutput()).doesNotContain("was excluded or disabled");
+  }
+
+  @Test
   void publishingWithTheVerificationDisabledFailsTheBuild() {
     FixtureProject project =
         FixtureProject.in(dir)

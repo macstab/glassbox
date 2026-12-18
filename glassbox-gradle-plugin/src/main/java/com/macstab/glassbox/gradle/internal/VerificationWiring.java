@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 
 import javax.inject.Inject;
@@ -354,15 +355,23 @@ public final class VerificationWiring {
         .anyMatch(task -> task.getProject().equals(project) && isPublishing(task));
   }
 
+  /**
+   * Publishers that do not use the publishing group: the Gradle Plugin Portal plugin ({@code
+   * publishPlugins}) and the Artifactory plugin, by their exact names.
+   */
+  private static final Set<String> KNOWN_PUBLISHERS =
+      Set.of("publishPlugins", "artifactoryPublish");
+
   static boolean isPublishing(Task task) {
     // By what a task is, not by its name: a task such as publishDocs publishes no archive. The
     // publishing group also holds generatePomFileFor*Publication and generateMetadataFileFor*,
-    // which write a descriptor and publish nothing; other publishers (artifactoryPublish) only
-    // identify themselves by that group.
+    // which write a descriptor and publish nothing; other publishers only identify themselves by
+    // that group, or, if they set none, by the exact name of a publisher known to leave it out.
     return task instanceof AbstractPublishToMaven
         || task instanceof PublishToIvyRepository
         || ("publishing".equalsIgnoreCase(task.getGroup())
-            && !task.getName().startsWith("generate"));
+            && !task.getName().startsWith("generate"))
+        || KNOWN_PUBLISHERS.contains(task.getName());
   }
 
   private static Object publishingDependency(Task task, TaskProvider<VerifyNoLeakTask> verify) {
