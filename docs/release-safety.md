@@ -34,7 +34,9 @@ the main source set keep the compiler output. During an IDE import (`idea.sync.a
 plain classpath. If `glassboxClasses` is excluded from the task graph (`-x glassboxClasses`) or disabled, those
 tasks would use missing or stale opened classes; a `doFirst` check (reading the task graph once, from
 `taskGraph.whenReady`, into a `Provider` the configuration cache can serialize) fails them with a clear message
-instead.
+instead. The same holds for the library copies: if `glassboxLibraries<Suite>` of a suite is excluded
+(`-x glassboxLibrariesTest`) or disabled, the suite's compile and test tasks fail while the task graph is made ready,
+with a message naming that task, since their classpath is made of its replacements.
 
 Maven (`OutputDirectorySwitch`, an `ExecutionListener` installed by `GlassBoxExtension`): on `mojoStarted` of
 exactly these goals it sets `project.build.outputDirectory` to `target/glassbox-classes` and the files of
