@@ -23,10 +23,8 @@ import java.util.function.Function;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
@@ -101,7 +99,8 @@ public final class LibraryTransformer {
     long start = System.nanoTime();
     Diagnostics diagnostics =
         new Diagnostics(options.policy(), locator(declarations, options.sourceRoots()));
-    ClasspathEntries entries = new ClasspathEntries(classpath);
+    Map<String, String> unreadable = new LinkedHashMap<>();
+    ClasspathEntries entries = new ClasspathEntries(classpath, unreadable);
     Map<Integer, List<ForPlanner.Request>> byEntry = new TreeMap<>();
     for (Declaration declaration : declarations) {
       SourceLocation location = location(declaration, options.sourceRoots());
@@ -122,7 +121,6 @@ public final class LibraryTransformer {
     // external class resolved at most once, even though each library entry gets its own index.
     Map<String, Optional<ClassInfo>> externalClasses = new HashMap<>();
     Map<Path, Set<String>> jarEntryNames = new HashMap<>();
-    Map<String, String> unreadable = new LinkedHashMap<>();
     for (Map.Entry<Integer, List<ForPlanner.Request>> group : byEntry.entrySet()) {
       Path entry = classpath.get(group.getKey());
       Map<String, byte[]> files = entries.read(entry);
@@ -447,9 +445,11 @@ public final class LibraryTransformer {
   private static final class ClasspathEntries {
     private final List<Path> classpath;
     private final Map<Path, Set<String>> jarEntries = new HashMap<>();
+    private final Map<String, String> unreadable;
 
-    ClasspathEntries(List<Path> classpath) {
+    ClasspathEntries(List<Path> classpath, Map<String, String> unreadable) {
       this.classpath = classpath;
+      this.unreadable = unreadable;
     }
 
     List<Integer> findAll(String resource) {
@@ -466,17 +466,7 @@ public final class LibraryTransformer {
     }
 
     private Set<String> names(Path jar) {
-      return jarEntries.computeIfAbsent(
-          jar,
-          path -> {
-            try (ZipFile zip = new ZipFile(path.toFile())) {
-              return zip.stream().map(ZipEntry::getName).collect(Collectors.toSet());
-            } catch (ZipException e) {
-              return Set.of(); // a file that is no archive has no class, like a missing entry
-            } catch (IOException e) {
-              throw new UncheckedIOException("Cannot read " + path, e);
-            }
-          });
+      return jarEntries.computeIfAbsent(jar, path -> ClassIndex.listEntries(path, unreadable));
     }
 
     /** Reads all files of an entry in their original order; directories end with {@code /}. */

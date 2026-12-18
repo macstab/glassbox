@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -247,7 +248,7 @@ public final class ClassIndex {
     diagnostics.report(
         RuleId.GB0306,
         first.getKey().replace('/', '.'),
-        "cannot read the class ("
+        "cannot read the class or archive ("
             + first.getValue()
             + "); it is treated as not found, so the dispatch and framework checks may miss what"
             + " it declares"
@@ -280,16 +281,31 @@ public final class ClassIndex {
   }
 
   private Set<String> jarEntryNames(Path jar) {
-    return jarEntryNames.computeIfAbsent(
-        jar,
-        path -> {
-          try (ZipFile zip = new ZipFile(path.toFile())) {
-            return zip.stream().map(ZipEntry::getName).collect(Collectors.toSet());
-          } catch (ZipException e) {
-            return Set.of(); // a file that is no archive has no class, like a missing entry
-          } catch (IOException e) {
-            throw new UncheckedIOException("Cannot read " + path, e);
-          }
-        });
+    return jarEntryNames.computeIfAbsent(jar, path -> listEntries(path, unreadable));
+  }
+
+  /**
+   * Lists the entry names of a classpath file. A file that is no archive has no class, like a
+   * missing entry, and stays silent; a file named {@code .jar} or {@code .zip} that cannot be
+   * opened is recorded in {@code unreadable} under its file name, so the entries it should hold are
+   * not silently missing.
+   *
+   * @param jar the classpath file
+   * @param unreadable receives the file name and reason if a jar or zip cannot be opened
+   * @return the entry names, empty if the file cannot be opened as an archive
+   */
+  public static Set<String> listEntries(Path jar, Map<String, String> unreadable) {
+    try (ZipFile zip = new ZipFile(jar.toFile())) {
+      return zip.stream().map(ZipEntry::getName).collect(Collectors.toSet());
+    } catch (ZipException e) {
+      String name = jar.getFileName().toString();
+      String lower = name.toLowerCase(Locale.ROOT);
+      if (lower.endsWith(".jar") || lower.endsWith(".zip")) {
+        unreadable.put(name, "cannot open the archive: " + e.getMessage());
+      }
+      return Set.of();
+    } catch (IOException e) {
+      throw new UncheckedIOException("Cannot read " + jar, e);
+    }
   }
 }

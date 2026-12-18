@@ -127,10 +127,21 @@ class ClassIndexTest {
   @Test
   void aFileOnTheClasspathThatIsNoZipIsSkippedLikeAMissingEntry(@TempDir Path dir)
       throws IOException {
-    Path notAZip = Files.writeString(dir.resolve("broken.jar"), "not a zip at all");
+    Path notAZip = Files.writeString(dir.resolve("notes.txt"), "not a zip at all");
     ClassIndex index = new ClassIndex(Map.of(), List.of(notAZip));
 
     assertThat(index.resolve("com/other/External")).isEmpty();
+    assertThat(index.unreadable()).isEmpty();
+  }
+
+  @Test
+  void aCorruptJarOrZipIsUnresolvedAndRecordedByItsFileName(@TempDir Path dir) throws IOException {
+    Path jar = Files.writeString(dir.resolve("broken.jar"), "not a zip at all");
+    Path zip = Files.writeString(dir.resolve("Broken.ZIP"), "not a zip at all");
+    ClassIndex index = new ClassIndex(Map.of(), List.of(jar, zip));
+
+    assertThat(index.resolve("com/other/External")).isEmpty();
+    assertThat(index.unreadable()).containsOnlyKeys("broken.jar", "Broken.ZIP");
   }
 
   private static byte[] tooNew(byte[] classFile) {

@@ -632,6 +632,23 @@ class LibraryTransformerTest {
   }
 
   @Test
+  void aCorruptJarOnTheClasspathIsReportedAndDoesNotStopTheTransform() throws IOException {
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
+    Path corrupt = Files.writeString(dir.resolve("broken.jar"), "this is no archive");
+
+    LibraryReport report =
+        transform(
+            List.of(declaration("com.acme.ClientTest", Map.of("methods", List.of("reset")))),
+            List.of(corrupt, jar));
+
+    assertThat(report.replacements()).hasSize(1);
+    assertThat(report.diagnostics())
+        .filteredOn(d -> d.rule() == RuleId.GB0306)
+        .singleElement()
+        .satisfies(d -> assertThat(d.element()).isEqualTo("broken.jar"));
+  }
+
+  @Test
   void theCopyIsReproducible() throws IOException {
     Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
     List<Declaration> declarations = List.of(declaration("com.acme.ClientTest", Map.of()));
