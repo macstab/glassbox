@@ -43,7 +43,7 @@ public final class AgentSetup implements IStartup {
   private static final String AGENT = "lib/glassbox-jdt-agent.jar";
   private static final String PLUGIN = "com.macstab.glassbox.eclipse";
   private static final String DECLINED = "agentDeclined";
-  private static final String MANUAL_NOTICE_SHOWN = "manualNoticeShown";
+  private static final String MANUAL_NOTICE_FOR = "manualNoticeFor";
 
   private static final String ADD = "Add and Restart";
   private static final String UPDATE = "Update and Restart";
@@ -71,7 +71,7 @@ public final class AgentSetup implements IStartup {
       return;
     }
     if (ini == null) {
-      noticeManualSetup(launcher, agent, action == AgentJars.Action.UPDATE);
+      noticeManualSetup(launcher, agent, action, AgentJars.version(bundled));
       return;
     }
     if (alreadyConfigured(ini, agent)) {
@@ -129,22 +129,35 @@ public final class AgentSetup implements IStartup {
   /**
    * Tells once, without blocking the workbench, how to add the agent by hand: the ini file cannot
    * be written, so the dialog that would do it is of no use. The status is logged as well; the
-   * notice is remembered across restarts.
+   * notice is remembered across restarts for the action and the agent version it was shown for, so
+   * a plugin update that turns an add into an update shows it again.
    */
-  private static void noticeManualSetup(@Nullable Path launcher, Path agent, boolean update) {
-    if (preferences().getBoolean(MANUAL_NOTICE_SHOWN, false)) {
+  private static void noticeManualSetup(
+      @Nullable Path launcher, Path agent, AgentJars.Action action, @Nullable String version) {
+    String key = noticeKey(action, version);
+    if (noticeShown(preferences().get(MANUAL_NOTICE_FOR, null), key)) {
       return;
     }
-    String message = manualNotice(launcher, agent, update);
+    String message = manualNotice(launcher, agent, action == AgentJars.Action.UPDATE);
     StatusManager.getManager()
         .handle(
             new Status(IStatus.WARNING, PLUGIN, message), StatusManager.LOG | StatusManager.SHOW);
     try {
-      preferences().putBoolean(MANUAL_NOTICE_SHOWN, true);
+      preferences().put(MANUAL_NOTICE_FOR, key);
       preferences().flush();
     } catch (BackingStoreException e) {
       Platform.getLog(AgentSetup.class).error("GlassBox: cannot save the choice", e);
     }
+  }
+
+  /** What a manual notice is shown for: the action and the version of the bundled agent. */
+  static String noticeKey(AgentJars.Action action, @Nullable String version) {
+    return action + " " + version;
+  }
+
+  /** Whether the notice stored as shown is the one due now. */
+  static boolean noticeShown(@Nullable String shown, String due) {
+    return due.equals(shown);
   }
 
   /** Whether an ini file that cannot be written leaves the user something to do by hand. */

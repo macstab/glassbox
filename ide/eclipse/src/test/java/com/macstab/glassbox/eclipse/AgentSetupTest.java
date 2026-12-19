@@ -184,4 +184,19 @@ class AgentSetupTest {
     assertThat(AgentSetup.noticeDue(AgentJars.Action.UPDATE)).isTrue();
     assertThat(AgentSetup.noticeDue(AgentJars.Action.NONE)).isFalse();
   }
+
+  @Test
+  void aManualNoticeIsShownAgainWhenTheActionOrTheAgentVersionChanges() {
+    String shown = AgentSetup.noticeKey(AgentJars.Action.ADD, "2.0.0");
+
+    assertThat(AgentSetup.noticeShown(shown, AgentSetup.noticeKey(AgentJars.Action.ADD, "2.0.0")))
+        .isTrue();
+    assertThat(
+            AgentSetup.noticeShown(shown, AgentSetup.noticeKey(AgentJars.Action.UPDATE, "2.0.1")))
+        .isFalse();
+    assertThat(
+            AgentSetup.noticeShown(shown, AgentSetup.noticeKey(AgentJars.Action.UPDATE, "2.0.0")))
+        .isFalse();
+    assertThat(AgentSetup.noticeShown(null, shown)).isFalse();
+  }
 }
