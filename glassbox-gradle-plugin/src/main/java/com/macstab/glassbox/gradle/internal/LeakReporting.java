@@ -43,6 +43,12 @@ public final class LeakReporting {
     logger.warn(message);
   }
 
+  /** Whether {@link #withoutNotChecked} would drop a finding of these archives. */
+  public static boolean hasNotChecked(List<Diagnostic> leaks, Collection<String> archives) {
+    return leaks.stream()
+        .anyMatch(leak -> leak.rule() == RuleId.GB0603 && archives.contains(leak.element()));
+  }
+
   /**
    * Drops the "not checked" finding ({@code GB0603}) of the archives themselves, named by their
    * file name, for archives that need none: a format {@code LeakVerifier} cannot read (a tar) that

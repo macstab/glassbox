@@ -506,7 +506,8 @@ public final class VerificationWiring {
       // An archive LeakVerifier cannot read (a tar) is only reported as not checked if something
       // GlassBox wrote went into it: of anything else, the jars come from archive tasks that
       // verified them.
-      if (!packsGlassBoxFiles(task)) {
+      if (LeakReporting.hasNotChecked(leaks, List.of(archive.getName()))
+          && !packsGlassBoxFiles(task)) {
         leaks = LeakReporting.withoutNotChecked(leaks, List.of(archive.getName()));
       }
       LeakReporting.reportOrFail(task.getLogger(), failOnLeak.get(), leaks);

@@ -78,4 +78,15 @@ class LeakReportingTest {
             LeakReporting.withoutNotChecked(List.of(tar, other, nested, leak), List.of("app.tar")))
         .containsExactly(other, nested, leak);
   }
+
+  @Test
+  void aNotCheckedFindingIsOnlyReportedForAnArchiveOfTheList() {
+    Diagnostic tar = new Diagnostic(RuleId.GB0603, Severity.WARN, "app.tar", "not checked");
+    Diagnostic leak = new Diagnostic(RuleId.GB0601, Severity.ERROR, "app.tar", "leaked");
+    Diagnostic other = new Diagnostic(RuleId.GB0603, Severity.WARN, "other.tar", "not checked");
+
+    assertThat(LeakReporting.hasNotChecked(List.of(tar, leak), List.of("app.tar"))).isTrue();
+    assertThat(LeakReporting.hasNotChecked(List.of(leak, other), List.of("app.tar"))).isFalse();
+    assertThat(LeakReporting.hasNotChecked(List.of(), List.of("app.tar"))).isFalse();
+  }
 }
