@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 import org.jetbrains.annotations.Nullable;
 
 import com.intellij.psi.JavaPsiFacade;
+import com.intellij.psi.PsiAnonymousClass;
 import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiBlockStatement;
 import com.intellij.psi.PsiCatchSection;
@@ -26,6 +27,7 @@ import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiExpressionList;
 import com.intellij.psi.PsiExpressionStatement;
 import com.intellij.psi.PsiField;
+import com.intellij.psi.PsiLambdaExpression;
 import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiLocalVariable;
 import com.intellij.psi.PsiMember;
@@ -1047,7 +1049,10 @@ final class ReflectionRewriter {
     return caught;
   }
 
-  /** What the code that stays in the body of a {@code try} throws out of it. */
+  /**
+   * What the code that stays in the body of a {@code try} throws out of it. The body of a lambda,
+   * an anonymous class or a local class throws when it runs, not out of the {@code try}.
+   */
   private static List<PsiType> escaping(
       PsiTryStatement tryStatement, Collection<? extends PsiElement> replaced) {
     PsiCodeBlock body = tryStatement.getTryBlock();
@@ -1058,7 +1063,7 @@ final class ReflectionRewriter {
     for (PsiElement element :
         PsiTreeUtil.findChildrenOfAnyType(
             body, PsiMethodCallExpression.class, PsiNewExpression.class, PsiThrowStatement.class)) {
-      if (isReplaced(element, replaced)) {
+      if (isReplaced(element, replaced) || inDeferredBody(element, body)) {
         continue;
       }
       for (PsiType thrown : thrownBy(element)) {
@@ -1068,6 +1073,26 @@ final class ReflectionRewriter {
       }
     }
     return escaping;
+  }
+
+  /**
+   * Whether the element sits in the body of a lambda, an anonymous class or a local class inside
+   * the {@code try}. The arguments of an anonymous class's creation are evaluated by the {@code
+   * try} itself.
+   */
+  private static boolean inDeferredBody(PsiElement element, PsiCodeBlock body) {
+    PsiElement scope =
+        PsiTreeUtil.getParentOfType(element, PsiLambdaExpression.class, PsiClass.class);
+    while (scope != null && PsiTreeUtil.isAncestor(body, scope, true)) {
+      boolean creationArgument =
+          scope instanceof PsiAnonymousClass anonymous
+              && PsiTreeUtil.isAncestor(anonymous.getArgumentList(), element, false);
+      if (!creationArgument) {
+        return true;
+      }
+      scope = PsiTreeUtil.getParentOfType(scope, PsiLambdaExpression.class, PsiClass.class);
+    }
+    return false;
   }
 
   /** The exceptions a call, a creation or a {@code throw} declares or throws. */

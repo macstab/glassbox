@@ -10,6 +10,7 @@ import java.util.Set;
 
 import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.ASTVisitor;
+import org.eclipse.jdt.core.dom.AnonymousClassDeclaration;
 import org.eclipse.jdt.core.dom.ArrayCreation;
 import org.eclipse.jdt.core.dom.Block;
 import org.eclipse.jdt.core.dom.BooleanLiteral;
@@ -26,6 +27,7 @@ import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jdt.core.dom.IVariableBinding;
 import org.eclipse.jdt.core.dom.ImportDeclaration;
 import org.eclipse.jdt.core.dom.InfixExpression;
+import org.eclipse.jdt.core.dom.LambdaExpression;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.Modifier;
 import org.eclipse.jdt.core.dom.NullLiteral;
@@ -473,7 +475,8 @@ final class ReflectionEdits {
 
   /**
    * What the code that stays in the body of a {@code try} throws out of it. The arguments of a
-   * replaced call stay in the code.
+   * replaced call stay in the code. The body of a lambda, an anonymous class or a local class
+   * throws when it runs, not out of the {@code try}.
    */
   private static List<ITypeBinding> escaping(TryStatement tryStatement, Set<ASTNode> replaced) {
     List<ITypeBinding> escaping = new ArrayList<>();
@@ -483,6 +486,11 @@ final class ReflectionEdits {
             new ASTVisitor() {
               @Override
               public boolean preVisit2(ASTNode node) {
+                if (node instanceof LambdaExpression
+                    || node instanceof AnonymousClassDeclaration
+                    || node instanceof TypeDeclarationStatement) {
+                  return false;
+                }
                 if (replaced.contains(node)) {
                   // the call goes, its arguments stay in the direct access
                   if (node instanceof MethodInvocation call) {

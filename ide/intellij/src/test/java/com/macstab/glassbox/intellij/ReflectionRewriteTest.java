@@ -490,6 +490,90 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertEquals(List.of(), errors());
   }
 
+  public void testATryIsUnwrappedWhenOnlyTheALambdaBodyStillThrowsTheCaughtException() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            import java.util.concurrent.Callable;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  Callable<Object> task = () -> { helper(); return null; };
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertFalse(result, result.contains("catch (ReflectiveOperationException e)"));
+    assertEquals(List.of(), errors());
+  }
+
+  public void testATryIsUnwrappedWhenOnlyTheAnAnonymousClassBodyStillThrowsTheCaughtException() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            import java.util.concurrent.Callable;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  Callable<Object> task =
+                      new Callable<Object>() {
+                        public Object call() throws Exception { helper(); return null; }
+                      };
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertFalse(result, result.contains("catch (ReflectiveOperationException e)"));
+    assertEquals(List.of(), errors());
+  }
+
+  public void testATryIsUnwrappedWhenOnlyTheALocalClassBodyStillThrowsTheCaughtException() {
+    String result =
+        rewrite(
+            "getDeclaredField",
+            """
+            import java.lang.reflect.Field;
+            import java.util.concurrent.Callable;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  class Task { void run() throws ReflectiveOperationException { helper(); } }
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    assertContains(result, "calc.state = 2;");
+    assertFalse(result, result.contains("catch (ReflectiveOperationException e)"));
+    assertEquals(List.of(), errors());
+  }
+
   public void testAVoidMethodCalledAsAStatementIsRewritten() {
     String result =
         rewrite(

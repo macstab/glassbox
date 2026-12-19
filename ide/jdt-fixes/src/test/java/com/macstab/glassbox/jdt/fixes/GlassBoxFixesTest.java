@@ -859,6 +859,99 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void aTryIsUnwrappedWhenOnlyTheALambdaBodyStillThrowsTheCaughtException() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            import java.util.concurrent.Callable;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  Callable<Object> task = () -> { helper(); return null; };
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test)
+        .contains("calc.state = 2;")
+        .doesNotContain("catch (ReflectiveOperationException e)");
+  }
+
+  @Test
+  void aTryIsUnwrappedWhenOnlyTheAnAnonymousClassBodyStillThrowsTheCaughtException() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            import java.util.concurrent.Callable;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  Callable<Object> task =
+                      new Callable<Object>() {
+                        public Object call() throws Exception { helper(); return null; }
+                      };
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test)
+        .contains("calc.state = 2;")
+        .doesNotContain("catch (ReflectiveOperationException e)");
+  }
+
+  @Test
+  void aTryIsUnwrappedWhenOnlyTheALocalClassBodyStillThrowsTheCaughtException() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            import java.util.concurrent.Callable;
+            class CalcTest {
+              void helper() throws ReflectiveOperationException {}
+              void test(Calc calc) {
+                try {
+                  Field field = Calc.class.getDeclaredField("state");
+                  field.setAccessible(true);
+                  class Task { void run() throws ReflectiveOperationException { helper(); } }
+                  field.set(calc, 2);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredField").get("test/com/acme/CalcTest.java");
+
+    assertThat(test)
+        .contains("calc.state = 2;")
+        .doesNotContain("catch (ReflectiveOperationException e)");
+  }
+
+  @Test
   void aFieldHandleThatIsReadAsAnAnnotationIsNotRewritten() {
     Workspace workspace =
         reflection(
