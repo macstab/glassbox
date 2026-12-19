@@ -166,10 +166,13 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
     private final AtomicReference<AtomicBoolean> current =
         new AtomicReference<>(new AtomicBoolean());
 
-    /** Starts a run; the answer turns {@code true} when this run is cancelled. */
+    /**
+     * Starts a run and cancels the one it supersedes, which may still be counting; the answer turns
+     * {@code true} when this run is cancelled.
+     */
     BooleanSupplier begin() {
       AtomicBoolean token = new AtomicBoolean();
-      current.set(token);
+      current.getAndSet(token).set(true);
       return token::get;
     }
 

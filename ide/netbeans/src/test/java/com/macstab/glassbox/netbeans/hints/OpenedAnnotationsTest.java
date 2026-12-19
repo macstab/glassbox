@@ -108,4 +108,15 @@ class OpenedAnnotationsTest {
     runs.cancel();
     assertThat(second.getAsBoolean()).isTrue();
   }
+
+  @Test
+  void aNewRunCancelsTheRunItSupersedes() {
+    OpenedAnnotations.Runs runs = new OpenedAnnotations.Runs();
+    BooleanSupplier first = runs.begin();
+
+    BooleanSupplier second = runs.begin();
+
+    assertThat(first.getAsBoolean()).isTrue();
+    assertThat(second.getAsBoolean()).isFalse();
+  }
 }
