@@ -158,11 +158,12 @@ public final class TestApiVerifier {
     try {
       try (InputStream in = zip.getInputStream(item)) {
         Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
-      }
-      try (ZipFile inner = new ZipFile(temp.toFile())) {
-        collect(inner, true, depth, found);
+        try (ZipFile inner = new ZipFile(temp.toFile())) {
+          collect(inner, true, depth, found);
+        }
       } catch (IOException e) {
-        // Not readable as a zip, though it is named like one: there is nothing to find in it.
+        // Not readable as a zip (or its data is corrupt), though it is named like one: there is
+        // nothing to find in it.
       }
     } finally {
       Files.deleteIfExists(temp);

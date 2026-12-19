@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -154,6 +156,20 @@ class TestApiVerifierTest {
         archive(
             "shop.ear",
             Map.of("lib/broken.jar", new byte[] {1, 2, 3}, "lib/empty.jar", new byte[0]));
+
+    assertThat(TestApiVerifier.verify(List.of(), List.of(ear), Policy.defaults())).isEmpty();
+  }
+
+  @Test
+  void aNestedArchiveWhoseDataIsCorruptCountsAsNotFound() throws IOException {
+    byte[] inner = jarBytes(Map.of("com/macstab/glassbox/api/GlassBoxFor.class", MAGIC));
+    Path ear = archive("shop.ear", Map.of("lib/glassbox-api-0.1.0.jar", inner));
+    byte[] bytes = Files.readAllBytes(ear);
+    ByteBuffer header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+    int data = 30 + header.getShort(26) + header.getShort(28);
+    // A reserved deflate block type: the entry opens, reading it fails.
+    bytes[data] = 0x07;
+    Files.write(ear, bytes);
 
     assertThat(TestApiVerifier.verify(List.of(), List.of(ear), Policy.defaults())).isEmpty();
   }
