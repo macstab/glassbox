@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 
 import org.eclipse.core.runtime.FileLocator;
 import org.eclipse.core.runtime.IStatus;
@@ -170,10 +171,7 @@ public final class AgentSetup implements IStartup {
     String file =
         launcher == null
             ? "the eclipse.ini of this installation"
-            : iniCandidates(launcher).stream()
-                .filter(Files::isRegularFile)
-                .findFirst()
-                .orElse(iniCandidates(launcher).get(0))
+            : Objects.requireNonNullElse(existingIni(launcher), iniCandidates(launcher).get(0))
                 .normalize()
                 .toString();
     String cause = " cannot be changed from here (missing or read-only)";
@@ -285,14 +283,23 @@ public final class AgentSetup implements IStartup {
     return List.copyOf(candidates);
   }
 
-  /** The first ini file of {@link #iniCandidates} that can be written, or {@code null}. */
-  static @Nullable Path writableIni(Path launcher) {
+  /** The first ini file of {@link #iniCandidates} that exists, or {@code null}. */
+  static @Nullable Path existingIni(Path launcher) {
     for (Path candidate : iniCandidates(launcher)) {
-      if (Files.isWritable(candidate)) {
+      if (Files.isRegularFile(candidate)) {
         return candidate.normalize();
       }
     }
     return null;
+  }
+
+  /**
+   * The ini file the launcher reads, if it can be written, else {@code null}: a read-only ini is
+   * never replaced by a writable one further down the list, since the launcher ignores that one.
+   */
+  static @Nullable Path writableIni(Path launcher) {
+    Path ini = existingIni(launcher);
+    return ini != null && Files.isWritable(ini) ? ini : null;
   }
 
   /** The agent jar inside the plugin, or {@code null} if it cannot be located. */

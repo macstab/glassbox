@@ -199,4 +199,14 @@ class AgentSetupTest {
         .isFalse();
     assertThat(AgentSetup.noticeShown(null, shown)).isFalse();
   }
+
+  @Test
+  void aReadOnlyIniOfTheLauncherIsNeverReplacedByAWritableFallback(@TempDir Path tmp)
+      throws Exception {
+    Path named = Files.writeString(tmp.resolve("MyIde.ini"), "-vmargs\n");
+    Files.writeString(tmp.resolve("eclipse.ini"), "-vmargs\n");
+    assertThat(named.toFile().setWritable(false)).isTrue();
+
+    assertThat(AgentSetup.writableIni(tmp.resolve("MyIde"))).isNull();
+  }
 }
