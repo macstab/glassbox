@@ -204,7 +204,9 @@ project is the Gradle or Maven project of the run configuration's module (Intell
 (Gradle lists original and copy in `build/glassbox/libraries/test.replaced`; an entry that is a listed original is
 replaced), and, for Gradle and Maven alike, by file name if exactly one classpath entry has the name of a copy's
 original (Maven keeps only the copies, under the original's name; the IDE may also resolve the same library at
-another path than the build did). Only the `test` suite's copies are used. Main classes on the module path are not replaced.
+another path than the build did). Only the `test` suite's copies are used.
+VS Code also patches the module path of a modular test launch the same way (opened classes in front, library copies in place of
+their originals) if it holds a test output folder. In the other IDEs the module path stays as the IDE computed it: neither is replaced there.
 
 The library copies have a check of their own, independent of the opened main classes: they depend on the test sources
 (any test file can gain a `@GlassBoxFor`), on the library artifacts they were copied from and on the policy, and the
