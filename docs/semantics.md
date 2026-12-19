@@ -152,6 +152,12 @@ copies on the test classpath. A class annotated with `io.quarkus.test.junit.Quar
 classes, lambdas and anonymous classes) therefore cannot use opened members in 2.0.0; the javac plugin reports
 `GB0213` at each such access. Plain JUnit tests in the same project work.
 
+The check looks only at the accessing class, its enclosing classes, their superclasses and meta-annotations. An access
+in a plain base class that a Quarkus test extends (`abstract class PricingBase` with the access,
+`@QuarkusTest class PriceIT extends PricingBase`), or in a plain helper class that a Quarkus test calls, is not
+detected and still fails at runtime with `IllegalAccessError`. Keep opened-member access out of base classes and
+helpers used by Quarkus tests; put it in plain JUnit tests.
+
 ## Mockito
 
 No integration. `GlassBox` only widens visibility; Mockito sees an ordinary public method. The default inline

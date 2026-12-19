@@ -188,8 +188,10 @@ releases](https://github.com/macstab/glassbox/releases), setup and limits in [do
 - Quarkus: plain JUnit tests are supported. A test class annotated with `@QuarkusTest`, `@QuarkusIntegrationTest`
   or `@QuarkusMainTest` (also its subclasses, classes with a custom annotation meta-annotated with it, and nested classes, lambdas and anonymous classes in it) that accesses an opened member is
   not supported in 2.0.0: Quarkus loads the application classes itself and does not see the opened copies. The javac
-  plugin reports the access at compile time (`GB0213`) instead of failing at runtime with `IllegalAccessError`;
-  move the access into a plain JUnit test.
+  plugin reports the access at compile time (`GB0213`) instead of failing at runtime with `IllegalAccessError`, but
+  only in the classes listed above. An access in a plain base class that a Quarkus test extends, or in a plain helper
+  class a Quarkus test calls, is not detected and still fails at runtime. Keep opened-member access out of base
+  classes and helpers used by Quarkus tests; put it in plain JUnit tests.
 - `@GlassBoxFor` attribute values must be literals and the declared type must be written out (no `var`): the
   declarations are parsed before the tests compile. Signed jars lose their signature in the test copy (`GB0304`).
 
