@@ -154,16 +154,18 @@ public final class SuiteWiring {
             String name = compile.suite();
             if (graph.hasTask(compile.task()) && extension.getSuites().get().contains(name)) {
               requireLibraries(project, graph, compile.task(), name);
+              // A Groovy compile task starts from more than the compile classpath (it also has
+              // the Java classes of its own suite and their compile task), so it keeps what it had.
+              FileCollection existing = compile.task().getClasspath();
+              Callable<FileCollection> original =
+                  compile.task() instanceof GroovyCompile
+                      ? () -> existing
+                      : sourceSets.getByName(name)::getCompileClasspath;
               compile
                   .task()
                   .setClasspath(
                       rewire(
-                          project,
-                          sourceSets.getByName(name)::getCompileClasspath,
-                          opened,
-                          mainOutput,
-                          sourceSets.getByName(name),
-                          name));
+                          project, original, opened, mainOutput, sourceSets.getByName(name), name));
               requireTransformed(compile.task(), transformed);
               compile.access().from(mainAccess, LibrariesWiring.accessFile(project, name));
             }

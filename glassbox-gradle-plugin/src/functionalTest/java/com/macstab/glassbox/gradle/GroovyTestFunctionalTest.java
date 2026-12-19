@@ -52,6 +52,47 @@ class GroovyTestFunctionalTest {
     assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
   }
 
+  @Test
+  void aStaticallyCompiledGroovyTestSeesTheJavaHelperOfItsOwnSuite() {
+    BuildResult result = runGroovyTestUsingJavaHelper("@groovy.transform.CompileStatic");
+
+    assertThat(result.task(":compileTestGroovy").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void aDynamicGroovyTestSeesTheJavaHelperOfItsOwnSuite() {
+    BuildResult result = runGroovyTestUsingJavaHelper("");
+
+    assertThat(result.task(":compileTestGroovy").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  private BuildResult runGroovyTestUsingJavaHelper(String annotation) {
+    return FixtureProject.in(dir)
+        .plugins("groovy")
+        .build(GROOVY_DEPENDENCY)
+        .file(
+            "src/test/java/com/acme/shop/Helper.java",
+            "package com.acme.shop; public class Helper { public static int one() { return 1; } }\n")
+        .file(
+            "src/test/groovy/com/acme/shop/HelperUserTest.groovy",
+            """
+            package com.acme.shop
+            import org.junit.jupiter.api.Test
+            import static org.junit.jupiter.api.Assertions.assertEquals
+            %s
+            class HelperUserTest {
+              @Test
+              void usesHelper() { assertEquals(1, Helper.one()) }
+            }
+            """
+                .formatted(annotation))
+        .write()
+        .runner(CURRENT_GRADLE, "test")
+        .build();
+  }
+
   private static final String GROOVY_DEPENDENCY =
       """
       dependencies { testImplementation("org.apache.groovy:groovy:4.0.26") }
