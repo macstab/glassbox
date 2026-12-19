@@ -251,15 +251,20 @@ compare it with the base class, while rule 4 does not apply. Only files that sta
 (`distTar`), a plain (`ustar`) tar with no zip header, cannot be, and is reported as not checked (`GB0603`, a
 warning) instead of being skipped silently or treated as a leak; the same is true of any other archive or
 compressed file (gzip, bzip2, xz, zstd, 7z, rpm, deb). On Gradle, an archive task's own check leaves out that
-warning for its output when nothing GlassBox wrote (the opened classes, the library copies) is among the task's
-inputs: a distribution then holds only jars that their own archive tasks have verified, scripts and third-party
-jars, so a `Tar` such as `distTar` stays quiet. A `Tar` that packs the opened classes is still reported, by its own
-task when it is built; `verifyGlassBoxNoLeak` does not repeat the warning for the archive tasks' outputs. Files that cannot hold classes, such as the Maven 4
+warning for its output when nothing GlassBox wrote is among the task's inputs, neither a file under
+`build/glassbox` nor a loose `.class` file that is an exact copy of an opened class (a `Sync` or `Copy` to a
+staging directory that the archive packs): a distribution then holds only jars that their own archive tasks have
+verified, scripts and third-party jars, so a `Tar` such as `distTar` stays quiet. A `Tar` that packs the opened
+classes, directly or by way of a staging directory, is still reported by its own task when it is built.
+`verifyGlassBoxNoLeak` leaves out the warning only for an archive of this build whose task inputs hold nothing
+GlassBox wrote, by the same test, whether that task ran, is `UP-TO-DATE` or came `FROM-CACHE`; every other archive that
+cannot be read keeps it. `verifyGlassBoxNoLeak` runs again on the next build while its last report holds
+a `GB0603`, so the warning shows on every build, like the other warnings. Files that cannot hold classes, such as the Maven 4
 consumer POM, signatures or SBOMs, are skipped.
 
 | | Archives checked | Main jar |
 |---|---|---|
-| Gradle | every `AbstractArchiveTask` of the project, by its own self-check (`jar`, `war`, `bootJar`, `shadowJar`, `distZip`, a custom `Zip` or `Tar`); `verifyGlassBoxNoLeak` checks the same set again, except an archive that depends on it, plus `TestApiVerifier`, at `check`/publish time | the enabled `jar` task; a Jar task that replaces a disabled `jar` at the same path (`tasks.jar { enabled = false }` with a `shadowJar` without classifier) is a regular archive, checked by rules 1 to 3 |
+| Gradle | every `AbstractArchiveTask` of the project, by its own self-check (`jar`, `war`, `bootJar`, `shadowJar`, `distZip`, a custom `Zip` or `Tar`); `verifyGlassBoxNoLeak` checks the same set again (a tar it cannot read stays `GB0603` unless its own task decided it was noise), except an archive that depends on it, plus `TestApiVerifier`, at `check`/publish time | the enabled `jar` task; a Jar task that replaces a disabled `jar` at the same path (`tasks.jar { enabled = false }` with a `shadowJar` without classifier) is a regular archive, checked by rules 1 to 3 |
 | Maven | main artifact, attached artifacts (`test-jar`, attached assemblies), `additionalArtifacts` | main artifact |
 
 The same task and goal run `TestApiVerifier`, which reports GlassBox's test API or engine on the main runtime

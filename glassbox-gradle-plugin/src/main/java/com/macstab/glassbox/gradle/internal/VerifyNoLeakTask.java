@@ -105,9 +105,14 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
     if (!testApi.isEmpty()) {
       leaks.addAll(testApi);
     }
-    // Not checked is the archive task's own message (ArchiveSelfCheck), made where it knows what
-    // went into the archive; repeating it here for the same file would only be noise.
-    leaks = new ArrayList<>(LeakReporting.withoutNotChecked(leaks, names(artifacts)));
+    // Not checked is left out only for an archive of this build whose task inputs hold nothing
+    // GlassBox wrote, whether that task ran, is UP-TO-DATE or came FROM-CACHE. Any other archive,
+    // one that packs a copy of the opened classes or that this build did not produce, keeps its
+    // finding: this task cannot tell what went into it either.
+    leaks =
+        new ArrayList<>(
+            LeakReporting.withoutNotChecked(
+                leaks, names(artifacts.stream().filter(builtArchives::hasNothingToMiss).toList())));
     writeReport(artifacts, leftOver, leaks);
     boolean fail = getFailOnLeak().get();
     if (!fail) {
@@ -141,6 +146,30 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
             .anyMatch(name -> builtArchives.isBuilt(Path.of(String.valueOf(name))));
       }
       return false;
+    } catch (RuntimeException e) {
+      return true;
+    }
+  }
+
+  /**
+   * Whether this task's last run reported an archive as not checked ({@code GB0603}): a warning
+   * must show on every build, as the other warnings do, not only on the one that wrote it. Called
+   * by the plugin's own up-to-date check.
+   *
+   * @return {@code true} if the last report holds such a finding, or cannot be read
+   */
+  public boolean lastRunWarnedNotChecked() {
+    Path report = getReportFile().get().getAsFile().toPath();
+    if (!Files.isRegularFile(report)) {
+      return false;
+    }
+    try {
+      return Json.parse(FileSupport.read(report)) instanceof Map<?, ?> root
+          && root.get("leaks") instanceof List<?> leaks
+          && leaks.stream()
+              .anyMatch(leak ->
+                  leak instanceof Map<?, ?> entry
+                      && RuleId.GB0603.name().equals(entry.get("rule")));
     } catch (RuntimeException e) {
       return true;
     }

@@ -142,14 +142,15 @@ public final class VerificationWiring {
                   task.getFailOnLeak().set(extension.getFailOnLeak());
                   task.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/leaks.json")));
-                  // Warnings (failOnLeak = false, GB0212 allowed) must show on every build, and an
-                  // archive an earlier run could only check for exact copies needs the full check
-                  // now.
+                  // Warnings (failOnLeak = false, GB0212 allowed, an archive not checked) must show
+                  // on every build, and an archive an earlier run could only check for exact copies
+                  // needs the full check now.
                   task.getOutputs()
                       .upToDateWhen(t ->
                           extension.getFailOnLeak().get()
                               && !extension.getAllowGlassBoxInMain().get()
-                              && !((VerifyNoLeakTask) t).exactCopyOnlyArchiveIsBuiltNow());
+                              && !((VerifyNoLeakTask) t).exactCopyOnlyArchiveIsBuiltNow()
+                              && !((VerifyNoLeakTask) t).lastRunWarnedNotChecked());
                 });
     project
         .getTasks()
@@ -175,7 +176,9 @@ public final class VerificationWiring {
           // Which archives belong to this build: recorded by the self-check when the task runs, and
           // by the up-to-date check (always satisfied) when it is UP_TO_DATE or FROM_CACHE.
           task.usesService(builtArchives);
-          task.getOutputs().upToDateWhen(new RecordArchive(builtArchives));
+          task.getOutputs()
+              .upToDateWhen(
+                  new RecordArchive(builtArchives, buildDir, policyFile, selfCheckOpened));
           task.doLast(
               new ArchiveSelfCheck(
                   selfCheckOriginals,
@@ -439,16 +442,47 @@ public final class VerificationWiring {
   private static final class RecordArchive implements Spec<Task> {
 
     private final Provider<ArchivesBuiltInThisBuild> builtArchives;
+    private final Provider<Directory> glassboxDirectory;
+    private final Provider<RegularFile> policyFile;
+    private final FileCollection opened;
 
-    RecordArchive(Provider<ArchivesBuiltInThisBuild> builtArchives) {
+    RecordArchive(
+        Provider<ArchivesBuiltInThisBuild> builtArchives,
+        Provider<Directory> glassboxDirectory,
+        Provider<RegularFile> policyFile,
+        FileCollection opened) {
       this.builtArchives = builtArchives;
+      this.glassboxDirectory = glassboxDirectory;
+      this.policyFile = policyFile;
+      this.opened = opened;
     }
 
     @Override
     public boolean isSatisfiedBy(Task task) {
-      builtArchives.get().record(((AbstractArchiveTask) task).getArchiveFile().get().getAsFile());
+      builtArchives
+          .get()
+          .record(
+              ((AbstractArchiveTask) task).getArchiveFile().get().getAsFile(),
+              () -> packsGlassBoxFiles(task, glassboxDirectory, policyFile, opened));
       return true;
     }
+  }
+
+  /**
+   * Whether something GlassBox wrote may have gone into an archive task's output: any input but the
+   * policy, which every archive task has, under GlassBox's directory, or a copy of an opened class.
+   * Only the inputs decide, so it does not matter whether the task ran.
+   */
+  private static boolean packsGlassBoxFiles(
+      Task task,
+      Provider<Directory> glassboxDirectory,
+      Provider<RegularFile> policyFile,
+      FileCollection opened) {
+    return ArchiveInputs.packsGlassBoxFiles(
+        task.getInputs().getFiles().getFiles(),
+        glassboxDirectory.get().getAsFile().toPath(),
+        policyFile.get().getAsFile().toPath(),
+        FileSupport.paths(opened));
   }
 
   /**
@@ -487,7 +521,7 @@ public final class VerificationWiring {
     @Override
     public void execute(Task task) {
       File archive = ((AbstractArchiveTask) task).getArchiveFile().get().getAsFile();
-      builtArchives.get().record(archive);
+      builtArchives.get().record(archive, () -> packsGlassBoxFiles(task));
       if (!archive.isFile()) {
         return;
       }
@@ -513,13 +547,8 @@ public final class VerificationWiring {
       LeakReporting.reportOrFail(task.getLogger(), failOnLeak.get(), leaks);
     }
 
-    /** Whether any input but the policy, which every archive task has, is a file GlassBox wrote. */
     private boolean packsGlassBoxFiles(Task task) {
-      Path glassbox = glassboxDirectory.get().getAsFile().toPath();
-      Path policy = policyFile.get().getAsFile().toPath();
-      return task.getInputs().getFiles().getFiles().stream()
-          .map(File::toPath)
-          .anyMatch(file -> file.startsWith(glassbox) && !file.equals(policy));
+      return VerificationWiring.packsGlassBoxFiles(task, glassboxDirectory, policyFile, opened);
     }
   }
 }
