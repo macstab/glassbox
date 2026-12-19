@@ -16,7 +16,9 @@ import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
+import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ConfigurationContainer;
+import org.gradle.api.artifacts.component.ComponentIdentifier;
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
 import org.gradle.api.artifacts.result.ResolvedArtifactResult;
 import org.gradle.api.capabilities.Capability;
@@ -371,17 +373,11 @@ public final class SuiteWiring {
     String name = project.getName();
     ConfigurationContainer configurations = project.getConfigurations();
     Provider<Set<ResolvedArtifactResult>> compile =
-        configurations
-            .getByName(suite.getCompileClasspathConfigurationName())
-            .getIncoming()
-            .getArtifacts()
-            .getResolvedArtifacts();
+        ownArtifacts(
+            configurations.getByName(suite.getCompileClasspathConfigurationName()), buildTreePath);
     Provider<Set<ResolvedArtifactResult>> runtime =
-        configurations
-            .getByName(suite.getRuntimeClasspathConfigurationName())
-            .getIncoming()
-            .getArtifacts()
-            .getResolvedArtifacts();
+        ownArtifacts(
+            configurations.getByName(suite.getRuntimeClasspathConfigurationName()), buildTreePath);
     return compile.zip(
         runtime,
         (compiled, run) -> {
@@ -392,6 +388,24 @@ public final class SuiteWiring {
   }
 
   /**
+   * Only the artifacts of the project itself are resolved: the view filters by component, so no
+   * other artifact is downloaded or transformed, and one that cannot be resolved does not matter.
+   */
+  private static Provider<Set<ResolvedArtifactResult>> ownArtifacts(
+      Configuration configuration, String buildTreePath) {
+    return configuration
+        .getIncoming()
+        .artifactView(view -> view.componentFilter(id -> isProject(id, buildTreePath)))
+        .getArtifacts()
+        .getResolvedArtifacts();
+  }
+
+  static boolean isProject(ComponentIdentifier id, String buildTreePath) {
+    return id instanceof ProjectComponentIdentifier project
+        && project.getBuildTreePath().equals(buildTreePath);
+  }
+
+  /**
    * The files of the artifacts that belong to the project with this build tree path and carry its
    * main classes: those of its default capability, not of a capability such as test fixtures.
    */
@@ -399,8 +413,7 @@ public final class SuiteWiring {
       Iterable<ResolvedArtifactResult> artifacts, String buildTreePath, String projectName) {
     Set<File> files = new LinkedHashSet<>();
     for (ResolvedArtifactResult artifact : artifacts) {
-      if (artifact.getId().getComponentIdentifier() instanceof ProjectComponentIdentifier id
-          && id.getBuildTreePath().equals(buildTreePath)
+      if (isProject(artifact.getId().getComponentIdentifier(), buildTreePath)
           && hasDefaultCapability(artifact, projectName)) {
         files.add(artifact.getFile());
       }
