@@ -151,7 +151,7 @@ with `accept = GlassBox.FRAMEWORK` and a reason.
 
 Quarkus test extensions load the application classes themselves from the compiler output, not from the opened
 copies on the test classpath. A class annotated with `io.quarkus.test.junit.QuarkusTest`,
-`io.quarkus.test.junit.QuarkusIntegrationTest` or `io.quarkus.test.junit.main.QuarkusMainTest` (also its subclasses, classes with a custom annotation meta-annotated with one of them, and nested
+`io.quarkus.test.junit.QuarkusIntegrationTest` or `io.quarkus.test.junit.main.QuarkusMainTest` or `io.quarkus.test.component.QuarkusComponentTest` (also its subclasses, classes with a custom annotation meta-annotated with one of them, and nested
 classes, lambdas and anonymous classes) therefore cannot use opened members in 2.0.0; the javac plugin reports
 `GB0213` at each such access. Plain JUnit tests in the same project work.
 
@@ -159,7 +159,8 @@ The check looks only at the accessing class, its enclosing classes, their superc
 in a plain base class that a Quarkus test extends (`abstract class PricingBase` with the access,
 `@QuarkusTest class PriceIT extends PricingBase`), or in a plain helper class that a Quarkus test calls, is not
 detected and still fails at runtime with `IllegalAccessError`. Keep opened-member access out of base classes and
-helpers used by Quarkus tests; put it in plain JUnit tests.
+helpers used by Quarkus tests; put it in plain JUnit tests. A component test that is registered only through a
+`@RegisterExtension QuarkusComponentTestExtension` field, without the annotation, is not detected either.
 
 ## Mockito
 

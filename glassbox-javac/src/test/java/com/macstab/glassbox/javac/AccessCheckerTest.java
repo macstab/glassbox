@@ -514,6 +514,38 @@ class AccessCheckerTest {
   }
 
   @Test
+  void quarkusComponentTestClassesCannotSeeOpenedMembers() throws IOException {
+    Map<String, String> sources =
+        sources(
+            "io/quarkus/test/component/QuarkusComponentTest.java",
+            "package io.quarkus.test.component; public @interface QuarkusComponentTest {}",
+            "com/acme/AppComponentTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+            import io.quarkus.test.component.QuarkusComponentTest;
+
+            @QuarkusComponentTest
+            class AppComponentTest {
+              void direct(Client client) { client.reset(); }
+            }
+            """);
+    OpenedElements opened = grantedTo("com.acme.AppComponentTest");
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.success()).isFalse();
+    assertThat(result.glassBox())
+        .singleElement()
+        .satisfies(f -> {
+          assertThat(f.message()).startsWith("[GB0213]");
+          assertThat(f.message())
+              .contains("@QuarkusComponentTest loads the application classes itself");
+        });
+  }
+
+  @Test
   void subclassesAndMetaAnnotatedClassesOfQuarkusTestsAreQuarkusTestsToo() throws IOException {
     Map<String, String> sources =
         sources(

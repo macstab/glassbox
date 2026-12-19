@@ -82,7 +82,8 @@ final class AccessChecker {
       Set.of(
           "io.quarkus.test.junit.QuarkusTest",
           "io.quarkus.test.junit.QuarkusIntegrationTest",
-          "io.quarkus.test.junit.main.QuarkusMainTest");
+          "io.quarkus.test.junit.main.QuarkusMainTest",
+          "io.quarkus.test.component.QuarkusComponentTest");
 
   private final Trees trees;
   private final Elements elements;

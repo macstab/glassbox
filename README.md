@@ -185,13 +185,14 @@ releases](https://github.com/macstab/glassbox/releases), setup and limits in [do
 - Groovy tests work in Gradle, also with `@CompileStatic`: the suite's Groovy compile task sees the opened classes.
   `@GlassBox` and `@GlassBoxFor` are read from Java sources only; a Groovy source cannot declare them. A Groovy test that mentions `@GlassBoxFor` makes
   `glassboxScan<Suite>` warn with the file name, because the declaration is ignored.
-- Quarkus: plain JUnit tests are supported. A test class annotated with `@QuarkusTest`, `@QuarkusIntegrationTest`
-  or `@QuarkusMainTest` (also its subclasses, classes with a custom annotation meta-annotated with it, and nested classes, lambdas and anonymous classes in it) that accesses an opened member is
+- Quarkus: plain JUnit tests are supported. A test class annotated with `@QuarkusTest`, `@QuarkusIntegrationTest`,
+  `@QuarkusMainTest` or `@QuarkusComponentTest` (also its subclasses, classes with a custom annotation meta-annotated with it, and nested classes, lambdas and anonymous classes in it) that accesses an opened member is
   not supported in 2.0.0: Quarkus loads the application classes itself and does not see the opened copies. The javac
   plugin reports the access at compile time (`GB0213`) instead of failing at runtime with `IllegalAccessError`, but
   only in the classes listed above. An access in a plain base class that a Quarkus test extends, or in a plain helper
   class a Quarkus test calls, is not detected and still fails at runtime. Keep opened-member access out of base
-  classes and helpers used by Quarkus tests; put it in plain JUnit tests.
+  classes and helpers used by Quarkus tests; put it in plain JUnit tests. A component test that is registered only through a
+  `@RegisterExtension QuarkusComponentTestExtension` field, without the annotation, is not detected.
 - `@GlassBoxFor` attribute values must be literals and the declared type must be written out (no `var`): the
   declarations are parsed before the tests compile. Signed jars lose their signature in the test copy (`GB0304`).
 
