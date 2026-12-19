@@ -37,7 +37,7 @@ JSON reports carry the location as `file` and `line`; `line` is `0` when only th
 |---|---|---|---|---|
 | <a id="gb0101"></a>GB0101 | error | J T | Element cannot be opened: enum constructor, local or anonymous class, synthetic member or bridge. | Annotate a supported element ([targets](semantics.md#targets)). |
 | <a id="gb0102"></a>GB0102 | warn | J T | Element already at least as visible as requested. | Remove `@GlassBox` or widen `visibility`. |
-| <a id="gb0103"></a>GB0103 | error | J T L | Invalid value: `visibility`, access kind, `accept`, `until`; top-level type opened `PROTECTED`; `@GlassBoxFor` on a test class without `type`/`typeName`. | Use the constants on `GlassBox` or the `glassbox-api` enums. |
+| <a id="gb0103"></a>GB0103 | error | J T L | Invalid value: `visibility`, access kind, `accept`, `until` (it must be a semantic version such as `2.0.0`, unlike the project version, see [semantics](semantics.md)); top-level type opened `PROTECTED`; `@GlassBoxFor` on a test class without `type`/`typeName`. | Use the constants on `GlassBox` or the `glassbox-api` enums. |
 | <a id="gb0104"></a>GB0104 | error | J T L | Invalid combination: `all`/`fields`/`methods`/`constructors`/`types` on a member; `unseal` on a member or non-sealed type; `accept` with `allowAccept = false`; such an `accept` is ignored, so it suppresses nothing even when this rule is lowered. | Move the selection to the type, or drop `accept`. |
 | <a id="gb0105"></a>GB0105 | error | J T L | A pattern in the annotation does not compile. | Fix the regex; the message gives the index. |
 | <a id="gb0106"></a>GB0106 | error | J T L | Type matches `targets.deny` / `<denyTargets>`. | Do not open it, or change the policy. |
@@ -80,7 +80,7 @@ JSON reports carry the location as `file` and `line`; `line` is `0` when only th
 | Id | Default | By | Trigger |
 |---|---|---|---|
 | <a id="gb0501"></a>GB0501 | none | - | Reserved: opened element not used by any test. |
-| <a id="gb0502"></a>GB0502 | error | J T | Project version reached `until` (`2.0.0-SNAPSHOT < 2.0.0`; a version that is no semantic version is cut after its leading numbers, so `6.4.0.Final` equals `6.4.0`, see [semantics](semantics.md)). If the project version does not start with a number (`unspecified`), the rule is a warning: `until` is not checked. With `closeExpired` the element is no longer opened. javac reports it only when `requiredAttributes` lists `until` ([the project version](configuration.md#the-project-version)); otherwise the transform step reports it. Fix: remove the declaration or raise `until`. |
+| <a id="gb0502"></a>GB0502 | error | J T | Project version reached `until` (`2.0.0-SNAPSHOT < 2.0.0`; a project version is read leniently: `6.4.0.CR1`, `.M1`, `.Alpha1`, `.RC2`, `.BUILD-SNAPSHOT` are below `6.4.0`, `6.4.0.Final`, `.RELEASE`, `.GA` and any other qualifier equal `6.4.0`, see [semantics](semantics.md)). If the project version does not start with a number (`unspecified`), the rule is a warning: `until` is not checked. With `closeExpired` the element is no longer opened. javac reports it only when `requiredAttributes` lists `until` ([the project version](configuration.md#the-project-version)); otherwise the transform step reports it. Fix: remove the declaration or raise `until`. |
 | <a id="gb0503"></a>GB0503 | error | - | Reserved: budget exceeded. |
 | <a id="gb0504"></a>GB0504 | error | - | Reserved: baseline exceeded. |
 

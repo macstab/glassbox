@@ -78,7 +78,7 @@ public final class DeclarationValidator {
     }
     if (spec.until().isPresent()
         && !policy.projectVersion().isBlank()
-        && Version.parse(policy.projectVersion()).isEmpty()) {
+        && Version.parseProject(policy.projectVersion()).isEmpty()) {
       diagnostics.reportAtMost(
           RuleId.GB0502,
           Severity.WARN,
@@ -254,7 +254,7 @@ public final class DeclarationValidator {
     if (spec.until().isEmpty() || policy.projectVersion().isBlank()) {
       return false;
     }
-    return Version.parse(policy.projectVersion())
+    return Version.parseProject(policy.projectVersion())
         .map(project -> project.compareTo(spec.until().get()) >= 0)
         .orElse(false);
   }

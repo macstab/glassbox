@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DeclarationValidatorTest {
 
@@ -410,6 +412,46 @@ class DeclarationValidatorTest {
         new Diagnostics(Policy.builder().projectVersion("6.4.0.Final").build());
 
     validate(PRIVATE_METHOD, raw, diagnostics);
+
+    assertThat(rules(diagnostics)).containsExactly(RuleId.GB0502);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2.0,1", "1..0", "2.0.0-rc_1", "6.4.0.Final"})
+  void untilIsParsedStrictly(String until) {
+    Diagnostics diagnostics = new Diagnostics(Policy.builder().projectVersion("1.0.0").build());
+
+    validate(PRIVATE_METHOD, Map.of("value", "legacy", "until", until), diagnostics);
+
+    assertThat(rules(diagnostics)).containsExactly(RuleId.GB0103);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "6.4.0.CR1",
+        "6.4.0.M1",
+        "6.4.0.Alpha1",
+        "6.4.0.RC2",
+        "6.4.0.BUILD-SNAPSHOT",
+        "6.4.0-SNAPSHOT"
+      })
+  void aPreReleaseProjectIsNotExpiredAtItsOwnRelease(String projectVersion) {
+    Diagnostics diagnostics =
+        new Diagnostics(Policy.builder().projectVersion(projectVersion).build());
+
+    validate(PRIVATE_METHOD, Map.of("value", "legacy", "until", "6.4.0"), diagnostics);
+
+    assertThat(rules(diagnostics)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"6.4.0.Final", "6.4.0.RELEASE", "6.4.0.GA"})
+  void aReleaseQualifierIsExpiredAtItsRelease(String projectVersion) {
+    Diagnostics diagnostics =
+        new Diagnostics(Policy.builder().projectVersion(projectVersion).build());
+
+    validate(PRIVATE_METHOD, Map.of("value", "legacy", "until", "6.4.0"), diagnostics);
 
     assertThat(rules(diagnostics)).containsExactly(RuleId.GB0502);
   }

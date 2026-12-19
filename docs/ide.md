@@ -98,7 +98,7 @@ automatic popup after `=` and `"` appears only inside the arguments of a GlassBo
 first. For `1.2.0-SNAPSHOT` it offers `1.2.0`, `1.3.0` and `2.0.0`; for a release such as `1.2.3` only `1.3.0` and
 `2.0.0`, because the build closes an opening once the project version reaches `until`, so the release itself would
 be expired at once. A pre-release such as `1.2.3.4-SNAPSHOT` offers its release `1.2.3.4`, build metadata
-(`1.2.0+build-5`) is ignored, and a version that is no semantic version is cut after its leading numbers (`1.2.0.Final` counts as the release `1.2.0`); one that does not start with a number (`unspecified`) gets no suggestions.
+(`1.2.0+build-5`) is ignored, and a project version that is no semantic version is read leniently (`1.2.0.Final` counts as the release `1.2.0`, `1.2.0.RC1` as a pre-release of it); one that does not start with a number (`unspecified`) gets no suggestions.
 
 ### The optional audit
 

@@ -50,31 +50,78 @@ class VersionTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "v1.0", "latest", "unspecified", ".1"})
-  void rejectsInvalidVersions(String text) {
+  @ValueSource(
+      strings = {
+        "",
+        "v1.0",
+        "latest",
+        "unspecified",
+        ".1",
+        "1..0",
+        "1.0-",
+        "2.0,1",
+        "2.0.0-rc_1",
+        "1.0.0-SNAP SHOT",
+        "6.4.0.Final",
+        "7_beta"
+      })
+  void parseIsStrict(String text) {
     assertThat(Version.parse(text)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "v1.0", "latest", "unspecified", ".1"})
+  void aProjectVersionWithoutLeadingNumbersIsRejected(String text) {
+    assertThat(Version.parseProject(text)).isEmpty();
   }
 
   @ParameterizedTest(name = "{0} counts as {1}")
   @CsvSource({
     "6.4.0.Final, 6.4.0",
     "5.3.0.RELEASE, 5.3.0",
+    "1.0.0.GA, 1.0.0",
     "1.2.3.4.Final, 1.2.3.4",
     "1.0.0-SNAP SHOT, 1.0.0",
     "1..0, 1",
     "1.0-, 1.0",
     "7_beta, 7"
   })
-  void cutsAVersionThatIsNotSemVerAfterItsLeadingNumbers(String text, String counted) {
-    Version version = Version.parse(text).orElseThrow();
+  void aProjectVersionWithAnUnknownQualifierIsCutAfterItsLeadingNumbers(
+      String text, String counted) {
+    Version version = Version.parseProject(text).orElseThrow();
 
     assertThat(version).isEqualByComparingTo(Version.parse(counted).orElseThrow());
     assertThat(version.isPreRelease()).isFalse();
   }
 
+  @ParameterizedTest(name = "{0} is before 6.4.0")
+  @ValueSource(
+      strings = {
+        "6.4.0.CR1",
+        "6.4.0.M1",
+        "6.4.0.Alpha1",
+        "6.4.0.beta2",
+        "6.4.0.RC2",
+        "6.4.0.cr",
+        "6.4.0.SNAPSHOT",
+        "6.4.0.BUILD-SNAPSHOT",
+        "6.4.0-M1",
+        "6.4.0.M.1",
+        "6.4.0.RC-2"
+      })
+  void aKnownPreReleaseMarkerCountsAsBeforeTheRelease(String text) {
+    Version version = Version.parseProject(text).orElseThrow();
+
+    assertThat(version.isPreRelease()).isTrue();
+    assertThat(version).isLessThan(Version.parse("6.4.0").orElseThrow());
+    assertThat(version).isGreaterThan(Version.parse("6.3.9").orElseThrow());
+  }
+
   @Test
   void aSemVerPreReleaseStaysBelowItsRelease() {
-    assertThat(Version.parse("6.4.0-SNAPSHOT").orElseThrow())
+    assertThat(Version.parseProject("6.4.0-SNAPSHOT").orElseThrow())
         .isLessThan(Version.parse("6.4.0").orElseThrow());
+    assertThat(Version.parseProject("2.0.0-rc.1").orElseThrow())
+        .isEqualByComparingTo(Version.parse("2.0.0-rc.1").orElseThrow());
   }
 }

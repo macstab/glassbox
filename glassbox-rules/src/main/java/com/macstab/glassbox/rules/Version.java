@@ -14,8 +14,8 @@ import java.util.regex.Pattern;
  * <p>Accepted form: numeric segments separated by dots, an optional pre-release after {@code -} and
  * optional build metadata after {@code +}, for example {@code 2.0}, {@code 2.0.0-SNAPSHOT} or
  * {@code 1.4.2-rc.1+build.7}. Missing segments count as zero, a pre-release is lower than the
- * release, build metadata is ignored. Anything else is cut after its leading numbers, see {@link
- * #parse}.
+ * release, build metadata is ignored. {@link #parse} accepts only this form; {@link #parseProject}
+ * also reads the usual non-semantic project versions.
  */
 public final class Version implements Comparable<Version> {
 
@@ -23,6 +23,14 @@ public final class Version implements Comparable<Version> {
       Pattern.compile("(\\d+(?:\\.\\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?");
 
   private static final Pattern LEADING_NUMBERS = Pattern.compile("\\d+(?:\\.\\d+)*");
+
+  private static final Pattern PRE_RELEASE_MARKER =
+      Pattern.compile(
+          "[.-]?(?:CR|M|ALPHA|BETA|RC|SNAPSHOT|BUILD-SNAPSHOT)(?:[.-]?\\d+)*",
+          Pattern.CASE_INSENSITIVE);
+
+  /** The single pre-release part of a version that a known marker made a pre-release. */
+  private static final String MARKER_PRE_RELEASE = "marker";
 
   private final String text;
   private final List<Long> numbers;
@@ -35,28 +43,49 @@ public final class Version implements Comparable<Version> {
   }
 
   /**
-   * Parses a version. A text that is no semantic version is cut at the first character after its
-   * leading numbers, so {@code 6.4.0.Final} and {@code 5.3.0.RELEASE} count as {@code 6.4.0} and
-   * {@code 5.3.0}; what is cut is no pre-release.
+   * Parses a version strictly: only the semantic-versioning form described above is accepted.
    *
    * @param text the version text
-   * @return the version, or empty if the text does not start with a number
+   * @return the version, or empty if the text is not a valid version
    */
   public static Optional<Version> parse(String text) {
     String trimmed = text.trim();
     Matcher matcher = FORMAT.matcher(trimmed);
-    if (matcher.matches()) {
-      String pre = matcher.group(2);
-      return numbers(matcher.group(1))
-          .map(numbers ->
-              new Version(trimmed, numbers, pre == null ? List.of() : List.of(pre.split("\\."))));
+    if (!matcher.matches()) {
+      return Optional.empty();
     }
+    String pre = matcher.group(2);
+    return numbers(matcher.group(1))
+        .map(numbers ->
+            new Version(trimmed, numbers, pre == null ? List.of() : List.of(pre.split("\\."))));
+  }
+
+  /**
+   * Parses the version of the project being built, which is often not semantic: a semantic version
+   * is read as in {@link #parse}. Otherwise a known pre-release marker after the leading numbers
+   * ({@code CR}, {@code M}, {@code Alpha}, {@code Beta}, {@code RC}, {@code SNAPSHOT}, {@code
+   * BUILD-SNAPSHOT}, any case, optional number, separated by {@code .} or {@code -}) makes it a
+   * pre-release, so {@code 6.4.0.CR1} is lower than {@code 6.4.0}. Any other qualifier, such as
+   * {@code .Final}, {@code .RELEASE} or {@code .GA}, is cut and the version counts as the release.
+   *
+   * @param text the version text
+   * @return the version, or empty if the text does not start with a number
+   */
+  public static Optional<Version> parseProject(String text) {
+    Optional<Version> strict = parse(text);
+    if (strict.isPresent()) {
+      return strict;
+    }
+    String trimmed = text.trim();
     Matcher leading = LEADING_NUMBERS.matcher(trimmed);
-    if (leading.lookingAt()) {
-      return numbers(leading.group())
-          .map(numbers -> new Version(leading.group(), numbers, List.of()));
+    if (!leading.lookingAt()) {
+      return Optional.empty();
     }
-    return Optional.empty();
+    boolean marked = PRE_RELEASE_MARKER.matcher(trimmed.substring(leading.end())).matches();
+    return numbers(leading.group())
+        .map(numbers ->
+            new Version(
+                leading.group(), numbers, marked ? List.of(MARKER_PRE_RELEASE) : List.of()));
   }
 
   private static Optional<List<Long>> numbers(String dotted) {

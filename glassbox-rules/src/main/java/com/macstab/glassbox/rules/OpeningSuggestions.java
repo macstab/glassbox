@@ -120,7 +120,7 @@ public final class OpeningSuggestions {
    * @return the versions in ascending order, empty if the project version is unknown
    */
   public static List<String> untilVersions(String projectVersion) {
-    Optional<Version> parsed = Version.parse(projectVersion);
+    Optional<Version> parsed = Version.parseProject(projectVersion);
     if (parsed.isEmpty()) {
       return List.of();
     }

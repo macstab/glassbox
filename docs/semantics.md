@@ -57,17 +57,20 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
   is `GB0502`, and with `closeExpired` the element is no longer opened. The version comes from
   `project.version` beside `policy.json`, not from the policy itself; the javac plugin receives it only when
   `requiredAttributes` lists `until` ([configuration](configuration.md#the-project-version)).
-- How a version is read, for `until` and for the project version alike: a semantic version
-  (`1.4.2-rc.1+build.7`) is compared as such; any other text is cut at the first character after its leading
-  numbers, and what is cut is ignored. A project version that does not start with a number cannot be compared:
-  `GB0502` is then a warning that says `until` is not checked.
+- How a version is read. `until` must be a semantic version (`2.0.0`, `1.4.2-rc.1+build.7`); anything else
+  (`2.0,1`, `1..0`, `2.0.0-rc_1`, `6.4.0.Final`) is `GB0103`. The project version is read leniently: a semantic
+  version is compared as such; otherwise a known pre-release marker after the leading numbers (`CR`, `M`, `Alpha`,
+  `Beta`, `RC`, `SNAPSHOT`, `BUILD-SNAPSHOT`, any case, optional number, separated by `.` or `-`) makes it a
+  pre-release, below the release of the same numbers; any other qualifier is cut and ignored. A project version
+  that does not start with a number cannot be compared: `GB0502` is then a warning that says `until` is not checked.
 
   | Version | Counts as | Compared |
   |---|---|---|
   | `2.0.0-SNAPSHOT`, `2.0.0-rc.1` | pre-release of `2.0.0` | below `2.0.0` |
-  | `6.4.0.Final`, `5.3.0.RELEASE` | `6.4.0`, `5.3.0` | equal to `6.4.0`, `5.3.0` |
+  | `6.4.0.CR1`, `5.0.0.M1`, `3.0.0.Alpha1`, `5.0.0.RC2`, `1.0.0.BUILD-SNAPSHOT` (project version only) | pre-release of `6.4.0`, `5.0.0`, ... | below `6.4.0`, `5.0.0`, ...; `until = "6.4.0"` is not yet reached |
+  | `6.4.0.Final`, `5.3.0.RELEASE`, `1.0.0.GA` (project version only) | `6.4.0`, `5.3.0`, `1.0.0` | equal to `6.4.0`, `5.3.0`, `1.0.0` |
   | `1.2.3-4-gabc` | pre-release `4-gabc` of `1.2.3` | below `1.2.3` |
-  | `1.0.0-SNAP SHOT`, `1.0-` | `1.0.0`, `1.0` | equal to `1.0.0`, `1.0` |
+  | `1.0.0-SNAP SHOT`, `1.0-`, `7_beta` (project version only) | unknown qualifier, cut: `1.0.0`, `1.0`, `7` | equal to `1.0.0`, `1.0`, `7` |
   | `unspecified` | no version | as project version: warning `GB0502`, `until` not checked; as `until`: `GB0103` |
 
   `until = "6.4.0"` therefore also applies to a `6.4.0.Final` project; choosing the version is up to you.
