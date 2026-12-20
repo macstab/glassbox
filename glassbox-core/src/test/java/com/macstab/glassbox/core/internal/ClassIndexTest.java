@@ -2,13 +2,17 @@
 package com.macstab.glassbox.core.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -122,6 +126,36 @@ class ClassIndexTest {
           assertThat(d.element()).isEqualTo("com.other.TooNew");
           assertThat(d.message()).contains("Unsupported class file version 74");
         });
+  }
+
+  @Test
+  void severalUnreadableClassesNameTheFirstAndCountTheOthers() {
+    Map<String, String> unreadable = new LinkedHashMap<>();
+    unreadable.put("com/other/First", "too new");
+    unreadable.put("com/other/Second", "truncated");
+    unreadable.put("com/other/Third", "truncated");
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+
+    ClassIndex.reportUnreadable(unreadable, diagnostics);
+
+    assertThat(diagnostics.all())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.element()).isEqualTo("com.other.First");
+          assertThat(d.message())
+              .contains("(too new)")
+              .endsWith("; 2 more classes could not be read either");
+        });
+  }
+
+  @Test
+  void aClasspathFileThatCannotBeReadAtAllFailsInsteadOfCountingAsNoArchive(@TempDir Path dir) {
+    Path missing = dir.resolve("gone.jar");
+
+    assertThatThrownBy(() -> ClassIndex.listEntries(missing, new HashMap<>()))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessage("Cannot read " + missing)
+        .hasCauseInstanceOf(NoSuchFileException.class);
   }
 
   @Test

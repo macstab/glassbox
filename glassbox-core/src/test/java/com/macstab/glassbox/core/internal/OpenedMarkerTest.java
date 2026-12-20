@@ -50,6 +50,16 @@ class OpenedMarkerTest {
     }
   }
 
+  @Test
+  void rewritingAnOpenedClassAgainKeepsASingleMarker() {
+    byte[] once = ClassRewriter.rewrite(classWith("Lcom/acme/Other;", true), new Plan());
+
+    byte[] twice = ClassRewriter.rewrite(once, new Plan());
+
+    assertThat(annotations(twice)).containsOnlyOnce(OpenedMarker.DESCRIPTOR);
+    assertThat(AccessSummary.of(twice).isMarkedOpened()).isTrue();
+  }
+
   private static byte[] classWith(String annotation, boolean visible) {
     ClassWriter writer = new ClassWriter(0);
     writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "p/C", null, "java/lang/Object", null);

@@ -12,6 +12,7 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -146,11 +147,16 @@ class CoverageTranslatorTest {
     byte[] java8 = classes.get(0).clone();
     java8[7] = 52;
     classes.add(java8);
+    // A major version above 255 with 53 in its low byte is no Java 9 class file.
+    byte[] notJava9 = java9.clone();
+    notJava9[6] = 1;
+    classes.add(notJava9);
 
     for (byte[] bytes : classes) {
       assertThat(ClassId.of(bytes)).isEqualTo(CRC64.classId(bytes));
     }
     assertThat(ClassId.of(java9)).isEqualTo(ClassId.of(java8));
+    assertThat(ClassId.of(notJava9)).isNotEqualTo(ClassId.of(java8));
   }
 
   @Test
@@ -329,6 +335,31 @@ class CoverageTranslatorTest {
   }
 
   /**
+   * Another channel of this JVM that keeps the lock past the timeout is given up on with a message
+   * saying so, instead of waiting forever.
+   */
+  @Test
+  void aLockAnotherChannelKeepsPastTheTimeoutIsGivenUpOn() throws Exception {
+    Path exec = Files.write(dir.resolve("kept.exec"), new byte[] {1});
+
+    try (FileChannel other =
+            FileChannel.open(exec, StandardOpenOption.READ, StandardOpenOption.WRITE);
+        FileLock held = other.lock();
+        FileChannel channel =
+            FileChannel.open(exec, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+      long start = System.nanoTime();
+
+      assertThatThrownBy(() -> CoverageTranslator.lockRetrying(channel, 100))
+          .isInstanceOf(IOException.class)
+          .hasMessage(
+              "another class loader in this JVM still holds the lock on the file after 100 ms")
+          .hasCauseInstanceOf(OverlappingFileLockException.class);
+      assertThat((System.nanoTime() - start) / 1_000_000).isGreaterThanOrEqualTo(100);
+      assertThat(held.isValid()).isTrue();
+    }
+  }
+
+  /**
    * A thread interrupted while it waits for another channel's lock gives up with a message naming
    * the cause, keeps its interrupt flag for its caller, and leaves the file as it was.
    */
@@ -388,6 +419,14 @@ class CoverageTranslatorTest {
     assertThat(CoverageTranslator.translate(exec, Map.of())).isZero();
     assertThat(CoverageTranslator.translate(directory, Map.of(0x1111L, 0x2222L))).isZero();
     assertThat(Files.readAllBytes(exec)).isEqualTo(content);
+  }
+
+  @Test
+  void aMissingClassDirectoryMapsNothing() {
+    Path missing = dir.resolve("never-compiled");
+
+    assertThat(CoverageTranslator.classIds(List.of(missing), List.of(opened))).isEmpty();
+    assertThat(CoverageTranslator.classIds(List.of(original), List.of(missing))).isEmpty();
   }
 
   @Test

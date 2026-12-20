@@ -3,19 +3,24 @@ package com.macstab.glassbox.core;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 import org.assertj.core.groups.Tuple;
@@ -25,6 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
 
 /**
  * GB0212: the test API and the engine of GlassBox stay out of the main code's runtime classpath and
@@ -205,22 +211,84 @@ class TestApiVerifierTest {
     byte[] inner = jarBytes(Map.of("com/macstab/glassbox/api/GlassBoxFor.class", MAGIC));
     Path ear = archive("shop.ear", Map.of("lib/glassbox-api-0.1.0.jar", inner));
     // The temp directory is read once per JVM, so the check runs in a JVM of its own.
-    Process process =
-        new ProcessBuilder(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-Djava.io.tmpdir=" + dir.resolve("no-such-directory"),
-                "-cp",
-                System.getProperty("java.class.path"),
-                TestApiVerifierTest.class.getName(),
-                ear.toString())
-            .redirectErrorStream(true)
-            .start();
-    String output = new String(process.getInputStream().readAllBytes(), UTF_8);
+    ForkedJvm.Result result =
+        ForkedJvm.run(
+            List.of("-Djava.io.tmpdir=" + dir.resolve("no-such-directory")),
+            TestApiVerifierTest.class,
+            ear.toString());
 
-    assertThat(process.waitFor()).isNotZero();
-    assertThat(output)
+    assertThat(result.exitCode()).isNotZero();
+    assertThat(result.output())
         .contains("Cannot write the temporary copy of lib/glassbox-api-0.1.0.jar")
         .doesNotContain("Cannot read");
+  }
+
+  @Test
+  void aCopyThatCannotBeOpenedForWritingFailsNamingTheEntry() throws IOException {
+    Path ear = archive("shop.ear", Map.of("lib/inner.jar", new byte[] {1, 2, 3}));
+
+    try (ZipFile zip = new ZipFile(ear.toFile())) {
+      ZipEntry inner = zip.getEntry("lib/inner.jar");
+
+      assertThatThrownBy(
+              () -> TestApiVerifier.copyEntry(zip, inner, dir.resolve("missing/copy.zip")))
+          .isInstanceOf(UncheckedIOException.class)
+          .hasMessage(
+              "Cannot write the temporary copy of lib/inner.jar (is java.io.tmpdir writable?)")
+          .hasCauseInstanceOf(NoSuchFileException.class);
+      Path copy = dir.resolve("copy.zip");
+      assertThat(TestApiVerifier.copyEntry(zip, inner, copy)).isTrue();
+      assertThat(Files.readAllBytes(copy)).containsExactly(1, 2, 3);
+    }
+  }
+
+  @Test
+  void anArtifactThatStartsLikeAZipButIsNoneFailsInsteadOfPassingUnchecked() throws IOException {
+    Path broken = dir.resolve("shop-1.0.0.jar");
+    Files.write(broken, new byte[] {'P', 'K', 3, 4, 0, 0, 0});
+
+    assertThatThrownBy(() -> TestApiVerifier.verify(List.of(), List.of(broken), Policy.defaults()))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessage("Cannot read " + broken)
+        .hasCauseInstanceOf(ZipException.class);
+  }
+
+  @Test
+  void aFileThatIsNoArchiveIsNeitherAClasspathLibraryNorAnArtifact() throws IOException {
+    Path notes = Files.writeString(dir.resolve("glassbox-core-notes.txt"), "no archive");
+
+    assertThat(TestApiVerifier.verify(List.of(notes), List.of(notes), Policy.defaults())).isEmpty();
+  }
+
+  @Test
+  void directoryEntriesOfAnArchiveAreNotReadAsNestedArchives() throws IOException {
+    byte[] api = jarBytes(Map.of("com/macstab/glassbox/api/GlassBoxFor.class", MAGIC));
+    Path ear = archive("shop.ear", Map.of("lib/", new byte[0], "lib/x.jar/", new byte[0]));
+    Path withApi = archive("api.ear", Map.of("lib/", new byte[0], "lib/util.jar", api));
+
+    assertThat(TestApiVerifier.verify(List.of(), List.of(ear, withApi), Policy.defaults()))
+        .extracting(Diagnostic::element)
+        .containsExactly("api.ear");
+  }
+
+  @Test
+  void anAllowedTestApiIsReportedAsAWarningWithEverythingElseKept() throws IOException {
+    Path api = jar("glassbox-api-0.1.0.jar", "com/macstab/glassbox/api/GlassBoxFor.class");
+    List<Diagnostic> findings = TestApiVerifier.verify(List.of(api), List.of(), Policy.defaults());
+
+    List<Diagnostic> warnings = TestApiVerifier.asWarnings(findings);
+
+    assertThat(findings).singleElement().extracting(Diagnostic::severity).isEqualTo(Severity.ERROR);
+    assertThat(warnings)
+        .singleElement()
+        .satisfies(w -> {
+          Diagnostic error = findings.get(0);
+          assertThat(w.severity()).isEqualTo(Severity.WARN);
+          assertThat(w.rule()).isEqualTo(error.rule());
+          assertThat(w.element()).isEqualTo(error.element());
+          assertThat(w.message()).isEqualTo(error.message());
+          assertThat(w.location()).isEqualTo(error.location());
+        });
   }
 
   /** Entry point of the JVM that {@link #aTemporaryCopyThatCannotBeWrittenFailsNamingTheCause}. */

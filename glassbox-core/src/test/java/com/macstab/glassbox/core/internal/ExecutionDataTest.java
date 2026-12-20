@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UTFDataFormatException;
+import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -124,6 +126,35 @@ class ExecutionDataTest {
         .hasMessage(
             "class id 0000000000002222 stands for com/acme/Calc with 2 probes and for"
                 + " com/acme/Calc with 3 probes; these cannot be merged");
+  }
+
+  @Test
+  void refusesToMergeDifferentClassesThatEndUpWithTheSameId() throws IOException {
+    List<Block> blocks =
+        ExecutionData.read(
+            new ByteArrayInputStream(
+                jacoco(
+                    dump(
+                        "s",
+                        probes(ORIGINAL, "com/acme/Calc", true, false),
+                        probes(OPENED, "com/acme/Other", true, false)))));
+
+    assertThatThrownBy(() -> ExecutionData.translate(blocks, Map.of(OPENED, ORIGINAL)))
+        .isInstanceOf(IOException.class)
+        .hasMessage(
+            "class id 0000000000002222 stands for com/acme/Calc with 2 probes and for"
+                + " com/acme/Other with 2 probes; these cannot be merged");
+  }
+
+  @Test
+  void aNameTooLongForTheFormatIsRefusedInsteadOfWrittenCut() {
+    String name = "com/acme/" + "A".repeat(70_000);
+    List<Block> blocks =
+        List.of(new Header(ExecutionData.VERSION), new ClassData(OPENED, name, new boolean[1]));
+
+    assertThatThrownBy(() -> ExecutionData.toBytes(blocks))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasCauseInstanceOf(UTFDataFormatException.class);
   }
 
   @Test

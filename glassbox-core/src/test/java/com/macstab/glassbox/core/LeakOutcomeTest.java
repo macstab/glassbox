@@ -63,6 +63,14 @@ class LeakOutcomeTest {
   }
 
   @Test
+  void anArtifactNotCheckedAsAnErrorFailsOnlyWhileFailOnLeakIsSet() {
+    List<Diagnostic> findings = List.of(finding(RuleId.GB0603, Severity.ERROR));
+
+    assertThat(LeakOutcome.of(findings, true).fails()).isTrue();
+    assertThat(LeakOutcome.of(findings, false).fails()).isFalse();
+  }
+
+  @Test
   void theTestApiInTheMainCodeFailsWhateverFailOnLeakSays() {
     List<Diagnostic> findings = List.of(finding(RuleId.GB0212, Severity.ERROR));
 

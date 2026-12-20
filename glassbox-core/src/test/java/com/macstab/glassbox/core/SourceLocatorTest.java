@@ -161,6 +161,28 @@ class SourceLocatorTest {
   }
 
   @Test
+  void withoutAJavaCompilerAJavaSourceIsLocatedWithoutLine(@TempDir Path root) throws Exception {
+    Path file = Files.createDirectories(root.resolve("com/acme")).resolve("Calc.java");
+    Files.writeString(file, CALC);
+
+    // A runtime without the jdk.compiler module, like a JRE a build tool may run on.
+    ForkedJvm.Result result =
+        ForkedJvm.run(
+            List.of("--limit-modules", "java.se"), SourceLocatorTest.class, root.toString());
+
+    assertThat(result.exitCode()).as(result.output()).isZero();
+    assertThat(result.output()).contains(new SourceLocation(file.toString(), 0).toString());
+  }
+
+  /** Entry point of the JVM {@link #withoutAJavaCompilerAJavaSourceIsLocatedWithoutLine} starts. */
+  public static void main(String[] args) {
+    System.out.println(
+        new SourceLocator(List.of(Path.of(args[0])), name -> null)
+            .locate(type("com.acme.Calc"))
+            .orElseThrow());
+  }
+
+  @Test
   void theTransformerReportsTheOpenedMethodAtItsAnnotationAndTheOverridingSubclassAtItsDeclaration(
       @TempDir Path work) {
     Path main =
@@ -734,6 +756,113 @@ class SourceLocatorTest {
                 .orElseThrow()
                 .line())
         .isEqualTo(18);
+  }
+
+  private static final String KINDS =
+      """
+      package com.acme;
+
+      import com.macstab.glassbox.GlassBox;
+
+      @GlassBox(value = "exercised by the test", constructors = true, methods = Flags.ON)
+      public class Kinds {
+        Kinds(int size) {}
+
+        @Deprecated
+        @GlassBox("exercised by the test")
+        private int marked;
+
+        @Deprecated
+        private void old() {}
+
+        class Inner {
+          Inner(int a) {}
+
+          Inner(int a, int b) {}
+        }
+
+        interface Api {
+          class Impl {
+            Impl(int a) {}
+          }
+        }
+
+        @interface Tag {
+          class Holder {
+            Holder(int a) {}
+          }
+        }
+      }
+
+      class Flags {
+        static final boolean ON = true;
+      }
+      """;
+
+  @Test
+  void otherAnnotationsAreSkippedAndASelectionCountsOnlyByItsLiteralFlags(@TempDir Path root)
+      throws Exception {
+    SourceLocator locator = writeAndLocator(root, "com/acme/Kinds.java", KINDS);
+
+    // Its own @GlassBox after another annotation.
+    assertThat(opening(locator, member(ElementKind.FIELD, "com.acme.Kinds", "marked", "I")))
+        .isEqualTo(10);
+    // Selected by constructors = true of its type.
+    assertThat(
+            opening(locator, member(ElementKind.CONSTRUCTOR, "com.acme.Kinds", "<init>", "(I)V")))
+        .isEqualTo(5);
+    // methods = Flags.ON is no literal, so the type's annotation does not say it selects methods.
+    assertThat(opening(locator, member(ElementKind.METHOD, "com.acme.Kinds", "old", "()V")))
+        .isEqualTo(14);
+    // No overload of that descriptor: the type.
+    assertThat(opening(locator, member(ElementKind.METHOD, "com.acme.Kinds", "old", "(J)V")))
+        .isEqualTo(6);
+  }
+
+  @Test
+  void onlyAnInnerClassOfAClassHasTheOuterInstanceAsALeadingParameter(@TempDir Path root)
+      throws Exception {
+    SourceLocator locator = writeAndLocator(root, "com/acme/Kinds.java", KINDS);
+
+    assertThat(
+            opening(
+                locator,
+                member(
+                    ElementKind.CONSTRUCTOR,
+                    "com.acme.Kinds$Inner",
+                    "<init>",
+                    "(Lcom/acme/Kinds;II)V")))
+        .isEqualTo(19);
+    // The right number of parameters, but not their types: the inner class itself.
+    assertThat(
+            opening(
+                locator,
+                member(
+                    ElementKind.CONSTRUCTOR,
+                    "com.acme.Kinds$Inner",
+                    "<init>",
+                    "(Lcom/acme/Kinds;Ljava/lang/String;)V")))
+        .isEqualTo(16);
+    // A class nested in an interface or an annotation type is static: an extra leading parameter
+    // is no outer instance, so the constructor taking only an int is not it.
+    assertThat(
+            opening(
+                locator,
+                member(
+                    ElementKind.CONSTRUCTOR,
+                    "com.acme.Kinds$Api$Impl",
+                    "<init>",
+                    "(Lcom/acme/Kinds$Api;I)V")))
+        .isEqualTo(23);
+    assertThat(
+            opening(
+                locator,
+                member(
+                    ElementKind.CONSTRUCTOR,
+                    "com.acme.Kinds$Tag$Holder",
+                    "<init>",
+                    "(Lcom/acme/Kinds$Tag;I)V")))
+        .isEqualTo(29);
   }
 
   private static SourceLocator writeAndLocator(Path root, String relative, String source)

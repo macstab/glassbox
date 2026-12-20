@@ -3,6 +3,9 @@ package com.macstab.glassbox.core.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.InputStream;
+
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -56,6 +59,126 @@ class AccessSummaryTest {
     assertThat(AccessSummary.of(sealed("q/S", false)).widensRelocated(AccessSummary.of(sealed)))
         .isTrue();
     assertThat(AccessSummary.of(sealed).widens(AccessSummary.of(unsealed))).isFalse();
+  }
+
+  @Test
+  void aStillSealedClassDoesNotWidenEvenWhenRelocated() {
+    byte[] sealed = sealed("p/S", true);
+
+    assertThat(AccessSummary.of(sealed).widens(AccessSummary.of(sealed))).isFalse();
+    assertThat(AccessSummary.of(sealed("q/S", true)).widensRelocated(AccessSummary.of(sealed)))
+        .isFalse();
+  }
+
+  @Test
+  void aRelocatedCopyComparesOnlyMembersPresentInBothAndNeverAnOverloadItLost() {
+    byte[] original = clazz("p/C", Opcodes.ACC_PRIVATE, Opcodes.ACC_PRIVATE);
+    // Kept only one of the two overloads that collapse into m(LFoo;)V, and made it public: which
+    // of the two it was cannot be told, so it is not compared.
+    ClassWriter lostOne = new ClassWriter(0);
+    lostOne.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "q/C", null, "java/lang/Object", null);
+    lostOne.visitMethod(Opcodes.ACC_PUBLIC, "m", "(Lc/Foo;)V", null, null).visitEnd();
+    // A member the original does not have is not a widened one.
+    lostOne.visitMethod(Opcodes.ACC_PUBLIC, "added", "(Lc/Foo;)V", null, null).visitEnd();
+    lostOne.visitEnd();
+
+    assertThat(AccessSummary.of(lostOne.toByteArray()).widensRelocated(AccessSummary.of(original)))
+        .isFalse();
+  }
+
+  @Test
+  void theIdentityOfAClassWithoutSuperclassOrPackageNamesNoneOfThem() {
+    ClassWriter root = new ClassWriter(0);
+    root.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "java/lang/Object", null, null, null);
+    root.visitEnd();
+    ClassWriter topLevel = new ClassWriter(0);
+    topLevel.visit(
+        Opcodes.V17, Opcodes.ACC_PUBLIC, "Top", null, "Base", new String[] {"java/lang/Runnable"});
+    topLevel.visitEnd();
+
+    assertThat(AccessSummary.of(root.toByteArray()).relocationIdentity())
+        .isEqualTo("Object:#class");
+    assertThat(AccessSummary.of(topLevel.toByteArray()).relocationIdentity())
+        .isEqualTo("Top:Base,Runnable#class");
+  }
+
+  @Test
+  void anInnerClassEntryIsPartOfTheIdentityWithoutItsPackage() throws IOException {
+    assertThat(AccessSummary.of(classFile(AccessSummaryTest.class)).relocationIdentity())
+        .contains("inner AccessSummaryTest$Shapes")
+        .doesNotContain("com/macstab");
+  }
+
+  @Test
+  void theCodeShapeKeepsEveryInstructionKindAndDropsPackagesAndConstants() throws IOException {
+    String shape = AccessSummary.codeShape(classFile(Shapes.class));
+
+    assertThat(shape)
+        .matches(instruction(Opcodes.BIPUSH + ""))
+        .matches(instruction(Opcodes.IINC + " 1"))
+        .matches(instruction(Opcodes.IF_ICMPLE + ""))
+        .matches(instruction(Opcodes.INSTANCEOF + " [LString;"))
+        .matches(instruction(Opcodes.CHECKCAST + " [LString;"))
+        .matches(instruction(Opcodes.NEW + " StringBuilder"))
+        .matches(instruction(Opcodes.LDC + ""))
+        .matches(instruction(Opcodes.INVOKEDYNAMIC + " makeConcatWithConstants (LString;)LString;"))
+        .matches(instruction(Opcodes.TABLESWITCH + ""))
+        .matches(instruction(Opcodes.LOOKUPSWITCH + ""))
+        .matches(instruction(Opcodes.MULTIANEWARRAY + " [[I"))
+        .doesNotContain("java/lang")
+        .doesNotContain("bootstrap-constant");
+  }
+
+  /** A pattern for a code shape that holds the instruction, delimited as the shape writes it. */
+  private static String instruction(String instruction) {
+    return "(?s).*[{;]" + java.util.regex.Pattern.quote(instruction) + ";.*";
+  }
+
+  private static byte[] classFile(Class<?> type) throws IOException {
+    String resource = type.getName().replace('.', '/') + ".class";
+    try (InputStream in = type.getClassLoader().getResourceAsStream(resource)) {
+      return in.readAllBytes();
+    }
+  }
+
+  /** One method per kind of instruction the code shape records. */
+  @SuppressWarnings("unused")
+  private static final class Shapes {
+
+    static int ints(int limit) {
+      int value = 100;
+      value++;
+      return limit > value ? limit : value;
+    }
+
+    static String[] arrays(Object value) {
+      return value instanceof String[] ? (String[]) value : null;
+    }
+
+    static String text(Object value) {
+      return new StringBuilder("bootstrap-constant").append(value) + "!";
+    }
+
+    static int switches(int key) {
+      int dense =
+          switch (key) {
+            case 0 -> 10;
+            case 1 -> 11;
+            case 2 -> 12;
+            default -> 13;
+          };
+      int sparse =
+          switch (key) {
+            case 1 -> 1;
+            case 1000 -> 2;
+            default -> 3;
+          };
+      return dense + sparse;
+    }
+
+    static int[][] matrix(int size) {
+      return new int[size][size];
+    }
   }
 
   private static byte[] sealed(String name, boolean permits) {

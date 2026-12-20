@@ -366,6 +366,39 @@ class DispatchAnalysisTest {
     assertThat(report.widenings()).hasSize(3);
   }
 
+  @Test
+  void anOpenedProtectedMethodIsOverriddenBeforeAndAfterSoDispatchDoesNotChange(@TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/Base.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public class Base {
+                  @GlassBox("exercised by the test") protected String shared() { return "b"; }
+                  public static String run(Base target) { return target.shared(); }
+                }
+                """,
+                "com/acme/sub/Child.java",
+                """
+                package com.acme.sub;
+                public class Child extends com.acme.Base {
+                  @Override public String shared() { return "c"; }
+                  public static String runChild() { return run(new Child()); }
+                }
+                """));
+    Path out = dir.resolve("out");
+
+    Report report = GlassBoxTransformer.transform(classes, out, Options.defaults());
+
+    assertThat(report.diagnostics()).isEmpty();
+    assertThat(report.widenings()).hasSize(1);
+    assertThat(Fixtures.call("com.acme.sub.Child", "runChild", out)).isEqualTo("c");
+  }
+
   @ParameterizedTest(name = "--release {0}")
   @MethodSource("releases")
   void aPrivateIntermediateOverrideDoesNotHideADefaultMethodFurtherDown(
