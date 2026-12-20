@@ -3,6 +3,7 @@ package com.macstab.glassbox.netbeans.hints;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -66,6 +67,38 @@ class OpenedAnnotationsTest {
             state + "+5 com-macstab-glassbox-opened Opened for tests by @GlassBox");
     assertThat(document.current).hasSize(1);
     assertThat(OpenedAnnotations.attached(document)).isEqualTo(document.current);
+  }
+
+  /**
+   * As NbEditorDocument wraps each annotation: the annotation's listener refers to the document.
+   */
+  static final class ChainedDocument extends DefaultStyledDocument
+      implements NbDocument.Annotatable {
+    @Override
+    public void addAnnotation(Position start, int length, Annotation annotation) {
+      annotation.addPropertyChangeListener(event -> getLength());
+    }
+
+    @Override
+    public void removeAnnotation(Annotation annotation) {}
+  }
+
+  @Test
+  void aClosedDocumentIsNotKeptAliveByItsGlyphs() throws Exception {
+    ChainedDocument document = new ChainedDocument();
+    document.insertString(0, "class Calc { private int state; }", null);
+    String text = document.getText(0, document.getLength());
+    OpenedAnnotations.attach(
+        document, text, List.of(new DeclarationChecks.Opened(text.indexOf("state"), 5, "x")));
+    WeakReference<Object> reference = new WeakReference<>(document);
+    document = null;
+
+    for (int i = 0; i < 50 && reference.get() != null; i++) {
+      System.gc();
+      Thread.sleep(50);
+    }
+
+    assertThat(reference.get()).isNull();
   }
 
   @Test

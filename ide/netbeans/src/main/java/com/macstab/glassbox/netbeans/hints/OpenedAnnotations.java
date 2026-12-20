@@ -1,9 +1,11 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.netbeans.hints;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -39,8 +41,13 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
   /** The annotation type in the module's layer. */
   static final String TYPE = "com-macstab-glassbox-opened";
 
-  /** The glyphs on each document, replaced on every run. */
-  private static final Map<Document, List<Annotation>> ATTACHED = new WeakHashMap<>();
+  /**
+   * The glyphs on each document, replaced on every run. Weakly, in both key and value: an editor
+   * document holds its annotations (and each one's listener leads back to the document), so a
+   * strong value here would keep every closed document alive.
+   */
+  private static final Map<Document, List<WeakReference<Annotation>>> ATTACHED =
+      new WeakHashMap<>();
 
   /**
    * Counts the uses in tests off the (uncancellable) editor parser task: it re-reads and ECJ-parses
@@ -118,10 +125,10 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
   private static void attachLocked(
       StyledDocument document, String expectedText, List<DeclarationChecks.Opened> opened) {
     synchronized (ATTACHED) {
-      for (Annotation old : ATTACHED.getOrDefault(document, List.of())) {
+      for (Annotation old : attached(document)) {
         NbDocument.removeAnnotation(document, old);
       }
-      List<Annotation> attached = new ArrayList<>();
+      List<WeakReference<Annotation>> attached = new ArrayList<>();
       if (sameText(document, expectedText)) {
         for (DeclarationChecks.Opened mark : opened) {
           if (mark.start() + mark.length() > document.getLength()) {
@@ -131,7 +138,7 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
             Annotation annotation = new Opened(mark.message());
             NbDocument.addAnnotation(
                 document, document.createPosition(mark.start()), mark.length(), annotation);
-            attached.add(annotation);
+            attached.add(new WeakReference<>(annotation));
           } catch (BadLocationException e) {
             // the text changed since; the next run marks it
           }
@@ -153,7 +160,10 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
   /** The glyphs currently on a document, for tests. */
   static List<Annotation> attached(Document document) {
     synchronized (ATTACHED) {
-      return List.copyOf(ATTACHED.getOrDefault(document, List.of()));
+      return ATTACHED.getOrDefault(document, List.of()).stream()
+          .map(WeakReference::get)
+          .filter(Objects::nonNull)
+          .toList();
     }
   }
 
