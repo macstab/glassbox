@@ -26,8 +26,7 @@ public final class Version implements Comparable<Version> {
 
   private static final Pattern PRE_RELEASE_MARKER =
       Pattern.compile(
-          "[.-]?(?:CR|M|ALPHA|BETA|RC|SNAPSHOT|BUILD-SNAPSHOT)(?:[.-]?\\d+)*",
-          Pattern.CASE_INSENSITIVE);
+          "[.-]?(?:CR|M|ALPHA|BETA|RC|SNAPSHOT|BUILD-SNAPSHOT)", Pattern.CASE_INSENSITIVE);
 
   /** The single pre-release part of a version that a known marker made a pre-release. */
   private static final String MARKER_PRE_RELEASE = "marker";
@@ -81,11 +80,33 @@ public final class Version implements Comparable<Version> {
     if (!leading.lookingAt()) {
       return Optional.empty();
     }
-    boolean marked = PRE_RELEASE_MARKER.matcher(trimmed.substring(leading.end())).matches();
+    boolean marked = isMarker(trimmed.substring(leading.end()));
     return numbers(leading.group())
         .map(numbers ->
             new Version(
                 leading.group(), numbers, marked ? List.of(MARKER_PRE_RELEASE) : List.of()));
+  }
+
+  /**
+   * Whether the qualifier is a known marker followed by any run of numbers, each optionally
+   * separated by {@code .} or {@code -}. The run is checked by hand: a regex repetition recurses
+   * once per character in {@code java.util.regex} and overflows the stack on a long input.
+   */
+  private static boolean isMarker(String qualifier) {
+    Matcher marker = PRE_RELEASE_MARKER.matcher(qualifier);
+    if (!marker.lookingAt()) {
+      return false;
+    }
+    for (int i = marker.end(); i < qualifier.length(); i++) {
+      char c = qualifier.charAt(i);
+      if ((c == '.' || c == '-') && i + 1 < qualifier.length()) {
+        c = qualifier.charAt(++i);
+      }
+      if (c < '0' || c > '9') {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static Optional<List<Long>> numbers(String dotted) {

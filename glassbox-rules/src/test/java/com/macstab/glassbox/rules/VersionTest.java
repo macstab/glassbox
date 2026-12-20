@@ -2,6 +2,9 @@
 package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -123,5 +126,17 @@ class VersionTest {
         .isLessThan(Version.parse("6.4.0").orElseThrow());
     assertThat(Version.parseProject("2.0.0-rc.1").orElseThrow())
         .isEqualByComparingTo(Version.parse("2.0.0-rc.1").orElseThrow());
+  }
+
+  @Test
+  void aLongRunOfDigitsAfterAMarkerIsRejectedInLinearTime() {
+    String adversarial = "1.0.0.M" + "9".repeat(50_000) + "x";
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(2),
+        () -> {
+          Version version = Version.parseProject(adversarial).orElseThrow();
+          assertThat(version.isPreRelease()).isFalse();
+        });
   }
 }
