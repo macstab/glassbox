@@ -97,7 +97,9 @@ final class OpenedMembers {
       return false;
     }
     Set<AccessKind> kinds = accessKinds(place, target);
-    Map<String, Object> glassBox = glassBoxDeclaration(target);
+    // The build tests another module against its original classes: its @GlassBox opens nothing.
+    Map<String, Object> glassBox =
+        GlassBoxModules.opensTo(place, target) ? glassBoxDeclaration(target) : null;
     if (glassBox != null) {
       Diagnostics diagnostics = new Diagnostics(policy);
       GlassBoxSpec spec = GlassBoxSpec.parse(glassBox, element, diagnostics);

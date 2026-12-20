@@ -88,7 +88,11 @@ final class Openers {
     if (!ProjectFileIndex.getInstance(place.getProject()).isInSourceContent(file)) {
       return Way.GLASSBOX_FOR;
     }
-    return GlassBoxErrorFilter.isTestCode(targetFile) ? Way.NONE : Way.GLASSBOX;
+    if (GlassBoxErrorFilter.isTestCode(targetFile)) {
+      return Way.NONE;
+    }
+    // @GlassBox opens a member only for the tests of its own module (or suites of its project).
+    return GlassBoxModules.opensTo(place, target) ? Way.GLASSBOX : Way.GLASSBOX_FOR;
   }
 
   /**

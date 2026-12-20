@@ -66,6 +66,11 @@ The fixes read *Open 'Calc.state' for tests with @GlassBox*, *Open 'Calc.state' 
 (adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. An existing `@GlassBoxFor` is extended. JDK types
 (`java.*`, `javax.*`, `jdk.*`) get no fix.
 
+IntelliJ counts a member that `@GlassBox` opens as accessible only for the tests of its own module, of its production
+module and, for a custom suite without one (such as `integrationTest`), of the main source set of the same Gradle
+project, because the build tests every other module against its original classes. A test of another module keeps the
+access error, completion offers the member as not opened, and the fix is `@GlassBoxFor` in the test.
+
 A new declaration always starts with an empty reason to fill, never an invented one: `@GlassBox("")` (`reason = ""`
 on `@GlassBoxFor`), with the caret between the quotes (IntelliJ template, Eclipse linked mode, VS Code snippet,
 NetBeans caret). The build rejects a blank reason, and so does the editor: the rules' GB0112 shows as an error on a
