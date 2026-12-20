@@ -854,12 +854,12 @@ final class ReflectionRewriter {
     return true;
   }
 
-  /** A {@code try} that only caught reflection exceptions and no longer needs to is unwrapped. */
+  /**
+   * A {@code try} that only caught reflection exceptions and no longer needs to is unwrapped. Its
+   * body is there: {@link #deadCatchTries} finds only tries whose body holds the rewritten code.
+   */
   private static void unwrapTry(PsiTryStatement tryStatement) {
     PsiCodeBlock body = tryStatement.getTryBlock();
-    if (body == null) {
-      return;
-    }
     PsiElement parent = tryStatement.getParent();
     PsiStatement[] statements = body.getStatements();
     if (statements.length == 0) {
@@ -918,8 +918,7 @@ final class ReflectionRewriter {
   private static boolean canUnwrap(
       PsiTryStatement tryStatement, Collection<? extends PsiElement> replaced) {
     PsiCodeBlock body = tryStatement.getTryBlock();
-    if (body == null
-        || stillThrowsCaught(tryStatement, replaced)
+    if (stillThrowsCaught(tryStatement, replaced)
         || tryStatement.getFinallyBlock() != null
         || tryStatement.getResourceList() != null
         || !catchesOnlyReflectionExceptions(tryStatement)) {
@@ -939,11 +938,11 @@ final class ReflectionRewriter {
         hoisted.addAll(declaredNames(statement));
       }
     }
-    for (PsiElement element :
-        PsiTreeUtil.findChildrenOfAnyType(parent, PsiVariable.class, PsiClass.class)) {
-      if (element instanceof PsiNamedElement named
-          && named.getName() != null
-          && hoisted.contains(named.getName())
+    for (PsiNamedElement element :
+        PsiTreeUtil.<PsiNamedElement>findChildrenOfAnyType(
+            parent, PsiVariable.class, PsiClass.class)) {
+      if (element.getName() != null
+          && hoisted.contains(element.getName())
           && !PsiTreeUtil.isAncestor(tryStatement, element, false)
           && !isReplaced(element, replaced)) {
         return false;
@@ -1060,15 +1059,13 @@ final class ReflectionRewriter {
 
   /**
    * What the code that stays in the body of a {@code try} throws out of it. The body of a lambda,
-   * an anonymous class or a local class throws when it runs, not out of the {@code try}.
+   * an anonymous class or a local class throws when it runs, not out of the {@code try}. Only tries
+   * with a body get here ({@link #deadCatchTries}).
    */
   private static List<PsiType> escaping(
       PsiTryStatement tryStatement, Collection<? extends PsiElement> replaced) {
     PsiCodeBlock body = tryStatement.getTryBlock();
     List<PsiType> escaping = new ArrayList<>();
-    if (body == null) {
-      return escaping;
-    }
     for (PsiElement element :
         PsiTreeUtil.findChildrenOfAnyType(
             body, PsiMethodCallExpression.class, PsiNewExpression.class, PsiThrowStatement.class)) {
@@ -1130,9 +1127,8 @@ final class ReflectionRewriter {
   /** Whether a {@code try} between the element and the body catches the exception. */
   private static boolean caughtBetween(PsiElement element, PsiCodeBlock body, PsiType thrown) {
     PsiElement child = element;
-    for (PsiElement current = element.getParent();
-        current != null && current != body;
-        current = current.getParent()) {
+    // The element is in the body: the walk up reaches it.
+    for (PsiElement current = element.getParent(); current != body; current = current.getParent()) {
       if (current instanceof PsiTryStatement inner && child == inner.getTryBlock()) {
         for (PsiCatchSection section : inner.getCatchSections()) {
           if (caughtTypes(section).stream().anyMatch(type -> type.isAssignableFrom(thrown))) {

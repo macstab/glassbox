@@ -104,7 +104,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
               + "; add constructors = true to open it as well");
     }
     List<String> missing = missing(annotation, OpeningSuggestions.requiredAttributes(policy));
-    register(annotation, holder, diagnostics, missing);
+    register(annotation, holder, diagnostics, missing, member);
   }
 
   /**
@@ -123,13 +123,16 @@ public final class DeclarationInspection extends LocalInspectionTool {
 
   /**
    * Reports the findings at the annotation; the first GB0110, GB0112 or GB0113 with the fix that
-   * adds the {@code missing} attributes, if there are any.
+   * adds the {@code missing} attributes, if there are any, and GB0108 with the fix that adds the
+   * audit to {@code audited}, the member of a {@code @GlassBox} ({@code null} for
+   * {@code @GlassBoxFor}, which has no audit).
    */
   private static void register(
       PsiAnnotation annotation,
       ProblemsHolder holder,
       Diagnostics diagnostics,
-      List<String> missing) {
+      List<String> missing,
+      @org.jetbrains.annotations.Nullable PsiMember audited) {
     boolean offered = missing.isEmpty();
     for (Diagnostic diagnostic : diagnostics.all()) {
       boolean incomplete =
@@ -144,10 +147,8 @@ public final class DeclarationInspection extends LocalInspectionTool {
             };
         offered = true;
       }
-      if (diagnostic.rule() == RuleId.GB0108
-          && annotation.getOwner() instanceof com.intellij.psi.PsiModifierList modifiers
-          && modifiers.getParent() instanceof PsiMember member) {
-        fixes = new LocalQuickFix[] {LocalQuickFix.from(new AddAuditAction(member))};
+      if (audited != null && diagnostic.rule() == RuleId.GB0108) {
+        fixes = new LocalQuickFix[] {LocalQuickFix.from(new AddAuditAction(audited))};
       }
       holder.registerProblem(annotation, diagnostic.format(), type(diagnostic), fixes);
     }
@@ -188,7 +189,8 @@ public final class DeclarationInspection extends LocalInspectionTool {
         annotation,
         holder,
         diagnostics,
-        missing(annotation, reason ? List.of("reason") : List.of()));
+        missing(annotation, reason ? List.of("reason") : List.of()),
+        null);
     check(
         annotation,
         holder,

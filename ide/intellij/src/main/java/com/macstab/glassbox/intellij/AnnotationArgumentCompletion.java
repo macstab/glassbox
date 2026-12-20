@@ -52,12 +52,12 @@ public final class AnnotationArgumentCompletion extends CompletionContributor {
 
   private static void complete(CompletionParameters parameters, CompletionResultSet result) {
     PsiElement position = parameters.getPosition();
+    // Inside a parameter list (the pattern above), so inside its annotation.
     PsiAnnotation annotation = PsiTreeUtil.getParentOfType(position, PsiAnnotation.class);
-    String name = annotation == null ? null : annotation.getQualifiedName();
-    if (name == null
-        || !(name.equals(Openers.GLASSBOX)
-            || name.equals(Openers.GLASSBOX_FOR)
-            || name.equals(GLASSBOX_AUDIT))) {
+    String name = annotation.getQualifiedName();
+    if (!(Openers.GLASSBOX.equals(name)
+        || Openers.GLASSBOX_FOR.equals(name)
+        || GLASSBOX_AUDIT.equals(name))) {
       return;
     }
     PsiNameValuePair pair = PsiTreeUtil.getParentOfType(position, PsiNameValuePair.class);
@@ -147,13 +147,11 @@ public final class AnnotationArgumentCompletion extends CompletionContributor {
         .withInsertHandler((context, item) -> {
           PsiDocumentManager.getInstance(context.getProject())
               .commitDocument(context.getDocument());
+          // Offered inside an annotation only, so inserted into it.
           PsiAnnotation annotation =
               PsiTreeUtil.getParentOfType(
                   context.getFile().findElementAt(context.getStartOffset()), PsiAnnotation.class);
-          if (annotation != null) {
-            JavaCodeStyleManager.getInstance(context.getProject())
-                .shortenClassReferences(annotation);
-          }
+          JavaCodeStyleManager.getInstance(context.getProject()).shortenClassReferences(annotation);
         });
   }
 

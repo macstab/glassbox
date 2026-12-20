@@ -51,10 +51,9 @@ public final class TestApiInMainInspection extends LocalInspectionTool {
             && TestApi.isTestApi(type.getQualifiedName())
             && !(reference.getParent() instanceof PsiImportStatement)
             && !(reference.getParent() instanceof PsiJavaCodeReferenceElement outer
-                && outer.resolve() instanceof PsiClass nested
-                && nested.getQualifiedName() != null
-                && TestApi.isTestApi(nested.getQualifiedName()))) {
-          // A qualified name of a nested type counts once, as in the compiler plugin.
+                && outer.resolve() instanceof PsiClass)) {
+          // A qualified name of a nested type counts once, as in the compiler plugin: a type
+          // nested in one of the test API is of the test API too.
           Severity severity = OpenedMembers.policy(reference).severityOf(RuleId.GB0212);
           if (severity != Severity.NONE) {
             Diagnostic diagnostic =
