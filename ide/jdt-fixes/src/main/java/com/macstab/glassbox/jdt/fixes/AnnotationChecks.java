@@ -108,12 +108,11 @@ final class AnnotationChecks {
    * the annotation has source retention, so only the declaration's own modifiers have it.
    */
   private static Audit audit(Annotation annotation) {
+    // Only reached for what annotated() resolves: a body declaration or a record component.
     List<?> modifiers =
-        switch (annotation.getParent()) {
-          case BodyDeclaration declaration -> declaration.modifiers();
-          case SingleVariableDeclaration component -> component.modifiers();
-          default -> List.of();
-        };
+        annotation.getParent() instanceof SingleVariableDeclaration component
+            ? component.modifiers()
+            : ((BodyDeclaration) annotation.getParent()).modifiers();
     for (Object modifier : modifiers) {
       if (modifier instanceof Annotation candidate
           && candidate.resolveAnnotationBinding() instanceof IAnnotationBinding binding
@@ -266,9 +265,12 @@ final class AnnotationChecks {
                 : parent instanceof VariableDeclarationExpression expression
                     ? expression.fragments()
                     : List.of();
-    if (!fragments.isEmpty()
-        && fragments.get(0) instanceof org.eclipse.jdt.core.dom.VariableDeclarationFragment first) {
-      return qualified(parent, first.getName().getIdentifier());
+    if (!fragments.isEmpty()) {
+      return qualified(
+          parent,
+          ((org.eclipse.jdt.core.dom.VariableDeclarationFragment) fragments.get(0))
+              .getName()
+              .getIdentifier());
     }
     if (parent instanceof SingleVariableDeclaration variable) {
       return qualified(parent, variable.getName().getIdentifier());

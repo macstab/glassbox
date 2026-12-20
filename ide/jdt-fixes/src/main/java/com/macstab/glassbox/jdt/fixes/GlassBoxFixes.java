@@ -392,19 +392,20 @@ public final class GlassBoxFixes {
     return List.of(new Fix(ADD_AUDIT, List.of(new Change(unit, edit)), session.placeholders(edit)));
   }
 
-  /** Whether {@code offset} is before the body of a method or type, anywhere in a field. */
+  /**
+   * Whether {@code offset}, inside {@code declaration} (its node covers the offset), is before the
+   * body of a method or type, anywhere in a field.
+   */
   private static boolean inHeader(BodyDeclaration declaration, String source, int offset) {
-    int start = declaration.getStartPosition();
-    int end = start + declaration.getLength();
-    if (offset < start || offset > end) {
-      return false;
-    }
     if (declaration instanceof FieldDeclaration) {
       return true;
     }
     int body;
     if (declaration instanceof MethodDeclaration method) {
-      body = method.getBody() == null ? end : method.getBody().getStartPosition();
+      body =
+          method.getBody() == null
+              ? declaration.getStartPosition() + declaration.getLength()
+              : method.getBody().getStartPosition();
     } else if (declaration instanceof AbstractTypeDeclaration type) {
       // The first brace after the name: the ones in the annotations' arguments come before it.
       body = source.indexOf('{', type.getName().getStartPosition() + type.getName().getLength());

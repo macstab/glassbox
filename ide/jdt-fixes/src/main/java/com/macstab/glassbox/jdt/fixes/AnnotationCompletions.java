@@ -186,14 +186,12 @@ public final class AnnotationCompletions {
     // Written in full, the simple name can be imported, unless the unit has another Conflict.
     boolean importable = owner.equals(CONFLICT) && !hasOtherConflict(source);
     List<Constant> constants = new ArrayList<>();
-    for (ConflictKind kind : ConflictKind.values()) {
-      if (kind == ConflictKind.OVERRIDE || kind == ConflictKind.FRAMEWORK) {
-        String name = kind.name();
-        constants.add(
-            importable
-                ? new Constant(owner + "." + name, "Conflict." + name, CONFLICT)
-                : new Constant(owner + "." + name, null, null));
-      }
+    for (ConflictKind kind : List.of(ConflictKind.OVERRIDE, ConflictKind.FRAMEWORK)) {
+      String name = kind.name();
+      constants.add(
+          importable
+              ? new Constant(owner + "." + name, "Conflict." + name, CONFLICT)
+              : new Constant(owner + "." + name, null, null));
     }
     return constants;
   }
@@ -310,12 +308,14 @@ public final class AnnotationCompletions {
     return -1;
   }
 
-  /** The start of the identifier or qualified name that ends at {@code offset}. */
+  /**
+   * The start of the identifier or qualified name that ends at {@code offset}; never before the
+   * {@code (} of the argument list the cursor is in, which stops the walk.
+   */
   private static int tokenStart(String source, int offset) {
     int start = offset;
-    while (start > 0
-        && (Character.isJavaIdentifierPart(source.charAt(start - 1))
-            || source.charAt(start - 1) == '.')) {
+    while (Character.isJavaIdentifierPart(source.charAt(start - 1))
+        || source.charAt(start - 1) == '.') {
       start--;
     }
     return start;
