@@ -295,15 +295,15 @@ final class JdtAccess {
   /** Mirrors the selection of the build: the type, its members, nested types, superclasses. */
   private static boolean covers(
       String declared, GlassBoxForSpec spec, Object binding, Object owner) {
-    String ownerName = JdtBindings.string(JdtBindings.call(owner, "readableName"));
+    String ownerName = erasedName(owner);
     if (JdtBindings.isType(binding)) {
-      String name = JdtBindings.string(JdtBindings.call(binding, "readableName"));
+      String name = erasedName(binding);
       if (declared.equals(name) || declared.startsWith(name + ".")) {
         return true;
       }
       Object enclosing = JdtBindings.call(binding, "enclosingType");
       return enclosing != null
-          && declared.equals(JdtBindings.string(JdtBindings.call(enclosing, "readableName")))
+          && declared.equals(erasedName(enclosing))
           && (spec.selectsAll()
               || AccessShape.matches(
                   spec.types(), JdtBindings.string(JdtBindings.call(binding, "sourceName"))));
@@ -321,7 +321,8 @@ final class JdtAccess {
       return declared.equals(ownerName)
           && (all
               || AccessShape.matches(
-                  spec.constructors(), "(" + JdtBindings.parameters(binding) + ")"));
+                  spec.constructors(),
+                  "(" + JdtBindings.parameters(genericDeclaration(binding)) + ")"));
     }
     return all
         || AccessShape.matches(
@@ -347,7 +348,23 @@ final class JdtAccess {
         declaring,
         t -> JdtBindings.call(t, "enclosingType"),
         t -> JdtBindings.call(t, "superclass"),
-        t -> JdtBindings.string(JdtBindings.call(t, "readableName")));
+        JdtAccess::erasedName);
+  }
+
+  /**
+   * The name the build selects by: a parameterized type such as {@code Box<String>} is {@code Box}.
+   */
+  private static String erasedName(Object type) {
+    return JdtBindings.string(JdtBindings.call(JdtBindings.call(type, "erasure"), "readableName"));
+  }
+
+  /**
+   * A method reached through a parameterized type, as declared: the build matches its erased
+   * descriptor.
+   */
+  private static Object genericDeclaration(Object method) {
+    Object original = JdtBindings.call(method, "original");
+    return original == null ? method : original;
   }
 
   private static Object outermost(Object type) {

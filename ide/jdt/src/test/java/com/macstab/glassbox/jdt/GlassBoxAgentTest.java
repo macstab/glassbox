@@ -264,6 +264,41 @@ class GlassBoxAgentTest {
   }
 
   @Test
+  void glassBoxForOpensMembersOfAGenericLibraryClassReachedThroughAParameterizedType()
+      throws Exception {
+    Path library = dir.resolve("library");
+    Files.createDirectories(library);
+    write(
+        "lib/com/acme/sdk/Box.java",
+        """
+        package com.acme.sdk;
+        public class Box<T> {
+          private void reset() {}
+          private Box(T value) {}
+          public static <T> Box<T> of(T value) { return new Box<>(value); }
+        }
+        """);
+    assertThat(compileSources(false, List.of(dir.resolve("lib")), library, List.of())).isEmpty();
+    write(
+        "src/test/java/com/acme/BoxTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Box;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = Box.class, methods = "reset", constructors = "\\\\(java\\\\.lang\\\\.Object\\\\)")
+        class BoxTest {
+          void use(Box<String> box) {
+            box.reset();
+            Box<String> made = new Box<String>("x");
+          }
+        }
+        """);
+
+    assertThat(compile(false, List.of(library))).hasSizeGreaterThanOrEqualTo(2);
+    assertThat(compile(true, List.of(library))).isEmpty();
+  }
+
+  @Test
   void testCodeExtendsSealedTypesOpenedWithUnsealAndMainCodeDoesNot() throws Exception {
     write(
         "src/main/java/com/acme/Shape.java",
