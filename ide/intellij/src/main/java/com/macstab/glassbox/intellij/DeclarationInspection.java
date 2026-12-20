@@ -104,8 +104,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
               + "; add constructors = true to open it as well");
     }
     List<String> missing =
-        missing(
-            annotation, OpeningSuggestions.requiredAttributes(policy, !spec.accept().isEmpty()));
+        missing(annotation, OpeningSuggestions.requiredAttributes(policy));
     register(annotation, holder, diagnostics, missing);
   }
 

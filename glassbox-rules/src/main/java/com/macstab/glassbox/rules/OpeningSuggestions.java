@@ -25,17 +25,15 @@ public final class OpeningSuggestions {
 
   /**
    * The attributes a {@code @GlassBox} must carry non-blank, in source order: always {@code value},
-   * the reason (GB0112, or GB0110 if it accepts a conflict), and {@code until} if the policy
-   * requires it (GB0113). The IDEs insert the missing ones as empty placeholders for the author to
-   * fill; they never invent a reason. For {@code @GlassBoxFor}, which the policy's {@code
-   * requiredAttributes} do not apply to, see {@link #requiredAttributesForGlassBoxFor}.
+   * the reason (GB0112), and {@code until} if the policy requires it (GB0113). The IDEs insert the
+   * missing ones as empty placeholders for the author to fill; they never invent a reason. For
+   * {@code @GlassBoxFor}, which the policy's {@code requiredAttributes} do not apply to, see {@link
+   * #requiredAttributesForGlassBoxFor}.
    *
    * @param policy the project's policy
-   * @param accepts whether the declaration accepts a conflict; no longer changes the result, since
-   *     the reason is always required, and kept so the IDE plugins compile unchanged
    * @return the attribute names
    */
-  public static List<String> requiredAttributes(Policy policy, boolean accepts) {
+  public static List<String> requiredAttributes(Policy policy) {
     List<String> attributes = new ArrayList<>(List.of("value"));
     if (policy.requires("until")) {
       attributes.add("until");

@@ -9,7 +9,6 @@ import java.util.Map;
 import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
 import org.eclipse.jdt.core.dom.Annotation;
-import org.eclipse.jdt.core.dom.ArrayInitializer;
 import org.eclipse.jdt.core.dom.BodyDeclaration;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.Expression;
@@ -297,15 +296,11 @@ public final class GlassBoxFixes {
         declared.put(pair.getName().getIdentifier(), pair.getValue());
       }
     }
-    Expression accept = declared.get("accept");
-    boolean accepts =
-        accept != null
-            && !(accept instanceof ArrayInitializer array && array.expressions().isEmpty());
     List<String> missing = new ArrayList<>();
     List<String> required =
         glassBoxFor
             ? OpeningSuggestions.requiredAttributesForGlassBoxFor()
-            : OpeningSuggestions.requiredAttributes(policy, accepts);
+            : OpeningSuggestions.requiredAttributes(policy);
     for (String attribute : required) {
       String name = !glassBoxFor ? attribute : attribute.equals("value") ? "reason" : null;
       if (name != null && !declared.containsKey(name)) {
