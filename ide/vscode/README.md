@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/macstab/glassbox">GitHub</a> ·
-  <a href="https://github.com/macstab/glassbox#setup-in-30-seconds">Getting started</a> ·
+  <a href="https://github.com/macstab/glassbox#setup">Getting started</a> ·
   <a href="https://github.com/macstab/glassbox/blob/main/docs/ide.md">IDE support</a> ·
   <a href="https://github.com/macstab/glassbox/blob/main/CHANGELOG.md">Changelog</a>
 </p>
@@ -34,7 +34,7 @@ Hat* accept those accesses in tests; main code keeps every access check.
 
 ## Setup
 
-Add GlassBox to the build ([Gradle or Maven](https://github.com/macstab/glassbox#setup-in-30-seconds)) and install
+Add GlassBox to the build ([Gradle or Maven](https://github.com/macstab/glassbox#setup)) and install
 this extension. On first start it asks to add its agent to `java.jdt.ls.vmargs` in your user settings, and to reload the
 window. *GlassBox: Remove the agent from the Java language server* undoes it.
 

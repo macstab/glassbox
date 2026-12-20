@@ -15,6 +15,28 @@ function agentIn(vmargs) {
   return match ? match[1] || match[2] : null;
 }
 
+/** The numeric version parts of an agent path named glassbox-jdt-X.Y.Z.jar, or null. */
+function versionOf(agentPath) {
+  const match = /glassbox-jdt-(\d+(?:\.\d+)*)[^/\\]*\.jar$/.exec(agentPath);
+  return match ? match[1].split('.').map(Number) : null;
+}
+
+/** Whether the first agent path names a version strictly below the second; false if either is unreadable. */
+function isOlder(found, current) {
+  const a = versionOf(found);
+  const b = versionOf(current);
+  if (a === null || b === null) {
+    return false;
+  }
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const diff = (a[i] || 0) - (b[i] || 0);
+    if (diff !== 0) {
+      return diff < 0;
+    }
+  }
+  return false;
+}
+
 /**
  * Copies the bundled agent jar to a stable location outside the extension's own (per-machine,
  * per-update) install path, so the setting does not have to be rewritten on every update: {@code
@@ -75,8 +97,9 @@ function plan(settings, agent, declined, overrideDeclined = false) {
   }
   const found = agentIn(settings.global);
   if (found !== null) {
-    // An older GlassBox agent is configured: ask before updating the setting to the new one.
-    if (found !== current) {
+    // Only an agent known to be older is updated, and only after asking. The same or a newer
+    // version, or one whose version the name does not tell, is the user's own: leave it alone.
+    if (found !== current && isOlder(found, current)) {
       return { action: 'ask', outdated: true };
     }
     return overrides(settings) && !overrideDeclined ? { action: 'ask', override: true } : { action: 'none' };

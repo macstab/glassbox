@@ -168,9 +168,12 @@ function fakeDocument(uri, text, { isClosed = false } = {}) {
   };
 }
 
-function load(api) {
+function load(api, extensionVersion) {
   const original = Module._load;
   Module._load = function (request, ...rest) {
+    if (extensionVersion && request === './package.json') {
+      return { version: extensionVersion };
+    }
     return request === 'vscode' ? api : original.call(this, request, ...rest);
   };
   delete require.cache[require.resolve('../extension.js')];
@@ -223,8 +226,8 @@ const OVERRIDE_QUESTION =
   'GlassBox: this workspace sets java.jdt.ls.vmargs, which replaces your user settings, so the'
   + ' GlassBox agent is not used here. Move the workspace arguments into your user settings?';
 
-function stablePath(home) {
-  return path.join(home, '.glassbox', 'agents', `glassbox-jdt-${version}.jar`);
+function stablePath(home, extensionVersion = version) {
+  return path.join(home, '.glassbox', 'agents', `glassbox-jdt-${extensionVersion}.jar`);
 }
 
 test(
@@ -501,11 +504,11 @@ test(
       answers: ['Update', 'Reload Window'],
       global: '-Xmx2G -javaagent:/old/home/.glassbox/agents/glassbox-jdt-0.0.0-stale.jar',
     });
-    await load(api).activate(context());
+    await load(api, '1.2.3').activate(context());
     await delay(0);
 
     assert.ok(state.messages.every((m) => !m.choices.includes("Don't Ask Again")));
-    assert.strictEqual(state.global, `-Xmx2G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.global, `-Xmx2G -javaagent:${stablePath(home, '1.2.3')}`);
     assert.strictEqual(state.reloads, 1);
   }),
 );
@@ -515,7 +518,7 @@ test(
   withHome(async () => {
     const old = '-Xmx2G -javaagent:/old/home/.glassbox/agents/glassbox-jdt-0.0.0-stale.jar';
     const { api, state } = fakeVscode({ answers: ['Not Now'], global: old });
-    await load(api).activate(context());
+    await load(api, '1.2.3').activate(context());
     await delay(0);
 
     assert.strictEqual(state.global, old);
