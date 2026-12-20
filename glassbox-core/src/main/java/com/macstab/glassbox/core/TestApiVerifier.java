@@ -75,7 +75,8 @@ public final class TestApiVerifier {
       }
     }
     for (Path artifact : artifacts) {
-      if (!LeakVerifier.isArchive(artifact)) {
+      if (!LeakVerifier.isArchive(artifact)
+          && !LeakVerifier.isExecutableArchiveCandidate(artifact)) {
         continue;
       }
       for (Library library : found(artifact, true)) {
@@ -107,17 +108,38 @@ public final class TestApiVerifier {
             .filter(library -> Files.isRegularFile(entry.resolve(library.marker())))
             .toList();
       }
-      if (!LeakVerifier.isArchive(entry)) {
+      if (!isZipCandidate(entry)) {
         return List.of();
       }
+      boolean signed = LeakVerifier.isArchive(entry);
       Set<Library> found = new HashSet<>();
-      try (ZipFile zip = new ZipFile(entry.toFile())) {
+      ZipFile opened;
+      try {
+        opened = new ZipFile(entry.toFile());
+      } catch (ZipException e) {
+        if (signed) {
+          throw e;
+        }
+        // Named or started like an archive, but no zip behind it: nothing to find in it.
+        return List.of();
+      }
+      try (ZipFile zip = opened) {
         collect(zip, nested, 0, found);
       }
       return LIBRARIES.stream().filter(found::contains).toList();
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read " + entry, e);
     }
+  }
+
+  /**
+   * A file that may be read as a zip: one that starts with a zip signature, or an executable jar
+   * with a launch script before the zip data, which {@link ZipFile} reads anyway. A path that does
+   * not exist (an output directory the build did not create) is none.
+   */
+  private static boolean isZipCandidate(Path file) {
+    return Files.isRegularFile(file)
+        && (LeakVerifier.isArchive(file) || LeakVerifier.isExecutableArchiveCandidate(file));
   }
 
   /**

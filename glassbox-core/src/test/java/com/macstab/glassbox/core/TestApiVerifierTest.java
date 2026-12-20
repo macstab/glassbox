@@ -95,6 +95,31 @@ class TestApiVerifierTest {
   }
 
   @Test
+  void refusesTheEngineInAnExecutableJarWithALaunchScriptBeforeTheZipData() throws IOException {
+    byte[] script = "#!/bin/sh\nexec java -jar \"$0\" \"$@\"\n".getBytes(UTF_8);
+    byte[] zip = jarBytes(Map.of("com/macstab/glassbox/core/GlassBoxTransformer.class", MAGIC));
+    byte[] launchable = new byte[script.length + zip.length];
+    System.arraycopy(script, 0, launchable, 0, script.length);
+    System.arraycopy(zip, 0, launchable, script.length, zip.length);
+    Path executable = dir.resolve("shop-1.0.0.jar");
+    Files.write(executable, launchable);
+    Path notAnArchive = dir.resolve("broken-1.0.0.jar");
+    Files.writeString(notAnArchive, "#!/bin/sh\necho start\n");
+
+    List<Diagnostic> findings =
+        TestApiVerifier.verify(
+            List.of(executable, dir.resolve("resources/main"), dir.resolve("missing-1.0.0.jar")),
+            List.of(executable, notAnArchive, dir.resolve("missing-1.0.0.jar")),
+            Policy.defaults());
+
+    assertThat(findings)
+        .extracting(Diagnostic::rule, Diagnostic::element)
+        .containsExactly(
+            Tuple.tuple(RuleId.GB0212, "shop-1.0.0.jar"),
+            Tuple.tuple(RuleId.GB0212, "shop-1.0.0.jar"));
+  }
+
+  @Test
   void refusesTheEngineNestedInASpringBootWarsProvidedLibraries() throws IOException {
     Path war =
         archive(

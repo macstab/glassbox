@@ -301,7 +301,7 @@ public final class LeakVerifier {
    * the end of the file; only the signature check {@link #isArchive} does at the very start misses
    * it.
    */
-  private static boolean isExecutableArchiveCandidate(Path file) {
+  static boolean isExecutableArchiveCandidate(Path file) {
     if (hasArchiveName(file)) {
       return true;
     }
