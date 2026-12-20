@@ -108,6 +108,8 @@ JaCoCo report reads the main classes ([semantics](semantics.md#coverage)).
 | `glassbox:transform` | `process-classes` | `target/glassbox-classes`, `target/glassbox/report.json`; `@GlassBoxFor` copies in `target/glassbox/libraries`, `libraries.json` |
 | `glassbox:verify` | `verify` | checks the main artifact and every attached archive |
 
+`glassbox:transform` asks Maven for the compile classpath only, so `mvn process-classes` also works in a reactor where a module has a test-scoped dependency on a sibling's `test-jar` (that sibling's test classes exist only after its `test-compile`). The test classpath is resolved inside the goal, and only when a test source declares `@GlassBoxFor`; such a build needs the test-scope dependencies to be resolvable at `process-classes`.
+
 The extension (`<extensions>true</extensions>`) adds `policy` (at `initialize`, the compiler reads its file) and
 `fingerprint` (at `process-sources`) to the model of every project that does not bind them already, so a POM that
 forgot to list a goal still compiles and still gets the before-compile snapshot [ide.md](ide.md#test-runs-started-by-the-ide)

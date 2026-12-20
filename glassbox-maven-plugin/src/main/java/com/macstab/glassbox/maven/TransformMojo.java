@@ -3,6 +3,7 @@ package com.macstab.glassbox.maven;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +14,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import javax.inject.Inject;
+
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.execution.MavenExecutionRequest;
 import org.apache.maven.execution.MavenSession;
@@ -22,6 +25,10 @@ import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
+import org.apache.maven.project.DefaultDependencyResolutionRequest;
+import org.apache.maven.project.DependencyResolutionException;
+import org.apache.maven.project.ProjectDependenciesResolver;
+import org.eclipse.aether.graph.Dependency;
 
 import com.macstab.glassbox.core.GlassBoxTransformer;
 import com.macstab.glassbox.core.LibraryReport;
@@ -43,11 +50,16 @@ import com.macstab.glassbox.rules.SourceFingerprint;
  * test sources and opens the declared classes of dependencies in copies below {@code
  * target/glassbox/libraries}. The build extension shows the copies to test compilation and test
  * execution only.
+ *
+ * <p>Only the compile classpath is resolved before the goal runs: {@code mvn process-classes} must
+ * not need the test classes of sibling modules, which exist only after their {@code test-compile}.
+ * The test classpath is resolved inside the goal, and only if a test source declares
+ * {@code @GlassBoxFor}.
  */
 @Mojo(
     name = "transform",
     defaultPhase = LifecyclePhase.PROCESS_CLASSES,
-    requiresDependencyResolution = ResolutionScope.TEST,
+    requiresDependencyResolution = ResolutionScope.COMPILE,
     threadSafe = true)
 public class TransformMojo extends AbstractGlassBoxMojo {
 
@@ -62,8 +74,18 @@ public class TransformMojo extends AbstractGlassBoxMojo {
   @Parameter(property = "glassbox.allowConcurrentBuilder", defaultValue = "false")
   private boolean allowConcurrentBuilder;
 
-  /** Creates the mojo; Maven instantiates it. */
-  public TransformMojo() {}
+  /** Resolves the test classpath, only when a {@code @GlassBoxFor} declaration needs it. */
+  private final ProjectDependenciesResolver resolver;
+
+  /**
+   * Creates the mojo; Maven instantiates it.
+   *
+   * @param resolver resolves the test classpath on demand
+   */
+  @Inject
+  public TransformMojo(ProjectDependenciesResolver resolver) {
+    this.resolver = resolver;
+  }
 
   @Override
   public void execute() throws MojoExecutionException, MojoFailureException {
@@ -196,14 +218,15 @@ public class TransformMojo extends AbstractGlassBoxMojo {
         }
       }
     }
-    List<Path> classpath = testClasspath(mainClasses);
-    List<Declaration> declarations =
-        DeclarationScanner.scan(
-            roots,
-            sources,
-            classpath,
-            CompilerSettings.encoding(session, project),
-            CompilerSettings.sourceLevel(session, project));
+    Charset encoding = CompilerSettings.encoding(session, project);
+    List<Path> classpath = List.of();
+    List<Declaration> declarations = List.of();
+    if (declaresGlassBoxFor(sources, encoding)) {
+      classpath = testClasspath();
+      declarations =
+          DeclarationScanner.scan(
+              roots, sources, classpath, encoding, CompilerSettings.sourceLevel(session, project));
+    }
     Path report = workDirectory.toPath().resolve("libraries.json");
     LibraryReport result =
         LibraryTransformer.transform(
@@ -265,19 +288,42 @@ public class TransformMojo extends AbstractGlassBoxMojo {
                 + " dependency copies");
   }
 
-  private List<Path> testClasspath(Path mainClasses) throws MojoExecutionException {
+  /**
+   * Whether any test source mentions {@code GlassBoxFor}, as simple or qualified name: the cheap
+   * test that keeps the test classpath unresolved in a build without such a declaration.
+   */
+  private static boolean declaresGlassBoxFor(List<Path> sources, Charset encoding)
+      throws IOException {
+    for (Path source : sources) {
+      if (new String(Files.readAllBytes(source), encoding).contains("GlassBoxFor")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The resolved dependencies of the test scope, in the order Maven puts them on a test classpath;
+   * this project's own output directories are not among them.
+   */
+  private List<Path> testClasspath() throws MojoExecutionException {
     try {
-      Path testClasses = Path.of(project.getBuild().getTestOutputDirectory());
+      DefaultDependencyResolutionRequest request =
+          new DefaultDependencyResolutionRequest(project, session.getRepositorySession());
       List<Path> classpath = new ArrayList<>();
-      for (String element : project.getTestClasspathElements()) {
-        Path path = Path.of(element);
-        if (!path.equals(mainClasses) && !path.equals(testClasses)) {
-          classpath.add(path);
+      for (Dependency dependency : resolver.resolve(request).getResolvedDependencies()) {
+        File file = dependency.getArtifact().getFile();
+        if (file != null) {
+          classpath.add(file.toPath());
         }
       }
       return classpath;
-    } catch (DependencyResolutionRequiredException e) {
-      throw new MojoExecutionException("GlassBox: the test classpath is not resolved", e);
+    } catch (DependencyResolutionException e) {
+      throw new MojoExecutionException(
+          "GlassBox: the test classpath is needed for the @GlassBoxFor declarations and cannot be"
+              + " resolved: "
+              + e.getMessage(),
+          e);
     }
   }
 
