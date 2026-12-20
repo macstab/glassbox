@@ -12,7 +12,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.prefs.Preferences;
 
@@ -22,7 +24,6 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.UIManager;
 
-import org.jspecify.annotations.Nullable;
 import org.openide.awt.Notification;
 import org.openide.awt.NotificationDisplayer;
 import org.openide.modules.InstalledFileLocator;
@@ -151,7 +152,7 @@ public final class AgentCheck implements Runnable {
 
   private void applyAndSuggestRestart(File agentJar) {
     Notice notice =
-        applyAndDescribe(writableConfFile(), agentJar, new File(System.getProperty("user.home")));
+        applyAndDescribe(confFiles(), agentJar, new File(System.getProperty("user.home")));
     NotificationDisplayer.getDefault().notify(notice.title(), null, notice.text(), null);
   }
 
@@ -159,26 +160,38 @@ public final class AgentCheck implements Runnable {
   record Notice(String title, String text) {}
 
   /**
-   * Puts the agent into the conf, from a stable copy of the agent jar, and says what happened, or
-   * what the user has to do instead. The copy is made first, so the line to add by hand names the
-   * jar that outlives the module, never the one inside it.
+   * Puts the agent into the first conf that takes it, from a stable copy of the agent jar, and says
+   * what happened, or what the user has to do instead. The copy is made first, so the line to add
+   * by hand names the jar that outlives the module, never the one inside it. Whether a conf is
+   * writable is only known by writing it (an ACL or a locked directory is invisible to {@code
+   * File.canWrite}), so a failed write moves on to the next conf.
    */
-  static Notice applyAndDescribe(@Nullable File conf, File agentJar, File home) {
+  static Notice applyAndDescribe(List<File> confs, File agentJar, File home) {
+    File stable;
     try {
-      File stable = stableAgentJar(agentJar, home);
-      if (conf == null || !addToConf(conf, stable)) {
-        return new Notice(
-            "GlassBox: could not update netbeans.conf",
-            "Add -J-javaagent:"
-                + stable.getAbsolutePath()
-                + " to netbeans_default_options yourself.");
-      }
-      return new Notice(
-          "GlassBox: restart to activate the javac agent",
-          conf.getAbsolutePath() + " was updated; restart the IDE to apply it.");
+      stable = stableAgentJar(agentJar, home);
     } catch (IOException e) {
       return new Notice("GlassBox: could not update netbeans.conf", e.getMessage());
     }
+    String reason = "";
+    for (File conf : confs) {
+      try {
+        if (addToConf(conf, stable)) {
+          return new Notice(
+              "GlassBox: restart to activate the javac agent",
+              conf.getAbsolutePath() + " was updated; restart the IDE to apply it.");
+        }
+      } catch (IOException e) {
+        reason = " (" + e.getMessage() + ")";
+      }
+    }
+    return new Notice(
+        "GlassBox: could not update netbeans.conf",
+        "Add -J-javaagent:"
+            + stable.getAbsolutePath()
+            + " to netbeans_default_options yourself"
+            + reason
+            + ".");
   }
 
   /**
@@ -268,24 +281,25 @@ public final class AgentCheck implements Runnable {
   }
 
   /**
-   * The {@code netbeans.conf} to edit: the installation's own file if it is writable, otherwise the
-   * user directory's copy.
-   *
-   * @return the file, or {@code null} if neither is usable
+   * The {@code netbeans.conf} files to try, in order: the installation's own, then the user
+   * directory's copy.
    */
-  static File writableConfFile() {
+  static List<File> confFiles() {
+    List<File> files = new ArrayList<>();
     String home = System.getProperty("netbeans.home");
     if (home != null) {
       File installConf = new File(new File(home).getParentFile(), "etc/netbeans.conf");
-      if (installConf.canWrite()) {
-        return installConf;
+      if (installConf.isFile()) {
+        files.add(installConf);
       }
     }
     String userDir = System.getProperty("netbeans.user");
-    if (userDir == null) {
-      return null;
+    if (userDir != null) {
+      File userConf = new File(userDir, "etc/netbeans.conf");
+      if (userConf.isFile()) {
+        files.add(userConf);
+      }
     }
-    File userConf = new File(userDir, "etc/netbeans.conf");
-    return userConf.isFile() && userConf.canWrite() ? userConf : null;
+    return files;
   }
 }

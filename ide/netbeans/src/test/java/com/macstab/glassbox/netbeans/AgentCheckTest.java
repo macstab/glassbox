@@ -2,12 +2,15 @@
 package com.macstab.glassbox.netbeans;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,7 +19,7 @@ class AgentCheckTest {
   @TempDir Path dir;
 
   @Test
-  void prefersTheInstallationConfWhenItIsWritable() throws IOException {
+  void triesTheInstallationConfBeforeTheUserConf() throws IOException {
     Path install = Files.createDirectories(dir.resolve("install/etc"));
     Files.writeString(install.resolve("netbeans.conf"), "netbeans_default_options=\"\"");
     Path userDir = Files.createDirectories(dir.resolve("user/etc"));
@@ -25,8 +28,9 @@ class AgentCheckTest {
     System.setProperty("netbeans.user", dir.resolve("user").toString());
 
     try {
-      assertThat(AgentCheck.writableConfFile())
-          .isEqualTo(install.resolve("netbeans.conf").toFile());
+      assertThat(AgentCheck.confFiles())
+          .containsExactly(
+              install.resolve("netbeans.conf").toFile(), userDir.resolve("netbeans.conf").toFile());
     } finally {
       System.clearProperty("netbeans.home");
       System.clearProperty("netbeans.user");
@@ -41,8 +45,7 @@ class AgentCheckTest {
     System.setProperty("netbeans.user", dir.resolve("user").toString());
 
     try {
-      assertThat(AgentCheck.writableConfFile())
-          .isEqualTo(userDir.resolve("netbeans.conf").toFile());
+      assertThat(AgentCheck.confFiles()).containsExactly(userDir.resolve("netbeans.conf").toFile());
     } finally {
       System.clearProperty("netbeans.home");
       System.clearProperty("netbeans.user");
@@ -50,12 +53,12 @@ class AgentCheckTest {
   }
 
   @Test
-  void isNullWhenNeitherFileExists() {
+  void isEmptyWhenNeitherFileExists() {
     System.setProperty("netbeans.home", dir.resolve("no-such-install/bin").toString());
     System.setProperty("netbeans.user", dir.resolve("no-such-user").toString());
 
     try {
-      assertThat(AgentCheck.writableConfFile()).isNull();
+      assertThat(AgentCheck.confFiles()).isEmpty();
     } finally {
       System.clearProperty("netbeans.home");
       System.clearProperty("netbeans.user");
@@ -120,7 +123,7 @@ class AgentCheckTest {
     Path home = Files.createDirectory(dir.resolve("home"));
 
     AgentCheck.applyAndDescribe(
-        conf.toFile(), agent("the agent jar content").toFile(), home.toFile());
+        List.of(conf.toFile()), agent("the agent jar content").toFile(), home.toFile());
 
     assertThat(Files.readString(conf))
         .contains("-J-javaagent:")
@@ -132,7 +135,7 @@ class AgentCheckTest {
     Path home = Files.createDirectory(dir.resolve("home"));
     File agent = agent("the agent jar content").toFile();
 
-    AgentCheck.Notice notice = AgentCheck.applyAndDescribe(null, agent, home.toFile());
+    AgentCheck.Notice notice = AgentCheck.applyAndDescribe(List.of(), agent, home.toFile());
 
     File copy = AgentCheck.stableAgentJar(agent, home.toFile());
     assertThat(copy).isFile();
@@ -148,7 +151,7 @@ class AgentCheckTest {
     Path home = Files.createDirectory(dir.resolve("home"));
 
     AgentCheck.Notice notice =
-        AgentCheck.applyAndDescribe(conf.toFile(), agent("agent").toFile(), home.toFile());
+        AgentCheck.applyAndDescribe(List.of(conf.toFile()), agent("agent").toFile(), home.toFile());
 
     assertThat(notice.title()).isEqualTo("GlassBox: restart to activate the javac agent");
     assertThat(notice.text()).startsWith(conf.toFile().getAbsolutePath());
@@ -161,7 +164,8 @@ class AgentCheckTest {
     Path home = Files.createDirectory(dir.resolve("home"));
     File agent = agent("agent").toFile();
 
-    AgentCheck.Notice notice = AgentCheck.applyAndDescribe(conf.toFile(), agent, home.toFile());
+    AgentCheck.Notice notice =
+        AgentCheck.applyAndDescribe(List.of(conf.toFile()), agent, home.toFile());
 
     assertThat(notice.title()).isEqualTo("GlassBox: could not update netbeans.conf");
     assertThat(notice.text())
@@ -176,10 +180,64 @@ class AgentCheckTest {
 
     AgentCheck.Notice notice =
         AgentCheck.applyAndDescribe(
-            dir.resolve("gone/netbeans.conf").toFile(), agent("agent").toFile(), home.toFile());
+            List.of(dir.resolve("gone/netbeans.conf").toFile()),
+            agent("agent").toFile(),
+            home.toFile());
 
     assertThat(notice.title()).isEqualTo("GlassBox: could not update netbeans.conf");
     assertThat(notice.text()).contains("netbeans.conf");
+  }
+
+  /**
+   * A conf that is writable itself, in a directory that is not: what an ACL or a mode makes of it.
+   */
+  private Path confInReadOnlyDirectory(String name) throws IOException {
+    Path etc = Files.createDirectory(dir.resolve(name));
+    Path conf = Files.writeString(etc.resolve("netbeans.conf"), "netbeans_default_options=\"\"\n");
+    assertThat(etc.toFile().setWritable(false)).isTrue();
+    assumeThat(Files.isWritable(etc)).as("the directory is read-only for this user").isFalse();
+    return conf;
+  }
+
+  @Test
+  void aConfThatCannotBeReplacedStillTellsTheUserWhichLineToAdd() throws IOException {
+    Path conf = confInReadOnlyDirectory("locked");
+    Path home = Files.createDirectory(dir.resolve("home"));
+    File agent = agent("agent").toFile();
+
+    AgentCheck.Notice notice =
+        AgentCheck.applyAndDescribe(List.of(conf.toFile()), agent, home.toFile());
+
+    assertThat(notice.title()).isEqualTo("GlassBox: could not update netbeans.conf");
+    assertThat(notice.text())
+        .contains(
+            "-J-javaagent:" + AgentCheck.stableAgentJar(agent, home.toFile()).getAbsolutePath());
+  }
+
+  @Test
+  void aConfThatCannotBeReplacedFallsBackToTheNextOne() throws IOException {
+    Path install = confInReadOnlyDirectory("locked");
+    Path user = Files.createDirectory(dir.resolve("user"));
+    Path userConf =
+        Files.writeString(user.resolve("netbeans.conf"), "netbeans_default_options=\"\"\n");
+    Path home = Files.createDirectory(dir.resolve("home"));
+
+    AgentCheck.Notice notice =
+        AgentCheck.applyAndDescribe(
+            List.of(install.toFile(), userConf.toFile()), agent("agent").toFile(), home.toFile());
+
+    assertThat(notice.title()).isEqualTo("GlassBox: restart to activate the javac agent");
+    assertThat(Files.readString(userConf)).contains("-J-javaagent:");
+  }
+
+  @AfterEach
+  void makeDirectoriesWritableAgain() {
+    File[] children = dir.toFile().listFiles();
+    if (children != null) {
+      for (File child : children) {
+        child.setWritable(true);
+      }
+    }
   }
 
   @Test
