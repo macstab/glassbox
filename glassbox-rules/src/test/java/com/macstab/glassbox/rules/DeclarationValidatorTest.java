@@ -14,6 +14,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class DeclarationValidatorTest {
@@ -454,6 +455,27 @@ class DeclarationValidatorTest {
     validate(PRIVATE_METHOD, Map.of("value", "legacy", "until", "6.4.0"), diagnostics);
 
     assertThat(rules(diagnostics)).containsExactly(RuleId.GB0502);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "2.0.0-SNAPSHOT, 2.0.0-rc.1, false",
+    "2.0.0-SNAPSHOT, 2.0.0-beta, false",
+    "2.0.0-SNAPSHOT, 2.0.0-alpha, false",
+    "6.4.0.RC2, 6.4.0-RC3, false",
+    "6.4.0.RC9, 6.4.0-RC10, false",
+    "6.4.0.RC3, 6.4.0-RC3, true",
+    "6.4.0.RC10, 6.4.0-RC9, true",
+    "6.4.0.Final, 6.4.0-RC3, true"
+  })
+  void aPreReleaseUntilIsReachedByTheStageAndNumberOfAMarkerProject(
+      String projectVersion, String until, boolean expired) {
+    Diagnostics diagnostics =
+        new Diagnostics(Policy.builder().projectVersion(projectVersion).build());
+
+    validate(PRIVATE_METHOD, Map.of("value", "legacy", "until", until), diagnostics);
+
+    assertThat(rules(diagnostics)).isEqualTo(expired ? List.of(RuleId.GB0502) : List.of());
   }
 
   @Test

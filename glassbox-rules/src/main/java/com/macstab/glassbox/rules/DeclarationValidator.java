@@ -255,7 +255,7 @@ public final class DeclarationValidator {
       return false;
     }
     return Version.parseProject(policy.projectVersion())
-        .map(project -> project.compareTo(spec.until().get()) >= 0)
+        .map(project -> project.reaches(spec.until().get()))
         .orElse(false);
   }
 

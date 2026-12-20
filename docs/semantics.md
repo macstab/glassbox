@@ -53,28 +53,32 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
 - Implicit constructors (default, canonical record) keep their visibility unless `constructors = true`; the
   javac plugin reports `GB0111`.
 - `unseal` on a member or non-sealed type is `GB0104`. Tests that `switch` over the type need a `default`.
-- `until` is compared with the project version by semantic versioning (`2.0.0-SNAPSHOT < 2.0.0`); reached, it
+- `until` is compared with the project version (`2.0.0-SNAPSHOT < 2.0.0`); reached, it
   is `GB0502`, and with `closeExpired` the element is no longer opened. The version comes from
   `project.version` beside `policy.json`, not from the policy itself; the javac plugin receives it only when
   `requiredAttributes` lists `until` ([configuration](configuration.md#the-project-version)).
 - How a version is read. `until` must be a semantic version (`2.0.0`, `1.4.2-rc.1+build.7`); anything else
   (`2.0,1`, `1..0`, `2.0.0-rc_1`, `6.4.0.Final`) is `GB0103`. The project version is read leniently: a semantic
-  version is compared as such; otherwise a known pre-release marker after the leading numbers (`CR`, `M`, `Alpha`,
+  version is read as such; otherwise a known pre-release marker after the leading numbers (`CR`, `M`, `Alpha`,
   `Beta`, `RC`, `SNAPSHOT`, `BUILD-SNAPSHOT`, any case, optional number, separated by `.` or `-`) makes it a
   pre-release, below the release of the same numbers; any other qualifier is cut and ignored. `Final`, `RELEASE`
   and `GA` (any case) count as the release in the dot form (`6.4.0.Final`) and as the only pre-release part of a
-  semantic version (`6.4.0-Final`). A marker keeps its name and number and is compared with the `until` of the
-  same numbers like this: the same marker by number (`RC2 < RC3`, `RC9 < RC10`); different markers in Maven's
-  order `Alpha < Beta < M < RC = CR < SNAPSHOT`; the `until` pre-release is read the same way when it is a marker
-  (`6.4.0-RC3`, `6.4.0-rc.3`), so project `6.4.0.RC2` is below `until = "6.4.0-RC3"` and `6.4.0.RC3` reaches it.
-  Against any other `until` pre-release the marker counts as `name.number` (`rc.2`) by the semantic-versioning
-  rules. Two semantic versions are always compared by those rules. A project version
-  that does not start with a number cannot be compared: `GB0502` is then a warning that says `until` is not checked.
+  semantic version (`6.4.0-Final`). A marker becomes the semantic pre-release `name.number` in lower case, `CR` as
+  `rc`, the number without leading zeros (`6.4.0.RC2` is `6.4.0-rc.2`); `SNAPSHOT` and `BUILD-SNAPSHOT` become
+  `SNAPSHOT`.
+- When the project version reaches `until`. The project version reaches `until` when it is not below it by the
+  semantic-versioning rules (`2.0.0-SNAPSHOT < 2.0.0-rc.1`, so `until = "2.0.0-rc.1"` is not reached). There is
+  one exception: when both versions have the same numbers and the pre-release of both is a release-stage marker
+  (`alpha < beta < M < RC = CR`, any case, optional number, separated by `.` or `-`), the stage decides and the same
+  stage is ordered by number. Project `6.4.0.RC2` is therefore below `until = "6.4.0-RC3"`, `6.4.0.RC9` is below
+  `6.4.0-RC10`, and `6.4.0.RC3` reaches `6.4.0-RC3`. `SNAPSHOT` and any other pre-release on either side are
+  compared by the semantic-versioning rules. A project version that does not start with a number cannot be
+  compared: `GB0502` is then a warning that says `until` is not checked.
 
   | Version | Counts as | Compared |
   |---|---|---|
-  | `2.0.0-SNAPSHOT`, `2.0.0-rc.1` | pre-release of `2.0.0` | below `2.0.0` |
-  | `6.4.0.CR1`, `5.0.0.M1`, `3.0.0.Alpha1`, `5.0.0.RC2`, `1.0.0.BUILD-SNAPSHOT` (project version only) | pre-release of `6.4.0`, `5.0.0`, ... | below `6.4.0`, `5.0.0`, ...; `until = "6.4.0"` is not yet reached; `6.4.0.RC2` is below `until = "6.4.0-RC3"` |
+  | `2.0.0-SNAPSHOT`, `2.0.0-rc.1` | pre-release of `2.0.0` | below `2.0.0`; project `2.0.0-SNAPSHOT` does not reach `until = "2.0.0-rc.1"` |
+  | `6.4.0.CR1`, `5.0.0.M1`, `3.0.0.Alpha1`, `5.0.0.RC2`, `1.0.0.BUILD-SNAPSHOT` (project version only) | pre-release `rc.1`, `m.1`, `alpha.1`, `rc.2`, `SNAPSHOT` of `6.4.0`, `5.0.0`, ... | below `6.4.0`, `5.0.0`, ...; `until = "6.4.0"` is not yet reached; `6.4.0.RC2` does not reach `until = "6.4.0-RC3"` |
   | `6.4.0.Final`, `5.3.0.RELEASE`, `1.0.0.GA`, `6.4.0-Final`, `5.3.0-release`, `1.0.0-GA` (project version only) | `6.4.0`, `5.3.0`, `1.0.0` | equal to `6.4.0`, `5.3.0`, `1.0.0` |
   | `1.2.3-4-gabc` | pre-release `4-gabc` of `1.2.3` | below `1.2.3` |
   | `1.0.0-SNAP SHOT`, `1.0-`, `7_beta` (project version only) | unknown qualifier, cut: `1.0.0`, `1.0`, `7` | equal to `1.0.0`, `1.0`, `7` |

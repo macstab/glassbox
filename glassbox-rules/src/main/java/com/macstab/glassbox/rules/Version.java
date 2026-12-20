@@ -17,6 +17,11 @@ import java.util.regex.Pattern;
  * {@code 1.4.2-rc.1+build.7}. Missing segments count as zero, a pre-release is lower than the
  * release, build metadata is ignored. {@link #parse} accepts only this form; {@link #parseProject}
  * also reads the usual non-semantic project versions.
+ *
+ * <p>{@link #compareTo}, {@link #equals} and {@link #hashCode} are one total order, plain semantic
+ * versioning, for every instance however it was parsed. Whether a project version has reached an
+ * {@code until} is decided by {@link #reaches}, which reads release-stage markers by their stage
+ * and number.
  */
 public final class Version implements Comparable<Version> {
 
@@ -32,15 +37,23 @@ public final class Version implements Comparable<Version> {
   /** The names of the markers in Maven's order; {@code cr} counts as {@code rc}. */
   private static final List<String> MARKER_ORDER = List.of("alpha", "beta", "m", "rc", "snapshot");
 
+  /** The rank of {@code snapshot}: a marker of this rank is no release stage. */
+  private static final int SNAPSHOT_RANK = MARKER_ORDER.indexOf("snapshot");
+
   /** The most digits of a marker number that is read; more makes the qualifier unknown. */
   private static final int MAX_MARKER_DIGITS = 18;
 
   /** A known pre-release marker: its place in {@link #MARKER_ORDER} and its number (0 if none). */
   private record Marker(int rank, long number) {
 
-    /** The marker as semantic-versioning identifiers, for a comparison with an unknown one. */
+    /**
+     * The marker as semantic-versioning identifiers; {@code snapshot} is {@code SNAPSHOT} without a
+     * number.
+     */
     List<String> identifiers() {
-      return List.of(MARKER_ORDER.get(rank), Long.toString(number));
+      return rank == SNAPSHOT_RANK
+          ? List.of("SNAPSHOT")
+          : List.of(MARKER_ORDER.get(rank), Long.toString(number));
     }
   }
 
@@ -48,15 +61,12 @@ public final class Version implements Comparable<Version> {
   private final List<Long> numbers;
   private final List<String> preRelease;
   private final Marker marker;
-  private final boolean project;
 
-  private Version(
-      String text, List<Long> numbers, List<String> preRelease, Marker marker, boolean project) {
+  private Version(String text, List<Long> numbers, List<String> preRelease, Marker marker) {
     this.text = text;
     this.numbers = numbers;
     this.preRelease = preRelease;
     this.marker = marker;
-    this.project = project;
   }
 
   /**
@@ -78,8 +88,7 @@ public final class Version implements Comparable<Version> {
                 trimmed,
                 numbers,
                 pre == null ? List.of() : List.of(pre.split("\\.")),
-                pre == null ? null : markerOf(pre),
-                false));
+                pre == null ? null : markerOf(pre)));
   }
 
   /**
@@ -92,13 +101,11 @@ public final class Version implements Comparable<Version> {
    * the same three words as the only pre-release part of a semantic version ({@code 6.4.0-Final})
    * also count as the release.
    *
-   * <p>A marker keeps its name and number. Compared with another marker, the same marker is ordered
-   * by number ({@code RC9 < RC10}) and different markers by {@code alpha < beta < m < rc = cr <
-   * snapshot}, as Maven orders them. The other version may be a semantic one whose pre-release is a
-   * marker as well ({@code 6.4.0-RC3}, {@code 6.4.0-rc.3}); it is read the same way. Compared with
-   * any other pre-release the marker is {@code name.number}, for example {@code rc.2}, by the
-   * semantic-versioning rules. Two semantic versions are always compared by those rules, whatever
-   * their pre-release.
+   * <p>The result is ordered like any other version, by the semantic-versioning rules: a marker
+   * becomes the pre-release {@code name.number} in lower case with {@code cr} as {@code rc} (for
+   * example {@code 6.4.0.RC2} is {@code 6.4.0-rc.2}) and the number without leading zeros; {@code
+   * SNAPSHOT} and {@code BUILD-SNAPSHOT} become {@code SNAPSHOT}, so {@code 6.4.0.SNAPSHOT} equals
+   * {@code 6.4.0-SNAPSHOT}. The stage order of the markers is applied only by {@link #reaches}.
    *
    * @param text the version text
    * @return the version, or empty if the text does not start with a number
@@ -106,7 +113,7 @@ public final class Version implements Comparable<Version> {
   public static Optional<Version> parseProject(String text) {
     Optional<Version> strict = parse(text);
     if (strict.isPresent()) {
-      return strict.map(Version::asProject);
+      return strict.map(Version::withoutReleaseWord);
     }
     String trimmed = text.trim();
     Matcher leading = LEADING_NUMBERS.matcher(trimmed);
@@ -120,16 +127,14 @@ public final class Version implements Comparable<Version> {
                 leading.group(),
                 numbers,
                 marker == null ? List.of() : marker.identifiers(),
-                marker,
-                true));
+                marker));
   }
 
-  private Version asProject() {
+  private Version withoutReleaseWord() {
     if (preRelease.size() == 1 && isReleaseWord(preRelease.get(0))) {
-      return new Version(text, numbers, List.of(), null, true);
+      return new Version(text, numbers, List.of(), null);
     }
-    return new Version(
-        text, numbers, marker == null ? preRelease : marker.identifiers(), marker, true);
+    return this;
   }
 
   private static boolean isReleaseWord(String word) {
@@ -160,19 +165,21 @@ public final class Version implements Comparable<Version> {
               default -> name;
             });
     long number = 0;
-    int digits = 0;
+    int significant = 0;
+    boolean seenDigit = false;
     boolean firstNumberDone = false;
     for (int i = word.end(); i < qualifier.length(); i++) {
       char c = qualifier.charAt(i);
       if ((c == '.' || c == '-') && i + 1 < qualifier.length()) {
-        firstNumberDone |= digits > 0;
+        firstNumberDone |= seenDigit;
         c = qualifier.charAt(++i);
       }
       if (c < '0' || c > '9') {
         return null;
       }
-      if (!firstNumberDone) {
-        if (++digits > MAX_MARKER_DIGITS) {
+      seenDigit = true;
+      if (!firstNumberDone && (significant > 0 || c != '0')) {
+        if (++significant > MAX_MARKER_DIGITS) {
           return null;
         }
         number = number * 10 + (c - '0');
@@ -203,6 +210,41 @@ public final class Version implements Comparable<Version> {
     return !preRelease.isEmpty();
   }
 
+  /**
+   * Whether this project version has reached {@code until}, that is whether it is not below it.
+   * That is the order of {@link #compareTo}, except when both versions have the same numbers and
+   * both pre-releases are release-stage markers ({@code alpha < beta < m < rc = cr}, any case,
+   * optional number, separated by {@code .} or {@code -}): then the stage decides and the same
+   * stage is ordered by number, so {@code 6.4.0.RC9} is below {@code 6.4.0-RC10}. A {@code
+   * SNAPSHOT} or any other pre-release on either side is compared by the semantic-versioning rules.
+   *
+   * @param until the {@code until} version
+   * @return true if the project version is at or above {@code until}
+   */
+  public boolean reaches(Version until) {
+    if (isReleaseStage() && until.isReleaseStage() && numbersEqual(until)) {
+      return marker.rank() != until.marker.rank()
+          ? marker.rank() > until.marker.rank()
+          : marker.number() >= until.marker.number();
+    }
+    return compareTo(until) >= 0;
+  }
+
+  private boolean isReleaseStage() {
+    return marker != null && marker.rank() < SNAPSHOT_RANK && !preRelease.isEmpty();
+  }
+
+  private boolean numbersEqual(Version other) {
+    int length = Math.max(numbers.size(), other.numbers.size());
+    for (int i = 0; i < length; i++) {
+      if ((i < numbers.size() ? numbers.get(i) : 0)
+          != (i < other.numbers.size() ? other.numbers.get(i) : 0)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   @Override
   public int compareTo(Version other) {
     int length = Math.max(numbers.size(), other.numbers.size());
@@ -215,11 +257,6 @@ public final class Version implements Comparable<Version> {
     }
     if (preRelease.isEmpty() || other.preRelease.isEmpty()) {
       return Boolean.compare(preRelease.isEmpty(), other.preRelease.isEmpty());
-    }
-    if ((project || other.project) && marker != null && other.marker != null) {
-      return marker.rank() != other.marker.rank()
-          ? Integer.compare(marker.rank(), other.marker.rank())
-          : Long.compare(marker.number(), other.marker.number());
     }
     int common = Math.min(preRelease.size(), other.preRelease.size());
     for (int i = 0; i < common; i++) {
@@ -256,9 +293,8 @@ public final class Version implements Comparable<Version> {
     }
     // Consistent with comparePreRelease: a numeric part hashes by its numeric value, so "01" and
     // "1" collide like they compare equal.
-    // A marker hashes by rank and number: it can compare equal to a differently written marker.
-    int preReleaseHash = marker != null ? marker.hashCode() : 1;
-    for (String part : marker != null ? List.<String>of() : preRelease) {
+    int preReleaseHash = 1;
+    for (String part : preRelease) {
       preReleaseHash = 31 * preReleaseHash + preReleasePartHashCode(part);
     }
     return 31 * trimmed.hashCode() + preReleaseHash;

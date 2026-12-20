@@ -142,43 +142,10 @@ class VersionTest {
         });
   }
 
-  @ParameterizedTest(name = "project {0} is below until {1}")
-  @CsvSource({
-    "6.4.0.RC2, 6.4.0-RC3",
-    "6.4.0.RC2, 6.4.0-rc.3",
-    "6.4.0.RC9, 6.4.0-RC10",
-    "6.4.0-RC9, 6.4.0-RC10",
-    "6.4.0.M1, 6.4.0-RC1",
-    "6.4.0.Alpha3, 6.4.0-beta.1",
-    "6.4.0.RC2, 6.4.0-SNAPSHOT",
-    "6.4.0.RC2, 6.4.0",
-    "6.4.0.SNAPSHOT, 6.4.0"
-  })
-  void aMarkerProjectIsBelowALaterUntil(String project, String until) {
-    assertThat(Version.parseProject(project).orElseThrow())
-        .isLessThan(Version.parse(until).orElseThrow());
-  }
-
-  @ParameterizedTest(name = "project {0} is not below until {1}")
-  @CsvSource({
-    "6.4.0.RC3, 6.4.0-RC3",
-    "6.4.0.RC3, 6.4.0-rc.3",
-    "6.4.0.CR3, 6.4.0-RC3",
-    "6.4.0.RC10, 6.4.0-RC9",
-    "6.4.0.Beta1, 6.4.0-alpha.7",
-    "6.4.0.SNAPSHOT, 6.4.0-RC3",
-    "6.4.0.RC2, 6.4.0-1",
-    "6.4.0.RC2, 6.4.0-foo"
-  })
-  void aMarkerProjectIsNotBelowAnEqualOrEarlierUntil(String project, String until) {
-    assertThat(Version.parseProject(project).orElseThrow())
-        .isGreaterThanOrEqualTo(Version.parse(until).orElseThrow());
-  }
-
   @Test
-  void markersOrderAlphaBetaMilestoneReleaseCandidateSnapshot() {
+  void markersOrderAlphaBetaMilestoneReleaseCandidate() {
     List<Version> ordered =
-        Stream.of("6.4.0.Alpha9", "6.4.0.Beta1", "6.4.0.M1", "6.4.0.RC1", "6.4.0.SNAPSHOT")
+        Stream.of("6.4.0.Alpha9", "6.4.0.Beta1", "6.4.0.M1", "6.4.0.RC1")
             .map(text -> Version.parseProject(text).orElseThrow())
             .toList();
 
@@ -215,5 +182,100 @@ class VersionTest {
   @Test
   void parseStaysStrictForFinalInHyphenForm() {
     assertThat(Version.parse("6.4.0-Final").orElseThrow().isPreRelease()).isTrue();
+  }
+
+  @ParameterizedTest(name = "project {0} does not reach until {1}")
+  @CsvSource({
+    "2.0.0-SNAPSHOT, 2.0.0-rc.1",
+    "2.0.0-SNAPSHOT, 2.0.0-beta",
+    "2.0.0-SNAPSHOT, 2.0.0-alpha",
+    "2.0.0-SNAPSHOT, 2.0.0-pre",
+    "2.0.0.BUILD-SNAPSHOT, 2.0.0-rc.1",
+    "6.4.0.RC2, 6.4.0-RC3",
+    "6.4.0.RC2, 6.4.0-rc.3",
+    "6.4.0.RC9, 6.4.0-RC10",
+    "6.4.0-RC9, 6.4.0-RC10",
+    "6.4.0.M1, 6.4.0-RC1",
+    "6.4.0.Alpha3, 6.4.0-beta.1",
+    "6.4.0.RC2, 6.4.0",
+    "6.3.9, 6.4.0-rc.1"
+  })
+  void reachesIsFalseBelowUntil(String project, String until) {
+    assertThat(Version.parseProject(project).orElseThrow().reaches(parseUntil(until))).isFalse();
+  }
+
+  @ParameterizedTest(name = "project {0} reaches until {1}")
+  @CsvSource({
+    "6.4.0.RC3, 6.4.0-RC3",
+    "6.4.0.RC3, 6.4.0-rc.3",
+    "6.4.0.CR3, 6.4.0-RC3",
+    "6.4.0.RC10, 6.4.0-RC9",
+    "6.4.0-RC10, 6.4.0-RC9",
+    "6.4.0.Beta1, 6.4.0-alpha.7",
+    "6.4.0.RC2, 6.4.0-beta",
+    "6.4.0.SNAPSHOT, 6.4.0-RC3",
+    "6.4.0.RC2, 6.4.0-1",
+    "6.4.0.RC2, 6.4.0-foo",
+    "6.4.0-Final, 6.4.0-RC3",
+    "6.4.0.Final, 6.4.0-RC3",
+    "6.4.0.Final, 6.4.0",
+    "6.4.0-Final, 6.4.0",
+    "6.4.0, 6.4.0-rc.1",
+    "2.0.0-rc.1, 2.0.0-rc.1"
+  })
+  void reachesIsTrueAtOrAboveUntil(String project, String until) {
+    assertThat(Version.parseProject(project).orElseThrow().reaches(parseUntil(until))).isTrue();
+  }
+
+  private static Version parseUntil(String text) {
+    return Version.parse(text).orElseThrow();
+  }
+
+  @Test
+  void theOrderStaysTransitiveWhenStrictAndProjectVersionsMix() {
+    Version a = Version.parse("6.4.0-RC10").orElseThrow();
+    Version b = Version.parse("6.4.0-RC9").orElseThrow();
+    Version c = Version.parseProject("6.4.0.RC9").orElseThrow();
+
+    assertThat(a).isLessThan(b);
+    assertThat(b.equals(c)).isEqualTo(b.compareTo(c) == 0);
+    assertThat(Integer.signum(a.compareTo(c))).isEqualTo(Integer.signum(a.compareTo(b)));
+  }
+
+  @Test
+  void aSnapshotMarkerIsTheSemanticSnapshotPreRelease() {
+    assertThat(Version.parseProject("6.4.0.SNAPSHOT").orElseThrow())
+        .isEqualTo(Version.parse("6.4.0-SNAPSHOT").orElseThrow())
+        .hasSameHashCodeAs(Version.parse("6.4.0-SNAPSHOT").orElseThrow());
+    assertThat(Version.parseProject("6.4.0.BUILD-SNAPSHOT").orElseThrow())
+        .isEqualTo(Version.parse("6.4.0-SNAPSHOT").orElseThrow());
+  }
+
+  @Test
+  void aProjectVersionIsComparedAsPlainSemanticVersioning() {
+    assertThat(Version.parseProject("2.0.0-SNAPSHOT").orElseThrow())
+        .isLessThan(Version.parse("2.0.0-rc.1").orElseThrow());
+    assertThat(Version.parseProject("6.4.0.CR2").orElseThrow())
+        .isEqualTo(Version.parseProject("6.4.0.RC2").orElseThrow())
+        .hasSameHashCodeAs(Version.parseProject("6.4.0.RC2").orElseThrow());
+    assertThat(Version.parseProject("6.4.0.RC2").orElseThrow())
+        .isEqualTo(Version.parse("6.4.0-rc.2").orElseThrow());
+    assertThat(Version.parseProject("6.4.0-Final").orElseThrow())
+        .isEqualTo(Version.parse("6.4.0").orElseThrow())
+        .hasSameHashCodeAs(Version.parse("6.4.0").orElseThrow());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "6.4.0-rc.0000000000000000001, 6.4.0-rc.1",
+    "6.4.0.RC0000000000000000001, 6.4.0-rc.1",
+    "6.4.0.RC000000000000000000000000000000000001, 6.4.0-rc.1"
+  })
+  void leadingZerosOfAMarkerNumberDoNotChangeEqualityOrHashCode(String left, String right) {
+    Version a = Version.parseProject(left).orElseThrow();
+    Version b = Version.parse(right).orElseThrow();
+
+    assertThat(a).isEqualTo(b).hasSameHashCodeAs(b);
+    assertThat(a.reaches(Version.parse("6.4.0-rc.1").orElseThrow())).isTrue();
   }
 }
