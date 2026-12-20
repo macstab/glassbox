@@ -19,6 +19,7 @@ import org.eclipse.jdt.core.dom.rewrite.ListRewrite;
 import org.eclipse.jdt.core.formatter.DefaultCodeFormatterConstants;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
+import org.eclipse.jface.text.TextUtilities;
 import org.eclipse.text.edits.InsertEdit;
 import org.eclipse.text.edits.TextEdit;
 
@@ -159,8 +160,10 @@ public final class Session {
     if (declaration instanceof org.eclipse.jdt.core.dom.AbstractTypeDeclaration) {
       int lineStart = source.lastIndexOf('\n', offset - 1) + 1;
       String indentation = source.substring(lineStart, offset);
+      String delimiter = TextUtilities.getDefaultLineDelimiter(new Document(source));
       inserts.add(
-          new InsertEdit(offset, annotation + "\n" + (indentation.isBlank() ? indentation : "")));
+          new InsertEdit(
+              offset, annotation + delimiter + (indentation.isBlank() ? indentation : "")));
     } else {
       inserts.add(new InsertEdit(offset, annotation + " "));
     }

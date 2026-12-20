@@ -37,6 +37,27 @@ class OpenersTest {
   }
 
   @Test
+  void aTypeLevelDeclarationUsesTheLineDelimiterOfTheDocument() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(library())
+            .test(
+                "com/acme/ClientTest.java",
+                "package com.acme;\r\nimport com.acme.sdk.Client;\r\nclass ClientTest {\r\n"
+                    + "  Client client = new Client();\r\n  void use() { client.reset(); }\r\n}\r\n")
+            .parse();
+    MethodInvocation call = reset(workspace);
+    Session session = new Session(workspace.unit(TEST), workspace.source(TEST));
+
+    Openers.openWithGlassBoxFor(session, call, call.resolveMethodBinding(), Policy.defaults());
+
+    String result = session.apply();
+    assertThat(result)
+        .contains("reason = \"\")\r\nclass ClientTest")
+        .doesNotContainPattern("(?<!\\r)\\n");
+  }
+
+  @Test
   void declaresTheMemberOnTheNamedReceiver() {
     Workspace workspace = workspace();
     MethodInvocation call = reset(workspace);
