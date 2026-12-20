@@ -20,17 +20,23 @@ class ArchiveInputsTest {
   private Path glassbox;
   private Path policy;
   private Path opened;
+  private Path original;
 
   @BeforeEach
   void directories() throws IOException {
     glassbox = Files.createDirectories(dir.resolve("build/glassbox"));
     policy = Files.writeString(glassbox.resolve("policy.json"), "{}");
     opened = Files.createDirectories(dir.resolve("build/glassbox/opened"));
+    original = Files.createDirectories(dir.resolve("build/classes"));
   }
 
   private boolean packs(Path... inputs) {
     return ArchiveInputs.packsGlassBoxFiles(
-        List.of(inputs).stream().map(Path::toFile).toList(), glassbox, policy, List.of(opened));
+        List.of(inputs).stream().map(Path::toFile).toList(),
+        glassbox,
+        policy,
+        List.of(original),
+        List.of(opened));
   }
 
   private Path write(Path file, String content) throws IOException {
@@ -55,6 +61,7 @@ class ArchiveInputsTest {
 
   @Test
   void aLooseClassThatCopiesAnOpenedClassIsGlassBoxsOwn() throws IOException {
+    write(original.resolve("com/acme/A.class"), "original bytes");
     write(opened.resolve("com/acme/A.class"), "opened bytes");
     Path staged = write(dir.resolve("build/staging/com/acme/A.class"), "opened bytes");
 
@@ -63,10 +70,20 @@ class ArchiveInputsTest {
 
   @Test
   void aLooseClassThatDiffersFromEveryOpenedClassIsNot() throws IOException {
+    write(original.resolve("com/acme/A.class"), "original bytes");
     write(opened.resolve("com/acme/A.class"), "opened bytes");
     Path other = write(dir.resolve("build/other/com/acme/A.class"), "other bytes");
 
     assertThat(packs(policy, other)).isFalse();
+  }
+
+  @Test
+  void aLooseClassThatGlassBoxCopiedUntouchedIsNotOpened() throws IOException {
+    write(original.resolve("com/acme/A.class"), "same bytes");
+    write(opened.resolve("com/acme/A.class"), "same bytes");
+    Path tarred = write(dir.resolve("build/classes-copy/com/acme/A.class"), "same bytes");
+
+    assertThat(packs(policy, tarred)).isFalse();
   }
 
   @Test
@@ -75,19 +92,28 @@ class ArchiveInputsTest {
 
     assertThat(
             ArchiveInputs.packsGlassBoxFiles(
-                List.of(other.toFile()), glassbox, policy, List.of(dir.resolve("missing"))))
+                List.of(other.toFile()),
+                glassbox,
+                policy,
+                List.of(original),
+                List.of(dir.resolve("missing"))))
         .isFalse();
   }
 
   @Test
   void aMissingOrNonClassInputIsIgnored() throws IOException {
+    write(original.resolve("A.class"), "original");
     write(opened.resolve("A.class"), "bytes");
     File missingClass = dir.resolve("gone/A.class").toFile();
     Path text = write(dir.resolve("notes/A.txt"), "bytes");
 
     assertThat(
             ArchiveInputs.packsGlassBoxFiles(
-                List.of(missingClass, text.toFile()), glassbox, policy, List.of(opened)))
+                List.of(missingClass, text.toFile()),
+                glassbox,
+                policy,
+                List.of(original),
+                List.of(opened)))
         .isFalse();
   }
 }

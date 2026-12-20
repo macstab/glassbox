@@ -84,6 +84,30 @@ class NotCheckedArchiveFunctionalTest {
   }
 
   @Test
+  void aTarOfTheOriginalCompilerOutputStaysQuiet() throws IOException {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                tasks.register<Tar>("classesTar") {
+                    archiveClassifier = "classes"
+                    from(sourceSets.main.get().output)
+                }
+                tasks.assemble { dependsOn("classesTar") }
+                """)
+            .file(
+                "src/main/java/com/acme/shop/Plain.java",
+                "package com.acme.shop; public class Plain {}\n")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "build").build();
+
+    assertThat(result.task(":classesTar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.getOutput()).doesNotContain("[GB0603]");
+    assertThat(report()).doesNotContain("GB0603");
+  }
+
+  @Test
   void theApplicationDistributionTarStaysQuietInTheAggregateCheck() throws IOException {
     FixtureProject project =
         FixtureProject.in(dir)

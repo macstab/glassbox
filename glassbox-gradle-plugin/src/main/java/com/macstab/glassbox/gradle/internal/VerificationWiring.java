@@ -178,7 +178,8 @@ public final class VerificationWiring {
           task.usesService(builtArchives);
           task.getOutputs()
               .upToDateWhen(
-                  new RecordArchive(builtArchives, buildDir, policyFile, selfCheckOpened));
+                  new RecordArchive(
+                      builtArchives, buildDir, policyFile, selfCheckOriginals, selfCheckOpened));
           task.doLast(
               new ArchiveSelfCheck(
                   selfCheckOriginals,
@@ -444,16 +445,19 @@ public final class VerificationWiring {
     private final Provider<ArchivesBuiltInThisBuild> builtArchives;
     private final Provider<Directory> glassboxDirectory;
     private final Provider<RegularFile> policyFile;
+    private final FileCollection originals;
     private final FileCollection opened;
 
     RecordArchive(
         Provider<ArchivesBuiltInThisBuild> builtArchives,
         Provider<Directory> glassboxDirectory,
         Provider<RegularFile> policyFile,
+        FileCollection originals,
         FileCollection opened) {
       this.builtArchives = builtArchives;
       this.glassboxDirectory = glassboxDirectory;
       this.policyFile = policyFile;
+      this.originals = originals;
       this.opened = opened;
     }
 
@@ -463,7 +467,7 @@ public final class VerificationWiring {
           .get()
           .record(
               ((AbstractArchiveTask) task).getArchiveFile().get().getAsFile(),
-              () -> packsGlassBoxFiles(task, glassboxDirectory, policyFile, opened));
+              () -> packsGlassBoxFiles(task, glassboxDirectory, policyFile, originals, opened));
       return true;
     }
   }
@@ -477,11 +481,13 @@ public final class VerificationWiring {
       Task task,
       Provider<Directory> glassboxDirectory,
       Provider<RegularFile> policyFile,
+      FileCollection originals,
       FileCollection opened) {
     return ArchiveInputs.packsGlassBoxFiles(
         task.getInputs().getFiles().getFiles(),
         glassboxDirectory.get().getAsFile().toPath(),
         policyFile.get().getAsFile().toPath(),
+        FileSupport.paths(originals),
         FileSupport.paths(opened));
   }
 
@@ -548,7 +554,8 @@ public final class VerificationWiring {
     }
 
     private boolean packsGlassBoxFiles(Task task) {
-      return VerificationWiring.packsGlassBoxFiles(task, glassboxDirectory, policyFile, opened);
+      return VerificationWiring.packsGlassBoxFiles(
+          task, glassboxDirectory, policyFile, originals, opened);
     }
   }
 }
