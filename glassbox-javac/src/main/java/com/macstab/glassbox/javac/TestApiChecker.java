@@ -81,7 +81,9 @@ final class TestApiChecker {
         diagnostics.report(RuleId.GB0212, qualifiedName, TestApi.message());
         for (Diagnostic diagnostic : diagnostics.all()) {
           trees.printMessage(
-              diagnostic.severity() == Severity.ERROR && !allowMain ? Kind.ERROR : Kind.WARNING,
+              diagnostic.severity() == Severity.ERROR && allowMain
+                  ? Kind.WARNING
+                  : DiagnosticReporter.kind(diagnostic),
               diagnostic.format(),
               tree,
               unit);

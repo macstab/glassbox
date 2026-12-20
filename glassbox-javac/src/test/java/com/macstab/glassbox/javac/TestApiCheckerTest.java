@@ -4,6 +4,7 @@ package com.macstab.glassbox.javac;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
@@ -11,6 +12,11 @@ import javax.tools.Diagnostic;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyJson;
+import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
 
 class TestApiCheckerTest {
 
@@ -70,6 +76,29 @@ class TestApiCheckerTest {
         .filteredOn(f -> f.message().startsWith("[GB0212]"))
         .isNotEmpty()
         .allMatch(f -> f.kind() == Diagnostic.Kind.WARNING);
+  }
+
+  @Test
+  void aRuleLoweredToInfoIsPrintedAsANote() throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(
+        policyFile,
+        PolicyJson.write(Policy.builder().severity(RuleId.GB0212, Severity.INFO).build()));
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("info"),
+            17,
+            VALID_SOURCES,
+            true,
+            "scope=main",
+            "policy=" + policyFile.toUri());
+
+    assertThat(result.success()).isTrue();
+    assertThat(result.glassBox())
+        .filteredOn(f -> f.message().startsWith("[GB0212]"))
+        .isNotEmpty()
+        .allMatch(f -> f.kind() == Diagnostic.Kind.NOTE);
   }
 
   @Test

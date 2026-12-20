@@ -29,7 +29,8 @@ final class DiagnosticReporter {
     }
   }
 
-  private static Kind kind(Diagnostic diagnostic) {
+  /** The javac kind of a diagnostic's effective severity. */
+  static Kind kind(Diagnostic diagnostic) {
     return switch (diagnostic.severity()) {
       case ERROR -> Kind.ERROR;
       case WARN -> Kind.WARNING;
