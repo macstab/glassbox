@@ -2,6 +2,9 @@
 package com.macstab.glassbox.jdtls;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.lang.reflect.Proxy;
@@ -13,10 +16,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.eclipse.core.resources.IFolder;
+import org.eclipse.core.resources.IProject;
+import org.eclipse.core.resources.IWorkspace;
+import org.eclipse.core.resources.IWorkspaceRoot;
+import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.jdt.core.IClasspathEntry;
+import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.JavaCore;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
 
 import com.macstab.glassbox.rules.SourceFingerprint;
 
@@ -128,6 +142,68 @@ class TestClasspathTest {
     Map<String, Object> answer = TestClasspath.patch(project, Set.of(testOutput), classpath);
 
     assertThat(answer).isEqualTo(Map.of("classPaths", classpath));
+  }
+
+  /** The launch of a project of the language server's workspace. */
+  @Nested
+  class InTheWorkspace {
+
+    private final IWorkspaceRoot root = mock(IWorkspaceRoot.class);
+    private final IProject resource = mock(IProject.class);
+    private final IJavaProject javaProject = mock(IJavaProject.class);
+    private MockedStatic<ResourcesPlugin> resources;
+    private MockedStatic<JavaCore> javaCore;
+
+    @BeforeEach
+    void openWorkspace() {
+      IWorkspace workspace = mock(IWorkspace.class);
+      when(workspace.getRoot()).thenReturn(root);
+      when(root.getProject("app")).thenReturn(resource);
+      when(javaProject.exists()).thenReturn(true);
+      resources = mockStatic(ResourcesPlugin.class);
+      resources.when(ResourcesPlugin::getWorkspace).thenReturn(workspace);
+      javaCore = mockStatic(JavaCore.class);
+      javaCore.when(() -> JavaCore.create(resource)).thenReturn(javaProject);
+    }
+
+    @AfterEach
+    void closeWorkspace() {
+      javaCore.close();
+      resources.close();
+    }
+
+    @Test
+    void itsTestOutputsAreFoundOnDiskForTheLaunch() throws Exception {
+      Path project = project();
+      Path testOutput = project.resolve("bin/test");
+      when(resource.getLocation()).thenReturn(IPath.fromOSString(project.toString()));
+      IFolder folder = mock(IFolder.class);
+      when(folder.getLocation()).thenReturn(IPath.fromOSString(testOutput.toString()));
+      when(root.getFolder(IPath.fromOSString("/app/bin/test"))).thenReturn(folder);
+      when(root.getFolder(IPath.fromOSString("/app/gone"))).thenReturn(mock(IFolder.class));
+      // A test folder without an output of its own compiles into the project's: here the project.
+      when(javaProject.getOutputLocation()).thenReturn(IPath.fromOSString("/app"));
+      when(javaProject.getRawClasspath())
+          .thenReturn(
+              new IClasspathEntry[] {
+                source("/app/bin/test", true), source(null, true), source("/app/gone", true)
+              });
+
+      for (Path output : List.of(testOutput, project)) {
+        Map<String, Object> answer =
+            TestClasspath.resolve("app", strings(output, annotation()), null);
+
+        assertThat(answer.get("classPaths")).isEqualTo(strings(output, annotation()));
+        assertThat((String) answer.get("warning"))
+            .startsWith("GlassBox: the opened classes of " + project + " are missing");
+      }
+    }
+
+    @Test
+    void withoutALocationOnDiskItKeepsTheLaunchPaths() throws Exception {
+      assertThat(TestClasspath.resolve("app", List.of("/a.jar"), List.of("/m.jar")))
+          .isEqualTo(Map.of("classPaths", List.of("/a.jar"), "modulePaths", List.of("/m.jar")));
+    }
   }
 
   @Test

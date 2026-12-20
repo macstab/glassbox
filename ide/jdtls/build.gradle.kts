@@ -24,6 +24,8 @@ dependencies {
     testImplementation(libs.jdt.core)
     testImplementation(jdtlsApi.output)
     testImplementation("org.eclipse.platform:org.eclipse.core.resources:3.24.100") { isTransitive = false }
+    // The Java model and the workspace need a running language server: the tests mock its entry points.
+    testImplementation(libs.mockito.core)
     bundled(project(":glassbox-jdt-fixes"))
     bundled(project(":glassbox-rules"))
 }

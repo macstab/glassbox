@@ -74,6 +74,19 @@ class GlassBoxCommandHandlerTest {
                 Map.of("line", 3, "character", 0),
                 "newText",
                 "import " + qualified + ";\n"));
+    // An import alone, or a short form alone, makes no short form to insert.
+    assertThat(
+            GlassBoxCommandHandler.annotationCompletion(
+                source,
+                new com.macstab.glassbox.jdt.fixes.AnnotationCompletions.Item(
+                    "Conflict.OVERRIDE", qualified + ".OVERRIDE", null, qualified)))
+        .containsOnlyKeys("label", "text");
+    assertThat(
+            GlassBoxCommandHandler.annotationCompletion(
+                source,
+                new com.macstab.glassbox.jdt.fixes.AnnotationCompletions.Item(
+                    "Conflict.OVERRIDE", qualified + ".OVERRIDE", "Conflict.OVERRIDE", null)))
+        .containsOnlyKeys("label", "text");
     // Nothing to import: the plain pair, as before.
     assertThat(
             GlassBoxCommandHandler.annotationCompletion(
