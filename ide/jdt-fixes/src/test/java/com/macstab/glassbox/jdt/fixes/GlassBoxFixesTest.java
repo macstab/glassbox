@@ -217,6 +217,38 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void opensALibraryMemberOnTheTestClassWhenItIsReachedThroughALocal() {
+    assertOpenedOnTheTestClass("void use() { Client c = new Client(); c.reset(); }");
+  }
+
+  @Test
+  void opensALibraryMemberOnTheTestClassWhenItIsReachedThroughAParameter() {
+    assertOpenedOnTheTestClass("void use(Client c) { c.reset(); }");
+  }
+
+  /** The agent reads {@code @GlassBoxFor} from fields and the test class only, not from locals. */
+  private void assertOpenedOnTheTestClass(String method) {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(LIBRARY)
+            .test(
+                "com/acme/ClientTest.java",
+                "package com.acme;\nimport com.acme.sdk.Client;\nclass ClientTest {\n  "
+                    + method
+                    + "\n}\n")
+            .parse();
+    String test = "test/com/acme/ClientTest.java";
+
+    List<GlassBoxFixes.Fix> fixes = accessFix(workspace, test, "reset();");
+
+    assertThat(fixes).hasSize(1);
+    assertThat(workspace.apply(fixes.get(0)).get(test))
+        .contains(
+            "@GlassBoxFor(type = Client.class, methods = \"reset\", reason = \"\")\nclass ClientTest")
+        .doesNotContain("@GlassBoxFor(methods");
+  }
+
+  @Test
   void aNewDeclarationNamesTheEmptyReasonForTheCaret() {
     Workspace workspace =
         new Workspace(dir)

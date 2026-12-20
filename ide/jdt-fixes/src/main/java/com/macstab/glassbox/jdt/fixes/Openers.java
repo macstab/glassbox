@@ -23,11 +23,8 @@ import org.eclipse.jdt.core.dom.IVariableBinding;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.QualifiedName;
 import org.eclipse.jdt.core.dom.SimpleName;
-import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
 import org.eclipse.jdt.core.dom.TypeDeclaration;
-import org.eclipse.jdt.core.dom.VariableDeclarationExpression;
 import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
-import org.eclipse.jdt.core.dom.VariableDeclarationStatement;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.GlassBoxForSource;
@@ -479,7 +476,7 @@ public final class Openers {
     return target instanceof ITypeBinding ? null : GlassBoxForSource.exactly(target.getName());
   }
 
-  /** The declaration of the field or variable the access goes through, if its type is the owner. */
+  /** The field the access goes through, if its type is the owner; locals fall back to the class. */
   private static @Nullable ASTNode qualifierDeclaration(
       ASTNode place, @Nullable Expression receiver, ITypeBinding owner, TypeDeclaration testClass) {
     Expression qualifier = receiver != null ? receiver : qualifierOf(place);
@@ -491,20 +488,12 @@ public final class Openers {
     }
     ASTNode declaration =
         place.getRoot() instanceof CompilationUnit unit ? unit.findDeclaringNode(variable) : null;
-    if (declaration instanceof VariableDeclarationFragment fragment) {
-      ASTNode holder = fragment.getParent();
-      if (holder instanceof FieldDeclaration field && field.getParent() == testClass) {
-        return field;
-      }
-      if (holder instanceof VariableDeclarationStatement
-          || holder instanceof VariableDeclarationExpression) {
-        return isInside(holder, testClass) ? holder : null;
-      }
+    if (declaration instanceof VariableDeclarationFragment fragment
+        && fragment.getParent() instanceof FieldDeclaration field
+        && field.getParent() == testClass) {
+      return field;
     }
-    if (declaration instanceof SingleVariableDeclaration parameter
-        && isInside(parameter, testClass)) {
-      return parameter;
-    }
+    // A local or a parameter cannot carry it: the agent reads fields and the test class only.
     return null;
   }
 
@@ -521,15 +510,6 @@ public final class Openers {
       return call.getExpression();
     }
     return null;
-  }
-
-  private static boolean isInside(ASTNode node, ASTNode ancestor) {
-    for (ASTNode current = node; current != null; current = current.getParent()) {
-      if (current == ancestor) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private static @Nullable Annotation declarationFor(
@@ -622,15 +602,6 @@ public final class Openers {
   private static List<?> modifiers(ASTNode declaring) {
     if (declaring instanceof BodyDeclaration body) {
       return body.modifiers();
-    }
-    if (declaring instanceof VariableDeclarationStatement statement) {
-      return statement.modifiers();
-    }
-    if (declaring instanceof VariableDeclarationExpression expression) {
-      return expression.modifiers();
-    }
-    if (declaring instanceof SingleVariableDeclaration parameter) {
-      return parameter.modifiers();
     }
     return List.of();
   }
