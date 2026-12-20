@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledForJreRange;
+import org.junit.jupiter.api.condition.JRE;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.macstab.glassbox.rules.ConflictKind;
@@ -133,6 +135,57 @@ class TestCodeCheckerTest {
                 + " class type",
             "[GB0204] com.acme.ClientTest.JdkTest: java.util.HashMap is a JDK class; JDK classes"
                 + " cannot be opened");
+  }
+
+  private PluginCompiler.Result compileWithModuleImport(String declaration) {
+    Map<String, String> library =
+        Map.of(
+            "module-info.java",
+            "module com.acme.sdk { exports com.acme.sdk; }",
+            "com/acme/sdk/Client.java",
+            "package com.acme.sdk; public class Client {}");
+    Path modules = PluginCompiler.compile(dir.resolve("module"), 25, library, false).classes();
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/ClientTest.java",
+            "package com.acme;\n\n"
+                + "import module com.acme.sdk;\n"
+                + "import com.macstab.glassbox.api.GlassBoxFor;\n\n"
+                + "class ClientTest {\n"
+                + declaration
+                + "\n}\n");
+    return PluginCompiler.compile(
+        dir.resolve("test"),
+        25,
+        sources,
+        List.of(),
+        List.of("--module-path", modules.toString(), "--add-modules", "com.acme.sdk"),
+        true);
+  }
+
+  @Test
+  @EnabledForJreRange(min = JRE.JAVA_25)
+  void aTypeOnlyVisibleThroughAModuleImportIsReportedWithItsCause() {
+    PluginCompiler.Result result =
+        compileWithModuleImport("  @GlassBoxFor(reason = \"r\") Client client;");
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                7L,
+                "[GB0204] com.acme.ClientTest.client: com.acme.sdk.Client is visible only through"
+                    + " an import module declaration, which GlassBox cannot read before the tests"
+                    + " compile; import the type by name"));
+  }
+
+  @Test
+  @EnabledForJreRange(min = JRE.JAVA_25)
+  void aQualifiedTypeBesideAModuleImportIsNotReported() {
+    PluginCompiler.Result result =
+        compileWithModuleImport("  @GlassBoxFor(reason = \"r\") com.acme.sdk.Client client;");
+
+    assertThat(result.glassBox()).isEmpty();
   }
 
   @Test

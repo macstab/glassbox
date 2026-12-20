@@ -129,6 +129,66 @@ class DeclarationScannerTest {
   }
 
   @Test
+  void resolvesAMemberTypeThroughAStaticImport() throws IOException {
+    List<Declaration> found =
+        scan(
+            "com/acme/StaticSingleTest.java",
+            """
+            package com.acme;
+
+            import static com.acme.sdk.Client.Session;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class StaticSingleTest {
+              @GlassBoxFor Session session;
+            }
+            """);
+
+    assertThat(found).extracting(Declaration::type).containsExactly("com.acme.sdk.Client$Session");
+  }
+
+  @Test
+  void resolvesAMemberTypeThroughAStaticImportOnDemand() throws IOException {
+    List<Declaration> found =
+        scan(
+            "com/acme/StaticDemandTest.java",
+            """
+            package com.acme;
+
+            import static com.acme.sdk.Client.*;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            @GlassBoxFor(type = Session.class)
+            class StaticDemandTest {
+              @GlassBoxFor Session session;
+            }
+            """);
+
+    assertThat(found)
+        .extracting(Declaration::type)
+        .containsExactly("com.acme.sdk.Client$Session", "com.acme.sdk.Client$Session");
+  }
+
+  @Test
+  void aStaticImportOfAMemberThatIsNoTypeOpensNothing() throws IOException {
+    List<Declaration> found =
+        scan(
+            "com/acme/StaticMethodTest.java",
+            """
+            package com.acme;
+
+            import static com.acme.sdk.Client.reset;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class StaticMethodTest {
+              @GlassBoxFor reset session;
+            }
+            """);
+
+    assertThat(found).isEmpty();
+  }
+
+  @Test
   void skipsWhatOnlyTheCompilerCanDecide() throws IOException {
     List<Declaration> found =
         scan(

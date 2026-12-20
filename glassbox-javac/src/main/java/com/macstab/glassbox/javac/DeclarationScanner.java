@@ -53,8 +53,11 @@ import com.sun.source.util.Trees;
  *
  * <p>The sources are only parsed, not compiled: the classes to open must be prepared before the
  * test compilation starts. Type names are resolved like javac does it, as far as possible without
- * type checking: names declared in the same file, single-type imports, the same package, on-demand
- * imports, {@code java.lang} and fully qualified names, each checked against the classpath.
+ * type checking: names declared in the same file, single-type imports, static imports of member
+ * types, the same package, on-demand imports (also static), {@code java.lang} and fully qualified
+ * names, each checked against the classpath. Java 25 module imports ({@code import module}) are not
+ * resolved: a type that is only visible through one is skipped, and the javac plugin names that as
+ * the cause.
  *
  * <p>The scan never reports errors. Declarations it cannot read, for example with a non-literal
  * attribute value, an unresolvable or ambiguous type name or {@code var}, are skipped; the javac
@@ -224,6 +227,9 @@ public final class DeclarationScanner {
     private final Map<String, String> singleImports = new LinkedHashMap<>();
     private final List<String> onDemandImports = new ArrayList<>();
 
+    /** Static single imports: the simple name and the type it is a member of. */
+    private final Map<String, String> staticImports = new LinkedHashMap<>();
+
     /** Binary names of the enclosing named classes; local and anonymous classes are skipped. */
     private final Deque<String> classes = new ArrayDeque<>();
 
@@ -243,14 +249,16 @@ public final class DeclarationScanner {
       this.result = result;
       this.packageName = unit.getPackageName() == null ? "" : unit.getPackageName().toString();
       for (ImportTree imported : unit.getImports()) {
-        if (imported.isStatic()) {
-          continue;
-        }
         String name = imported.getQualifiedIdentifier().toString();
+        String simple = name.substring(name.lastIndexOf('.') + 1);
         if (name.endsWith(".*")) {
+          // A static import on demand also imports the member types, like a type's own
+          // import on demand.
           onDemandImports.add(name.substring(0, name.length() - 2));
+        } else if (imported.isStatic()) {
+          staticImports.put(simple, name.substring(0, name.lastIndexOf('.')));
         } else {
-          singleImports.put(name.substring(name.lastIndexOf('.') + 1), name);
+          singleImports.put(simple, name);
         }
       }
       for (String declared : declaredTypes(unit)) {
@@ -466,6 +474,13 @@ public final class DeclarationScanner {
       if (imported != null) {
         String base = lookup.binaryName(imported);
         return base == null ? null : existing(base + rest);
+      }
+      String staticOwner = staticImports.get(first);
+      if (staticOwner != null) {
+        String owner = lookup.binaryName(staticOwner);
+        if (owner != null && lookup.exists(owner + "$" + first)) {
+          return existing(owner + "$" + first + rest);
+        }
       }
       String samePackage = (packageName.isEmpty() ? "" : packageName + ".") + first;
       if (lookup.isSourceType(samePackage)) {

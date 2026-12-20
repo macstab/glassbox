@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -38,16 +39,19 @@ import com.macstab.glassbox.rules.Overriding;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.TestCodeMessages;
+import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
+import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.JavacTask;
@@ -73,6 +77,8 @@ import com.sun.source.util.Trees;
  * </ul>
  */
 final class TestCodeChecker {
+
+  private static final Pattern MODULE_IMPORT = Pattern.compile("^\\s*import\\s+module\\s");
 
   private final Trees trees;
   private final Elements elements;
@@ -304,7 +310,7 @@ final class TestCodeChecker {
                 annotation);
             return;
           }
-          typeProblem((TypeElement) ((DeclaredType) type).asElement())
+          typeProblem((TypeElement) ((DeclaredType) type).asElement(), select.getExpression())
               .ifPresent(message -> report(RuleId.GB0204, declaration, message, annotation));
         }
       }
@@ -342,7 +348,7 @@ final class TestCodeChecker {
         return;
       }
       TypeElement element = (TypeElement) ((DeclaredType) type).asElement();
-      Optional<String> problem = typeProblem(element);
+      Optional<String> problem = typeProblem(element, tree.getType());
       problem.ifPresent(message -> report(RuleId.GB0204, declaration, message, annotation));
     }
 
@@ -364,7 +370,7 @@ final class TestCodeChecker {
       }
     }
 
-    private Optional<String> typeProblem(TypeElement element) {
+    private Optional<String> typeProblem(TypeElement element, Tree written) {
       String name = Names.sourceName(elements.getBinaryName(element).toString());
       ModuleElement module = elements.getModuleOf(element);
       String moduleName = module == null ? "" : module.getQualifiedName().toString();
@@ -374,7 +380,54 @@ final class TestCodeChecker {
       if (trees.getPath(element) != null) {
         return Optional.of(TestCodeMessages.compiledWithTests(name));
       }
+      if (hasModuleImport() && !isImportedByName(element, written)) {
+        return Optional.of(TestCodeMessages.viaModuleImport(name));
+      }
       return Optional.empty();
+    }
+
+    /** Whether the file has a Java 25 {@code import module}, which the scan does not resolve. */
+    private boolean hasModuleImport() {
+      for (ImportTree imported : unit.getImports()) {
+        if (MODULE_IMPORT.matcher(imported.toString()).find()) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /**
+     * Whether the scan can resolve the written name without a module import: it is qualified, or
+     * named by a single or static import, an import on demand, the package of the file or {@code
+     * java.lang}.
+     */
+    private boolean isImportedByName(TypeElement element, Tree written) {
+      Tree name = written;
+      while (true) {
+        if (name instanceof ParameterizedTypeTree parameterized) {
+          name = parameterized.getType();
+        } else if (name instanceof AnnotatedTypeTree annotated) {
+          name = annotated.getUnderlyingType();
+        } else {
+          break;
+        }
+      }
+      if (!(name instanceof IdentifierTree)) {
+        return true;
+      }
+      String qualified = element.getQualifiedName().toString();
+      String enclosing = qualified.substring(0, Math.max(qualified.lastIndexOf('.'), 0));
+      String packageName = unit.getPackageName() == null ? "" : unit.getPackageName().toString();
+      if (enclosing.equals(packageName) || enclosing.equals("java.lang")) {
+        return true;
+      }
+      for (ImportTree imported : unit.getImports()) {
+        String imports = imported.getQualifiedIdentifier().toString();
+        if (imports.equals(qualified) || imports.equals(enclosing + ".*")) {
+          return true;
+        }
+      }
+      return false;
     }
 
     /** A test method must not take over an opened method that was not overridable before. */

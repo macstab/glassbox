@@ -79,6 +79,18 @@ public final class TestCodeMessages {
   }
 
   /**
+   * GB0204: the target is only visible through a Java 25 {@code import module}.
+   *
+   * @param type the type's qualified name
+   * @return the explanation
+   */
+  public static String viaModuleImport(String type) {
+    return type
+        + " is visible only through an import module declaration, which GlassBox cannot read"
+        + " before the tests compile; import the type by name";
+  }
+
+  /**
    * GB0204: the target is a class of the project.
    *
    * @param type the type's qualified name

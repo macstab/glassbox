@@ -56,6 +56,18 @@ final class PluginCompiler {
       List<Path> extraClasspath,
       boolean plugin,
       String... pluginArgs) {
+    return compile(dir, release, sources, extraClasspath, List.of(), plugin, pluginArgs);
+  }
+
+  /** Compiles sources like the other overloads, with additional javac options. */
+  static Result compile(
+      Path dir,
+      int release,
+      Map<String, String> sources,
+      List<Path> extraClasspath,
+      List<String> javacOptions,
+      boolean plugin,
+      String... pluginArgs) {
     try {
       Path src = Files.createDirectories(dir.resolve("src"));
       Path classes = Files.createDirectories(dir.resolve("classes"));
@@ -80,6 +92,7 @@ final class PluginCompiler {
                   "-classpath",
                   classpath,
                   "-Xlint:-options"));
+      options.addAll(javacOptions);
       if (plugin) {
         options.add("-processorpath");
         options.add(processorPath);
