@@ -498,7 +498,7 @@ public final class VerificationWiring {
    * class, so the configuration cache can store it (it must capture only providers and file
    * collections, never the {@link Project} or the archive task itself).
    */
-  private static final class ArchiveSelfCheck implements Action<Task> {
+  static final class ArchiveSelfCheck implements Action<Task> {
 
     private final FileCollection originals;
     private final FileCollection opened;

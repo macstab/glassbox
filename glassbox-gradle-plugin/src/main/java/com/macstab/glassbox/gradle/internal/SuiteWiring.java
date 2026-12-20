@@ -465,7 +465,7 @@ public final class SuiteWiring {
    * = ...} assignment replaces it and drops the plugin; javac then only reports "plug-in not
    * found". Checked in {@code doFirst}, a class for the configuration cache.
    */
-  private static final class RequireJavacPlugin implements Action<Task> {
+  static final class RequireJavacPlugin implements Action<Task> {
 
     private final FileCollection required;
     private final Provider<Boolean> enabled;
@@ -510,7 +510,7 @@ public final class SuiteWiring {
     return roots;
   }
 
-  private static File location(Class<?> type) {
+  static File location(Class<?> type) {
     try {
       return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toFile();
     } catch (URISyntaxException | NullPointerException e) {

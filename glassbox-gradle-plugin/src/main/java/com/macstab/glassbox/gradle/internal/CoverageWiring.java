@@ -49,10 +49,8 @@ public final class CoverageWiring {
         sourceSets,
         extension,
         (task, suite) -> {
-          JacocoTaskExtension jacoco = task.getExtensions().findByType(JacocoTaskExtension.class);
-          if (jacoco == null) {
-            return;
-          }
+          // The jacoco plugin extends every Test task, so a scheduled one always has it.
+          JacocoTaskExtension jacoco = task.getExtensions().getByType(JacocoTaskExtension.class);
           String name = suite.getName();
           Provider<Directory> libraries = buildDir.map(dir -> dir.dir("libraries/" + name));
           FileCollection originals =
@@ -75,7 +73,7 @@ public final class CoverageWiring {
   }
 
   /** The last action of a test task; a class, so the configuration cache can store it. */
-  private static final class TranslateCoverage implements Action<Task> {
+  static final class TranslateCoverage implements Action<Task> {
 
     private final Provider<Boolean> active;
     private final Provider<File> executionData;
