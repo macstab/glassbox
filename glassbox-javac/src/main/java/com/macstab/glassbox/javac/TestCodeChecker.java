@@ -217,15 +217,14 @@ final class TestCodeChecker {
       ExpressionTree reason = null;
       boolean accepts = false;
       for (ExpressionTree argument : annotation.getArguments()) {
-        if (argument instanceof AssignmentTree assignment) {
-          String name = assignment.getVariable().toString();
-          if (name.equals("reason")) {
-            reason = assignment.getExpression();
-          } else if (name.equals("accept")) {
-            accepts =
-                !(assignment.getExpression() instanceof NewArrayTree array)
-                    || !array.getInitializers().isEmpty();
-          }
+        AssignmentTree assignment = attribute(argument);
+        String name = assignment.getVariable().toString();
+        if (name.equals("reason")) {
+          reason = assignment.getExpression();
+        } else if (name.equals("accept")) {
+          accepts =
+              !(assignment.getExpression() instanceof NewArrayTree array)
+                  || !array.getInitializers().isEmpty();
         }
       }
       if (reason != null
@@ -246,6 +245,14 @@ final class TestCodeChecker {
           declaration,
           "a reason is required: add reason = \"why the test needs this\"",
           annotation);
+    }
+
+    /**
+     * An argument of an annotation the checks see: javac has attributed the annotation and written
+     * every argument as {@code name = value}, also an elided {@code value}.
+     */
+    private static AssignmentTree attribute(ExpressionTree argument) {
+      return (AssignmentTree) argument;
     }
 
     private boolean isLiteral(String attribute, ExpressionTree expression) {
@@ -293,13 +300,13 @@ final class TestCodeChecker {
      */
     private void checkClassType(AnnotationTree annotation, String declaration) {
       for (ExpressionTree argument : annotation.getArguments()) {
-        if (argument instanceof AssignmentTree assignment
-            && assignment.getVariable().toString().equals("type")
-            && assignment.getExpression() instanceof MemberSelectTree select
-            && select.getIdentifier().contentEquals("class")) {
+        AssignmentTree assignment = attribute(argument);
+        if (assignment.getVariable().toString().equals("type")) {
+          // A Class value compiles only as a class literal, X.class.
+          MemberSelectTree select = (MemberSelectTree) assignment.getExpression();
           TypeMirror type =
               trees.getTypeMirror(new TreePath(getCurrentPath(), select.getExpression()));
-          if (type == null || type.getKind() == TypeKind.VOID) {
+          if (type.getKind() == TypeKind.VOID) {
             // void.class is the default: the declaration names its class by typeName.
             return;
           }
@@ -322,15 +329,12 @@ final class TestCodeChecker {
      * com.acme.T.client}.
      */
     private String declarationName(VariableTree tree) {
-      for (TreePath current = getCurrentPath();
-          current != null;
-          current = current.getParentPath()) {
-        if (current.getLeaf() instanceof ClassTree
-            && trees.getElement(current) instanceof TypeElement type) {
-          return Names.sourceName(elements.getBinaryName(type).toString()) + "." + tree.getName();
-        }
+      TreePath current = getCurrentPath();
+      while (!(current.getLeaf() instanceof ClassTree)) {
+        current = current.getParentPath();
       }
-      return tree.getName().toString();
+      TypeElement type = (TypeElement) trees.getElement(current);
+      return Names.sourceName(elements.getBinaryName(type).toString()) + "." + tree.getName();
     }
 
     private void checkVariableType(
@@ -399,8 +403,8 @@ final class TestCodeChecker {
 
     /**
      * Whether the scan can resolve the written name without a module import: it is qualified, or
-     * named by a single or static import, an import on demand, the package of the file or {@code
-     * java.lang}.
+     * named by a single or static import, an import on demand or the package of the file. A class
+     * of {@code java.lang} never gets here: it is a JDK class.
      */
     private boolean isImportedByName(TypeElement element, Tree written) {
       Tree name = written;
@@ -419,7 +423,7 @@ final class TestCodeChecker {
       String qualified = element.getQualifiedName().toString();
       String enclosing = qualified.substring(0, Math.max(qualified.lastIndexOf('.'), 0));
       String packageName = unit.getPackageName() == null ? "" : unit.getPackageName().toString();
-      if (enclosing.equals(packageName) || enclosing.equals("java.lang")) {
+      if (enclosing.equals(packageName)) {
         return true;
       }
       for (ImportTree imported : unit.getImports()) {
@@ -520,9 +524,7 @@ final class TestCodeChecker {
     private List<TypeElement> directSupertypes(TypeElement type) {
       List<TypeElement> direct = new ArrayList<>();
       for (TypeMirror mirror : types.directSupertypes(type.asType())) {
-        if (mirror.getKind() == TypeKind.DECLARED) {
-          direct.add((TypeElement) ((DeclaredType) mirror).asElement());
-        }
+        direct.add((TypeElement) ((DeclaredType) mirror).asElement());
       }
       return direct;
     }

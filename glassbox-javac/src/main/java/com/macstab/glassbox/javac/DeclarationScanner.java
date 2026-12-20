@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -120,9 +119,10 @@ public final class DeclarationScanner {
       List<Path> sorted = sources.stream().sorted().toList();
       JavacTask task = parseTask(compiler, fileManager, ignored, sorted, sourceLevel);
       List<CompilationUnitTree> units = parse(task);
-      if (units.isEmpty() && sourceLevel != null && hasErrors(ignored)) {
-        // The compiler rejected the source level itself (a level it no longer supports): parse as
-        // it does, instead of finding nothing.
+      if (units.isEmpty()) {
+        // javac parses no file only when it rejects an option, and the source level is the only
+        // one that varies (a level it no longer supports): parse as it does, instead of finding
+        // nothing.
         task = parseTask(compiler, fileManager, new DiagnosticCollector<>(), sorted, null);
         units = parse(task);
       }
@@ -153,11 +153,6 @@ public final class DeclarationScanner {
       units.add(unit);
     }
     return units;
-  }
-
-  private static boolean hasErrors(DiagnosticCollector<JavaFileObject> diagnostics) {
-    return diagnostics.getDiagnostics().stream()
-        .anyMatch(diagnostic -> diagnostic.getKind() == Diagnostic.Kind.ERROR);
   }
 
   private static JavacTask parseTask(

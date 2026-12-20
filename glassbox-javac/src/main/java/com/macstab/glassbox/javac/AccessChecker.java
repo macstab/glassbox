@@ -405,8 +405,7 @@ final class AccessChecker {
       return true;
     }
     TypeMirror qualifierType = trees.getTypeMirror(new TreePath(path, qualifier));
-    return qualifierType != null
-        && types.isSubtype(types.erasure(qualifierType), types.erasure(subclass.asType()));
+    return types.isSubtype(types.erasure(qualifierType), types.erasure(subclass.asType()));
   }
 
   /** Bare {@code super} or the qualified {@code Type.super}. */
