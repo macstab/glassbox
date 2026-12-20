@@ -112,7 +112,7 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
     leaks =
         new ArrayList<>(
             LeakReporting.withoutNotChecked(
-                leaks, names(artifacts.stream().filter(builtArchives::hasNothingToMiss).toList())));
+                leaks, names(quietArchives(leaks, artifacts, builtArchives))));
     writeReport(artifacts, leftOver, leaks);
     boolean fail = getFailOnLeak().get();
     if (!fail) {
@@ -193,6 +193,18 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
     }
     root.put("leaks", entries);
     FileSupport.write(getReportFile().get().getAsFile().toPath(), Json.write(root));
+  }
+
+  /**
+   * The archives whose "not checked" finding is noise. Only an archive that has such a finding is
+   * asked, because the answer inspects the inputs of its task.
+   */
+  static List<Path> quietArchives(
+      List<Diagnostic> leaks, List<Path> artifacts, ArchivesBuiltInThisBuild builtArchives) {
+    return artifacts.stream()
+        .filter(a -> LeakReporting.hasNotChecked(leaks, List.of(a.getFileName().toString())))
+        .filter(builtArchives::hasNothingToMiss)
+        .toList();
   }
 
   private static List<String> names(List<Path> artifacts) {

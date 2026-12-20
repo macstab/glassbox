@@ -6,12 +6,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gradle.api.Project;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.rules.Diagnostic;
+import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
 
 class VerifyNoLeakTaskTest {
 
@@ -39,6 +45,26 @@ class VerifyNoLeakTaskTest {
   private void report(String leaks) throws IOException {
     Files.writeString(
         report, "{\"format\":1,\"artifacts\":[],\"exactCopyOnly\":[],\"leaks\":" + leaks + "}");
+  }
+
+  @Test
+  void onlyAnArchiveWithANotCheckedFindingIsAskedWhetherItHasAnythingToMiss() {
+    Path tar = dir.resolve("app.tar");
+    Path other = dir.resolve("other.tar");
+    AtomicInteger asked = new AtomicInteger();
+    builtArchives.record(tar.toFile(), () -> false);
+    builtArchives.record(
+        other.toFile(),
+        () -> {
+          asked.incrementAndGet();
+          return false;
+        });
+    List<Diagnostic> leaks =
+        List.of(new Diagnostic(RuleId.GB0603, Severity.WARN, "app.tar", "not checked"));
+
+    assertThat(VerifyNoLeakTask.quietArchives(leaks, List.of(tar, other), builtArchives))
+        .containsExactly(tar);
+    assertThat(asked).hasValue(0);
   }
 
   @Test
