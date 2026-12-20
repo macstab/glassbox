@@ -249,4 +249,25 @@ class AgentSetupTest {
     assertThat(Files.readString(ini)).isEqualTo("-vmargs\n-javaagent:" + agent + "\n");
     assertThat(restarts[0]).isOne();
   }
+
+  @Test
+  void outsideEclipseThereIsNoAgentJarOfThePluginAndTheStartupLeavesTheIniAlone(@TempDir Path tmp)
+      throws Exception {
+    Path ini = Files.writeString(tmp.resolve("eclipse.ini"), "-vmargs\n");
+    String launcher = System.getProperty("eclipse.launcher");
+    System.setProperty("eclipse.launcher", tmp.resolve("eclipse").toString());
+    try {
+      assertThat(AgentSetup.bundledAgent()).isNull();
+
+      new AgentSetup().earlyStartup();
+
+      assertThat(Files.readString(ini)).isEqualTo("-vmargs\n");
+    } finally {
+      if (launcher == null) {
+        System.clearProperty("eclipse.launcher");
+      } else {
+        System.setProperty("eclipse.launcher", launcher);
+      }
+    }
+  }
 }

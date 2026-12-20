@@ -896,8 +896,12 @@ public final class Scenario implements IApplication {
 
       Path withIni = Files.createDirectories(tmp.resolve("withIni"));
       Path ini = Files.writeString(withIni.resolve("eclipse.ini"), "-vmargs\n");
+      System.setProperty("eclipse.launcher", withIni.resolve("eclipse").toString());
+      new AgentSetup().earlyStartup();
       AgentSetup.setUp(bundled, withIni.resolve("eclipse"), question);
-      check(asked.isEmpty() && !Files.exists(stable), "the right agent runs: nothing to ask");
+      check(
+          asked.isEmpty() && !Files.exists(stable) && Files.readString(ini).equals("-vmargs\n"),
+          "the right agent runs: nothing to ask");
 
       System.setProperty(hooks, "true");
       AgentSetup.setUp(bundled, withIni.resolve("eclipse"), question);
@@ -923,6 +927,25 @@ public final class Scenario implements IApplication {
       AgentSetup.setUp(bundled, noIni.resolve("eclipse"), question);
       check(key.equals(preferences.get("manualNoticeFor", null)), "the notice is shown once");
 
+      // A preference store that cannot be written keeps the choice for this session.
+      Path store = preferenceStore();
+      check(store.toFile().setWritable(false) || !store.toFile().canWrite(), "a read-only store");
+      try {
+        System.setProperty(hooks, "true");
+        AgentSetup.setUp(bundled, noIni.resolve("eclipse"), question);
+        System.clearProperty(hooks);
+        String update = AgentSetup.noticeKey(AgentJars.Action.UPDATE, AgentJars.version(bundled));
+        check(
+            update.equals(preferences.get("manualNoticeFor", null)),
+            "a plugin update that turns the add into an update shows the notice again: "
+                + preferences.get("manualNoticeFor", null));
+        AgentSetup.decline();
+        check(AgentSetup.declined(), "the choice holds though it cannot be saved");
+      } finally {
+        store.toFile().setWritable(true);
+        preferences.remove("agentDeclined");
+      }
+
       Path file = Files.writeString(tmp.resolve("home-is-a-file"), "");
       System.setProperty("user.home", file.toString());
       Files.writeString(ini, "-vmargs\n");
@@ -942,6 +965,19 @@ public final class Scenario implements IApplication {
       restore("user.home", home);
       preferences.remove("agentDeclined");
       preferences.remove("manualNoticeFor");
+    }
+  }
+
+  /** The directory of the workspace's preference files, once one of the plugin is there. */
+  private static Path preferenceStore() throws Exception {
+    Path metadata =
+        Path.of(ResourcesPlugin.getWorkspace().getRoot().getLocation().toOSString(), ".metadata");
+    try (Stream<Path> files = Files.walk(metadata)) {
+      return files
+          .filter(f -> f.getFileName().toString().equals("com.macstab.glassbox.eclipse.prefs"))
+          .findFirst()
+          .orElseThrow()
+          .getParent();
     }
   }
 
