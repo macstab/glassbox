@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -138,5 +140,80 @@ class VersionTest {
           Version version = Version.parseProject(adversarial).orElseThrow();
           assertThat(version.isPreRelease()).isFalse();
         });
+  }
+
+  @ParameterizedTest(name = "project {0} is below until {1}")
+  @CsvSource({
+    "6.4.0.RC2, 6.4.0-RC3",
+    "6.4.0.RC2, 6.4.0-rc.3",
+    "6.4.0.RC9, 6.4.0-RC10",
+    "6.4.0-RC9, 6.4.0-RC10",
+    "6.4.0.M1, 6.4.0-RC1",
+    "6.4.0.Alpha3, 6.4.0-beta.1",
+    "6.4.0.RC2, 6.4.0-SNAPSHOT",
+    "6.4.0.RC2, 6.4.0",
+    "6.4.0.SNAPSHOT, 6.4.0"
+  })
+  void aMarkerProjectIsBelowALaterUntil(String project, String until) {
+    assertThat(Version.parseProject(project).orElseThrow())
+        .isLessThan(Version.parse(until).orElseThrow());
+  }
+
+  @ParameterizedTest(name = "project {0} is not below until {1}")
+  @CsvSource({
+    "6.4.0.RC3, 6.4.0-RC3",
+    "6.4.0.RC3, 6.4.0-rc.3",
+    "6.4.0.CR3, 6.4.0-RC3",
+    "6.4.0.RC10, 6.4.0-RC9",
+    "6.4.0.Beta1, 6.4.0-alpha.7",
+    "6.4.0.SNAPSHOT, 6.4.0-RC3",
+    "6.4.0.RC2, 6.4.0-1",
+    "6.4.0.RC2, 6.4.0-foo"
+  })
+  void aMarkerProjectIsNotBelowAnEqualOrEarlierUntil(String project, String until) {
+    assertThat(Version.parseProject(project).orElseThrow())
+        .isGreaterThanOrEqualTo(Version.parse(until).orElseThrow());
+  }
+
+  @Test
+  void markersOrderAlphaBetaMilestoneReleaseCandidateSnapshot() {
+    List<Version> ordered =
+        Stream.of("6.4.0.Alpha9", "6.4.0.Beta1", "6.4.0.M1", "6.4.0.RC1", "6.4.0.SNAPSHOT")
+            .map(text -> Version.parseProject(text).orElseThrow())
+            .toList();
+
+    for (int i = 0; i + 1 < ordered.size(); i++) {
+      assertThat(ordered.get(i)).isLessThan(ordered.get(i + 1));
+    }
+    assertThat(Version.parseProject("6.4.0.RC10").orElseThrow())
+        .isGreaterThan(Version.parseProject("6.4.0.RC9").orElseThrow());
+    assertThat(Version.parseProject("6.4.0.CR2").orElseThrow())
+        .isEqualByComparingTo(Version.parseProject("6.4.0.RC2").orElseThrow())
+        .hasSameHashCodeAs(Version.parseProject("6.4.0.RC2").orElseThrow());
+    assertThat(Version.parseProject("6.4.0.RC3").orElseThrow())
+        .hasSameHashCodeAs(Version.parse("6.4.0-rc.3").orElseThrow());
+  }
+
+  @ParameterizedTest(name = "{0} counts as the release 6.4.0")
+  @ValueSource(
+      strings = {
+        "6.4.0-Final",
+        "6.4.0-FINAL",
+        "6.4.0-RELEASE",
+        "6.4.0-release",
+        "6.4.0-GA",
+        "6.4.0-ga+build.5",
+        "6.4.0.Final"
+      })
+  void finalReleaseAndGaCountAsTheReleaseInHyphenFormToo(String text) {
+    Version version = Version.parseProject(text).orElseThrow();
+
+    assertThat(version).isEqualByComparingTo(Version.parse("6.4.0").orElseThrow());
+    assertThat(version.isPreRelease()).isFalse();
+  }
+
+  @Test
+  void parseStaysStrictForFinalInHyphenForm() {
+    assertThat(Version.parse("6.4.0-Final").orElseThrow().isPreRelease()).isTrue();
   }
 }
