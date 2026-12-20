@@ -159,6 +159,64 @@ class ClasspathWiringFunctionalTest {
   }
 
   @Test
+  void aClassDirectoryAddedStraightToTheTestCompileTaskStaysOnItsClasspath() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                val helpers = sourceSets.create("helpers")
+                tasks.named<JavaCompile>("compileTestJava") { classpath += helpers.output }
+                tasks.named<Test>("test") { classpath += helpers.output }
+                """)
+            .file(
+                "src/helpers/java/com/acme/shop/Helper.java",
+                "package com.acme.shop;\npublic class Helper { public static int one() { return 1; } }\n")
+            .file(
+                "src/test/java/com/acme/shop/HelperTest.java",
+                """
+                package com.acme.shop;
+                import static org.junit.jupiter.api.Assertions.assertEquals;
+                import org.junit.jupiter.api.Test;
+                class HelperTest {
+                  @Test void helperIsCompiledAgainst() { assertEquals(1, Helper.one()); }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "test").build();
+
+    assertThat(result.task(":compileTestJava").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
+  void aJavaTestCanUseAKotlinTestHelperTheKotlinPluginPutsOnTheCompileClasspath() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("kotlin(\"jvm\") version \"2.4.21\"")
+            .build("")
+            .file(
+                "src/test/kotlin/com/acme/shop/Helper.kt",
+                "package com.acme.shop\nobject Helper { @JvmStatic fun one() = 1 }\n")
+            .file(
+                "src/test/java/com/acme/shop/HelperTest.java",
+                """
+                package com.acme.shop;
+                import static org.junit.jupiter.api.Assertions.assertEquals;
+                import org.junit.jupiter.api.Test;
+                class HelperTest {
+                  @Test void kotlinHelperIsCompiledAgainst() { assertEquals(1, Helper.one()); }
+                }
+                """)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "test").build();
+
+    assertThat(result.task(":compileTestJava").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
+  @Test
   void aSuiteRunBuildsTheResourcesOnItsClasspathFirst() {
     FixtureProject project =
         FixtureProject.in(dir)

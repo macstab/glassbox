@@ -156,13 +156,11 @@ public final class SuiteWiring {
             String name = compile.suite();
             if (graph.hasTask(compile.task()) && extension.getSuites().get().contains(name)) {
               requireLibraries(project, graph, compile.task(), name);
-              // A Groovy compile task starts from more than the compile classpath (it also has
-              // the Java classes of its own suite and their compile task), so it keeps what it had.
+              // A compile task keeps what it had: a Groovy task starts from more than the compile
+              // classpath (the Java classes of its own suite and their compile task), and a build
+              // or another plugin (Kotlin) adds directories straight to a Java task's classpath.
               FileCollection existing = compile.task().getClasspath();
-              Callable<FileCollection> original =
-                  compile.task() instanceof GroovyCompile
-                      ? () -> existing
-                      : sourceSets.getByName(name)::getCompileClasspath;
+              Callable<FileCollection> original = () -> existing;
               compile
                   .task()
                   .setClasspath(
