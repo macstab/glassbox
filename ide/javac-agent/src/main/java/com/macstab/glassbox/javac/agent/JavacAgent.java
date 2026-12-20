@@ -4,6 +4,7 @@ package com.macstab.glassbox.javac.agent;
 import java.lang.instrument.Instrumentation;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
+import java.security.ProtectionDomain;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,15 +54,18 @@ public final class JavacAgent {
    */
   private static void install(Instrumentation instrumentation) {
     openCompiler(instrumentation, JavacAgent.class.getModule());
-    JavacHook.publish(version());
+    JavacHook.publish(version(JavacAgent.class.getProtectionDomain()));
     instrumentation.addTransformer(new JavacTransformer());
   }
 
-  /** The version of the agent jar, or {@link AgentJars#UNKNOWN} if it cannot be told. */
-  private static String version() {
+  /**
+   * The version of the agent jar, or {@link AgentJars#UNKNOWN} if it cannot be told.
+   *
+   * @param domain the protection domain of the agent's classes, whose code source is the jar
+   */
+  static String version(ProtectionDomain domain) {
     try {
-      Path jar =
-          Path.of(JavacAgent.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+      Path jar = Path.of(domain.getCodeSource().getLocation().toURI());
       String version = AgentJars.version(jar);
       return version == null ? AgentJars.UNKNOWN : version;
     } catch (URISyntaxException | RuntimeException e) {
