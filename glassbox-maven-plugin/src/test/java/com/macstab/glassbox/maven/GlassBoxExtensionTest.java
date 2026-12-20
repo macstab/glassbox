@@ -272,6 +272,13 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void aVersionOfDigitsOnlyIsReadWhole() {
+    assertTrue(GlassBoxExtension.isMaven4("4"));
+    assertTrue(GlassBoxExtension.isMaven4("40"));
+    assertFalse(GlassBoxExtension.isMaven4("3"));
+  }
+
+  @Test
   void theConcurrentBuilderOfMavenFourBindsVerifyAfterPackage() throws Exception {
     PluginExecution verify = execution("verify", null);
     MavenProject project = project(plugin(execution("transform", null), verify));
@@ -613,6 +620,52 @@ class GlassBoxExtensionTest {
     assertThrows(
         MavenExecutionException.class,
         () -> maven("4.0.0").afterProjectsRead(sessionOf(project, "concurrent", "verify")));
+  }
+
+  @Test
+  void aFailsafeExecutionOfAnotherGoalIsLeftAloneUnderTheConcurrentBuilder() throws Exception {
+    MavenProject project = projectWithFailsafe("after:test", "after:test");
+    project
+        .getPlugin("org.apache.maven.plugins:maven-failsafe-plugin")
+        .addExecution(execution("help", null));
+
+    maven("4.0.0").afterProjectsRead(sessionOf(project, "concurrent", "verify"));
+  }
+
+  @Test
+  void aBlankFailsafePhaseIsNamedAsItsDefaultPhase() {
+    MavenProject project = projectWithFailsafe(" ", "after:test");
+
+    MavenExecutionException e =
+        assertThrows(
+            MavenExecutionException.class,
+            () -> maven("4.0.0").afterProjectsRead(sessionOf(project, "concurrent", "verify")));
+
+    assertTrue(e.getMessage().contains("is bound to its default phase."), e.getMessage());
+  }
+
+  @Test
+  void aBlankVerifyPhaseIsReboundAfterPackageLikeAMissingOne() throws Exception {
+    PluginExecution verify = execution("verify", " ");
+    MavenProject project = project(plugin(execution("transform", null), verify));
+
+    maven("4.0.0").afterProjectsRead(sessionOf(project, "concurrent", "install"));
+
+    assertEquals(BindingGuard.AFTER_PACKAGE, verify.getPhase());
+  }
+
+  @Test
+  void aVerifyExecutionInPhaseNoneIsNeitherReboundNorRefusedByTheRebinding() throws Exception {
+    PluginExecution off = execution("verify", "none");
+    Plugin plugin = plugin(execution("transform", null), off);
+    MavenProject project = project(plugin);
+
+    assertFalse(
+        BindingGuard.bindVerifyAfterPackage(
+            sessionOf(project, "concurrent", "install"), project, plugin, true));
+
+    assertEquals("none", off.getPhase());
+    assertEquals(2, plugin.getExecutions().size());
   }
 
   @Test

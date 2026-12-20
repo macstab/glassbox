@@ -86,6 +86,22 @@ class JavacPluginInjectorTest {
   }
 
   @Test
+  void pluginLevelProcessorPathsWithoutExecutionsGetTheJavacPluginThereAndNoDependency() {
+    compiler.setConfiguration(processorPaths());
+
+    JavacPluginInjector.inject(project, "1.1.0", false, null);
+
+    Xpp3Dom paths = ((Xpp3Dom) compiler.getConfiguration()).getChild("annotationProcessorPaths");
+    assertEquals(
+        List.of("glassbox-annotation", "glassbox-javac"),
+        java.util.Arrays.stream(paths.getChildren())
+            .map(path -> path.getChild("artifactId").getValue())
+            .toList());
+    assertEquals(1, compilerArgs(compiler.getConfiguration()).size());
+    assertTrue(project.getModel().getDependencies().isEmpty());
+  }
+
+  @Test
   void anExecutionWithProcessorPathsGetsTheJavacPluginThereAndNoDependency() {
     PluginExecution compile = execution("default-compile", processorPaths());
     PluginExecution testCompile = execution("default-testCompile", processorPaths());

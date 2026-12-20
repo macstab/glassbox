@@ -127,6 +127,15 @@ class SettingsTest {
   }
 
   @Test
+  void anEmptyListElementRequiresNothing() {
+    plugin.setConfiguration(requiredAttributes((String) null));
+    assertFalse(Settings.requiresUntil(plugin));
+
+    plugin.setConfiguration(requiredAttributes(null, "until"));
+    assertTrue(Settings.requiresUntil(plugin));
+  }
+
+  @Test
   void untilIsRequiredInTheCommaSeparatedForm() {
     plugin.setConfiguration(configuration("requiredAttributes", "value, until"));
     assertTrue(Settings.requiresUntil(plugin));

@@ -4,6 +4,7 @@ package com.macstab.glassbox.maven;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.project.MavenProject;
 import org.junit.jupiter.api.Test;
 
@@ -21,6 +22,18 @@ class RequestedPhasesTest {
     assertTrue(of("verify").mayRunIntegrationTests());
     assertTrue(of("integration-test").mayRunIntegrationTests());
     assertTrue(of("all").mayRunIntegrationTests());
+  }
+
+  @Test
+  void withoutGoalsTheTopLevelProjectsDefaultGoalDecides() {
+    MavenProject project = new MavenProject();
+    project.getBuild().setDefaultGoal(" clean  verify ");
+    project.setExecutionRoot(true);
+    MavenSession session = GlassBoxExtensionTest.session(project);
+    assertTrue(RequestedPhases.of(session).mayRunIntegrationTests());
+
+    project.getBuild().setDefaultGoal(null);
+    assertFalse(RequestedPhases.of(session).mayCompileTests());
   }
 
   @Test

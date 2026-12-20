@@ -10,12 +10,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.DefaultArtifact;
 import org.apache.maven.artifact.handler.DefaultArtifactHandler;
+import org.apache.maven.execution.AbstractExecutionListener;
 import org.apache.maven.execution.ExecutionEvent;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecution;
@@ -358,6 +361,88 @@ class OutputDirectorySwitchTest {
     assertEquals(original, project.getBuild().getOutputDirectory());
   }
 
+  @Test
+  void aTestRunWithoutConfigurationGetsOneForTheOpenedClassesAndLosesTheValueAfterwards() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution execution = surefire();
+    execution.setConfiguration(null);
+
+    assertFalse(OutputDirectorySwitch.isTestExecutionSkipped(session, project, execution));
+    listener.mojoStarted(event(execution));
+    Xpp3Dom classes = execution.getConfiguration().getChild("classesDirectory");
+    assertEquals(opened.toString(), classes.getValue());
+
+    listener.mojoSucceeded(event(execution));
+    assertNull(classes.getValue());
+    assertEquals(original, project.getBuild().getOutputDirectory());
+  }
+
+  @Test
+  void aTestCompileWithoutConfigurationHasNoJavacArgumentToMark() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution execution = testCompile();
+    execution.setConfiguration(null);
+
+    listener.mojoStarted(event(execution));
+
+    assertNull(execution.getConfiguration());
+    assertEquals(opened.toString(), project.getBuild().getOutputDirectory());
+  }
+
+  @Test
+  void aRelativeClassesDirectoryOfAProjectWithoutBasedirIsReadAgainstTheWorkingDirectory() {
+    MavenProject noPom = new MavenProject();
+    noPom.getBuild().setOutputDirectory(original);
+    noPom.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution execution = failsafe();
+    set(execution.getConfiguration(), "classesDirectory", "own-classes");
+    ExecutionEvent event = event(noPom, execution);
+
+    listener.mojoStarted(event);
+    listener.mojoSucceeded(event);
+
+    assertEquals(
+        "own-classes", execution.getConfiguration().getChild("classesDirectory").getValue());
+  }
+
+  @Test
+  void anEventWithoutAnExecutionOnlyReachesTheDelegate() {
+    List<String> calls = new ArrayList<>();
+    OutputDirectorySwitch forwarding =
+        new OutputDirectorySwitch(
+            new AbstractExecutionListener() {
+              @Override
+              public void mojoStarted(ExecutionEvent event) {
+                calls.add("started");
+              }
+
+              @Override
+              public void mojoSucceeded(ExecutionEvent event) {
+                calls.add("succeeded");
+              }
+
+              @Override
+              public void mojoFailed(ExecutionEvent event) {
+                calls.add("failed");
+              }
+
+              @Override
+              public void mojoSkipped(ExecutionEvent event) {
+                calls.add("skipped");
+              }
+            });
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    ExecutionEvent event = event(null);
+
+    forwarding.mojoStarted(event);
+    forwarding.mojoSucceeded(event);
+    forwarding.mojoFailed(event);
+    forwarding.mojoSkipped(event);
+
+    assertEquals(List.of("started", "succeeded", "failed", "skipped"), calls);
+    assertEquals(original, project.getBuild().getOutputDirectory());
+  }
+
   static MojoExecution surefire() {
     return execution("maven-surefire-plugin", "test");
   }
@@ -383,6 +468,10 @@ class OutputDirectorySwitchTest {
   }
 
   private ExecutionEvent event(MojoExecution execution) {
+    return event(project, execution);
+  }
+
+  private ExecutionEvent event(MavenProject project, MojoExecution execution) {
     return new ExecutionEvent() {
       @Override
       public Type getType() {

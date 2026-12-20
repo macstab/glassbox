@@ -15,6 +15,10 @@ import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.apache.maven.artifact.Artifact;
+import org.apache.maven.artifact.DefaultArtifact;
+import org.apache.maven.artifact.handler.DefaultArtifactHandler;
+import org.apache.maven.project.MavenProject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -63,6 +67,39 @@ class VerifyMojoTest {
                 + typo),
         VerifyMojo.missing(List.of(jar.toFile(), typo)));
     assertEquals(1, VerifyMojo.missing(List.of(directory.toFile())).size());
+  }
+
+  @Test
+  void artifactsWithoutAnArchiveFileAreNotVerified() throws Exception {
+    MavenProject project = new MavenProject();
+    project.setArtifactId("shop");
+    project.setVersion("1.0.0");
+    project.setFile(directory.resolve("pom.xml").toFile());
+    project.getBuild().setOutputDirectory(directory.resolve("classes").toString());
+    // The main artifact before package has no file; an attached one may name a directory.
+    project.setArtifact(artifact("jar", null));
+    project.addAttachedArtifact(artifact("test-jar", directory.toFile()));
+    RecordingLog log = new RecordingLog();
+    VerifyMojo mojo = new VerifyMojo();
+    mojo.project = project;
+    // No transform ran in this build: the configured opened classes are checked.
+    mojo.openedClasses = directory.resolve("glassbox-classes").toFile();
+    mojo.workDirectory = directory.resolve("glassbox").toFile();
+    mojo.allowGlassBoxInMain = Boolean.FALSE;
+    mojo.setLog(log);
+
+    mojo.execute();
+
+    assertTrue(log.at("info").contains("GlassBox: verified 0 archive(s)"), log.messages.toString());
+    assertEquals(Boolean.TRUE, project.getContextValue(ContextKeys.VERIFIED));
+  }
+
+  private static Artifact artifact(String type, File file) {
+    Artifact artifact =
+        new DefaultArtifact(
+            "org.acme", "shop", "1.0.0", "compile", type, null, new DefaultArtifactHandler(type));
+    artifact.setFile(file);
+    return artifact;
   }
 
   private static byte[] zip(String prefix) throws IOException {

@@ -79,6 +79,28 @@ class CompilerSettingsTest {
     assertNull(CompilerSettings.sourceLevel(session, project));
   }
 
+  @Test
+  void aLevelThatIsNoNumberCountsAsUnset() {
+    compiler.setConfiguration(configuration("release", "seventeen"));
+    assertNull(CompilerSettings.sourceLevel(session, project));
+
+    compiler.setConfiguration(configuration("source", "1.x"));
+    assertNull(CompilerSettings.sourceLevel(session, project));
+  }
+
+  @Test
+  void withoutTheCompilerPluginOnlyThePropertiesCount() {
+    MavenProject plain = new MavenProject();
+    MavenSession plainSession = GlassBoxExtensionTest.session(plain);
+    assertEquals(StandardCharsets.UTF_8, CompilerSettings.encoding(plainSession, plain));
+    assertNull(CompilerSettings.sourceLevel(plainSession, plain));
+
+    plain.getProperties().setProperty("maven.compiler.release", "21");
+    plain.getProperties().setProperty("project.build.sourceEncoding", "ISO-8859-1");
+    assertEquals(21, CompilerSettings.sourceLevel(plainSession, plain));
+    assertEquals(StandardCharsets.ISO_8859_1, CompilerSettings.encoding(plainSession, plain));
+  }
+
   private static Xpp3Dom configuration(String name, String value) {
     Xpp3Dom configuration = new Xpp3Dom("configuration");
     Xpp3Dom child = new Xpp3Dom(name);
