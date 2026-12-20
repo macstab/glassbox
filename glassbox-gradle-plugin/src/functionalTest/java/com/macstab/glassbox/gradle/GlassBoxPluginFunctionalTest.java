@@ -20,6 +20,8 @@ import org.gradle.testkit.runner.BuildTask;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.macstab.glassbox.rules.OpenedCopies;
 
@@ -63,8 +65,10 @@ class GlassBoxPluginFunctionalTest {
         .contains("\"leaks\": []");
   }
 
-  @Test
-  void aPolicyFileOfAnotherVersionIsReportedThroughTheGradleLogger() throws IOException {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"glassboxClasses", "glassboxLibrariesTest", "jar", "verifyGlassBoxNoLeak"})
+  void aPolicyFileOfAnotherVersionIsReportedThroughTheGradleLogger(String task) throws IOException {
     FixtureProject project =
         FixtureProject.in(dir)
             .build(
@@ -90,18 +94,22 @@ class GlassBoxPluginFunctionalTest {
                                 "\\"severities\\": {\\"GB9999\\": \\"ERROR\\"}"))
                     }
                 }
-                tasks.named("glassboxClasses") { doLast { julToBuildLog(true) } }
-                """)
+                tasks.named("%s") { doLast { julToBuildLog(true) } }
+                """
+                    .formatted(task))
             .write();
 
-    BuildResult result = project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+    BuildResult result = project.runner(CURRENT_GRADLE, task).build();
 
-    assertThat(result.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
-    // A line of its own, from the task's logger: javac's warning for the same file starts with
-    // the path of the source.
+    assertThat(result.task(":" + task).getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    // A line of its own, from the logger of the task (the last one of the build): javac's warning
+    // for the same file starts with the path of the source.
     assertThat(result.getOutput())
         .containsPattern(
-            "(?m)^GlassBox policy ignores what this version does not know \\(rule GB9999\\)");
+            "(?m)^> Task :"
+                + task
+                + "\\R(?:.*\\R)*?GlassBox policy ignores what this version does not know"
+                + " \\(rule GB9999\\)");
   }
 
   @Test
@@ -484,6 +492,20 @@ class GlassBoxPluginFunctionalTest {
         .contains("GlassBox: the opened classes are needed for")
         .contains("glassboxLibrariesTest")
         .doesNotContain("Configuration cache problems");
+  }
+
+  @Test
+  void disablingTheLibrariesTaskOfASuiteFailsTheDependentTaskWithAClearMessage() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build("tasks.named(\"glassboxLibrariesTest\") { enabled = false }")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "compileTestJava").buildAndFail();
+
+    assertThat(result.getOutput())
+        .contains("GlassBox: the opened classes are needed for compileTestJava")
+        .contains("glassboxLibrariesTest did not run in this build: it is disabled");
   }
 
   @Test
@@ -1675,6 +1697,9 @@ class GlassBoxPluginFunctionalTest {
             .runner(
                 CURRENT_GRADLE,
                 "printClasspaths",
+                // A test task in the graph of an import keeps its plain classpath too (without
+                // compiled test classes it has no source and does not run).
+                "test",
                 "-x",
                 "compileTestJava",
                 "-Didea.sync.active=true")
@@ -1682,11 +1707,18 @@ class GlassBoxPluginFunctionalTest {
             .getOutput()
             // Windows prints the paths with backslashes.
             .replace('\\', '/');
-    assertThat(ide).contains("compile=").doesNotContain("glassbox/classes/main");
+    assertThat(ide)
+        .contains("compile=")
+        .contains("runtime=")
+        .doesNotContain("glassbox/classes/main");
 
     String build =
-        project.runner(CURRENT_GRADLE, "printClasspaths").build().getOutput().replace('\\', '/');
-    assertThat(build).contains("glassbox/classes/main");
+        project
+            .runner(CURRENT_GRADLE, "printClasspaths", "test")
+            .build()
+            .getOutput()
+            .replace('\\', '/');
+    assertThat(build).containsPattern("runtime=.*glassbox/classes/main");
   }
 
   @Test

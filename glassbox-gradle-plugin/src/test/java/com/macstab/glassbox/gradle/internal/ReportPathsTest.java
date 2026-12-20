@@ -48,6 +48,23 @@ class ReportPathsTest {
         .isEqualTo(Json.parse(report));
   }
 
+  @Test
+  void aFileValueThatIsNoTextIsConvertedLikeAnyOtherValue() {
+    Path inside = dir.resolve("x");
+    String report = "{\"file\": {\"element\": \"" + escaped(inside) + "\", \"file\": 7}}";
+
+    assertThat(Json.parse(ReportPaths.relativize(report, dir.toFile())))
+        .isEqualTo(Json.parse(report));
+  }
+
+  @Test
+  void aFileThatIsNoValidPathStaysAsItIs() {
+    String report = "{\"file\": \"bad\\u0000name\"}";
+
+    assertThat(Json.parse(ReportPaths.relativize(report, dir.toFile())))
+        .isEqualTo(Json.parse(report));
+  }
+
   private static String escaped(Path path) {
     return path.toString().replace("\\", "\\\\");
   }

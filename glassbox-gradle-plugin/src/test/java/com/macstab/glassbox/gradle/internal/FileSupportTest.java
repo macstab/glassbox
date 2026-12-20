@@ -32,6 +32,15 @@ class FileSupportTest {
   }
 
   @Test
+  void aTargetWithoutARelativePathToTheBaseStaysAbsoluteWithForwardSlashes() {
+    File relativeBase = new File("project");
+    File target = dir.resolve("build").toFile();
+
+    assertThat(FileSupport.relative(relativeBase, target))
+        .isEqualTo(target.getAbsolutePath().replace('\\', '/'));
+  }
+
+  @Test
   void aWriteCreatesTheParentsAndTheReadBringsTheTextBack() {
     Path file = dir.resolve("a/b/file.txt");
 
@@ -46,6 +55,18 @@ class FileSupportTest {
     Path missing = dir.resolve("missing.txt");
 
     assertThatThrownBy(() -> FileSupport.read(missing))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining("GlassBox: cannot read " + missing);
+  }
+
+  @Test
+  void aFailedReadOfBytesOrLinesNamesTheFile() {
+    Path missing = dir.resolve("missing.bin");
+
+    assertThatThrownBy(() -> FileSupport.readBytes(missing))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining("GlassBox: cannot read " + missing);
+    assertThatThrownBy(() -> FileSupport.readLines(missing))
         .isInstanceOf(UncheckedIOException.class)
         .hasMessageContaining("GlassBox: cannot read " + missing);
   }

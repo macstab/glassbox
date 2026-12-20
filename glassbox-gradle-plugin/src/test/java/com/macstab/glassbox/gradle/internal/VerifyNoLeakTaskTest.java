@@ -138,6 +138,42 @@ class VerifyNoLeakTaskTest {
   }
 
   @Test
+  void withoutAReportNoExactCopyOnlyArchiveIsBuiltNow() {
+    assertThat(task.exactCopyOnlyArchiveIsBuiltNow()).isFalse();
+  }
+
+  @Test
+  void anExactCopyOnlyArchiveOfTheLastRunThatIsBuiltNowMustBeCheckedAgain() throws IOException {
+    Path tar = dir.resolve("build/dist.tar");
+    Files.writeString(
+        report,
+        "{\"format\":1,\"exactCopyOnly\":[\"" + tar.toString().replace("\\", "\\\\") + "\"]}");
+
+    assertThat(task.exactCopyOnlyArchiveIsBuiltNow()).isFalse();
+
+    builtArchives.record(tar.toFile(), () -> false);
+
+    assertThat(task.exactCopyOnlyArchiveIsBuiltNow()).isTrue();
+  }
+
+  @Test
+  void aReportOfAnotherShapeOrWithoutAnExactCopyOnlyListNamesNoArchiveBuiltNow()
+      throws IOException {
+    Files.writeString(report, "[]");
+    assertThat(task.exactCopyOnlyArchiveIsBuiltNow()).isFalse();
+
+    Files.writeString(report, "{\"format\":1,\"exactCopyOnly\":\"dist.tar\"}");
+    assertThat(task.exactCopyOnlyArchiveIsBuiltNow()).isFalse();
+  }
+
+  @Test
+  void anUnreadableReportMeansAnExactCopyOnlyArchiveMayBeBuiltNow() throws IOException {
+    Files.writeString(report, "{not json");
+
+    assertThat(task.exactCopyOnlyArchiveIsBuiltNow()).isTrue();
+  }
+
+  @Test
   void anArchiveOfThisBuildHasNothingToMissOnlyWhenNothingOfGlassBoxWentIntoIt() {
     Path tar = dir.resolve("build/dist.tar");
     Path staged = dir.resolve("build/staged.tar");

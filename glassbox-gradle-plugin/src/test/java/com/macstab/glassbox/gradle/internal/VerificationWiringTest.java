@@ -2,17 +2,100 @@
 package com.macstab.glassbox.gradle.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.publish.PublishingExtension;
+import org.gradle.api.publish.ivy.IvyPublication;
 import org.gradle.api.publish.maven.MavenPublication;
+import org.gradle.api.tasks.bundling.Zip;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.macstab.glassbox.gradle.GlassBoxExtension;
+import com.macstab.glassbox.gradle.GlassBoxGradlePlugin;
 
 class VerificationWiringTest {
 
   private final Project project = ProjectBuilder.builder().build();
+
+  @TempDir Path dir;
+
+  @Test
+  void theLibraryCopiesCheckedAreThoseOfTheConfiguredSuitesThatExist() {
+    project.getPluginManager().apply("java");
+    project.getPluginManager().apply("com.macstab.glassbox");
+    project
+        .getExtensions()
+        .getByType(GlassBoxExtension.class)
+        .getSuites()
+        .set(List.of("test", "noSuchSuite"));
+    VerifyNoLeakTask verify =
+        (VerifyNoLeakTask) project.getTasks().getByName(GlassBoxGradlePlugin.VERIFY_TASK);
+
+    assertThat(verify.getLibraryClasses().getFiles())
+        .containsExactly(
+            LibrariesWiring.librariesTask(project, "test")
+                .get()
+                .getOutputDirectory()
+                .get()
+                .getAsFile());
+  }
+
+  @Test
+  void anArchiveTaskThatWroteNoArchiveIsRecordedButNotChecked() {
+    Zip zip = project.getTasks().register("dist", Zip.class).get();
+    zip.getDestinationDirectory().set(dir.toFile());
+    File archive = zip.getArchiveFile().get().getAsFile();
+    ArchivesBuiltInThisBuild builtArchives = builtArchives();
+
+    // The policy does not exist: reading it would fail, so only an archive that is there is read.
+    selfCheck(builtArchives).execute(zip);
+
+    assertThat(archive).doesNotExist();
+    assertThat(builtArchives.isBuilt(archive.toPath())).isTrue();
+  }
+
+  @Test
+  void anArchiveTaskThatWroteItsArchiveChecksIt() throws IOException {
+    Zip zip = project.getTasks().register("dist", Zip.class).get();
+    zip.getDestinationDirectory().set(dir.toFile());
+    Files.write(zip.getArchiveFile().get().getAsFile().toPath(), new byte[] {1});
+
+    assertThatThrownBy(() -> selfCheck(builtArchives()).execute(zip))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining("missing-policy.json");
+  }
+
+  private ArchivesBuiltInThisBuild builtArchives() {
+    return project
+        .getGradle()
+        .getSharedServices()
+        .registerIfAbsent("built", ArchivesBuiltInThisBuild.class, spec -> {})
+        .get();
+  }
+
+  private VerificationWiring.ArchiveSelfCheck selfCheck(ArchivesBuiltInThisBuild builtArchives) {
+    return new VerificationWiring.ArchiveSelfCheck(
+        project.files(),
+        project.files(),
+        project.getLayout().getBuildDirectory().dir("glassbox"),
+        project
+            .getLayout()
+            .file(project.provider(() -> dir.resolve("missing-policy.json").toFile())),
+        project.provider(() -> true),
+        project.getObjects().fileProperty(),
+        project.provider(() -> builtArchives));
+  }
 
   @Test
   void aPublishToRepositoryTaskPublishes() {
@@ -35,6 +118,31 @@ class VerificationWiringTest {
                       repo.setUrl(project.getLayout().getBuildDirectory().get().getAsFile()));
             });
     Task publish = project.getTasks().getByName("publishLibPublicationToMavenRepository");
+
+    assertThat(VerificationWiring.isPublishing(publish)).isTrue();
+  }
+
+  @Test
+  void aPublishToIvyRepositoryTaskPublishes() {
+    project.getPluginManager().apply("java");
+    project.getPluginManager().apply("ivy-publish");
+    project
+        .getExtensions()
+        .configure(
+            PublishingExtension.class,
+            publishing -> {
+              publishing
+                  .getPublications()
+                  .create(
+                      "lib",
+                      IvyPublication.class,
+                      publication -> publication.from(project.getComponents().getByName("java")));
+              publishing
+                  .getRepositories()
+                  .ivy(repo ->
+                      repo.setUrl(project.getLayout().getBuildDirectory().get().getAsFile()));
+            });
+    Task publish = project.getTasks().getByName("publishLibPublicationToIvyRepository");
 
     assertThat(VerificationWiring.isPublishing(publish)).isTrue();
   }

@@ -443,6 +443,33 @@ class GlassBoxForFunctionalTest {
   }
 
   @Test
+  void aDeclarationProblemLoweredToAWarningIsLoggedAndTheLibrariesAreStillOpened() {
+    FixtureProject project =
+        project()
+            .file(
+                "src/test/java/com/acme/shop/TypoTest.java",
+                """
+                package com.acme.shop;
+
+                import com.acme.sdk.Client;
+                import com.macstab.glassbox.api.GlassBoxFor;
+
+                class TypoTest {
+                  @GlassBoxFor(reason = "exercised by the test", methods = "rest") Client client;
+                }
+                """)
+            .build("glassbox { severity(\"GB0203\", \"warn\") }")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "glassboxLibrariesTest").build();
+
+    assertThat(result.task(":glassboxLibrariesTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.getOutput())
+        .containsPattern("(?m)^GlassBox: .*\\[GB0203\\] com.acme.shop.TypoTest: methods pattern");
+    assertThat(dir.resolve("build/glassbox/libraries/test.fingerprint")).exists();
+  }
+
+  @Test
   void theTestApiStaysInTestCode() {
     FixtureProject misused =
         project()

@@ -345,6 +345,22 @@ class ClasspathWiringFunctionalTest {
   }
 
   @Test
+  void aFindingOfTheMainClassesAtSeverityInfoIsOnlyLoggedAtInfoLevel() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build("glassbox { requiredAttributes.add(\"until\"); severity(\"GB0113\", \"info\") }")
+            .write();
+
+    BuildResult quiet = project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+    BuildResult info =
+        project.runner(CURRENT_GRADLE, "glassboxClasses", "--info", "--rerun").build();
+
+    assertThat(quiet.task(":glassboxClasses").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(quiet.getOutput()).doesNotContain("GlassBox: GB0113");
+    assertThat(info.getOutput()).containsPattern("(?m)^GlassBox: .*GB0113");
+  }
+
+  @Test
   void aCachedMainReportStillNamesTheFilesOfTheRelocatedProject() throws IOException {
     Path cache = dir.resolve("shared-cache");
     String settings =
