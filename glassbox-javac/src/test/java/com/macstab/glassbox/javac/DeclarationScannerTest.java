@@ -189,6 +189,25 @@ class DeclarationScannerTest {
   }
 
   @Test
+  void aStaticImportOfAClassNotOnTheClasspathOpensNothing() throws IOException {
+    List<Declaration> found =
+        scan(
+            "com/acme/StaticMissingTest.java",
+            """
+            package com.acme;
+
+            import static com.acme.missing.Holder.Session;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class StaticMissingTest {
+              @GlassBoxFor Session session;
+            }
+            """);
+
+    assertThat(found).isEmpty();
+  }
+
+  @Test
   void skipsWhatOnlyTheCompilerCanDecide() throws IOException {
     List<Declaration> found =
         scan(
@@ -341,6 +360,34 @@ class DeclarationScannerTest {
             List.of(root), List.of(file), List.of(classes), StandardCharsets.UTF_8, 7);
 
     assertThat(found).extracting(Declaration::testClass).containsExactly("com.acme.AncientTest");
+  }
+
+  @Test
+  void aSourceLevelNewerThanTheCompilerFallsBackToTheNewestOne() throws IOException {
+    Path root = dir.resolve("src");
+    Path file = root.resolve("com/acme/FutureTest.java");
+    Files.createDirectories(file.getParent());
+    Files.writeString(
+        file,
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class FutureTest {
+          @GlassBoxFor Client client;
+        }
+        """);
+
+    // javac refuses a release it does not know when the task is created, not while parsing.
+    List<Declaration> found =
+        DeclarationScanner.scan(
+            List.of(root), List.of(file), List.of(classes), StandardCharsets.UTF_8, 999);
+
+    assertThat(found)
+        .extracting(Declaration::testClass, Declaration::type)
+        .containsExactly(tuple("com.acme.FutureTest", "com.acme.sdk.Client"));
   }
 
   private List<Declaration> scan(String path, String source) throws IOException {

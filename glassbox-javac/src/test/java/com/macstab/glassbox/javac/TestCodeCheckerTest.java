@@ -173,27 +173,44 @@ class TestCodeCheckerTest {
   }
 
   private PluginCompiler.Result compileWithModuleImport(String declaration) {
+    return compileWithModuleImport(
+        "com/acme/ClientTest.java",
+        "package com.acme;\n\n"
+            + "import module com.acme.sdk;\n"
+            + "import com.macstab.glassbox.api.GlassBoxFor;\n\n"
+            + "class ClientTest {\n"
+            + declaration
+            + "\n}\n");
+  }
+
+  /**
+   * Compiles one test file against the module {@code com.acme.sdk} on the module path and the class
+   * {@code com.acme.Local} on the class path.
+   */
+  private PluginCompiler.Result compileWithModuleImport(String path, String source) {
     Map<String, String> library =
         Map.of(
             "module-info.java",
-            "module com.acme.sdk { exports com.acme.sdk; }",
+            "module com.acme.sdk { exports com.acme.sdk; exports com.acme.sdk.extra; }",
             "com/acme/sdk/Client.java",
-            "package com.acme.sdk; public class Client {}");
+            "package com.acme.sdk; public class Client {}",
+            "com/acme/sdk/Box.java",
+            "package com.acme.sdk; public class Box<T> {}",
+            "com/acme/sdk/extra/Pool.java",
+            "package com.acme.sdk.extra; public class Pool {}");
     Path modules = PluginCompiler.compile(dir.resolve("module"), 25, library, false).classes();
-    Map<String, String> sources =
-        Map.of(
-            "com/acme/ClientTest.java",
-            "package com.acme;\n\n"
-                + "import module com.acme.sdk;\n"
-                + "import com.macstab.glassbox.api.GlassBoxFor;\n\n"
-                + "class ClientTest {\n"
-                + declaration
-                + "\n}\n");
+    Path classpath =
+        PluginCompiler.compile(
+                dir.resolve("classpath"),
+                25,
+                Map.of("com/acme/Local.java", "package com.acme; public class Local {}"),
+                false)
+            .classes();
     return PluginCompiler.compile(
         dir.resolve("test"),
         25,
-        sources,
-        List.of(),
+        Map.of(path, source),
+        List.of(classpath),
         List.of("--module-path", modules.toString(), "--add-modules", "com.acme.sdk"),
         true);
   }
@@ -221,6 +238,125 @@ class TestCodeCheckerTest {
         compileWithModuleImport("  @GlassBoxFor(reason = \"r\") com.acme.sdk.Client client;");
 
     assertThat(result.glassBox()).isEmpty();
+  }
+
+  @Test
+  @EnabledForJreRange(min = JRE.JAVA_25)
+  void namesTheScanResolvesBesideAModuleImportAreNotReported() {
+    PluginCompiler.Result result =
+        compileWithModuleImport(
+            "com/acme/ClientTest.java",
+            """
+            package com.acme;
+
+            import module com.acme.sdk;
+            import com.acme.sdk.Client;
+            import com.acme.sdk.extra.*;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class ClientTest {
+              @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE) @interface TA {}
+
+              @GlassBoxFor(reason = "r") Client single;
+              @GlassBoxFor(reason = "r") Pool onDemand;
+              @GlassBoxFor(reason = "r") Local samePackage;
+              @GlassBoxFor(reason = "r") com.acme.sdk.@TA Box<String> qualified;
+              @GlassBoxFor(reason = "r") Box<String> parameterized;
+            }
+            """);
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                15L,
+                "[GB0204] com.acme.ClientTest.parameterized: com.acme.sdk.Box is visible only"
+                    + " through an import module declaration, which GlassBox cannot read before"
+                    + " the tests compile; import the type by name"));
+  }
+
+  @Test
+  @EnabledForJreRange(min = JRE.JAVA_25)
+  void aTypeOnlyVisibleThroughAModuleImportIsReportedInTheDefaultPackage() {
+    PluginCompiler.Result result =
+        compileWithModuleImport(
+            "ClientTest.java",
+            """
+            import module com.acme.sdk;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class ClientTest {
+              @GlassBoxFor(reason = "r") Client client;
+            }
+            """);
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                5L,
+                "[GB0204] ClientTest.client: com.acme.sdk.Client is visible only through an import"
+                    + " module declaration, which GlassBox cannot read before the tests compile;"
+                    + " import the type by name"));
+  }
+
+  @Test
+  void aReasonThatIsNoLiteralIsOnlyReportedAsNotALiteral() {
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/ClientTest.java",
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class ClientTest {
+          static final String REASON = "retry counter is internal";
+
+          @GlassBoxFor(reason = REASON) Client constant;
+        }
+        """);
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(dir.resolve("test"), 17, sources, List.of(library()), true);
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                9L,
+                "[GB0205] com.acme.ClientTest.constant: reason must be a literal: GlassBox reads"
+                    + " the declarations before the tests compile"));
+  }
+
+  @Test
+  void anAcceptListWithoutAReasonNeedsAReason() {
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/ClientTest.java",
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.Conflict;
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class ClientTest {
+          @GlassBoxFor(accept = {Conflict.OVERRIDE}) Client accepted;
+        }
+        """);
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(dir.resolve("test"), 17, sources, List.of(library()), true);
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                8L,
+                "[GB0110] com.acme.ClientTest.accepted: accept requires a reason; add reason ="
+                    + " \"...\""));
   }
 
   @Test
@@ -412,6 +548,82 @@ class TestCodeCheckerTest {
                     + " dispatch: com.acme.SessionTest.Inherited declares the same method and"
                     + " overrides it once it is opened. Rename the test method or accept OVERRIDE"
                     + " with a reason"));
+  }
+
+  @Test
+  void onlyTheOpenedMethodOfASupertypeIsReported() throws IOException {
+    ElementInfo run =
+        new ElementInfo(
+            ElementKind.METHOD,
+            "com.acme.sdk.Client",
+            "run",
+            "()V",
+            Visibility.PRIVATE,
+            ElementKind.CLASS,
+            Set.of());
+    String source =
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+
+        class ClientTest {
+          static class Fake extends Client {
+            public void reset() {}
+            public void run() {}
+          }
+        }
+        """;
+
+    PluginCompiler.Result result =
+        compile(Map.of("com/acme/ClientTest.java", source), run, Set.of());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 34))
+        .containsExactly(tuple(8L, "[GB0301] com.acme.sdk.Client.run()"));
+  }
+
+  @Test
+  void aStaticInterfaceMethodIsNotInheritedAndSoNotOverridden() throws IOException {
+    ElementInfo reset =
+        new ElementInfo(
+            ElementKind.METHOD,
+            "com.acme.sdk.Session",
+            "reset",
+            "()V",
+            Visibility.PRIVATE,
+            ElementKind.INTERFACE,
+            Set.of(ElementInfo.Flag.STATIC));
+    Map<String, String> library =
+        Map.of(
+            "com/acme/sdk/Session.java",
+            """
+            package com.acme.sdk;
+
+            public interface Session {
+              private static void reset() {}
+              default void run() { reset(); }
+            }
+            """);
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/SessionTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Session;
+
+            class SessionTest {
+              static class Direct implements Session {
+                public void reset() {}
+              }
+            }
+            """);
+
+    PluginCompiler.Result result = compile(sources, library, reset, Visibility.PUBLIC, Set.of());
+
+    assertThat(result.success()).as(result.findings().toString()).isTrue();
+    assertThat(result.glassBox()).isEmpty();
   }
 
   @Test

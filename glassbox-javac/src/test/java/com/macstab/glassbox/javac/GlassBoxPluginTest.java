@@ -10,6 +10,10 @@ import java.util.Map;
 import java.util.stream.IntStream;
 
 import javax.tools.Diagnostic.Kind;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileObject;
+import javax.tools.ToolProvider;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -340,6 +344,41 @@ class GlassBoxPluginTest {
         .extracting(PluginCompiler.Finding::message)
         .asString()
         .contains("GB9999", "ignores");
+  }
+
+  @Test
+  void aPendingWarningDoesNotHideTheCompilersOwnErrorWhenNoFileIsCompiled(@TempDir Path dir)
+      throws Exception {
+    Path policyFile = dir.resolve("policy.json");
+    Files.writeString(policyFile, "{\"severities\": {\"GB9999\": \"ERROR\"}}");
+    String processorPath = System.getProperty("java.class.path");
+    JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+    DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+
+    // Only class names: javac rejects them and ends the compilation without any compilation unit.
+    boolean success =
+        compiler
+            .getTask(
+                null,
+                null,
+                diagnostics,
+                List.of(
+                    "-processorpath",
+                    processorPath,
+                    "-Xplugin:GlassBox policy=" + policyFile.toUri(),
+                    "-d",
+                    dir.resolve("classes").toString()),
+                List.of("java.lang.Object"),
+                null)
+            .call();
+
+    assertThat(success).isFalse();
+    assertThat(diagnostics.getDiagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.getKind()).isEqualTo(Kind.ERROR);
+          assertThat(d.getMessage(null)).contains("Class names");
+        });
   }
 
   private static final Map<String, String> UNEXPLAINED =

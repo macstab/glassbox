@@ -391,6 +391,50 @@ class AccessCheckerTest {
   }
 
   @Test
+  void staticMembersNestedTypesAndMethodReferencesFollowTheProtectedAccessRules()
+      throws IOException {
+    OpenedElements opened = protectedBase();
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/base/Base.java",
+        """
+        package com.acme.base;
+
+        public class Base {
+          public static int count;
+          public int state;
+          public void run() {}
+          public Base() {}
+          public static class Helper {}
+        }
+        """);
+    sources.put(
+        "com/acme/SubTest.java",
+        """
+        package com.acme;
+
+        import com.acme.base.Base;
+
+        class SubTest extends Base {
+          int viaStatic() { return Base.count; }
+          Base.Helper viaNestedType() { return null; }
+          Runnable viaOwnReference() { return this::run; }
+          Runnable viaBaseReference(Base other) { return other::run; }
+          int viaNewSubclass() { return new SubTest().state; }
+          int viaCast() { return ((Base) this).state; }
+          SubTest peer;
+          int viaSubclassField() { return this.peer.state; }
+        }
+        """);
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(tuple(9L, "[GB0202]"), tuple(11L, "[GB0202]"));
+  }
+
+  @Test
   void aQualifiedSuperOfAnEnclosingSubclassAndAQualifiedSuperConstructorCallAreAllowed()
       throws IOException {
     OpenedElements opened = protectedBase();
@@ -663,7 +707,23 @@ class AccessCheckerTest {
             method("com.acme.base.Base", "run", "()V", Visibility.PROTECTED),
             method("com.acme.base.Base", "<init>", "()V", Visibility.PROTECTED),
             method("com.acme.base.Base", "<init>", "(I)V", Visibility.PROTECTED),
-            method("com.acme.base.Base$Member", "<init>", "()V", Visibility.PROTECTED))) {
+            method("com.acme.base.Base$Member", "<init>", "()V", Visibility.PROTECTED),
+            new ElementInfo(
+                ElementKind.FIELD,
+                "com.acme.base.Base",
+                "count",
+                "I",
+                Visibility.PROTECTED,
+                ElementKind.CLASS,
+                Set.of(ElementInfo.Flag.STATIC)),
+            new ElementInfo(
+                ElementKind.CLASS,
+                "com.acme.base.Base$Helper",
+                "Helper",
+                "",
+                Visibility.PROTECTED,
+                ElementKind.CLASS,
+                Set.of(ElementInfo.Flag.STATIC)))) {
       elements.add(
           new OpenedElement(
               info,
