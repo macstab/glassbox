@@ -135,7 +135,12 @@ keeps GlassBox on despite `-Dglassbox.skip=true`.
 Maven 4's concurrent builder (`-b concurrent`, 4.0.0-rc-7) does not reliably order a module's `clean` before its
 first default-lifecycle step in a multi-module build with an aggregator parent. A plugin that writes to `target`
 in `initialize`, `glassbox:policy` included, can then fail with a missing file. Run `clean` separately
-(`mvn clean`, then `mvn -b concurrent verify`) or build without `-b concurrent`. The leak check under that
+(`mvn clean`, then `mvn -b concurrent verify`) or build without `-b concurrent`.
+
+The same builder can also hand the compiler an empty dependency set when another goal of the same module, such as
+`resources:testResources`, starts at the same moment ([apache/maven#13590](https://github.com/apache/maven/issues/13590),
+fixed after 4.0.0-rc-7). The build then fails now and then with `plug-in not found: GlassBox` (or a missing package
+without GlassBox); running it again passes. Maven 3 and Maven 4's default builder are not affected. The leak check under that
 builder and the one limit it brings for integration-test coverage are described in
 [release safety](release-safety.md).
 
