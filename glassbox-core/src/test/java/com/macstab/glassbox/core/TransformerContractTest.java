@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -66,6 +67,26 @@ class TransformerContractTest {
         .satisfies(d -> {
           assertThat(d.rule()).isEqualTo(RuleId.GB0303);
           assertThat(d.element()).isEqualTo("com/acme/Future.class");
+        });
+    assertThat(Fixtures.files(out)).isEmpty();
+  }
+
+  @Test
+  void reportsATruncatedClassFileNamingItInsteadOfCrashingInTheScanner(@TempDir Path dir)
+      throws Exception {
+    Path classes = Files.createDirectories(dir.resolve("classes/com/acme"));
+    byte[] whole = classFile(ClassFiles.MAX_SUPPORTED_MAJOR);
+    Files.write(classes.resolve("Broken.class"), Arrays.copyOf(whole, 20));
+    Path out = dir.resolve("out");
+
+    Report report = GlassBoxTransformer.transform(dir.resolve("classes"), out, Options.defaults());
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0303);
+          assertThat(d.element()).isEqualTo("com/acme/Broken.class");
+          assertThat(d.message()).contains("malformed");
         });
     assertThat(Fixtures.files(out)).isEmpty();
   }

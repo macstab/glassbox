@@ -193,7 +193,13 @@ public final class GlassBoxTransformer {
       if (!isAnalyzedClass(path)) {
         return new Scanned(path, bytes, null, null);
       }
-      return new Scanned(path, bytes, ClassScanner.scan(bytes, true), null);
+      try {
+        return new Scanned(path, bytes, ClassScanner.scan(bytes, true), null);
+      } catch (RuntimeException e) {
+        // ASM reports a truncated or damaged class file with whatever exception it trips over.
+        return new Scanned(
+            path, bytes, null, "the class file is malformed (" + e.getMessage() + ")");
+      }
     }
   }
 
