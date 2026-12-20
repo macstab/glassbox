@@ -594,6 +594,38 @@ class GlassBoxFixesTest {
   }
 
   @Test
+  void aFinalFieldIsNotRewrittenToAnAssignment() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Frozen.java",
+                "package com.acme;\npublic class Frozen { private final int limit = 1; }\n")
+            .test(
+                "com/acme/FrozenTest.java",
+                """
+                package com.acme;
+                import java.lang.reflect.Field;
+                class FrozenTest {
+                  void test(Frozen frozen) throws Exception {
+                    Field field = Frozen.class.getDeclaredField("limit");
+                    field.setAccessible(true);
+                    field.setInt(frozen, 4);
+                  }
+                }
+                """)
+            .parse();
+    String path = "test/com/acme/FrozenTest.java";
+
+    assertThat(
+            GlassBoxFixes.forReflection(
+                workspace.unit(path),
+                workspace.source(path),
+                workspace.offset(path, "getDeclaredField"),
+                workspace))
+        .isEmpty();
+  }
+
+  @Test
   void rewritesTheJdkMethodAndConstructorPatterns() {
     Workspace workspace =
         reflection(

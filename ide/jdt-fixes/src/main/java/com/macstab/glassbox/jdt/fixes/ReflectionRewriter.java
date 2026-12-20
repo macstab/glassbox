@@ -15,6 +15,7 @@ import org.eclipse.jdt.core.dom.IMethodBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jdt.core.dom.IVariableBinding;
 import org.eclipse.jdt.core.dom.MethodInvocation;
+import org.eclipse.jdt.core.dom.Modifier;
 import org.eclipse.jdt.core.dom.ParenthesizedExpression;
 import org.eclipse.jdt.core.dom.SimpleName;
 import org.eclipse.jdt.core.dom.Statement;
@@ -341,6 +342,9 @@ public final class ReflectionRewriter {
     IBinding member = found.member();
     if (member instanceof IVariableBinding field) {
       if (!isFieldAccessor(use)) {
+        return null;
+      }
+      if (FIELD_WRITES.contains(name) && Modifier.isFinal(field.getModifiers())) {
         return null;
       }
       if (FIELD_READS.contains(name) && args.size() == 1) {
