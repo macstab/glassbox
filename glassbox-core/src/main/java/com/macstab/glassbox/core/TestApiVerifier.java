@@ -159,11 +159,18 @@ public final class TestApiVerifier {
    */
   private static void collectNested(ZipFile zip, ZipEntry item, int depth, Set<Library> found)
       throws IOException {
-    Path temp = Files.createTempFile("glassbox-nested-", ".zip");
+    Path temp;
+    try {
+      temp = Files.createTempFile("glassbox-nested-", ".zip");
+    } catch (IOException e) {
+      throw cannotWrite(item, e);
+    }
     try {
       boolean copied;
       try (OutputStream out = Files.newOutputStream(temp)) {
         copied = copyEntry(zip, item, out);
+      } catch (IOException e) {
+        throw cannotWrite(item, e);
       }
       if (!copied) {
         return;
@@ -183,6 +190,12 @@ public final class TestApiVerifier {
     }
   }
 
+  private static UncheckedIOException cannotWrite(ZipEntry item, IOException cause) {
+    return new UncheckedIOException(
+        "Cannot write the temporary copy of " + item.getName() + " (is java.io.tmpdir writable?)",
+        cause);
+  }
+
   /** Copies an entry; {@code false} if the entry's data cannot be read, writing errors throw. */
   private static boolean copyEntry(ZipFile zip, ZipEntry item, OutputStream out)
       throws IOException {
@@ -198,7 +211,11 @@ public final class TestApiVerifier {
         if (read < 0) {
           return true;
         }
-        out.write(buffer, 0, read);
+        try {
+          out.write(buffer, 0, read);
+        } catch (IOException e) {
+          throw cannotWrite(item, e);
+        }
       }
     } catch (ZipException e) {
       return false;

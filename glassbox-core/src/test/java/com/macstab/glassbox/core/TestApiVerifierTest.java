@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.core;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayOutputStream;
@@ -172,6 +173,34 @@ class TestApiVerifierTest {
     Files.write(ear, bytes);
 
     assertThat(TestApiVerifier.verify(List.of(), List.of(ear), Policy.defaults())).isEmpty();
+  }
+
+  @Test
+  void aTemporaryCopyThatCannotBeWrittenFailsNamingTheCause() throws Exception {
+    byte[] inner = jarBytes(Map.of("com/macstab/glassbox/api/GlassBoxFor.class", MAGIC));
+    Path ear = archive("shop.ear", Map.of("lib/glassbox-api-0.1.0.jar", inner));
+    // The temp directory is read once per JVM, so the check runs in a JVM of its own.
+    Process process =
+        new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Djava.io.tmpdir=" + dir.resolve("no-such-directory"),
+                "-cp",
+                System.getProperty("java.class.path"),
+                TestApiVerifierTest.class.getName(),
+                ear.toString())
+            .redirectErrorStream(true)
+            .start();
+    String output = new String(process.getInputStream().readAllBytes(), UTF_8);
+
+    assertThat(process.waitFor()).isNotZero();
+    assertThat(output)
+        .contains("Cannot write the temporary copy of lib/glassbox-api-0.1.0.jar")
+        .doesNotContain("Cannot read");
+  }
+
+  /** Entry point of the JVM that {@link #aTemporaryCopyThatCannotBeWrittenFailsNamingTheCause}. */
+  public static void main(String[] args) {
+    TestApiVerifier.verify(List.of(), List.of(Path.of(args[0])), Policy.defaults());
   }
 
   private static final byte[] MAGIC = {(byte) 0xCA, (byte) 0xFE};
