@@ -17,9 +17,12 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.tools.JavaFileObject;
 
 import org.jspecify.annotations.Nullable;
@@ -170,10 +173,26 @@ final class JavacElements {
   static String parameters(ExecutableElement method) {
     List<String> names = new ArrayList<>();
     for (VariableElement parameter : method.getParameters()) {
-      String name = typeName(parameter.asType());
-      names.add(name == null ? parameter.asType().toString() : name);
+      names.add(erasedName(parameter.asType()));
     }
     return String.join(", ", names);
+  }
+
+  /**
+   * The name of a type's erasure, as the build reads it from the descriptor: a type variable is its
+   * first bound, an array its erased component.
+   */
+  private static String erasedName(TypeMirror type) {
+    String name = typeName(type);
+    if (name != null) {
+      return name;
+    }
+    return switch (type.getKind()) {
+      case ARRAY -> erasedName(((ArrayType) type).getComponentType()) + "[]";
+      case TYPEVAR -> erasedName(((TypeVariable) type).getUpperBound());
+      case INTERSECTION -> erasedName(((IntersectionType) type).getBounds().get(0));
+      default -> type.toString();
+    };
   }
 
   // ------------------------------------------------------------- annotations

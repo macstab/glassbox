@@ -144,6 +144,37 @@ class JavacAgentTest {
   }
 
   @Test
+  void aConstructorPatternMatchesTheErasedParametersOfAGenericConstructor() throws Exception {
+    Path library = dir.resolve("library");
+    Files.createDirectories(library);
+    write(
+        "lib/com/acme/sdk/Box.java",
+        """
+        package com.acme.sdk;
+        public class Box<T, N extends Number> {
+          private Box(T value, N[] numbers, java.util.List<T> all) {}
+        }
+        """);
+    assertThat(compileSources(false, List.of(dir.resolve("lib")), library, List.of())).isEmpty();
+    write(
+        "src/test/java/com/acme/BoxTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Box;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = Box.class, constructors = "\\\\(java\\\\.lang\\\\.Object, java\\\\.lang\\\\.Number\\\\[\\\\], java\\\\.util\\\\.List\\\\)")
+        class BoxTest {
+          Object use() {
+            return new Box<String, Integer>("x", new Integer[0], java.util.List.of());
+          }
+        }
+        """);
+
+    assertThat(compile(false, List.of(library))).isNotEmpty();
+    assertThat(compile(true, List.of(library))).isEmpty();
+  }
+
+  @Test
   void testCodeExtendsSealedTypesOpenedWithUnsealAndMainCodeDoesNot() throws Exception {
     write(
         "src/main/java/com/acme/Shape.java",
