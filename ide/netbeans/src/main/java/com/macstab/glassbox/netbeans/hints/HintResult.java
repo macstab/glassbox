@@ -16,10 +16,4 @@ import org.openide.filesystems.FileObject;
  * @param caret the offset in the new text of the file the hint ran in where the caret goes (the
  *     empty reason of a new declaration), or -1 for none
  */
-record HintResult(String label, Map<FileObject, String> newTexts, int caret) {
-
-  /** A result without a place for the caret. */
-  HintResult(String label, Map<FileObject, String> newTexts) {
-    this(label, newTexts, -1);
-  }
-}
+record HintResult(String label, Map<FileObject, String> newTexts, int caret) {}

@@ -50,8 +50,8 @@ final class FileCache<V> {
   synchronized void put(FileObject file, Object version, V value) {
     entries.put(file, new Entry<>(version, value));
     prune();
-    for (Iterator<FileObject> files = entries.keySet().iterator();
-        entries.size() > bound && files.hasNext(); ) {
+    Iterator<FileObject> files = entries.keySet().iterator();
+    while (entries.size() > bound) {
       files.next();
       files.remove();
     }
