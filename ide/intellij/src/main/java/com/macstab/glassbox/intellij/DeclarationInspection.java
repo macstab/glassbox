@@ -103,8 +103,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
               + element.visibility().keyword()
               + "; add constructors = true to open it as well");
     }
-    List<String> missing =
-        missing(annotation, OpeningSuggestions.requiredAttributes(policy));
+    List<String> missing = missing(annotation, OpeningSuggestions.requiredAttributes(policy));
     register(annotation, holder, diagnostics, missing);
   }
 
