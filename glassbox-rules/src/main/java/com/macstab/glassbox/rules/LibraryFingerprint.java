@@ -348,9 +348,10 @@ public record LibraryFingerprint(
           listing.append(entry.get().path()).append('\t').append(entry.get().hash()).append('\n');
         }
       }
-    } catch (NoSuchFileException e) {
-      return Optional.empty();
     } catch (IOException e) {
+      if (e instanceof NoSuchFileException) {
+        return Optional.empty();
+      }
       throw new UncheckedIOException(e);
     }
     return Optional.of(
