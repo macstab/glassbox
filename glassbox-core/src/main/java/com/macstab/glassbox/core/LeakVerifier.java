@@ -18,6 +18,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -30,6 +31,7 @@ import java.util.zip.ZipInputStream;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.core.internal.AccessSummary;
+import com.macstab.glassbox.core.internal.ClassStructure;
 import com.macstab.glassbox.core.internal.OpenedMarker;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
@@ -53,6 +55,12 @@ import com.macstab.glassbox.rules.RuleId;
  *       rewrote (a shade or shadow plugin relocating the packages it references) is accepted;
  *       {@code module-info.class} is excluded, because packaging tools add attributes to it.
  * </ul>
+ *
+ * <p>A class of an opened library ({@link LibraryTransformer}) is not the project's own: the
+ * archive may hold another version of the library. It is a leak only if it is GlassBox's copy:
+ * identical bytes, the marker, or the original but for what opening changes (the marker removed,
+ * debug information stripped; {@link ClassStructure}). Another class file with wider access than
+ * the test version is reported as {@link RuleId#GB0604}, a warning.
  *
  * <p>Entries below {@code BOOT-INF/classes/} and {@code WEB-INF/classes/}, and {@code
  * META-INF/versions/<N>/} prefixes, are stripped before comparison, so Spring Boot jars and wars
@@ -85,13 +93,16 @@ public final class LeakVerifier {
   private static final String MAIN_WIDENED_HEADER =
       "GlassBox: the main artifact grants more access than the compiler output:";
 
+  private static final String OTHER_VERSION_HEADER =
+      "GlassBox: the archive packs another version of a class than the tests use:";
+
   private LeakVerifier() {}
 
   /**
    * Formats findings (everything but {@link RuleId#GB0603}) for a build failure or warning: opened
-   * classes that leaked under one header, and main artifact classes that grant more access than the
-   * compiler output under another, so the header never claims a leak of opened classes when none
-   * leaked.
+   * classes that leaked under one header, main artifact classes that grant more access than the
+   * compiler output under another, and another version of a library class ({@link RuleId#GB0604})
+   * under a third, so the header never claims a leak of opened classes when none leaked.
    *
    * @param findings the findings, in report order
    * @return one message per header that has findings; empty if there are none
@@ -99,13 +110,18 @@ public final class LeakVerifier {
   public static List<String> describeFindings(List<Diagnostic> findings) {
     List<Diagnostic> widened =
         findings.stream().filter(d -> d.message().startsWith(MAIN_ARTIFACT_WIDENED)).toList();
-    List<Diagnostic> leaked = findings.stream().filter(d -> !widened.contains(d)).toList();
+    List<Diagnostic> versions = findings.stream().filter(d -> d.rule() == RuleId.GB0604).toList();
+    List<Diagnostic> leaked =
+        findings.stream().filter(d -> !widened.contains(d) && !versions.contains(d)).toList();
     List<String> messages = new ArrayList<>();
     if (!leaked.isEmpty()) {
       messages.add(LEAK_HEADER + format(leaked));
     }
     if (!widened.isEmpty()) {
       messages.add(MAIN_WIDENED_HEADER + format(widened));
+    }
+    if (!versions.isEmpty()) {
+      messages.add(OTHER_VERSION_HEADER + format(versions));
     }
     return messages;
   }
@@ -598,9 +614,9 @@ public final class LeakVerifier {
     } else if (catalog.exactCopiesOnly()) {
       return;
     } else if (catalog.libraryClasses().contains(name)) {
-      // A library class of the archive is GlassBox's opened copy only by its bytes or marker, both
-      // checked above: another version of the library may well have wider access.
-      return;
+      // Its bytes and marker were checked above. What is left is the library class at another
+      // version, or GlassBox's copy that a tool changed.
+      checkLibraryClass(location, name, bytes, original, diagnostics);
     } else if (original != null) {
       if (catalog.opened().containsKey(name)
           && !Arrays.equals(original, bytes)
@@ -647,6 +663,42 @@ public final class LeakVerifier {
                     + " with access flags wider than the compiler output"
                 : MAIN_ARTIFACT_WIDENED + relocatedFrom.get(0));
       }
+    }
+  }
+
+  /**
+   * Checks a library class of the archive that is no exact copy and has no marker. If it is the
+   * opened copy but for access (the marker removed, debug information stripped) it is a leak. If it
+   * is a different class file with wider access than the test version, it is another version of the
+   * library, or an opened copy a tool rewrote: only a warning, the two cannot be told apart.
+   */
+  private static void checkLibraryClass(
+      String location,
+      String name,
+      byte[] bytes,
+      @Nullable byte[] original,
+      Diagnostics diagnostics) {
+    byte[] test = Objects.requireNonNull(original);
+    if (Arrays.equals(test, bytes) || !grantsMoreAccess(bytes, test)) {
+      return;
+    }
+    if (ClassStructure.sameButForOpening(bytes, test)) {
+      diagnostics.report(
+          RuleId.GB0601,
+          location,
+          "the artifact contains "
+              + name
+              + " as GlassBox opened it, without its "
+              + OpenedMarker.SIMPLE_NAME
+              + " marker; opened classes must only be used by tests");
+    } else {
+      diagnostics.report(
+          RuleId.GB0604,
+          location,
+          "the archive packs a different version of "
+              + name.substring(0, name.length() - ".class".length()).replace('/', '.')
+              + " than the tests use (wider access than the test version); if a post-processor"
+              + " rewrote a GlassBox opened copy, this could also be a leak");
     }
   }
 

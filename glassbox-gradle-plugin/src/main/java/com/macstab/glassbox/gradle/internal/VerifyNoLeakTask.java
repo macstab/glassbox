@@ -152,13 +152,13 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
   }
 
   /**
-   * Whether this task's last run reported an archive as not checked ({@code GB0603}): a warning
-   * must show on every build, as the other warnings do, not only on the one that wrote it. Called
-   * by the plugin's own up-to-date check.
+   * Whether this task's last run reported an archive as not checked ({@code GB0603}) or another
+   * version of a library class ({@code GB0604}): a warning must show on every build, as the other
+   * warnings do, not only on the one that wrote it. Called by the plugin's own up-to-date check.
    *
    * @return {@code true} if the last report holds such a finding, or cannot be read
    */
-  public boolean lastRunWarnedNotChecked() {
+  public boolean lastRunWarned() {
     Path report = getReportFile().get().getAsFile().toPath();
     if (!Files.isRegularFile(report)) {
       return false;
@@ -169,7 +169,8 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
           && leaks.stream()
               .anyMatch(leak ->
                   leak instanceof Map<?, ?> entry
-                      && RuleId.GB0603.name().equals(entry.get("rule")));
+                      && (RuleId.GB0603.name().equals(entry.get("rule"))
+                          || RuleId.GB0604.name().equals(entry.get("rule"))));
     } catch (RuntimeException e) {
       return true;
     }

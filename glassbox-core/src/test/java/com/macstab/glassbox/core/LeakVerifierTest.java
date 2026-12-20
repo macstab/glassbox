@@ -162,8 +162,16 @@ class LeakVerifierTest {
   private static final String FOO_10 =
       "package com.lib; public class Foo { public int m() { return 1; } }";
 
+  private static final String FOO_12 =
+      """
+      package com.lib;
+      import com.macstab.glassbox.GlassBox;
+      public class Foo { @GlassBox("t") int m() { return 2; } }
+      """;
+
   @Test
-  void aDifferentVersionOfAnOpenedLibraryClassWithWiderAccessIsNoLeak() throws IOException {
+  void aDifferentVersionOfAnOpenedLibraryClassWithWiderAccessIsOnlyWarnedAbout()
+      throws IOException {
     byte[] foo11 = compileLibraryFoo("lib11", FOO_11);
     byte[] foo10 = compileLibraryFoo("lib10", FOO_10);
     Path libraries = libraryLayout(foo11, openLibraryFoo(foo11));
@@ -175,7 +183,46 @@ class LeakVerifierTest {
                 "BOOT-INF/lib/lib.jar",
                 Files.readAllBytes(jar("lib.jar", Map.of("com/lib/Foo.class", foo10)))));
 
-    assertThat(verifyWithLibrary(libraries, List.of(fat, boot), fat)).isEmpty();
+    List<Diagnostic> findings = verifyWithLibrary(libraries, List.of(fat, boot), fat);
+
+    assertThat(findings)
+        .extracting(Diagnostic::rule, Diagnostic::severity)
+        .containsExactly(
+            Tuple.tuple(RuleId.GB0604, Severity.WARN), Tuple.tuple(RuleId.GB0604, Severity.WARN));
+    assertThat(findings.get(0).element()).isEqualTo("app.jar!/com/lib/Foo.class");
+    assertThat(findings.get(1).element())
+        .isEqualTo("boot.jar!/BOOT-INF/lib/lib.jar!/com/lib/Foo.class");
+    assertThat(findings.get(0).message())
+        .contains("packs a different version of com.lib.Foo than the tests use")
+        .contains("wider access than the test version")
+        .contains("could also be a leak");
+  }
+
+  @Test
+  void aChangedMethodBodyOrMemberOfAnOpenedCopyWithWiderAccessIsOnlyWarnedAbout()
+      throws IOException {
+    byte[] foo11 = compileLibraryFoo("lib11", FOO_11);
+    Path libraries = libraryLayout(foo11, openLibraryFoo(foo11));
+    byte[] otherBody = stripMarker(openLibraryFoo(compileLibraryFoo("lib12", FOO_12)));
+    byte[] extraMember = addField(stripMarker(openLibraryFoo(foo11)));
+    Path body = jar("body.jar", Map.of("com/lib/Foo.class", otherBody));
+    Path member = jar("member.jar", Map.of("com/lib/Foo.class", extraMember));
+
+    assertThat(verifyWithLibrary(libraries, List.of(body, member), null))
+        .extracting(Diagnostic::rule)
+        .containsExactly(RuleId.GB0604, RuleId.GB0604);
+  }
+
+  @Test
+  void aDifferentVersionThatIsNotWiderIsNotReported() throws IOException {
+    byte[] foo11 = compileLibraryFoo("lib11", FOO_11);
+    Path libraries = libraryLayout(foo11, openLibraryFoo(foo11));
+    Path sameClass = jar("same.jar", Map.of("com/lib/Foo.class", foo11));
+    Path extraMember = jar("member.jar", Map.of("com/lib/Foo.class", addField(foo11)));
+    Path dropped = jar("dropped.jar", Map.of("com/lib/Foo.class", dropMethod(foo11, "m()I")));
+
+    assertThat(verifyWithLibrary(libraries, List.of(sameClass, extraMember, dropped), null))
+        .isEmpty();
   }
 
   @Test
@@ -186,12 +233,20 @@ class LeakVerifierTest {
     Path exact = jar("exact.jar", Map.of("com/lib/Foo.class", opened));
     Path marked = jar("marked.jar", Map.of("com/lib/Foo.class", withSourceAttribute(opened)));
     Path unmarked = jar("unmarked.jar", Map.of("com/lib/Foo.class", stripMarker(opened)));
+    Path noDebug = jar("nodebug.jar", Map.of("com/lib/Foo.class", stripDebug(stripMarker(opened))));
+    Path nested =
+        jar(
+            "boot.jar",
+            Map.of(
+                "BOOT-INF/lib/lib.jar",
+                Files.readAllBytes(
+                    jar("lib.jar", Map.of("com/lib/Foo.class", stripMarker(opened))))));
 
-    assertThat(verifyWithLibrary(libraries, List.of(exact, marked), null))
+    assertThat(
+            verifyWithLibrary(libraries, List.of(exact, marked, unmarked, noDebug, nested), null))
         .extracting(Diagnostic::rule)
-        .containsExactly(RuleId.GB0601, RuleId.GB0601);
-    // Without marker and with other bytes, nothing identifies it as GlassBox's copy.
-    assertThat(verifyWithLibrary(libraries, List.of(unmarked), null)).isEmpty();
+        .containsOnly(RuleId.GB0601)
+        .hasSize(5);
   }
 
   @Test
@@ -283,6 +338,14 @@ class LeakVerifierTest {
         .asString()
         .startsWith("GlassBox: opened classes leaked into produced artifacts:");
     assertThat(LeakVerifier.describeFindings(List.of(widened, opened))).hasSize(2);
+    Diagnostic version =
+        new Diagnostic(RuleId.GB0604, Severity.WARN, "t.jar!/C.class", "a different version");
+    assertThat(LeakVerifier.describeFindings(List.of(version)))
+        .singleElement()
+        .asString()
+        .startsWith("GlassBox: the archive packs another version of a class than the tests use:")
+        .doesNotContain("opened classes leaked");
+    assertThat(LeakVerifier.describeFindings(List.of(widened, opened, version))).hasSize(3);
     assertThat(LeakVerifier.describeFindings(List.of())).isEmpty();
   }
 
@@ -1506,6 +1569,14 @@ class LeakVerifierTest {
           }
         },
         0);
+    return writer.toByteArray();
+  }
+
+  /** Removes line numbers, the source file and local variable names, as a shrinker does. */
+  private static byte[] stripDebug(byte[] bytes) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(0);
+    reader.accept(writer, ClassReader.SKIP_DEBUG);
     return writer.toByteArray();
   }
 

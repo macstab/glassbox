@@ -142,7 +142,8 @@ public final class VerificationWiring {
                   task.getFailOnLeak().set(extension.getFailOnLeak());
                   task.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
                   task.getReportFile().set(buildDir.map(dir -> dir.file("reports/leaks.json")));
-                  // Warnings (failOnLeak = false, GB0212 allowed, an archive not checked) must show
+                  // Warnings (failOnLeak = false, GB0212 allowed, an archive not checked, another
+                  // version of a library class) must show
                   // on every build, and an archive an earlier run could only check for exact copies
                   // needs the full check now.
                   task.getOutputs()
@@ -150,7 +151,7 @@ public final class VerificationWiring {
                           extension.getFailOnLeak().get()
                               && !extension.getAllowGlassBoxInMain().get()
                               && !((VerifyNoLeakTask) t).exactCopyOnlyArchiveIsBuiltNow()
-                              && !((VerifyNoLeakTask) t).lastRunWarnedNotChecked());
+                              && !((VerifyNoLeakTask) t).lastRunWarned());
                 });
     project
         .getTasks()

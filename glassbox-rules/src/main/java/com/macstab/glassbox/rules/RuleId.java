@@ -84,7 +84,13 @@ public enum RuleId {
    * An artifact is not a zip-based archive, or a class file inside an archive cannot be read, so it
    * was not checked for leaks.
    */
-  GB0603(Severity.WARN, "artifact not checked");
+  GB0603(Severity.WARN, "artifact not checked"),
+  /**
+   * An archive packs another version of an opened library class than the tests use, with wider
+   * access than the test version: probably the library at another version, possibly an opened copy
+   * a post-processor rewrote.
+   */
+  GB0604(Severity.WARN, "another version of a class than the tests use");
 
   private final Severity defaultSeverity;
   private final String title;

@@ -83,51 +83,58 @@ class VerifyNoLeakTaskTest {
 
   @Test
   void withoutAReportNothingWasWarned() {
-    assertThat(task.lastRunWarnedNotChecked()).isFalse();
+    assertThat(task.lastRunWarned()).isFalse();
   }
 
   @Test
   void aReportWithoutFindingsWarnedNothing() throws IOException {
     report("[]");
 
-    assertThat(task.lastRunWarnedNotChecked()).isFalse();
+    assertThat(task.lastRunWarned()).isFalse();
   }
 
   @Test
-  void aReportWithOtherFindingsOnlyWarnedNothingNotChecked() throws IOException {
+  void aReportWithOtherFindingsOnlyWarnedNothing() throws IOException {
     report("[{\"rule\":\"GB0602\",\"severity\":\"WARN\",\"entry\":\"a.jar\",\"message\":\"m\"}]");
 
-    assertThat(task.lastRunWarnedNotChecked()).isFalse();
+    assertThat(task.lastRunWarned()).isFalse();
   }
 
   @Test
   void aReportWithANotCheckedFindingWarned() throws IOException {
     report("[{\"rule\":\"GB0603\",\"severity\":\"WARN\",\"entry\":\"a.tar\",\"message\":\"m\"}]");
 
-    assertThat(task.lastRunWarnedNotChecked()).isTrue();
+    assertThat(task.lastRunWarned()).isTrue();
+  }
+
+  @Test
+  void aReportWithAnotherVersionOfAClassWarned() throws IOException {
+    report("[{\"rule\":\"GB0604\",\"severity\":\"WARN\",\"entry\":\"a.jar\",\"message\":\"m\"}]");
+
+    assertThat(task.lastRunWarned()).isTrue();
   }
 
   @Test
   void aReportOfAnotherShapeWarnedNothing() throws IOException {
     Files.writeString(report, "[]");
 
-    assertThat(task.lastRunWarnedNotChecked()).isFalse();
+    assertThat(task.lastRunWarned()).isFalse();
   }
 
   @Test
   void aReportWithoutALeaksListOrWithNonEntriesWarnedNothing() throws IOException {
     Files.writeString(report, "{\"format\":1}");
-    assertThat(task.lastRunWarnedNotChecked()).isFalse();
+    assertThat(task.lastRunWarned()).isFalse();
 
     report("[\"GB0603\"]");
-    assertThat(task.lastRunWarnedNotChecked()).isFalse();
+    assertThat(task.lastRunWarned()).isFalse();
   }
 
   @Test
   void anUnreadableReportMustRunAgain() throws IOException {
     Files.writeString(report, "{not json");
 
-    assertThat(task.lastRunWarnedNotChecked()).isTrue();
+    assertThat(task.lastRunWarned()).isTrue();
   }
 
   @Test

@@ -48,6 +48,21 @@ class LeakOutcomeTest {
   }
 
   @Test
+  void anotherVersionOfAClassIsAWarningUnderItsOwnHeaderUnlessSetToError() {
+    LeakOutcome warned = LeakOutcome.of(List.of(finding(RuleId.GB0604, Severity.WARN)), true);
+
+    assertThat(warned.fails()).isFalse();
+    assertThat(warned.messages())
+        .singleElement()
+        .asString()
+        .startsWith("GlassBox: the archive packs another version of a class than the tests use:")
+        .contains("GB0604");
+    List<Diagnostic> error = List.of(finding(RuleId.GB0604, Severity.ERROR));
+    assertThat(LeakOutcome.of(error, true).fails()).isTrue();
+    assertThat(LeakOutcome.of(error, false).fails()).isFalse();
+  }
+
+  @Test
   void theTestApiInTheMainCodeFailsWhateverFailOnLeakSays() {
     List<Diagnostic> findings = List.of(finding(RuleId.GB0212, Severity.ERROR));
 

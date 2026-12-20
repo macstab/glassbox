@@ -18,6 +18,9 @@ import com.macstab.glassbox.rules.Severity;
  *       set,
  *   <li>{@link RuleId#GB0603} (an artifact not checked) is no leak: it has its own header and fails
  *       no more than its severity says,
+ *   <li>{@link RuleId#GB0604} (another version of a library class) counts with the leaks: a warning
+ *       by default, so it fails nothing, and it fails the build only when its severity is set to
+ *       {@code error} and {@code failOnLeak} is set,
  *   <li>{@link RuleId#GB0212} (the test API or engine in the main code) is no leak either: {@code
  *       failOnLeak} does not govern it, only the {@code allowGlassBoxInMain} switch does, which the
  *       caller applies by turning the findings into warnings first.
