@@ -253,6 +253,15 @@ class SourceFingerprintTest {
   }
 
   @Test
+  void aMarkerWithAMalformedFileSizeHasNoFingerprint() {
+    Marker marker =
+        SourceFingerprint.read("build/glassbox/classes/main\nformat=4\nfile=a.java\tabc\tdeadbeef");
+
+    assertThat(marker.location()).isEqualTo("build/glassbox/classes/main");
+    assertThat(marker.fingerprint()).isNull();
+  }
+
+  @Test
   void aMarkerWithOnlyALocationHasNoFingerprint() {
     Marker marker = SourceFingerprint.read("build/glassbox/classes/main");
 

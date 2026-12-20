@@ -398,8 +398,13 @@ public final class SourceFingerprint {
       } else if (line.startsWith("file=")) {
         String[] fields = line.substring("file=".length()).split("\t");
         if (fields.length == 3) {
-          entries.add(
-              new Entry(normalize(unescape(fields[0])), Long.parseLong(fields[1]), fields[2]));
+          try {
+            entries.add(
+                new Entry(normalize(unescape(fields[0])), Long.parseLong(fields[1]), fields[2]));
+          } catch (NumberFormatException e) {
+            // A damaged marker counts as one without a fingerprint, like an unknown format.
+            return new Marker(location, null);
+          }
         }
       }
     }
