@@ -205,7 +205,8 @@ class VersionTest {
     "6.4.0.M1, 6.4.0-RC1",
     "6.4.0.Alpha3, 6.4.0-beta.1",
     "6.4.0.RC2, 6.4.0",
-    "6.3.9, 6.4.0-rc.1"
+    "6.3.9, 6.4.0-rc.1",
+    "6.4.0-rc.1.2, 6.4.0-rc.1.5"
   })
   void reachesIsFalseBelowUntil(String project, String until) {
     assertThat(Version.parseProject(project).orElseThrow().reaches(parseUntil(until))).isFalse();
@@ -228,7 +229,9 @@ class VersionTest {
     "6.4.0.Final, 6.4.0",
     "6.4.0-Final, 6.4.0",
     "6.4.0, 6.4.0-rc.1",
-    "2.0.0-rc.1, 2.0.0-rc.1"
+    "2.0.0-rc.1, 2.0.0-rc.1",
+    "6.4.0-rc.1.5, 6.4.0-rc.1.2",
+    "6.4.0-rc.2, 6.4.0-rc.1.5"
   })
   void reachesIsTrueAtOrAboveUntil(String project, String until) {
     assertThat(Version.parseProject(project).orElseThrow().reaches(parseUntil(until))).isTrue();

@@ -45,8 +45,11 @@ public final class Version implements Comparable<Version> {
   /** The most digits of a marker number that is read; more makes the qualifier unknown. */
   private static final int MAX_MARKER_DIGITS = 18;
 
-  /** A known pre-release marker: its place in {@link #MARKER_ORDER} and its number (0 if none). */
-  private record Marker(int rank, long number) {
+  /**
+   * A known pre-release marker: its place in {@link #MARKER_ORDER}, its number (0 if none) and how
+   * many numbers follow the marker word.
+   */
+  private record Marker(int rank, long number, int numberCount) {
 
     /**
      * The marker as semantic-versioning identifiers; {@code snapshot} is {@code SNAPSHOT} without a
@@ -170,14 +173,21 @@ public final class Version implements Comparable<Version> {
     int significant = 0;
     boolean seenDigit = false;
     boolean firstNumberDone = false;
+    boolean inNumber = false;
+    int numberCount = 0;
     for (int i = word.end(); i < qualifier.length(); i++) {
       char c = qualifier.charAt(i);
       if ((c == '.' || c == '-') && i + 1 < qualifier.length()) {
         firstNumberDone |= seenDigit;
+        inNumber = false;
         c = qualifier.charAt(++i);
       }
       if (c < '0' || c > '9') {
         return null;
+      }
+      if (!inNumber) {
+        numberCount++;
+        inNumber = true;
       }
       seenDigit = true;
       if (!firstNumberDone && (significant > 0 || c != '0')) {
@@ -187,7 +197,7 @@ public final class Version implements Comparable<Version> {
         number = number * 10 + (c - '0');
       }
     }
-    return new Marker(rank, number);
+    return new Marker(rank, number, numberCount);
   }
 
   private static Optional<List<Long>> numbers(String dotted) {
@@ -215,10 +225,11 @@ public final class Version implements Comparable<Version> {
   /**
    * Whether this project version has reached {@code until}, that is whether it is not below it.
    * That is the order of {@link #compareTo}, except when both versions have the same numbers and
-   * both pre-releases are release-stage markers ({@code alpha < beta < m < rc = cr}, any case,
-   * optional number, separated by {@code .} or {@code -}): then the stage decides and the same
+   * both pre-releases are release-stage markers ({@code alpha < beta < m < rc = cr}, any case, at
+   * most one number, separated by {@code .} or {@code -}): then the stage decides and the same
    * stage is ordered by number, so {@code 6.4.0.RC9} is below {@code 6.4.0-RC10}. A {@code
-   * SNAPSHOT} or any other pre-release on either side is compared by the semantic-versioning rules.
+   * SNAPSHOT}, a marker with more than one number ({@code rc.1.5}) or any other pre-release on
+   * either side is compared by the semantic-versioning rules.
    *
    * @param until the {@code until} version
    * @return true if the project version is at or above {@code until}
@@ -233,7 +244,10 @@ public final class Version implements Comparable<Version> {
   }
 
   private boolean isReleaseStage() {
-    return marker != null && marker.rank() < SNAPSHOT_RANK && !preRelease.isEmpty();
+    return marker != null
+        && marker.rank() < SNAPSHOT_RANK
+        && marker.numberCount() <= 1
+        && !preRelease.isEmpty();
   }
 
   private boolean numbersEqual(Version other) {

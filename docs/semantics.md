@@ -69,9 +69,9 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
 - When the project version reaches `until`. The project version reaches `until` when it is not below it by the
   semantic-versioning rules (`2.0.0-SNAPSHOT < 2.0.0-rc.1`, so `until = "2.0.0-rc.1"` is not reached). There is
   one exception: when both versions have the same numbers and the pre-release of both is a release-stage marker
-  (`alpha < beta < M < RC = CR`, any case, optional number, separated by `.` or `-`), the stage decides and the same
+  (`alpha < beta < M < RC = CR`, any case, at most one number, separated by `.` or `-`), the stage decides and the same
   stage is ordered by number. Project `6.4.0.RC2` is therefore below `until = "6.4.0-RC3"`, `6.4.0.RC9` is below
-  `6.4.0-RC10`, and `6.4.0.RC3` reaches `6.4.0-RC3`. `SNAPSHOT` and any other pre-release on either side are
+  `6.4.0-RC10`, and `6.4.0.RC3` reaches `6.4.0-RC3`. `SNAPSHOT`, a marker with more than one number (`rc.1.5`) and any other pre-release on either side are
   compared by the semantic-versioning rules. A project version that does not start with a number cannot be
   compared: `GB0502` is then a warning that says `until` is not checked.
 
