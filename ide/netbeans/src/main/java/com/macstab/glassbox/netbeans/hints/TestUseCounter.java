@@ -32,15 +32,16 @@ import com.macstab.glassbox.jdt.fixes.TestUses;
 final class TestUseCounter {
 
   /**
-   * How often each declaration is used per test file, for the file's size and last-modified time:
-   * ECJ-parsing every test file on every run (every keystroke, through {@link OpenedAnnotations})
-   * is the expensive part this counting does, and most runs touch the same, unchanged test files.
-   * The counts are kept, not the parsed trees, which hold the whole compiler environment; and the
-   * cache is bounded.
+   * How often each declaration is used per test file, for the file's size and last-modified time
+   * and the declarations asked for (a member that was not declared when the file was counted has no
+   * entry, so a count made for other members says nothing about it): ECJ-parsing every test file on
+   * every run (every keystroke, through {@link OpenedAnnotations}) is the expensive part this
+   * counting does, and most runs touch the same, unchanged test files. The counts are kept, not the
+   * parsed trees, which hold the whole compiler environment; and the cache is bounded.
    */
   private static final FileCache<Map<String, Integer>> USES = new FileCache<>(1000);
 
-  private record Stamp(long lastModified, long size) {}
+  private record Stamp(long lastModified, long size, Set<String> wanted) {}
 
   private TestUseCounter() {}
 
@@ -137,7 +138,7 @@ final class TestUseCounter {
           String source = textOf(test);
           // Only files that name an opened member at all are parsed.
           if (source != null && names.stream().anyMatch(source::contains)) {
-            Map<String, Integer> counted = counted(tests, test, source);
+            Map<String, Integer> counted = counted(tests, test, source, wanted);
             wanted.forEach(key -> {
               Integer count = counted.get(key);
               if (count != null) {
@@ -169,8 +170,8 @@ final class TestUseCounter {
    * The uses in {@code test}, counted with {@code tests}, reusing them while its file is unchanged.
    */
   private static Map<String, Integer> counted(
-      StandaloneProject tests, FileObject test, String source) {
-    Stamp stamp = new Stamp(test.lastModified().getTime(), test.getSize());
+      StandaloneProject tests, FileObject test, String source, Set<String> wanted) {
+    Stamp stamp = new Stamp(test.lastModified().getTime(), test.getSize(), wanted);
     Map<String, Integer> cached = USES.get(test, stamp);
     if (cached != null) {
       return cached;

@@ -156,6 +156,54 @@ class TestUseCounterTest {
   }
 
   @Test
+  void aMemberOpenedLaterIsCountedInATestFileThatWasCachedBeforeIt() throws Exception {
+    HintTest.create();
+    write("src/main/java/com/acme/Calc.java", SMALL_CALC);
+    write(
+        "src/main/java/com/macstab/glassbox/GlassBox.java",
+        "package com.macstab.glassbox;\npublic @interface GlassBox { String value() default \"\"; }\n");
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state + calc.step(); }
+        }
+        """);
+    FileObject mainRoot = toFileObject(dir.resolve("src/main/java"));
+    FileObject testRoot = toFileObject(dir.resolve("src/test/java"));
+    FileObject calc = toFileObject(dir.resolve("src/main/java/com/acme/Calc.java"));
+    ClassPath mainSources = ClassPathSupport.createClassPath(mainRoot);
+    List<DeclarationChecks.Opened> opened =
+        DeclarationChecks.opened(
+            new StandaloneProject(mainSources, null).parse(SMALL_CALC, "Calc.java"));
+    // The test file is cached while step() does not exist yet.
+    TestUseCounter.withUses(calc, SMALL_CALC, opened, List.of(testRoot), mainSources, null);
+
+    String extended =
+        SMALL_CALC.replace(
+            "@GlassBox private int state;",
+            "@GlassBox private int state;\n  @GlassBox private int step() { return 1; }");
+    write("src/main/java/com/acme/Calc.java", extended);
+    FileUtil.refreshFor(dir.resolve("src/main/java/com/acme/Calc.java").toFile());
+    List<DeclarationChecks.Opened> extendedOpened =
+        DeclarationChecks.opened(
+            new StandaloneProject(mainSources, null).parse(extended, "Calc.java"));
+
+    List<String> messages =
+        TestUseCounter.withUses(
+                calc, extended, extendedOpened, List.of(testRoot), mainSources, null)
+            .stream()
+            .map(DeclarationChecks.Opened::message)
+            .toList();
+
+    assertThat(messages)
+        .containsExactly(
+            "Opened for tests by @GlassBox · 1 use in tests",
+            "Opened for tests by @GlassBox · 1 use in tests");
+  }
+
+  @Test
   void theCacheDropsTheEntryOfADeletedTestFile() throws Exception {
     HintTest.create();
     write("src/main/java/com/acme/Calc.java", SMALL_CALC);
