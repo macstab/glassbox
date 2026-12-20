@@ -926,4 +926,15 @@ class StandaloneProjectTest {
     assertThat(result).containsOnlyKeys("test/com/acme/other/CalcTest.java");
     assertThat(result.get("test/com/acme/other/CalcTest.java")).contains("@GlassBoxFor");
   }
+
+  @Test
+  void theOriginOfASiblingFileFollowsWhetherItsModuleUsesGlassBox() throws Exception {
+    StandaloneProject with = withSiblingModule(file -> true);
+    assertThat(with.originOf(with.declaringFile("com.acme.Calc")))
+        .isEqualTo(com.macstab.glassbox.jdt.fixes.Openers.Origin.MAIN_SOURCE);
+
+    StandaloneProject without = withSiblingModule(file -> false);
+    assertThat(without.originOf(without.declaringFile("com.acme.Calc")))
+        .isEqualTo(com.macstab.glassbox.jdt.fixes.Openers.Origin.LIBRARY);
+  }
 }

@@ -14,6 +14,7 @@ import org.netbeans.spi.java.hints.TriggerTreeKind;
 import org.openide.filesystems.FileObject;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.jdt.fixes.Openers;
 import com.macstab.glassbox.rules.OpeningSuggestions;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
@@ -160,13 +161,15 @@ public final class OpenForTests {
     while (enclosingType(topLevel) != null) {
       topLevel = enclosingType(topLevel);
     }
-    FileObject declaring =
-        new StandaloneProject(info.getFileObject())
-            .declaringFile(topLevel.getQualifiedName().toString());
-    boolean main = declaring != null && !TestCode.isTestFile(declaring);
-    if (declaring != null && !main) {
+    StandaloneProject project = new StandaloneProject(info.getFileObject());
+    FileObject declaring = project.declaringFile(topLevel.getQualifiedName().toString());
+    Openers.Origin origin =
+        declaring == null ? Openers.Origin.LIBRARY : project.originOf(declaring);
+    if (origin == Openers.Origin.TEST_SOURCE) {
       return null; // test sources: nothing to open
     }
+    // A sibling module without GlassBox counts as a library: the fix writes @GlassBoxFor.
+    boolean main = origin == Openers.Origin.MAIN_SOURCE;
     // Same precondition as Openers.openWithGlassBox: already opened, directly or through its
     // type, nothing to offer (the fix engine would silently do nothing on this one).
     if (main && ((target != null && hasGlassBox(target)) || hasGlassBox(owner))) {

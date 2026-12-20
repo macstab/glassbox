@@ -315,7 +315,12 @@ final class StandaloneProject implements GlassBoxFixes.Project {
       return Openers.Origin.LIBRARY;
     }
     FileObject file = declaringFile(topLevel(type).getQualifiedName());
-    if (file == null || isSiblingWithoutGlassBox(file)) {
+    return file == null ? Openers.Origin.LIBRARY : originOf(file);
+  }
+
+  /** The origin of a declaring source file, as the fix engine decides it. */
+  Openers.Origin originOf(FileObject file) {
+    if (isSiblingWithoutGlassBox(file)) {
       return Openers.Origin.LIBRARY;
     }
     return TestCode.isTestFile(file) ? Openers.Origin.TEST_SOURCE : Openers.Origin.MAIN_SOURCE;
