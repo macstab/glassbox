@@ -135,7 +135,9 @@ public final class ExecutionData {
         data.writeUTF(session.id());
         data.writeLong(session.start());
         data.writeLong(session.dump());
-      } else if (block instanceof ClassData probes) {
+      } else {
+        // Block is sealed: what is neither a header nor a session is class data.
+        ClassData probes = (ClassData) block;
         data.writeByte(CLASS);
         data.writeLong(probes.id());
         data.writeUTF(probes.name());

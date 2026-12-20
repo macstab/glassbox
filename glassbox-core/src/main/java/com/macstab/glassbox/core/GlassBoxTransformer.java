@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -93,14 +94,9 @@ public final class GlassBoxTransformer {
     Map<String, byte[]> classBytes = new TreeMap<>();
     Map<String, ClassInfo> infos = new TreeMap<>();
     Map<String, String> pathByClass = new TreeMap<>();
+    Map<String, byte[]> bytesByClass = new HashMap<>();
     // Locates only the elements with a finding, once the classes below are read.
-    SourceLocator sources =
-        new SourceLocator(
-            options.sourceRoots(),
-            name -> {
-              String path = pathByClass.get(name);
-              return path == null ? null : classBytes.get(path);
-            });
+    SourceLocator sources = new SourceLocator(options.sourceRoots(), bytesByClass::get);
     Diagnostics diagnostics =
         new Diagnostics(options.policy(), sources::locate, sources::locateDeclaration);
     // Reading and scanning are independent per file and run in parallel; the results are merged in
@@ -124,6 +120,7 @@ public final class GlassBoxTransformer {
       classBytes.put(file.path(), file.bytes());
       infos.put(info.name(), info);
       pathByClass.put(info.name(), file.path());
+      bytesByClass.put(info.name(), file.bytes());
     }
     ClassIndex index = new ClassIndex(infos, options.classpath());
     Plan plan = new Planner(index, diagnostics).plan();

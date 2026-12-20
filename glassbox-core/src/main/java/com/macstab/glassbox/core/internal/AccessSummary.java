@@ -100,12 +100,13 @@ public final class AccessSummary {
                   String name,
                   @Nullable String signature,
                   @Nullable String superName,
-                  String @Nullable [] interfaces) {
+                  // Never null: ClassReader passes an empty array for a class without interfaces.
+                  String[] interfaces) {
                 internalName[0] = name;
                 put("class", "class", access);
                 StringBuilder types =
                     new StringBuilder(superName == null ? "" : simpleName(superName));
-                for (String type : interfaces == null ? new String[0] : interfaces) {
+                for (String type : interfaces) {
                   types.append(',').append(simpleName(type));
                 }
                 supertypes[0] = types.toString();

@@ -188,13 +188,7 @@ public final class TestApiVerifier {
       throw cannotWrite(item, e);
     }
     try {
-      boolean copied;
-      try (OutputStream out = Files.newOutputStream(temp)) {
-        copied = copyEntry(zip, item, out);
-      } catch (IOException e) {
-        throw cannotWrite(item, e);
-      }
-      if (!copied) {
+      if (!copyEntry(zip, item, temp)) {
         return;
       }
       ZipFile inner;
@@ -218,29 +212,34 @@ public final class TestApiVerifier {
         cause);
   }
 
-  /** Copies an entry; {@code false} if the entry's data cannot be read, writing errors throw. */
-  private static boolean copyEntry(ZipFile zip, ZipEntry item, OutputStream out)
-      throws IOException {
+  /**
+   * Copies an entry to a file; {@code false} if the entry's data cannot be read. Failing to open,
+   * write or close the file throws. Opening the entry itself does not fail for a bad entry: {@link
+   * ZipFile} checks every entry header when it opens the archive, reading the data checks the rest.
+   */
+  static boolean copyEntry(ZipFile zip, ZipEntry item, Path target) {
+    try (InputStream in = zip.getInputStream(item);
+        OutputStream out = Files.newOutputStream(target)) {
+      return copy(in, out);
+    } catch (IOException e) {
+      throw cannotWrite(item, e);
+    }
+  }
+
+  /** Copies to the end of the input; {@code false} if reading fails, writing errors throw. */
+  private static boolean copy(InputStream in, OutputStream out) throws IOException {
     byte[] buffer = new byte[8192];
-    try (InputStream in = zip.getInputStream(item)) {
-      while (true) {
-        int read;
-        try {
-          read = in.read(buffer);
-        } catch (IOException e) {
-          return false;
-        }
-        if (read < 0) {
-          return true;
-        }
-        try {
-          out.write(buffer, 0, read);
-        } catch (IOException e) {
-          throw cannotWrite(item, e);
-        }
+    while (true) {
+      int read;
+      try {
+        read = in.read(buffer);
+      } catch (IOException e) {
+        return false;
       }
-    } catch (ZipException e) {
-      return false;
+      if (read < 0) {
+        return true;
+      }
+      out.write(buffer, 0, read);
     }
   }
 }

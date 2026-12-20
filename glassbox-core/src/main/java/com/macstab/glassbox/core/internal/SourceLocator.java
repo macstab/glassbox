@@ -170,14 +170,13 @@ public final class SourceLocator {
                   List.of("-proc:none"),
                   null,
                   fileManager.getJavaFileObjectsFromPaths(List.of(file)));
-      for (CompilationUnitTree unit : task.parse()) {
-        return Optional.of(
-            new Unit(
-                unit,
-                Trees.instance(task).getSourcePositions(),
-                unit.getSourceFile().getCharContent(true)));
-      }
-      return Optional.empty();
+      // One file in, one compilation unit out, even for a source that does not parse.
+      CompilationUnitTree unit = task.parse().iterator().next();
+      return Optional.of(
+          new Unit(
+              unit,
+              Trees.instance(task).getSourcePositions(),
+              unit.getSourceFile().getCharContent(true)));
     } catch (IOException e) {
       return Optional.empty();
     }
@@ -319,15 +318,13 @@ public final class SourceLocator {
       if (element.kind() == ElementKind.CONSTRUCTOR) {
         // A constructor's class file has leading parameters the source does not declare: the outer
         // instance of an inner class, the name and ordinal of an enum constant. A record's
-        // canonical constructor has none; it is the compact one if there is one, else implicit.
+        // canonical constructor has none: the parser gives a compact one the parameters of the
+        // record header, so it matched above if it is declared, and is implicit otherwise.
         int implicit = implicitParameters(types);
         for (MethodTree method : named) {
           if (implicit > 0
               && parameters.length - method.getParameters().size() == implicit
               && matches(method, types, parameters, implicit, true)) {
-            return method;
-          }
-          if (type.getKind() == Tree.Kind.RECORD && isCompact(method)) {
             return method;
           }
         }
@@ -349,30 +346,6 @@ public final class SourceLocator {
       // A class nested in an interface is implicitly static.
       Tree.Kind outer = types.get(types.size() - 2).getKind();
       return outer == Tree.Kind.INTERFACE || outer == Tree.Kind.ANNOTATION_TYPE ? 0 : 1;
-    }
-
-    /**
-     * Whether a record's constructor is the compact one: {@code Name { ... }}, no parameter list.
-     */
-    private boolean isCompact(MethodTree method) {
-      if (!method.getParameters().isEmpty()) {
-        return false;
-      }
-      int position =
-          (int)
-              Math.max(
-                  positions.getStartPosition(unit, method),
-                  positions.getEndPosition(unit, method.getModifiers()));
-      while (position < text.length() && Character.isWhitespace(text.charAt(position))) {
-        position++;
-      }
-      while (position < text.length() && Character.isJavaIdentifierPart(text.charAt(position))) {
-        position++;
-      }
-      while (position < text.length() && Character.isWhitespace(text.charAt(position))) {
-        position++;
-      }
-      return position < text.length() && text.charAt(position) == '{';
     }
 
     private static boolean matches(
@@ -430,14 +403,17 @@ public final class SourceLocator {
     /** The line of the first token after the annotations and modifiers of a declaration. */
     private long declarationLine(Tree declaration) {
       ModifiersTree modifiers = modifiers(declaration);
-      long position =
-          Math.max(
-              positions.getStartPosition(unit, declaration),
-              positions.getEndPosition(unit, modifiers));
-      while (position < text.length() && Character.isWhitespace(text.charAt((int) position))) {
-        position++;
-      }
-      return unit.getLineMap().getLineNumber(position);
+      int position =
+          (int)
+              Math.max(
+                  positions.getStartPosition(unit, declaration),
+                  positions.getEndPosition(unit, modifiers));
+      long blanks =
+          text.subSequence(position, text.length())
+              .chars()
+              .takeWhile(Character::isWhitespace)
+              .count();
+      return unit.getLineMap().getLineNumber(position + blanks);
     }
   }
 }

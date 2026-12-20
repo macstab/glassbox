@@ -1,11 +1,11 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.core;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
@@ -122,22 +122,37 @@ public final class CoverageTranslator {
     if (classIds.isEmpty() || !Files.isRegularFile(executionData)) {
       return 0;
     }
-    Path key = realPath(executionData);
-    ReentrantLock jvmLock = LOCKS.computeIfAbsent(key, ignored -> new ReentrantLock());
-    jvmLock.lock();
+    try {
+      ReentrantLock jvmLock =
+          LOCKS.computeIfAbsent(executionData.toRealPath(), ignored -> new ReentrantLock());
+      jvmLock.lock();
+      try {
+        return translateLocked(executionData, classIds);
+      } finally {
+        jvmLock.unlock();
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(
+          "Cannot translate the JaCoCo execution data "
+              + executionData
+              + " to the original classes: "
+              + e.getMessage(),
+          e);
+    }
+  }
+
+  /** Reads, translates and rewrites the file under its file lock; the caller holds the JVM lock. */
+  private static int translateLocked(Path executionData, Map<Long, Long> classIds)
+      throws IOException {
     try (FileChannel channel =
         FileChannel.open(executionData, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
       // Held for the whole read/translate/write, the same span JaCoCo's agent locks the file for
       // while appending a dump, so a still-appending agent or a second module sharing the same
       // destfile is waited for instead of raced.
-      FileLock fileLock = lockRetrying(channel);
+      FileLock fileLock = lockRetrying(channel, LOCK_RETRY_TIMEOUT_MILLIS);
       try {
-        ByteBuffer buffer = ByteBuffer.allocate((int) channel.size());
-        while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
-          // keep reading until the buffer, sized to the file, is full
-        }
-        List<ExecutionData.Block> blocks =
-            ExecutionData.read(new ByteArrayInputStream(buffer.array(), 0, buffer.position()));
+        // Not closed: closing the stream would close the channel the result is written through.
+        List<ExecutionData.Block> blocks = ExecutionData.read(Channels.newInputStream(channel));
         int translated = 0;
         for (ExecutionData.Block block : blocks) {
           if (block instanceof ExecutionData.ClassData data && classIds.containsKey(data.id())) {
@@ -158,29 +173,22 @@ public final class CoverageTranslator {
       } finally {
         fileLock.release();
       }
-    } catch (IOException e) {
-      throw new UncheckedIOException(
-          "Cannot translate the JaCoCo execution data "
-              + executionData
-              + " to the original classes: "
-              + e.getMessage(),
-          e);
-    } finally {
-      jvmLock.unlock();
     }
   }
 
   /**
-   * Locks the channel, retrying an {@link OverlappingFileLockException} until it succeeds or {@link
-   * #LOCK_RETRY_TIMEOUT_MILLIS} passes: a different class loader of this JVM (a second plugin
-   * realm) holding the lock through its own channel is reported immediately rather than blocked
-   * for, since file locks are held per JVM, so the only way to wait it out is to retry.
+   * Locks the channel, retrying an {@link OverlappingFileLockException} until it succeeds or the
+   * timeout ({@link #LOCK_RETRY_TIMEOUT_MILLIS} in production) passes: a different class loader of
+   * this JVM (a second plugin realm) holding the lock through its own channel is reported
+   * immediately rather than blocked for, since file locks are held per JVM, so the only way to wait
+   * it out is to retry.
    *
+   * @param timeoutMillis how long to retry
    * @throws IOException if the lock is still held by the other channel once the timeout passes; the
    *     caller wraps this the same way as any other translation failure
    */
-  private static FileLock lockRetrying(FileChannel channel) throws IOException {
-    long deadline = System.nanoTime() + LOCK_RETRY_TIMEOUT_MILLIS * 1_000_000L;
+  static FileLock lockRetrying(FileChannel channel, long timeoutMillis) throws IOException {
+    long deadline = System.nanoTime() + timeoutMillis * 1_000_000L;
     while (true) {
       try {
         return channel.lock();
@@ -188,7 +196,7 @@ public final class CoverageTranslator {
         if (System.nanoTime() >= deadline) {
           throw new IOException(
               "another class loader in this JVM still holds the lock on the file after "
-                  + LOCK_RETRY_TIMEOUT_MILLIS
+                  + timeoutMillis
                   + " ms",
               e);
         }
@@ -199,17 +207,6 @@ public final class CoverageTranslator {
           throw new IOException("Interrupted while waiting for the file lock", interrupted);
         }
       }
-    }
-  }
-
-  /**
-   * @return the real path of {@code file}, or its normalized absolute path if it does not exist
-   */
-  private static Path realPath(Path file) {
-    try {
-      return file.toRealPath();
-    } catch (IOException e) {
-      return file.toAbsolutePath().normalize();
     }
   }
 
