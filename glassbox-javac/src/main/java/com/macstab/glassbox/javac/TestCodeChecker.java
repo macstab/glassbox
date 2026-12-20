@@ -19,8 +19,10 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.ModuleElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 
@@ -341,11 +343,8 @@ final class TestCodeChecker {
         return;
       }
       TypeElement owner = (TypeElement) method.getEnclosingElement();
-      String descriptor = model.descriptor(method);
       for (TypeElement supertype : supertypes(owner)) {
-        String ownerName = elements.getBinaryName(supertype).toString();
-        Optional<OpenedElement> target =
-            opened.method(ownerName, method.getSimpleName().toString(), descriptor);
+        Optional<OpenedElement> target = openedOverridden(method, owner, supertype);
         if (target.isEmpty()) {
           continue;
         }
@@ -364,6 +363,49 @@ final class TestCodeChecker {
         }
         return;
       }
+    }
+
+    /**
+     * The opened method of {@code supertype} that {@code method} overrides once it is opened. It is
+     * matched like javac's override rule, by name and erased parameter types as seen from the
+     * owner, not by the full descriptor of {@code method}: a covariant return type or a generic
+     * parameter makes the descriptors differ although the method overrides. The access of the
+     * supertype's method is not checked, since opening is what makes it overridable.
+     */
+    private Optional<OpenedElement> openedOverridden(
+        ExecutableElement method, TypeElement owner, TypeElement supertype) {
+      String ownerName = elements.getBinaryName(supertype).toString();
+      List<? extends TypeMirror> parameters =
+          ((ExecutableType) method.asType()).getParameterTypes();
+      for (ExecutableElement candidate : ElementFilter.methodsIn(supertype.getEnclosedElements())) {
+        if (candidate.getSimpleName().contentEquals(method.getSimpleName())
+            && !candidate.getModifiers().contains(Modifier.STATIC)
+            && sameErasedParameters(parameters, owner, candidate)) {
+          Optional<OpenedElement> target =
+              opened.method(
+                  ownerName, candidate.getSimpleName().toString(), model.descriptor(candidate));
+          if (target.isPresent()) {
+            return target;
+          }
+        }
+      }
+      return Optional.empty();
+    }
+
+    private boolean sameErasedParameters(
+        List<? extends TypeMirror> parameters, TypeElement owner, ExecutableElement candidate) {
+      List<? extends TypeMirror> inherited =
+          ((ExecutableType) types.asMemberOf((DeclaredType) owner.asType(), candidate))
+              .getParameterTypes();
+      if (inherited.size() != parameters.size()) {
+        return false;
+      }
+      for (int i = 0; i < parameters.size(); i++) {
+        if (!types.isSameType(types.erasure(parameters.get(i)), types.erasure(inherited.get(i)))) {
+          return false;
+        }
+      }
+      return true;
     }
 
     /** All superclasses and superinterfaces of a type, nearest first, each once. */

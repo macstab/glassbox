@@ -280,6 +280,81 @@ class TestCodeCheckerTest {
                     + " with a reason"));
   }
 
+  @Test
+  void aCovariantOverrideOfAnOpenedMethodIsReported() throws IOException {
+    ElementInfo value =
+        new ElementInfo(
+            ElementKind.METHOD,
+            "com.acme.sdk.Client",
+            "value",
+            "()Ljava/lang/Object;",
+            Visibility.PRIVATE,
+            ElementKind.CLASS,
+            Set.of());
+    Map<String, String> library =
+        Map.of(
+            "com/acme/sdk/Client.java",
+            "package com.acme.sdk;\npublic class Client { public Object value() { return null; } }\n");
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/ClientTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class ClientTest {
+              static class Fake extends Client {
+                public String value() { return ""; }
+              }
+            }
+            """);
+
+    PluginCompiler.Result result = compile(sources, library, value, Visibility.PUBLIC, Set.of());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 36))
+        .containsExactly(tuple(7L, "[GB0301] com.acme.sdk.Client.value()"));
+  }
+
+  @Test
+  void anOverrideThroughGenericErasureOfAnOpenedMethodIsReported() throws IOException {
+    ElementInfo put =
+        new ElementInfo(
+            ElementKind.METHOD,
+            "com.acme.sdk.Box",
+            "put",
+            "(Ljava/lang/Object;)V",
+            Visibility.PRIVATE,
+            ElementKind.CLASS,
+            Set.of());
+    Map<String, String> library =
+        Map.of(
+            "com/acme/sdk/Box.java",
+            "package com.acme.sdk;\npublic class Box<T> { public void put(T value) {} }\n");
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/ClientTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Box;
+
+            class ClientTest {
+              static class Fake extends Box<String> {
+                public void put(String value) {}
+                public void put(int count) {}
+              }
+            }
+            """);
+
+    PluginCompiler.Result result = compile(sources, library, put, Visibility.PUBLIC, Set.of());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 34))
+        .containsExactly(tuple(7L, "[GB0301] com.acme.sdk.Box.put(java"));
+  }
+
   private PluginCompiler.Result compile(
       Map<String, String> sources, ElementInfo method, Set<ConflictKind> accept)
       throws IOException {
