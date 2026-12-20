@@ -269,6 +269,8 @@ consumer POM, signatures or SBOMs, are skipped.
 | Gradle | every `AbstractArchiveTask` of the project, by its own self-check (`jar`, `war`, `bootJar`, `shadowJar`, `distZip`, a custom `Zip` or `Tar`); `verifyGlassBoxNoLeak` checks the same set again (a tar it cannot read stays `GB0603` unless its own task decided it was noise), except an archive that depends on it, plus `TestApiVerifier`, at `check`/publish time | the enabled `jar` task; a Jar task that replaces a disabled `jar` at the same path (`tasks.jar { enabled = false }` with a `shadowJar` without classifier) is a regular archive, checked by rules 1 to 3 |
 | Maven | main artifact, attached artifacts (`test-jar`, attached assemblies), `additionalArtifacts` | main artifact |
 
+A configured `additionalArtifacts` entry that is not an existing file (a misspelled name, or an assembly built after `verify`) fails the build with the path named, so the check never passes without having looked at the archive; with `failOnLeak = false` it is a warning.
+
 The same task and goal run `TestApiVerifier`, which reports GlassBox's test API or engine on the main runtime
 classpath or in the archives (`GB0212`; warnings with `allowGlassBoxInMain`). Gradle writes the findings to `build/glassbox/reports/leaks.json`.
 

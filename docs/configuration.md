@@ -34,7 +34,7 @@ plugin needs Maven 3.9 or newer.
 | | | | Maven 4 with `-b concurrent`: `verify` executions without a `<phase>` run at `after:package`, not `verify` ([release safety](release-safety.md)) |
 | | `<skip>`, `glassbox.skip` | `false` | skips all goals and the extension for the project |
 | | `<openedClasses>`, `glassbox.openedClasses` | `${project.build.directory}/glassbox-classes` | directory of the opened main classes |
-| | `<additionalArtifacts><additionalArtifact>` (`verify`) | empty | further archives to check, such as an unattached assembly; non-zip files are skipped |
+| | `<additionalArtifacts><additionalArtifact>` (`verify`) | empty | further archives to check, such as an unattached assembly; non-zip files are skipped; an entry that is not an existing file fails the build, with `failOnLeak = false` it only warns |
 
 The Maven extension reads `skip`, `javacPlugin` and `allowGlassBoxInMain` before any goal runs, from the plugin-level
 `<configuration>`, then `-D`, then a project property; `<execution>` values are not seen.

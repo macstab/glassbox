@@ -73,6 +73,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
         artifacts.add(file);
       }
     }
+    List<String> missing = missing(additionalArtifacts);
     if (additionalArtifacts != null) {
       additionalArtifacts.stream()
           .map(File::toPath)
@@ -121,6 +122,9 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     // turned the findings into warnings above).
     LeakOutcome outcome = LeakOutcome.of(findings, failOnLeak);
     List<String> messages = new ArrayList<>(outcome.messages());
+    // An archive the user asked to check but that is not there was not checked: the leak check must
+    // not pass as if it had been. failOnLeak = false turns it into a warning, like a leak.
+    messages.addAll(missing);
     // A coverage translation failure of this project is not a leak, so failOnLeak does not excuse
     // it.
     Object coverage = project.getContextValue(ContextKeys.COVERAGE_FAILURE);
@@ -131,11 +135,25 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       // All messages are built before any is logged or thrown, so a leak that fails the build
       // never hides a not-checked artifact reported in the same run, or the other way around.
       String message = String.join("\n", messages);
-      if (coverage != null || outcome.fails()) {
+      if (coverage != null || outcome.fails() || (failOnLeak && !missing.isEmpty())) {
         throw new MojoFailureException(message);
       }
       getLog().warn(message);
     }
+  }
+
+  /** One message per configured additional artifact that is not an existing file. */
+  static List<String> missing(List<File> additionalArtifacts) {
+    if (additionalArtifacts == null) {
+      return List.of();
+    }
+    return additionalArtifacts.stream()
+        .filter(file -> !file.isFile())
+        .map(file ->
+            "GlassBox: additionalArtifacts entry does not exist as a file, so it was not"
+                + " checked: "
+                + file)
+        .toList();
   }
 
   /**
