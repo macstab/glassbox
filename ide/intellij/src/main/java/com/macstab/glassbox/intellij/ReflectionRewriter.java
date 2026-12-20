@@ -467,6 +467,14 @@ final class ReflectionRewriter {
 
   // ------------------------------------------------------------ builders
 
+  /** The rewrite of a one-call reflection use, unless it leaves a catch nothing throws into. */
+  private static @Nullable Rewrite oneCall(
+      PsiMember member, PsiMethodCallExpression call, String text) {
+    return leavesBrokenTry(List.of(call))
+        ? null
+        : new Rewrite(member, call, () -> done(replace(call, text)));
+  }
+
   private static @Nullable Rewrite read(
       PsiMethodCallExpression call, PsiExpression target, @Nullable String name) {
     PsiClass owner = classOf(target);
@@ -475,7 +483,7 @@ final class ReflectionRewriter {
       return null;
     }
     String text = target(field, target) + "." + name;
-    return new Rewrite(field, call, () -> done(replace(call, text)));
+    return oneCall(field, call, text);
   }
 
   private static @Nullable Rewrite write(
@@ -491,7 +499,7 @@ final class ReflectionRewriter {
       return null;
     }
     String text = target(field, target) + "." + name + " = " + value.getText();
-    return new Rewrite(field, call, () -> done(replace(call, text)));
+    return oneCall(field, call, text);
   }
 
   private static @Nullable Rewrite invoke(
@@ -509,7 +517,7 @@ final class ReflectionRewriter {
       return null;
     }
     String text = target(method, target) + "." + name + "(" + texts(passed, 0) + ")";
-    return new Rewrite(method, call, () -> done(replace(call, text)));
+    return oneCall(method, call, text);
   }
 
   private static @Nullable Rewrite construct(
@@ -522,7 +530,7 @@ final class ReflectionRewriter {
       return null;
     }
     String text = "new " + typeName(owner) + "(" + texts(passed, 0) + ")";
-    return new Rewrite(constructor, call, () -> done(replace(call, text)));
+    return oneCall(constructor, call, text);
   }
 
   // ------------------------------------------------------------- helpers

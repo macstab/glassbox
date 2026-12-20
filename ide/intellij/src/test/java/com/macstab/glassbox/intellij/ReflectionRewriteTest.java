@@ -35,6 +35,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
           public static Object readField(Object target, String name, boolean force) { return null; }
           public static void writeField(Object target, String name, Object value, boolean force) {}
           public static Object readStaticField(Class<?> type, String name, boolean force) { return null; }
+          public static void writeDeclaredField(Object target, String name, Object value, boolean force) throws IllegalAccessException {}
         }
         """);
     myFixture.addClass(
@@ -42,6 +43,7 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
         package org.apache.commons.lang3.reflect;
         public class MethodUtils {
           public static Object invokeMethod(Object target, boolean force, String name, Object... args) { return null; }
+          public static Object invokeExactMethod(Object target, boolean force, String name, Object... args) throws ReflectiveOperationException { return null; }
           public static Object invokeMethod(Object target, String name, Object[] args, Class<?>[] types) { return null; }
         }
         """);
@@ -764,6 +766,50 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     moveCaretTo("getDeclaredField");
     assertFalse(hasIntention(ACTION));
     moveCaretTo("field.set(");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testAOneCallWriteInATryWhoseCatchWouldBecomeDeadIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import org.apache.commons.lang3.reflect.FieldUtils;
+        class CalcTest {
+          void test(Calc calc) {
+            try {
+              FieldUtils.writeDeclaredField(calc, "state", 5, true);
+            } catch (IllegalAccessException e) {
+              System.out.println(e);
+            }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("writeDeclaredField");
+    assertFalse(hasIntention(ACTION));
+  }
+
+  public void testAOneCallInvokeInATryWhoseCatchWouldBecomeDeadIsNotRewritten() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import org.apache.commons.lang3.reflect.MethodUtils;
+        class CalcTest {
+          Object test(Adder adder) {
+            try {
+              return MethodUtils.invokeExactMethod(adder, true, "inc", 3);
+            } catch (ReflectiveOperationException e) {
+              throw new AssertionError(e.getMessage());
+            }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("invokeExactMethod");
     assertFalse(hasIntention(ACTION));
   }
 
