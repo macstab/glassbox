@@ -1125,6 +1125,29 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertFalse(hasIntention(ACTION));
   }
 
+  public void testAConstructorIsNoMethodToInvoke() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Method;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          Object viaFramework(Calc calc) { return ReflectionTestUtils.invokeMethod(calc, "Calc", 3); }
+          Object viaJdk(Calc calc) throws Exception {
+            Method method = Calc.class.getDeclaredMethod("Calc", int.class);
+            return method.invoke(calc, 3);
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo("invokeMethod");
+    assertFalse(hasIntention(ACTION));
+    moveCaretTo("getDeclaredMethod");
+    assertFalse(hasIntention(ACTION));
+  }
+
   private String rewrite(String caretAt, String body) {
     return rewrite(caretAt, body, "CalcTest");
   }

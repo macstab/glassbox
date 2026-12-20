@@ -620,10 +620,12 @@ final class ReflectionRewriter {
     return String.join(", ", texts);
   }
 
-  /** Whether the call's result is used although the method returns none. */
+  /**
+   * Whether the call's result is used although the method returns none. A method, not a
+   * constructor: it has a return type.
+   */
   private static boolean isVoidValue(PsiMethod method, PsiMethodCallExpression call) {
-    return method.getReturnType() != null
-        && method.getReturnType().equalsToText("void")
+    return method.getReturnType().equalsToText("void")
         && !(call.getParent() instanceof PsiExpressionStatement);
   }
 
@@ -670,7 +672,8 @@ final class ReflectionRewriter {
       return null;
     }
     for (PsiMethod method : owner.findMethodsByName(name, false)) {
-      if (matches(method, types)) {
+      // A constructor is found by the class's name too, but reflection never finds it as a method.
+      if (!method.isConstructor() && matches(method, types)) {
         return method;
       }
     }
@@ -710,7 +713,8 @@ final class ReflectionRewriter {
       PsiClass owner, String name, PsiExpression[] args) {
     PsiMethod single = null;
     for (PsiMethod method : owner.findMethodsByName(name, true)) {
-      if (method.getParameterList().getParametersCount() == args.length) {
+      if (!method.isConstructor()
+          && method.getParameterList().getParametersCount() == args.length) {
         if (single != null) {
           return null; // ambiguous by count; the user picks by hand
         }
