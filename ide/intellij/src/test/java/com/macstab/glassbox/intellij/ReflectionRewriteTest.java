@@ -740,6 +740,33 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertFalse(hasIntention(ACTION));
   }
 
+  public void testAFinalFieldIsNotWrittenThroughAPlainAssignment() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        public class Box { private final int fixed = 1; }
+        """);
+    myFixture.addFileToProject(
+        "test/com/acme/BoxTest.java",
+        """
+        package com.acme;
+        import java.lang.reflect.Field;
+        class BoxTest {
+          void test(Box box) throws Exception {
+            Field field = Box.class.getDeclaredField("fixed");
+            field.setAccessible(true);
+            field.set(box, 5);
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/BoxTest.java");
+
+    moveCaretTo("getDeclaredField");
+    assertFalse(hasIntention(ACTION));
+    moveCaretTo("field.set(");
+    assertFalse(hasIntention(ACTION));
+  }
+
   public void testATryWhoseCatchInspectsTheExceptionIsNotRewritten() {
     myFixture.addFileToProject(
         "test/com/acme/CalcTest.java",

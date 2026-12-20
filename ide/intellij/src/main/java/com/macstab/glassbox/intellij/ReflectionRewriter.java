@@ -424,6 +424,7 @@ final class ReflectionRewriter {
         return new Use(use, target(field, args[0]) + "." + field.getName(), field);
       }
       if (FIELD_WRITES.contains(name)
+          && !field.hasModifierProperty(PsiModifier.FINAL)
           && args.length == 2
           && use.getParent() instanceof PsiExpressionStatement) {
         return new Use(
