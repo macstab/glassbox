@@ -112,7 +112,7 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
     // UP-TO-DATE. An archive of this build that packs a copy of the opened classes keeps it.
     List<Path> quiet = new ArrayList<>(quietArchives(leaks, builtThisBuild, builtArchives));
     quiet.addAll(leftOver);
-    leaks = new ArrayList<>(LeakReporting.withoutNotChecked(leaks, names(quiet)));
+    leaks = new ArrayList<>(LeakReporting.withoutNotChecked(leaks, quietNames(artifacts, quiet)));
     writeReport(artifacts, leftOver, leaks);
     boolean fail = getFailOnLeak().get();
     if (!fail) {
@@ -205,6 +205,20 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
         .filter(a -> LeakReporting.hasNotChecked(leaks, List.of(a.getFileName().toString())))
         .filter(builtArchives::hasNothingToMiss)
         .toList();
+  }
+
+  /**
+   * The file names whose "not checked" finding is dropped. A finding carries only the file name, so
+   * a name two archives share (a left-over one and one this build wrote, in different directories)
+   * is dropped only when every archive of that name is quiet.
+   */
+  static List<String> quietNames(List<Path> artifacts, List<Path> quiet) {
+    List<String> loud =
+        artifacts.stream()
+            .filter(a -> !quiet.contains(a))
+            .map(a -> a.getFileName().toString())
+            .toList();
+    return names(quiet).stream().filter(name -> !loud.contains(name)).distinct().toList();
   }
 
   private static List<String> names(List<Path> artifacts) {

@@ -68,6 +68,20 @@ class VerifyNoLeakTaskTest {
   }
 
   @Test
+  void aFileNameSharedWithAnArchiveThatIsNotQuietIsNotQuiet() {
+    Path leftOver = dir.resolve("old/shop-1.0.0.tar");
+    Path built = dir.resolve("build/shop-1.0.0.tar");
+    Path other = dir.resolve("build/other.tar");
+
+    assertThat(
+            VerifyNoLeakTask.quietNames(List.of(leftOver, built, other), List.of(leftOver, other)))
+        .containsExactly("other.tar");
+    assertThat(
+            VerifyNoLeakTask.quietNames(List.of(leftOver, built, other), List.of(leftOver, built)))
+        .containsExactly("shop-1.0.0.tar");
+  }
+
+  @Test
   void withoutAReportNothingWasWarned() {
     assertThat(task.lastRunWarnedNotChecked()).isFalse();
   }
