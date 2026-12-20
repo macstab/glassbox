@@ -227,10 +227,8 @@ every checked archive, at any nesting depth inside a `.jar`, `.war`, `.ear` or `
    `BOOT-INF/classes` is not reported. Members are matched by their full key first; only members a relocation
    rewrote are compared without package names, and only when both sides have the same number of them, so a class
    that lost one of two overloads differing only in a package is not mistaken for a widened one.
-   Rules 3 and 4 do not apply to the classes opened with `@GlassBoxFor`: the archive may hold another version of the
-   library (the main runtime classpath can resolve an older one than the tests), whose wider access is no leak. Such a
-   class is a leak only as GlassBox's own copy (rules 1 and 2). A copy that lost its marker and was changed beyond
-   its exact bytes is therefore not found for a library class.
+   Rules 3 and 4 do not apply to the classes opened with `@GlassBoxFor`: see [library classes in an
+   archive](#library-classes-in-an-archive).
 4. In the main jar, a class that exists in the compiler output, or a relocated copy of one, must not grant more access
    than it: a wider visibility of the class, a member or an `InnerClasses` entry, a dropped `final`, or a dropped
    `PermittedSubclasses` (`AccessSummary.widens` and `widensRelocated`). A class whose bytes differ for any other
@@ -288,6 +286,47 @@ A leak is `GB0601` (error) and fails the build:
 `failOnLeak = false` (Gradle `glassbox { }`, Maven `glassbox.failOnLeak`) turns errors into warnings and logs
 `GB0602` on every build; on Gradle the task is then never up to date, so the warning repeats. `severities` cannot
 lower `GB0601`: `PolicySettings` rejects `none`, `info` and `warn` for it, so the switch above stays the only one.
+
+### Library classes in an archive
+
+The classes opened with `@GlassBoxFor` belong to a library, not to the project: the main runtime classpath can
+resolve another version of that library than the tests use, and that version's untouched class may have wider access
+than the test version. For such a class (an `original/` and `opened/` pair that `LibraryTransformer` wrote, found at
+the same class name in the archive), GlassBox therefore applies only these checks, in this order:
+
+| The class in the archive | Recognised by | Result |
+|---|---|---|
+| has the `GlassBoxOpened` marker | the marker | `GB0601`, error |
+| is exactly the opened bytes | the SHA-256 of the bytes | `GB0601`, error |
+| has lost the marker, same structure as the test classpath original, only access wider | the structure | `GB0601`, error |
+| has another structure and wider access than the test version | the structure differs | `GB0604`, warning (configurable) |
+| has another structure and no wider access | | nothing |
+
+The structure comparison reads both class files with ASM and rewrites them to one canonical form: the visibility and
+`final` bits of the class, its `InnerClasses` entries, fields and methods are cleared, `PermittedSubclasses` and the
+marker are dropped (these are all that opening changes), and the debug information (source file, line numbers, local
+variable tables, parameter names) and the stack map frames are not read, so a tool that merely strips the marker and
+the debug attributes does not hide an opened copy. Everything else must be equal: every member with its descriptor,
+signature, annotations and constants, the supertypes, the nest, and every instruction of every method. The
+comparison runs only for a library class that differs from the test version in bytes and has wider access, so
+unchanged libraries cost nothing.
+
+The limits, stated plainly. A different library version that differs from the test version in access only (same
+members, same code, same annotations) cannot be told from an opened copy that lost its marker, and is reported as
+`GB0601`; a version that differs in anything else is `GB0604`. And `GB0604` is a warning because it is ambiguous: it
+is most likely the library at another version, but it is also what an opened copy looks like after a tool rewrote
+it.
+
+**Obfuscators, optimisers, shrinkers and shading.** ProGuard, R8 and similar tools, and shading steps that strip
+annotations or rewrite class bytes (renaming, repackaging, merging, inlining, changing code), can turn an opened
+copy into a class that no check recognises: no marker, other bytes, another structure. The leak check then misses it,
+and shows at most the `GB0604` warning. The same holds for the project's own classes, where only the shape fallback
+(rule 3) remains. Run the leak check on the archive **before** such a step, and check the post-processed archive
+separately: on Maven list it in `additionalArtifacts` of the `glassbox:verify` execution; on Gradle add it to the
+`artifacts` of the `verifyGlassBoxNoLeak` task (a `GlassBoxVerifyNoLeakTask`) and make the task depend on the task
+that produces it, because the task builds none of them itself. A post-processed archive can still hide a copy from
+that second check, so keep the opened classes out of everything that feeds the post-processing step: the check
+before it is the one that holds.
 
 ## Not covered
 
