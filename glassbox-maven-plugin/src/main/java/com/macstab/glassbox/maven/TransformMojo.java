@@ -63,9 +63,9 @@ import com.macstab.glassbox.rules.SourceFingerprint;
     threadSafe = true)
 public class TransformMojo extends AbstractGlassBoxMojo {
 
-  /** The build session: builder and thread count. */
+  /** The build session: builder and thread count. Package-private for the unit tests. */
   @Parameter(defaultValue = "${session}", readonly = true, required = true)
-  private MavenSession session;
+  MavenSession session;
 
   /**
    * Whether a build with Maven 4's concurrent builder may go on although other modules could
