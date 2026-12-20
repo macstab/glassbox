@@ -297,15 +297,16 @@ public final class ClassIndex {
   public static Set<String> listEntries(Path jar, Map<String, String> unreadable) {
     try (ZipFile zip = new ZipFile(jar.toFile())) {
       return zip.stream().map(ZipEntry::getName).collect(Collectors.toSet());
-    } catch (ZipException e) {
+    } catch (IOException e) {
+      if (!(e instanceof ZipException)) {
+        throw new UncheckedIOException("Cannot read " + jar, e);
+      }
       String name = jar.getFileName().toString();
       String lower = name.toLowerCase(Locale.ROOT);
       if (lower.endsWith(".jar") || lower.endsWith(".zip")) {
         unreadable.put(name, "cannot open the archive: " + e.getMessage());
       }
       return Set.of();
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot read " + jar, e);
     }
   }
 }
