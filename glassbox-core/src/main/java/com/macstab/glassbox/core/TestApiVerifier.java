@@ -3,14 +3,15 @@ package com.macstab.glassbox.core;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
 import com.macstab.glassbox.rules.Diagnostic;
@@ -151,22 +152,56 @@ public final class TestApiVerifier {
     }
   }
 
-  /** An archive that cannot be read as a zip is treated as not containing anything. */
+  /**
+   * An archive that cannot be read as a zip is treated as not containing anything. Only a failure
+   * reading the archive being scanned counts as such; a failure writing the temporary copy (disk
+   * full, temp directory not writable) is an error of this build, not a verdict, and is thrown.
+   */
   private static void collectNested(ZipFile zip, ZipEntry item, int depth, Set<Library> found)
       throws IOException {
     Path temp = Files.createTempFile("glassbox-nested-", ".zip");
     try {
-      try (InputStream in = zip.getInputStream(item)) {
-        Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
-        try (ZipFile inner = new ZipFile(temp.toFile())) {
-          collect(inner, true, depth, found);
-        }
+      boolean copied;
+      try (OutputStream out = Files.newOutputStream(temp)) {
+        copied = copyEntry(zip, item, out);
+      }
+      if (!copied) {
+        return;
+      }
+      ZipFile inner;
+      try {
+        inner = new ZipFile(temp.toFile());
       } catch (IOException e) {
-        // Not readable as a zip (or its data is corrupt), though it is named like one: there is
-        // nothing to find in it.
+        // Not readable as a zip, though it is named like one: there is nothing to find in it.
+        return;
+      }
+      try (inner) {
+        collect(inner, true, depth, found);
       }
     } finally {
       Files.deleteIfExists(temp);
+    }
+  }
+
+  /** Copies an entry; {@code false} if the entry's data cannot be read, writing errors throw. */
+  private static boolean copyEntry(ZipFile zip, ZipEntry item, OutputStream out)
+      throws IOException {
+    byte[] buffer = new byte[8192];
+    try (InputStream in = zip.getInputStream(item)) {
+      while (true) {
+        int read;
+        try {
+          read = in.read(buffer);
+        } catch (IOException e) {
+          return false;
+        }
+        if (read < 0) {
+          return true;
+        }
+        out.write(buffer, 0, read);
+      }
+    } catch (ZipException e) {
+      return false;
     }
   }
 }
