@@ -10,6 +10,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class GlassBoxForSpecTest {
 
@@ -72,8 +74,82 @@ class GlassBoxForSpecTest {
     assertThat(diagnostics.all())
         .extracting(Diagnostic::rule)
         .containsExactlyInAnyOrder(RuleId.GB0103, RuleId.GB0103, RuleId.GB0105, RuleId.GB0110);
-    assertThat(spec.methods()).isEmpty();
-    assertThat(spec.visibility()).isEqualTo(Visibility.PUBLIC);
+  }
+
+  private static Diagnostics lowered() {
+    return new Diagnostics(
+        Policy.builder()
+            .severity(RuleId.GB0103, Severity.WARN)
+            .severity(RuleId.GB0105, Severity.WARN)
+            .build());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"methods", "fields", "constructors", "types"})
+  void anInvalidPatternOpensNothingEvenIfItsRuleIsLowered(String attribute) {
+    Diagnostics lowered = lowered();
+
+    GlassBoxForSpec spec =
+        GlassBoxForSpec.parse(Map.of(attribute, "reset(.*", "reason", "why"), "decl", lowered);
+
+    assertThat(lowered.all()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0105);
+    assertThat(spec.selectsAll()).isFalse();
+    List<Pattern> patterns =
+        switch (attribute) {
+          case "methods" -> spec.methods();
+          case "fields" -> spec.fields();
+          case "constructors" -> spec.constructors();
+          default -> spec.types();
+        };
+    assertThat(patterns).isNotEmpty().noneMatch(pattern -> pattern.matcher("reset").matches());
+    assertThat(patterns).noneMatch(pattern -> pattern.matcher("").matches());
+  }
+
+  @Test
+  void aValidPatternBesideAnInvalidOneStaysNarrow() {
+    GlassBoxForSpec spec =
+        GlassBoxForSpec.parse(
+            Map.of("methods", List.of("reset", "bad(.*"), "reason", "why"), "decl", lowered());
+
+    assertThat(spec.methods()).anyMatch(pattern -> pattern.matcher("reset").matches());
+    assertThat(spec.methods()).noneMatch(pattern -> pattern.matcher("other").matches());
+  }
+
+  @Test
+  void anInvalidVisibilityDoesNotWidenEvenIfItsRuleIsLowered() {
+    Diagnostics lowered = lowered();
+
+    GlassBoxForSpec spec =
+        GlassBoxForSpec.parse(Map.of("visibility", "PRIVATE", "reason", "why"), "decl", lowered);
+
+    assertThat(lowered.all()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0103);
+    assertThat(spec.visibility()).isEqualTo(Visibility.PACKAGE);
+  }
+
+  @Test
+  void anInvalidAllowAllowsNothingEvenIfItsRuleIsLowered() {
+    GlassBoxForSpec spec =
+        GlassBoxForSpec.parse(Map.of("allow", "raed", "reason", "why"), "decl", lowered());
+
+    assertThat(spec.deny()).containsExactlyInAnyOrder(AccessKind.values());
+  }
+
+  @Test
+  void anInvalidDenyDeniesEverythingEvenIfItsRuleIsLowered() {
+    GlassBoxForSpec spec =
+        GlassBoxForSpec.parse(Map.of("deny", "wirte", "reason", "why"), "decl", lowered());
+
+    assertThat(spec.deny()).containsExactlyInAnyOrder(AccessKind.values());
+  }
+
+  @Test
+  void aValidAllowBesideAnInvalidOneStaysNarrow() {
+    GlassBoxForSpec spec =
+        GlassBoxForSpec.parse(
+            Map.of("allow", List.of("READ", "raed"), "reason", "why"), "decl", lowered());
+
+    assertThat(spec.allow()).containsExactly(AccessKind.READ);
+    assertThat(spec.deny()).isEmpty();
   }
 
   @Test
