@@ -174,6 +174,38 @@ class ReflectionUsageSearchTest {
   }
 
   @Test
+  void aSearchCancelledBetweenTwoFilesKeepsWhatItFoundInTheFirst() throws Exception {
+    HintTest.create();
+    write(
+        "src/main/java/com/acme/Calc.java",
+        "package com.acme;\npublic class Calc { private int state; }\n");
+    write(
+        "src/test/java/org/springframework/test/util/ReflectionTestUtils.java",
+        """
+        package org.springframework.test.util;
+        public abstract class ReflectionTestUtils {
+          public static void setField(Object target, String name, Object value) {}
+        }
+        """);
+    write("src/test/java/com/acme/ATest.java", REFLECTION.formatted("ATest"));
+    write("src/test/java/com/acme/BTest.java", REFLECTION.formatted("BTest"));
+    FileObject mainRoot = toFileObject(dir.resolve("src/main/java"));
+    FileObject testRoot = toFileObject(dir.resolve("src/test/java"));
+    List<String> visited = new java.util.ArrayList<>();
+
+    List<ReflectionUsageSearch.Found> found =
+        ReflectionUsageSearch.in(
+            List.of(testRoot),
+            file ->
+                new StandaloneProject(ClassPathSupport.createClassPath(mainRoot, testRoot), null),
+            () -> visited.size() == 1,
+            file -> visited.add(file.getNameExt()));
+
+    assertThat(visited).containsExactly("ATest.java");
+    assertThat(found).extracting(f -> f.file().getNameExt()).containsExactly("ATest.java");
+  }
+
+  @Test
   void theSourceRootsOfAProjectAreItsJavaSourceGroups() throws Exception {
     HintTest.create();
     write("src/main/java/com/acme/Calc.java", "package com.acme;\nclass Calc {}\n");

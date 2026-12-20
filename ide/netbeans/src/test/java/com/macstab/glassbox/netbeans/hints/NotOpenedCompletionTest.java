@@ -11,6 +11,10 @@ import java.nio.file.Path;
 import java.util.Map;
 
 import javax.swing.JEditorPane;
+import javax.swing.JTextPane;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.Document;
+import javax.swing.text.PlainDocument;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -139,6 +143,114 @@ class NotOpenedCompletionTest {
         .extracting(NotOpenedCompletion.AnnotationItem::text)
         .containsExactly("GlassBox.OVERRIDE", "GlassBox.FRAMEWORK");
     assertThat(NotOpenedCompletion.annotationItems("int x = 1;", 5, snapshot)).isEmpty();
+  }
+
+  private static final String UNTIL =
+      "class C { @GlassBox(value = \"why\", until = \"1.\") int x; }";
+
+  private static NotOpenedCompletion.AnnotationItem untilItem(int index) {
+    return NotOpenedCompletion.annotationItems(
+            UNTIL,
+            UNTIL.indexOf("1.") + "1.".length(),
+            Policy.builder().projectVersion("1.2.0-SNAPSHOT").build())
+        .get(index);
+  }
+
+  @Test
+  void anAnnotationItemIsSortedAboveJavasOwnItemsAndInsertsItsText() {
+    NotOpenedCompletion.AnnotationItem item = untilItem(1);
+    var graphics = new BufferedImage(400, 20, BufferedImage.TYPE_INT_RGB).createGraphics();
+    Font font = new Font(Font.MONOSPACED, Font.PLAIN, 12);
+
+    item.processKeyEvent(null);
+    item.render(graphics, font, java.awt.Color.BLACK, java.awt.Color.WHITE, 400, 20, false);
+
+    assertThat(item.getSortPriority()).isLessThan(1000);
+    assertThat(item.getSortText()).hasToString("1.3.0");
+    assertThat(item.getInsertPrefix()).hasToString("1.3.0");
+    assertThat(item.instantSubstitution(null)).isFalse();
+    assertThat(item.createDocumentationTask()).isNull();
+    assertThat(item.createToolTipTask()).isNull();
+    assertThat(item.getPreferredWidth(graphics, font)).isPositive();
+  }
+
+  @Test
+  void anAnnotationItemIsOneEditInAStyledDocument() {
+    JTextPane editor = new JTextPane();
+    editor.setText(UNTIL);
+    editor.setCaretPosition(UNTIL.indexOf("1.") + "1.".length());
+
+    untilItem(1).defaultAction(editor);
+
+    assertThat(editor.getText()).isEqualTo(UNTIL.replace("\"1.\"", "\"1.3.0\""));
+  }
+
+  @Test
+  void anAnnotationItemForATextThatShrankMeanwhileWritesNothing() {
+    JEditorPane editor = new JEditorPane();
+    editor.setText("class C {}");
+    editor.setCaretPosition(editor.getText().length());
+
+    untilItem(1).defaultAction(editor);
+
+    assertThat(editor.getText()).isEqualTo("class C {}");
+  }
+
+  @Test
+  void theArgumentsOfAGlassBoxAnnotationFollowThePolicyOfTheFile() throws Exception {
+    Fixture fixture = new Fixture();
+    NotOpenedCompletion provider = new NotOpenedCompletion();
+    JEditorPane editor = new JEditorPane();
+    editor.setText("class A { @GlassBox(accept =");
+    editor.getDocument().putProperty(Document.StreamDescriptionProperty, fixture.test);
+    editor.setCaretPosition(editor.getText().length());
+
+    assertThat(provider.getAutoQueryTypes(editor, "="))
+        .isEqualTo(CompletionProvider.COMPLETION_QUERY_TYPE);
+  }
+
+  @Test
+  void aDocumentThatCannotBeReadOffersNothing() throws Exception {
+    Fixture fixture = new Fixture();
+    PlainDocument unreadable =
+        new PlainDocument() {
+          @Override
+          public String getText(int offset, int length) throws BadLocationException {
+            throw new BadLocationException("unreadable", offset);
+          }
+        };
+    unreadable.insertString(0, "class A { @GlassBox(accept =", null);
+    unreadable.putProperty(Document.StreamDescriptionProperty, fixture.test);
+    JEditorPane editor = new JEditorPane();
+    editor.setDocument(unreadable);
+    editor.setCaretPosition(unreadable.getLength());
+
+    assertThat(new NotOpenedCompletion().getAutoQueryTypes(editor, "=")).isZero();
+    assertThat(NotOpenedCompletion.itemsAt(unreadable, unreadable.getLength())).isEmpty();
+  }
+
+  @Test
+  void aDocumentWithoutAFileOffersNothing() throws Exception {
+    PlainDocument document = new PlainDocument();
+    document.insertString(0, "class A { @GlassBox(accept =", null);
+
+    assertThat(NotOpenedCompletion.itemsAt(document, document.getLength())).isEmpty();
+  }
+
+  @Test
+  void inMainCodeOnlyTheAnnotationArgumentsAreOffered() throws Exception {
+    Fixture fixture = new Fixture();
+    PlainDocument document = new PlainDocument();
+    String text = "class A { @GlassBox(accept = ) int x; calc.st }";
+    document.insertString(0, text, null);
+    document.putProperty(
+        Document.StreamDescriptionProperty, org.openide.loaders.DataObject.find(fixture.calc));
+
+    assertThat(
+            NotOpenedCompletion.itemsAt(document, text.indexOf("accept = ") + "accept = ".length()))
+        .extracting(item -> ((NotOpenedCompletion.AnnotationItem) item).text())
+        .containsExactly("GlassBox.OVERRIDE", "GlassBox.FRAMEWORK");
+    assertThat(NotOpenedCompletion.itemsAt(document, text.indexOf(" }"))).isEmpty();
   }
 
   @Test

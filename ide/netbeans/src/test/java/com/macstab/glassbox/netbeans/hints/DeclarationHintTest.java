@@ -91,6 +91,36 @@ public class DeclarationHintTest extends NbTestCase {
                 + " enums");
   }
 
+  public void testATestApiUseInMainCodeIsMarkedAtItsNameAndNoOtherProblemThere() throws Exception {
+    String main =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        import com.macstab.glassbox.api.Conflict;
+        enum Main {
+          RED;
+          Conflict conflict = Conflict.FRAMEWORK;
+          @GlassBox("why") private Main() {}
+        }
+        """;
+    String testApi =
+        ":error:[GB0212] com.macstab.glassbox.api.Conflict: is GlassBox's test API; use it in test"
+            + " code only, main code ships with the product";
+    // The first use after the import: the field's type.
+    String withoutImport = main.replace("api.Conflict;", "api.XXXXXXXX;");
+
+    HintTest.create()
+        .input("src/main/java/com/acme/Main.java", main)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .input("src/main/java/com/macstab/glassbox/api/Conflict.java", CONFLICT)
+        .run(DeclarationHint.class)
+        .assertContainsWarnings(
+            Positions.span(main, "@GlassBox(\"why\")")
+                + ":error:[GB0101] com.acme.Main(): enum constructors cannot be opened; the JVM"
+                + " forbids creating enums",
+            Positions.span(withoutImport, "Conflict") + testApi);
+  }
+
   public void testOpenedMembersGetNoHintTheirGlyphMarksThem() throws Exception {
     String calc =
         """

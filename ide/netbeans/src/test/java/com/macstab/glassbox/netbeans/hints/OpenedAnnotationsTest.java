@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
+import javax.swing.text.BadLocationException;
 import javax.swing.text.DefaultStyledDocument;
 import javax.swing.text.Position;
 
@@ -21,8 +22,7 @@ import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
 class OpenedAnnotationsTest {
 
   /** An editor document as NetBeans annotates it, recording the glyphs. */
-  static final class EditorDocument extends DefaultStyledDocument
-      implements NbDocument.Annotatable {
+  static class EditorDocument extends DefaultStyledDocument implements NbDocument.Annotatable {
     final List<String> glyphs = new ArrayList<>();
     final List<Annotation> current = new ArrayList<>();
 
@@ -124,6 +124,41 @@ class OpenedAnnotationsTest {
         document,
         staleText,
         List.of(new DeclarationChecks.Opened(state, 5, "Opened for tests by @GlassBox")));
+
+    assertThat(document.current).isEmpty();
+  }
+
+  @Test
+  void skipsEveryMarkWhenTheTextChangedButKeptItsLength() throws Exception {
+    EditorDocument document = new EditorDocument();
+    document.insertString(0, "class Calc { @GlassBox private int state; }", null);
+    int state = document.getText(0, document.getLength()).indexOf("state");
+    // As long as the document's text, but another one.
+    String staleText = "class Calc { @GlassBox private int other; }";
+
+    OpenedAnnotations.attach(
+        document,
+        staleText,
+        List.of(new DeclarationChecks.Opened(state, 5, "Opened for tests by @GlassBox")));
+
+    assertThat(document.current).isEmpty();
+  }
+
+  @Test
+  void aDocumentThatCannotBeReadGetsNoGlyphs() throws Exception {
+    EditorDocument document =
+        new EditorDocument() {
+          @Override
+          public String getText(int offset, int length) throws BadLocationException {
+            throw new BadLocationException("unreadable", offset);
+          }
+        };
+    document.insertString(0, "class Calc { @GlassBox private int state; }", null);
+
+    OpenedAnnotations.attach(
+        document,
+        "class Calc { @GlassBox private int state; }",
+        List.of(new DeclarationChecks.Opened(35, 5, "Opened for tests by @GlassBox")));
 
     assertThat(document.current).isEmpty();
   }

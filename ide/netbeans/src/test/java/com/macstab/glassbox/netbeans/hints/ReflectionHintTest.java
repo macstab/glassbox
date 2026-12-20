@@ -411,6 +411,26 @@ public class ReflectionHintTest extends NbTestCase {
     assertTrue(ReflectionHint.cached(second));
   }
 
+  public void testAReflectiveCallOnAFieldThatDoesNotExistOffersNothing() throws Exception {
+    String test =
+        """
+        package com.acme;
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          void test(Calc calc) {
+            ReflectionTestUtils.setField(calc, "missing", 3);
+          }
+        }
+        """;
+    HintTest.create()
+        .input("src/test/java/com/acme/CalcTest.java", test)
+        .input("src/test/java/org/springframework/test/util/ReflectionTestUtils.java", SPRING)
+        .input("src/main/java/com/acme/Calc.java", CALC)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", ANNOTATIONS);
+
+    assertNull(compute(testFile("src/test/java/com/acme/CalcTest.java"), "setField(calc"));
+  }
+
   /**
    * The {@link FileObject} of a file {@code HintTest.input} wrote: under {@code
    * <getWorkDir()>/src}, the source root {@code HintTest} itself creates.

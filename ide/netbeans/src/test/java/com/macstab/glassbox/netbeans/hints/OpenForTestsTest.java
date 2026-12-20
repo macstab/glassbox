@@ -354,6 +354,105 @@ public class OpenForTestsTest extends NbTestCase {
         GlassBoxProject.inTestsChecks.get());
   }
 
+  public void testAMethodCallWithTheWrongArgumentsIsNoAccessError() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        public class Calc {
+          public int twice(int value) { return 2 * value; }
+        }
+        """;
+    String test =
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.twice("x"); }
+        }
+        """;
+
+    withAnnotations(
+            HintTest.create()
+                .input("src/test/java/com/acme/other/CalcTest.java", test, false)
+                .input("src/main/java/com/acme/Calc.java", calc))
+        .run(OpenForTests.class)
+        .assertWarnings();
+  }
+
+  public void testANewThatFitsAnAccessibleConstructorsArityIsNoAccessError() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        public class Calc {
+          private Calc(int state) {}
+          public Calc(String name) {}
+        }
+        """;
+    String test =
+        """
+        package com.acme.other;
+        class CalcTest {
+          Object create() { return new com.acme.Calc(true); }
+        }
+        """;
+
+    withAnnotations(
+            HintTest.create()
+                .input("src/test/java/com/acme/other/CalcTest.java", test, false)
+                .input("src/main/java/com/acme/Calc.java", calc))
+        .run(OpenForTests.class)
+        .assertWarnings();
+  }
+
+  public void testATreeWithoutAPlaceInTheSourceGetsNoFix() throws Exception {
+    String test =
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state; }
+        }
+        """;
+    withAnnotations(
+            HintTest.create()
+                .input("src/test/java/com/acme/other/CalcTest.java", test, false)
+                .input("src/main/java/com/acme/Calc.java", CALC))
+        .run(OpenForTests.class);
+    FileObject file = sourceFile("src/test/java/com/acme/other/CalcTest.java");
+    Object[] results = new Object[4];
+
+    JavaSource.forFileObject(file)
+        .runModificationTask(copy -> {
+          copy.toPhase(JavaSource.Phase.RESOLVED);
+          // The super() of the constructor javac adds: a start, but no end in the source.
+          TreePath generated = generatedSuper(copy);
+          // A tree a fix is about to add: neither start nor end.
+          TreePath added =
+              new TreePath(
+                  new TreePath(copy.getCompilationUnit()), copy.getTreeMaker().Identifier("state"));
+          results[0] = OpenForTests.compute(copy, generated, 0);
+          results[1] = OpenForTests.compute(copy, added, 0);
+          results[2] = OpenForTests.label(copy, generated);
+          results[3] = OpenForTests.label(copy, added);
+        });
+
+    assertEquals(java.util.Arrays.asList(null, null, null, null), java.util.Arrays.asList(results));
+  }
+
+  /** The {@code super} of the default constructor javac generates for the test class. */
+  private static TreePath generatedSuper(org.netbeans.api.java.source.CompilationInfo info) {
+    TreePath[] found = new TreePath[1];
+    new com.sun.source.util.TreePathScanner<Void, Void>() {
+      @Override
+      public Void visitIdentifier(com.sun.source.tree.IdentifierTree tree, Void unused) {
+        if (tree.getName().contentEquals("super") && found[0] == null) {
+          found[0] = getCurrentPath();
+        }
+        return super.visitIdentifier(tree, unused);
+      }
+    }.scan(info.getCompilationUnit(), null);
+    assertNotNull("javac generates the default constructor", found[0]);
+    return found[0];
+  }
+
   /** The {@link FileObject} of a file {@code HintTest.input} wrote, under its source root. */
   private FileObject sourceFile(String fileName) throws Exception {
     File file = new File(new File(getWorkDir(), "src"), fileName);

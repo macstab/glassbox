@@ -123,6 +123,45 @@ class ApplyFileEditsFixTest {
   }
 
   @Test
+  void aSnapshotThatIsStillTheTextIsReplacedAsComputed() throws Exception {
+    String snapshot = "class A {\n  int b;\n}\n";
+    Document document = new PlainDocument();
+    document.insertString(0, snapshot, null);
+
+    ApplyFileEditsFix.replaceChanged(document, snapshot, "class A {\n  @Open int b;\n}\n");
+
+    assertThat(document.getText(0, document.getLength()))
+        .isEqualTo("class A {\n  @Open int b;\n}\n");
+  }
+
+  @Test
+  void theCaretOfAFileWithoutAnEditorOrOfAGoneFileStaysPut() throws Exception {
+    HintTest.create();
+    Path path = dir.resolve("Calc.java");
+    Files.writeString(path, "class Calc {}\n");
+    FileObject file = FileUtil.toFileObject(FileUtil.normalizeFile(path.toFile()));
+    FileObject folder = file.getParent();
+    file.delete();
+    java.util.List<Throwable> failures = new java.util.concurrent.CopyOnWriteArrayList<>();
+    Thread.UncaughtExceptionHandler[] previous = new Thread.UncaughtExceptionHandler[1];
+    SwingUtilities.invokeAndWait(() -> {
+      previous[0] = Thread.currentThread().getUncaughtExceptionHandler();
+      Thread.currentThread()
+          .setUncaughtExceptionHandler((thread, failure) -> failures.add(failure));
+    });
+    try {
+      ApplyFileEditsFix.placeCaret(folder, 0);
+      ApplyFileEditsFix.placeCaret(file, 0);
+      SwingUtilities.invokeAndWait(() -> {});
+    } finally {
+      SwingUtilities.invokeAndWait(
+          () -> Thread.currentThread().setUncaughtExceptionHandler(previous[0]));
+    }
+
+    assertThat(failures).isEmpty();
+  }
+
+  @Test
   void aFileThatIsNotOpenIsWrittenInItsEncoding() throws Exception {
     HintTest.create(); // sets up the NetBeans file system mapping of local files
     Path path = dir.resolve("Calc.java");

@@ -133,6 +133,45 @@ public class AddAuditTest extends NbTestCase {
     assertTrue("an audit exists already", changes("audited").isEmpty());
   }
 
+  public void testAnOpenedLocalVariableGetsNoAudit() throws Exception {
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", LOCAL, false)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .input("src/main/java/com/macstab/glassbox/GlassBoxAudit.java", GLASSBOX_AUDIT)
+        .run(AddAudit.class);
+
+    assertNull("only members and types carry an audit", compute("local"));
+  }
+
+  private static final String LOCAL =
+      """
+      package com.acme;
+      import com.macstab.glassbox.GlassBox;
+      class Calc {
+        void step() { @GlassBox("why") int local = 1; }
+      }
+      """;
+
+  public void testAPlaceWithoutADeclarationGetsNoAudit() throws Exception {
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", CALC, false)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .input("src/main/java/com/macstab/glassbox/GlassBoxAudit.java", GLASSBOX_AUDIT)
+        .run(AddAudit.class);
+    boolean[] applies = {true};
+
+    onElement(
+        "inBody",
+        (controller, path) ->
+            // The initializer of the local variable: an expression, no element of its own.
+            applies[0] =
+                AddAudit.applies(
+                    controller,
+                    new TreePath(path, ((VariableTree) path.getLeaf()).getInitializer())));
+
+    assertFalse(applies[0]);
+  }
+
   /** What the lazy fix would write for the field or method named {@code name}. */
   private Map<FileObject, String> changes(String name) throws Exception {
     Map<FileObject, String> result = new HashMap<>();

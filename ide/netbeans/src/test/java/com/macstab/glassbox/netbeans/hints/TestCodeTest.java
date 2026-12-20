@@ -128,6 +128,30 @@ class TestCodeTest {
     assertThat(TestCode.isTestFolder(viaLink.getParent().getParent())).isTrue();
   }
 
+  @Test
+  void aFileOutsideTheLocalDiskIsJudgedByItsPathAlone() throws Exception {
+    HintTest.create();
+    FileObject memory =
+        FileUtil.createFolder(FileUtil.createMemoryFileSystem().getRoot(), "p/src/main/java/a")
+            .createData("Main", "java");
+    FileObject memoryTest =
+        FileUtil.createFolder(FileUtil.createMemoryFileSystem().getRoot(), "p/src/test/java/a")
+            .createData("ATest", "java");
+
+    assertThat(TestCode.isTestFile(memory)).isFalse();
+    assertThat(TestCode.isTestFile(memoryTest)).isTrue();
+  }
+
+  @Test
+  void aFileThatIsGoneFromTheDiskIsNotTestCodeByItsRealPath() throws Exception {
+    HintTest.create();
+    FileObject main = file("p/src/main/java/a/Main.java");
+    // NetBeans still knows the file; its real path cannot be resolved any more.
+    Files.delete(dir.resolve("p/src/main/java/a/Main.java"));
+
+    assertThat(TestCode.isTestFile(main)).isFalse();
+  }
+
   private FileObject file(String relative) throws Exception {
     Path path = dir.resolve(relative);
     Files.createDirectories(path.getParent());

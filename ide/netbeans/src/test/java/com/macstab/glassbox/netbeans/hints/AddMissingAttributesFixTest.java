@@ -51,6 +51,16 @@ class AddMissingAttributesFixTest {
         .isEqualTo("class Calc { @GlassBox int changed; }\n");
   }
 
+  @Test
+  void aFileWithoutAnEditorIsLeftAlone() throws Exception {
+    HintTest.create();
+    FileObject folder = FileUtil.toFileObject(FileUtil.normalizeFile(dir.toFile()));
+    AddMissingAttributes fix =
+        new AddMissingAttributes(folder, BEFORE, new AddMissingAttributes.Edit(AFTER, CARET));
+
+    assertThat(fix.implement()).isNull();
+  }
+
   private FileObject file(String text) throws Exception {
     HintTest.create(); // sets up the NetBeans file system mapping of local files
     Path path = dir.resolve("Calc.java");
