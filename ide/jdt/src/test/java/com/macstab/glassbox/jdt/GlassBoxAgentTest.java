@@ -264,6 +264,55 @@ class GlassBoxAgentTest {
   }
 
   @Test
+  void glassBoxForOpensTheNestedTypesItSelectsAndTheTypesOnTheWayToADeclaredNestedType()
+      throws Exception {
+    Path library = dir.resolve("library");
+    Files.createDirectories(library);
+    write(
+        "lib/com/acme/sdk/Client.java",
+        """
+        package com.acme.sdk;
+        public class Client {
+          private static class Token {}
+          private static class Secret {}
+          private static class Vault { private static class Key {} }
+        }
+        """);
+    assertThat(compileSources(false, List.of(dir.resolve("lib")), library, List.of())).isEmpty();
+    write(
+        "src/test/java/com/acme/ClientTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = Client.class, types = "Token")
+        class ClientTest {
+          Client.Token token;
+          Client.Secret secret;
+        }
+        """);
+    write(
+        "src/test/java/com/acme/VaultTest.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(typeName = "com.acme.sdk.Client$Vault$Key")
+        class VaultTest {
+          com.acme.sdk.Client.Vault.Key key;
+          com.acme.sdk.Client.Token token;
+        }
+        """);
+
+    List<String> without = compile(false, List.of(library));
+    List<String> with = compile(true, List.of(library));
+
+    assertThat(without).hasSizeGreaterThanOrEqualTo(4);
+    // Token is selected by the types of its enclosing type, Vault lies on the way to the declared
+    // Key; Secret is not selected, and the declaration of VaultTest does not reach Token.
+    assertThat(with).containsExactlyInAnyOrder("ClientTest.java:7", "VaultTest.java:6");
+  }
+
+  @Test
   void glassBoxForOpensMembersOfAGenericLibraryClassReachedThroughAParameterizedType()
       throws Exception {
     Path library = dir.resolve("library");

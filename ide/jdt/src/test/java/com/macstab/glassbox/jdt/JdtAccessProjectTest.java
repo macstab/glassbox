@@ -142,10 +142,14 @@ class JdtAccessProjectTest {
   void aUnitWithoutAResourceKeepsThePathItWasGiven() {
     Unit batch = unitOf(new Object());
     Unit resourceWithoutLocation = unitOf(new CoreCompilationUnit(new Resource(null)));
+    Unit resourceWithEmptyLocation =
+        unitOf(new CoreCompilationUnit(new Resource(new Location(""))));
 
     assertThat(JdtBindings.diskPath(batch, "/real/Calc.java"))
         .isEqualTo(Path.of("/real/Calc.java"));
     assertThat(JdtBindings.diskPath(resourceWithoutLocation, "/real/Calc.java"))
+        .isEqualTo(Path.of("/real/Calc.java"));
+    assertThat(JdtBindings.diskPath(resourceWithEmptyLocation, "/real/Calc.java"))
         .isEqualTo(Path.of("/real/Calc.java"));
   }
 
@@ -179,6 +183,16 @@ class JdtAccessProjectTest {
         .isTrue();
   }
 
+  @Test
+  void aProjectBeforeTheFirstBuildUsesGlassBoxIfOnlyGlassBoxForResolves() throws Exception {
+    Path file = project(null).resolve("src/test/java/com/acme/CalcTest.java");
+
+    assertThat(
+            JdtAccess.usesGlassBox(
+                scopeWithTypes(name -> name.equals("com.macstab.glassbox.api.GlassBoxFor")), file))
+        .isTrue();
+  }
+
   // ---- the type lookup of the access check
 
   @Test
@@ -201,6 +215,18 @@ class JdtAccessProjectTest {
     assertThat(JdtBindings.resolves(scope, "a.B")).isFalse();
     assertThat(JdtBindings.resolves(scope, "a.B")).isFalse();
     assertThat(JdtBindings.resolves(new Scope(null), "a.B")).isFalse();
+  }
+
+  @Test
+  void aLookupThatFailsResolvesNothing() {
+    record Failing() {
+      @SuppressWarnings("unused")
+      Object getType(char[][] compoundName) {
+        throw new IllegalStateException("broken environment");
+      }
+    }
+
+    assertThat(JdtBindings.resolves(new Scope(new Failing()), "a.B")).isFalse();
   }
 
   @Test
