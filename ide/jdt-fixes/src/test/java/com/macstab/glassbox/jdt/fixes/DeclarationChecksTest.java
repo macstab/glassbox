@@ -10,7 +10,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.macstab.glassbox.jdt.fixes.DeclarationChecks.Problem;
 import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Severity;
 
 /** The declaration checks of the build, in the editor, on the Eclipse DOM. */
@@ -215,6 +217,57 @@ class DeclarationChecksTest {
   }
 
   @Test
+  void theTestApiInMainCodeIsNotReportedWhenThePolicyTurnsTheRuleOff() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Shop.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.api.Conflict;
+                class Shop { Conflict conflict = Conflict.FRAMEWORK; }
+                """)
+            .parse();
+    Policy off = Policy.builder().severity(RuleId.GB0212, Severity.NONE).build();
+
+    assertThat(
+            DeclarationChecks.check(
+                workspace.unit("main/com/acme/Shop.java"), false, workspace, off))
+        .isEmpty();
+  }
+
+  @Test
+  void marksEnumConstantsAndRecordComponentsButNotParameters() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Color.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                enum Color { @GlassBox("why") RED }
+                """)
+            .main(
+                "com/acme/Point.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                record Point(@GlassBox("why") int x) {
+                  void move(@GlassBox("why") int by) {}
+                }
+                """)
+            .parse();
+
+    assertThat(DeclarationChecks.opened(workspace.unit("main/com/acme/Color.java")))
+        .extracting(DeclarationChecks.Opened::message)
+        .containsExactly("Opened for tests by @GlassBox: why");
+    String point = workspace.source("main/com/acme/Point.java");
+    assertThat(DeclarationChecks.opened(workspace.unit("main/com/acme/Point.java")))
+        .extracting(o -> point.substring(o.start(), o.start() + o.length()))
+        .containsExactly("x");
+  }
+
+  @Test
   void anAuditWhoseValueCannotBeResolvedIsNotReportedAsMissing() {
     Policy audited = Policy.builder().requiredAudit(List.of("risk", "ticket")).build();
     Workspace workspace =
@@ -240,6 +293,97 @@ class DeclarationChecksTest {
                 .filter(p -> p.message().startsWith("[GB0108]"))
                 .toList())
         .hasSize(1);
+  }
+
+  @Test
+  void theAuditOfARecordComponentIsReadFromTheComponentPastUnresolvedAnnotations() {
+    Policy audited = Policy.builder().requiredAudit(List.of("risk")).build();
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Point.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                import com.macstab.glassbox.GlassBoxAudit;
+                record Point(
+                    @Missing @GlassBox("why") int x,
+                    @String @GlassBox("why") int z,
+                    @GlassBoxAudit(risk = GlassBoxAudit.LOW) @GlassBox("why") int y) {}
+                """)
+            .parse();
+
+    assertThat(
+            DeclarationChecks.check(
+                    workspace.unit("main/com/acme/Point.java"), false, workspace, audited)
+                .stream()
+                .map(Problem::message))
+        .satisfiesExactly(
+            m -> assertThat(m).startsWith("[GB0108] com.acme.Point.x:"),
+            m -> assertThat(m).startsWith("[GB0108] com.acme.Point.z:"));
+  }
+
+  @Test
+  void glassBoxForNamesEachKindOfDeclarationAndExplainsAMissingOrInvalidTarget() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(
+                Map.of(
+                    "com/acme/sdk/Client.java",
+                    "package com.acme.sdk; public class Client { private int retries; }"))
+            .test(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+                import com.acme.sdk.Client;
+                import com.macstab.glassbox.api.Conflict;
+                import com.macstab.glassbox.api.GlassBoxFor;
+                @GlassBoxFor(reason = "why") class ClientTest {
+                  static final String WHY = "why";
+                  @GlassBoxFor Client marker;
+                  @GlassBoxFor("why") Client single;
+                  @GlassBoxFor(WHY) Client constant;
+                  @GlassBoxFor(reason = "why", methods = true) Client notAString;
+                  @GlassBoxFor(reason = "why") int primitive;
+                  @GlassBoxFor(reason = "why") void onMethod() {}
+                  @GlassBoxFor(accept = Conflict.FRAMEWORK, fields = "retries") Client noReason;
+                  void parameter(@GlassBoxFor(reason = "why") String p) {
+                    for (@GlassBoxFor(reason = "why") String s = ""; ; ) {}
+                  }
+                  void local() {
+                    @GlassBoxFor(typeName = "com.acme.Nope") class Local {}
+                    class Holder { @GlassBoxFor(reason = "why") String inLocal; }
+                  }
+                }
+                @GlassBoxFor(typeName = "com.acme.Nope") class Other {}
+                """)
+            .parse("com.acme.sdk.Client");
+
+    assertThat(messages(workspace, "test/com/acme/ClientTest.java", true))
+        .containsExactly(
+            "ERROR [GB0103] com.acme.ClientTest: @GlassBoxFor on a test class needs type = X.class"
+                + " or typeName = \"...\"",
+            "ERROR [GB0112] @GlassBoxFor: a reason is required: add reason = \"why the test needs"
+                + " this\"",
+            "ERROR [GB0112] @GlassBoxFor: a reason is required: add reason = \"why the test needs"
+                + " this\"",
+            "ERROR [GB0205] com.acme.ClientTest.constant: value must be a literal: GlassBox reads"
+                + " the declarations before the tests compile",
+            "ERROR [GB0205] com.acme.ClientTest.notAString: value must be a literal: GlassBox reads"
+                + " the declarations before the tests compile",
+            "ERROR [GB0204] com.acme.ClientTest.primitive: @GlassBoxFor opens classes; int is not a"
+                + " class type",
+            "ERROR [GB0103] @GlassBoxFor: @GlassBoxFor on a test class needs type = X.class or"
+                + " typeName = \"...\"",
+            "ERROR [GB0110] @GlassBoxFor: accept requires a reason; add reason = \"...\"",
+            "ERROR [GB0204] com.acme.ClientTest.p: java.lang.String is a JDK class; JDK classes"
+                + " cannot be opened",
+            "ERROR [GB0204] com.acme.ClientTest.s: java.lang.String is a JDK class; JDK classes"
+                + " cannot be opened",
+            "ERROR [GB0204] @GlassBoxFor: com.acme.Nope is not on the test classpath",
+            "ERROR [GB0204] com.acme.ClientTest.inLocal: java.lang.String is a JDK class; JDK"
+                + " classes cannot be opened",
+            "ERROR [GB0204] com.acme.Other: com.acme.Nope is not on the test classpath");
   }
 
   private static List<String> messages(Workspace workspace, String path, boolean test) {

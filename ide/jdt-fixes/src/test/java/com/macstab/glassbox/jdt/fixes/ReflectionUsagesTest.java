@@ -1,11 +1,18 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.jdt.fixes;
 
+import static com.macstab.glassbox.jdt.fixes.Fakes.fake;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
 
+import org.eclipse.jdt.core.IClasspathEntry;
+import org.eclipse.jdt.core.ICompilationUnit;
+import org.eclipse.jdt.core.IJavaElement;
+import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.IPackageFragment;
+import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -95,6 +102,7 @@ class ReflectionUsagesTest {
         .extracting(GlassBoxFixes.Fix::label)
         .containsExactly(label);
     assertThat(ReflectionUsages.label("something else")).isNull();
+    assertThat(ReflectionUsages.label("Reflective access to 'Calc.state'")).isNull();
   }
 
   @Test
@@ -165,6 +173,73 @@ class ReflectionUsagesTest {
 
     assertThat(ReflectionUsages.in(workspace.unit(TEST), workspace.source(TEST), workspace))
         .isEmpty();
+  }
+
+  @Test
+  void handlesHeldByAFieldOrAParameterAndOtherLocalsAreNotListed() {
+    Workspace workspace =
+        workspace(
+            """
+            package com.acme;
+            import java.lang.reflect.Field;
+            class CalcTest {
+              Field held;
+              void test(Calc calc, Field given) throws Exception {
+                held.set(calc, 1);
+                given.set(calc, 2);
+                String text = "";
+                text.length();
+              }
+            }
+            """);
+
+    assertThat(ReflectionUsages.in(workspace.unit(TEST), workspace.source(TEST), workspace))
+        .isEmpty();
+  }
+
+  @Test
+  void theTestUnitsAreTheTestCodeOfTheProjectsOwnSourceFolders() throws Exception {
+    IClasspathEntry testEntry = fake(IClasspathEntry.class, "isTest", true);
+    IPackageFragmentRoot testRoot =
+        fake(IPackageFragmentRoot.class, "getResolvedClasspathEntry", testEntry);
+    ICompilationUnit testUnit = fake(ICompilationUnit.class, "getAncestor", testRoot);
+    ICompilationUnit mainUnit = fake(ICompilationUnit.class);
+    IPackageFragment fragment =
+        fake(
+            IPackageFragment.class,
+            "getCompilationUnits",
+            new ICompilationUnit[] {testUnit, mainUnit});
+    IPackageFragmentRoot source =
+        root(
+            IPackageFragmentRoot.K_SOURCE,
+            IClasspathEntry.CPE_SOURCE,
+            new IJavaElement[] {fake(IJavaElement.class), fragment});
+    // A library jar, and the source folder of another project the classpath names.
+    IPackageFragmentRoot binary =
+        root(IPackageFragmentRoot.K_BINARY, IClasspathEntry.CPE_LIBRARY, null);
+    IPackageFragmentRoot foreign =
+        root(
+            IPackageFragmentRoot.K_SOURCE,
+            IClasspathEntry.CPE_PROJECT,
+            new IJavaElement[] {fragment});
+    IJavaProject project =
+        fake(
+            IJavaProject.class,
+            "getPackageFragmentRoots",
+            new IPackageFragmentRoot[] {binary, foreign, source});
+
+    assertThat(ReflectionUsages.testUnits(project)).containsExactly(testUnit);
+  }
+
+  private static IPackageFragmentRoot root(int kind, int entryKind, IJavaElement[] children) {
+    return fake(
+        IPackageFragmentRoot.class,
+        "getKind",
+        kind,
+        "getRawClasspathEntry",
+        fake(IClasspathEntry.class, "getEntryKind", entryKind),
+        "getChildren",
+        children);
   }
 
   @Test

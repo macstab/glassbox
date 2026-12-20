@@ -190,4 +190,84 @@ class AnnotationCompletionsTest {
     // Inside the text block nothing is offered, not even for until.
     assertThat(texts(at("@GlassBox(until = \"\"\"\n  1.|\n  \"\"\") int x;", SNAPSHOT))).isEmpty();
   }
+
+  private static final List<String> ACCEPT =
+      List.of("accept = GlassBox.OVERRIDE", "accept = GlassBox.FRAMEWORK");
+
+  @Test
+  void untilIsCompletedOnGlassBoxOnly() {
+    assertThat(texts(at("@GlassBoxFor(until = \"|\") int x;", SNAPSHOT))).isEmpty();
+    assertThat(texts(at("@GlassBoxAudit(until = \"|\") int x;", SNAPSHOT))).isEmpty();
+  }
+
+  @Test
+  void acceptIsNotOfferedOnAnAuditNorRiskOutsideOne() {
+    assertThat(texts(at("@GlassBoxAudit(accept = |) int x;", Policy.defaults()))).isEmpty();
+    assertThat(texts(at("@GlassBox(risk = |) int x;", Policy.defaults()))).isEmpty();
+    assertThat(texts(at("@GlassBox(visibility = |) int x;", Policy.defaults()))).isEmpty();
+  }
+
+  @Test
+  void aQualifiedGlassBoxForOffersTheConflictQualifiedTheSameWayWithItsImport() {
+    String qualified = "com.macstab.glassbox.api.Conflict";
+
+    assertThat(
+            at("@" + "com.macstab.glassbox.api.GlassBoxFor(accept = |) int x;", Policy.defaults())
+                .items())
+        .containsExactly(
+            new AnnotationCompletions.Item(
+                "Conflict.OVERRIDE", qualified + ".OVERRIDE", "Conflict.OVERRIDE", qualified),
+            new AnnotationCompletions.Item(
+                "Conflict.FRAMEWORK", qualified + ".FRAMEWORK", "Conflict.FRAMEWORK", qualified));
+  }
+
+  @Test
+  void aWildcardImportOfTheApiPackageLetsConflictBeWrittenShort() {
+    assertThat(
+            texts(
+                at(
+                    "import com.macstab.glassbox.api.*;\n@GlassBoxFor(accept = |) int x;",
+                    Policy.defaults())))
+        .containsExactly("Conflict.OVERRIDE", "Conflict.FRAMEWORK");
+  }
+
+  @Test
+  void anAcceptAfterTheCursorIsFoundPastNestedCallsAndOnlyThere() {
+    assertThat(
+            texts(
+                at(
+                    "@GlassBox(|, value = String.valueOf(1), accept = GlassBox.OVERRIDE) int x;",
+                    Policy.defaults())))
+        .isEmpty();
+    // A list or a string still open at the end of the unit declares nothing after the cursor.
+    assertThat(texts(at("@GlassBox(|", Policy.defaults()))).isEqualTo(ACCEPT);
+    assertThat(texts(at("@GlassBox(| \"accept = no", Policy.defaults()))).isEqualTo(ACCEPT);
+  }
+
+  @Test
+  void aLineBreakEndsAPlainStringTheAuthorLeftOpen() {
+    assertThat(texts(at("@GlassBox(value = \"why\n, |) int x;", Policy.defaults())))
+        .isEqualTo(ACCEPT);
+  }
+
+  @Test
+  void nestedCallsArraysAndAssignmentsDoNotEndTheArgumentBeforeTheCursor() {
+    assertThat(
+            texts(at("@GlassBox(value = String.format(\"%s\", 1), |) int x;", Policy.defaults())))
+        .isEqualTo(ACCEPT);
+    assertThat(texts(at("@GlassBox(fields = {true}, |) int x;", Policy.defaults())))
+        .isEqualTo(ACCEPT);
+    // An = inside a call or an array names no attribute.
+    assertThat(texts(at("@GlassBox(value = f(x = 1), |) int x;", Policy.defaults())))
+        .isEqualTo(ACCEPT);
+    assertThat(texts(at("@GlassBox(value = {a = b}, |) int x;", Policy.defaults())))
+        .isEqualTo(ACCEPT);
+    // Nor does an = without a name before it.
+    assertThat(texts(at("@GlassBox(\"why\" = |) int x;", Policy.defaults()))).isEqualTo(ACCEPT);
+  }
+
+  @Test
+  void nothingIsOfferedInsideACallInTheArguments() {
+    assertThat(texts(at("@GlassBox(accept = valueOf(|)) int x;", Policy.defaults()))).isEmpty();
+  }
 }
