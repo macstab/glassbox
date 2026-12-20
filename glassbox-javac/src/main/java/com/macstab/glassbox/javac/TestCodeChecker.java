@@ -80,9 +80,15 @@ final class TestCodeChecker {
   private final ModelElements model;
   private final Policy policy;
   private final OpenedElements opened;
+  private final boolean classTypes;
   private final Set<Tree> checked = Collections.newSetFromMap(new IdentityHashMap<>());
 
-  TestCodeChecker(JavacTask task, Policy policy, OpenedElements opened) {
+  /**
+   * @param classTypes whether the type of a class-level declaration is checked; main code is not,
+   *     where GB0212 already reports the declaration
+   */
+  TestCodeChecker(JavacTask task, Policy policy, OpenedElements opened, boolean classTypes) {
+    this.classTypes = classTypes;
     this.trees = Trees.instance(task);
     this.elements = task.getElements();
     this.types = task.getTypes();
@@ -118,6 +124,8 @@ final class TestCodeChecker {
                 Names.sourceName(elements.getBinaryName(type).toString()),
                 "@GlassBoxFor on a test class needs type = X.class or typeName = \"...\"",
                 annotation);
+          } else if (classTypes) {
+            checkClassType(annotation, Names.sourceName(elements.getBinaryName(type).toString()));
           }
         }
       }
@@ -258,14 +266,48 @@ final class TestCodeChecker {
       for (ExpressionTree argument : annotation.getArguments()) {
         if (argument instanceof AssignmentTree assignment) {
           String name = assignment.getVariable().toString();
-          String value = assignment.getExpression().toString();
-          if ((name.equals("type") && !value.equals("void.class"))
-              || (name.equals("typeName") && !value.equals("\"\""))) {
+          ExpressionTree expression = assignment.getExpression();
+          if ((name.equals("type") && !expression.toString().equals("void.class"))
+              || (name.equals("typeName") && !isBlankLiteral(expression))) {
             return true;
           }
         }
       }
       return false;
+    }
+
+    private boolean isBlankLiteral(ExpressionTree expression) {
+      return expression instanceof LiteralTree literal
+          && String.valueOf(literal.getValue()).isBlank();
+    }
+
+    /**
+     * The {@code type = X.class} of a class-level declaration, which the scan leaves to this check
+     * when it cannot open it: a class of the test code, a primitive, an array or a JDK class.
+     */
+    private void checkClassType(AnnotationTree annotation, String declaration) {
+      for (ExpressionTree argument : annotation.getArguments()) {
+        if (argument instanceof AssignmentTree assignment
+            && assignment.getVariable().toString().equals("type")
+            && assignment.getExpression() instanceof MemberSelectTree select
+            && select.getIdentifier().contentEquals("class")) {
+          TypeMirror type =
+              trees.getTypeMirror(new TreePath(getCurrentPath(), select.getExpression()));
+          if (type == null) {
+            return;
+          }
+          if (type.getKind() != TypeKind.DECLARED) {
+            report(
+                RuleId.GB0204,
+                declaration,
+                TestCodeMessages.notAClassType(String.valueOf(type)),
+                annotation);
+            return;
+          }
+          typeProblem((TypeElement) ((DeclaredType) type).asElement())
+              .ifPresent(message -> report(RuleId.GB0204, declaration, message, annotation));
+        }
+      }
     }
 
     /**

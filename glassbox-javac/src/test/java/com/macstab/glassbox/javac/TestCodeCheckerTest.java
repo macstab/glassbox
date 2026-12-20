@@ -90,6 +90,52 @@ class TestCodeCheckerTest {
   }
 
   @Test
+  void classLevelDeclarationsTheScanSkipsAreReported() {
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/ClientTest.java",
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class ClientTest {
+          @GlassBoxFor(reason = "r", type = Helper.class) static class OtherTest {}
+          @GlassBoxFor(reason = "r", type = int.class) static class PrimitiveTest {}
+          @GlassBoxFor(reason = "r", type = String[].class) static class ArrayTest {}
+          @GlassBoxFor(reason = "r", type = java.util.HashMap.class) static class JdkTest {}
+          @GlassBoxFor(reason = "r", typeName = " ") static class BlankTest {}
+          @GlassBoxFor(reason = "r", type = Client.class) static class ValidTest {}
+          @GlassBoxFor(reason = "r", typeName = "com.acme.sdk.Client") static class NamedTest {}
+
+          static class Helper {}
+        }
+        """);
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(dir.resolve("test"), 17, sources, List.of(library()), true);
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(
+            tuple(7L, "[GB0204]"),
+            tuple(8L, "[GB0204]"),
+            tuple(9L, "[GB0204]"),
+            tuple(10L, "[GB0204]"),
+            tuple(11L, "[GB0103]"));
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::message)
+        .contains(
+            "[GB0204] com.acme.ClientTest.OtherTest: com.acme.ClientTest.Helper is compiled"
+                + " together with the tests; @GlassBoxFor opens library classes",
+            "[GB0204] com.acme.ClientTest.PrimitiveTest: @GlassBoxFor opens classes; int is not a"
+                + " class type",
+            "[GB0204] com.acme.ClientTest.JdkTest: java.util.HashMap is a JDK class; JDK classes"
+                + " cannot be opened");
+  }
+
+  @Test
   void everyDeclarationNeedsANonBlankReason() {
     Map<String, String> sources = new HashMap<>();
     sources.put(
