@@ -26,7 +26,9 @@ import java.util.regex.Pattern;
 public final class Version implements Comparable<Version> {
 
   private static final Pattern FORMAT =
-      Pattern.compile("(\\d+(?:\\.\\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?");
+      Pattern.compile(
+          "(\\d+(?:\\.\\d+)*)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?"
+              + "(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?");
 
   private static final Pattern LEADING_NUMBERS = Pattern.compile("\\d+(?:\\.\\d+)*");
 

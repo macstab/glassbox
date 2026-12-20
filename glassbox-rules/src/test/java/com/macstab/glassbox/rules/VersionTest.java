@@ -68,7 +68,14 @@ class VersionTest {
         "2.0.0-rc_1",
         "1.0.0-SNAP SHOT",
         "6.4.0.Final",
-        "7_beta"
+        "7_beta",
+        "2.0.0-rc..1",
+        "2.0.0-.1",
+        "2.0.0-rc.",
+        "1.0.0-.",
+        "1.0.0+a..b",
+        "1.0.0+.",
+        "1.0.0-rc.1+.x"
       })
   void parseIsStrict(String text) {
     assertThat(Version.parse(text)).isEmpty();
