@@ -135,11 +135,15 @@ public final class OpeningSuggestions {
       }
       candidates.add(String.join(".", release));
     }
-    candidates.add(major + "." + (minor + 1) + ".0");
-    candidates.add((major + 1) + ".0.0");
-    return candidates.stream()
-        .filter(candidate -> Version.parse(candidate).orElseThrow().compareTo(project) > 0)
-        .toList();
+    // Every candidate is above the project version by construction; a part already at the
+    // largest number has no next version.
+    if (minor < Long.MAX_VALUE) {
+      candidates.add(major + "." + (minor + 1) + ".0");
+    }
+    if (major < Long.MAX_VALUE) {
+      candidates.add((major + 1) + ".0.0");
+    }
+    return List.copyOf(candidates);
   }
 
   /**

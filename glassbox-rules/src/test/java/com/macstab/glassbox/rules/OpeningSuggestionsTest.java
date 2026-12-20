@@ -90,6 +90,13 @@ class OpeningSuggestionsTest {
   }
 
   @Test
+  void aVersionPartAtTheLargestNumberOffersOnlyTheVersionsThatExist() {
+    assertThat(OpeningSuggestions.untilVersions("9223372036854775807"))
+        .containsExactly("9223372036854775807.1.0");
+    assertThat(OpeningSuggestions.untilVersions("1.9223372036854775807")).containsExactly("2.0.0");
+  }
+
+  @Test
   void regexEscapesTheSameWayGlassBoxForSourceDoes() {
     assertThat(OpeningSuggestions.regex("a.b")).isEqualTo(GlassBoxForSource.exactly("a.b"));
     assertThat(OpeningSuggestions.regex("a.b")).isEqualTo("a\\.b");
