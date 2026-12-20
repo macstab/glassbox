@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import org.jspecify.annotations.Nullable;
 import org.netbeans.api.java.classpath.ClassPath;
 import org.netbeans.api.java.source.CompilationInfo;
 import org.netbeans.api.project.FileOwnerQuery;
@@ -76,8 +77,19 @@ final class GlassBoxProject {
   }
 
   private static boolean onClasspath(FileObject file) {
-    ClassPath compile = ClassPath.getClassPath(file, ClassPath.COMPILE);
-    ClassPath source = ClassPath.getClassPath(file, ClassPath.SOURCE);
+    return onClasspath(
+        ClassPath.getClassPath(file, ClassPath.COMPILE),
+        ClassPath.getClassPath(file, ClassPath.SOURCE));
+  }
+
+  /**
+   * Whether GlassBox's annotations are compiled on {@code compile} or declared in {@code source}.
+   *
+   * @param compile the compile classpath of a file, if it has one
+   * @param source its source path, if it has one
+   * @return {@code true} if one of the annotations is there
+   */
+  static boolean onClasspath(@Nullable ClassPath compile, @Nullable ClassPath source) {
     for (String annotation : ANNOTATIONS) {
       if ((compile != null && compile.findResource(annotation + ".class") != null)
           || (source != null && declaredIn(source, annotation))) {

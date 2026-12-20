@@ -87,15 +87,26 @@ public final class OpenedAnnotations extends EditorAwareJavaSourceTaskFactory {
           return;
         }
         FileObject mainFile = info.getFileObject();
-        COUNTER.post(() -> {
-          List<DeclarationChecks.Opened> counted =
-              TestUseCounter.withUses(mainFile, text, opened, cancelled);
-          if (counted != null && !cancelled.getAsBoolean()) {
-            SwingUtilities.invokeLater(() -> attach(document, text, counted));
-          }
-        });
+        COUNTER.post(() -> count(document, mainFile, text, opened, cancelled));
       }
     };
+  }
+
+  /**
+   * Counts the uses in tests of the marks and replaces the glyphs with the counted ones, unless the
+   * run was cancelled meanwhile: its text may be stale by then.
+   */
+  static void count(
+      StyledDocument document,
+      FileObject mainFile,
+      String text,
+      List<DeclarationChecks.Opened> opened,
+      BooleanSupplier cancelled) {
+    List<DeclarationChecks.Opened> counted =
+        TestUseCounter.withUses(mainFile, text, opened, cancelled);
+    if (counted != null && !cancelled.getAsBoolean()) {
+      SwingUtilities.invokeLater(() -> attach(document, text, counted));
+    }
   }
 
   /** The members to mark: none in test code and in files without GlassBox; not yet counted. */

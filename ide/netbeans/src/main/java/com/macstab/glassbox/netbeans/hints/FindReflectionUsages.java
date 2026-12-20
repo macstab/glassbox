@@ -5,8 +5,11 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.project.Project;
@@ -15,6 +18,7 @@ import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionRegistration;
 import org.openide.cookies.LineCookie;
+import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 import org.openide.loaders.DataObject;
 import org.openide.loaders.DataObjectNotFoundException;
@@ -48,46 +52,71 @@ public final class FindReflectionUsages implements ActionListener {
     SEARCH.post(FindReflectionUsages::run);
   }
 
-  private static void run() {
-    List<ReflectionUsageSearch.Found> found = new ArrayList<>();
+  /** Searches the open projects and lists what it found in the Output window. */
+  static void run() {
     AtomicBoolean cancelled = new AtomicBoolean();
     ProgressHandle progress =
         ProgressHandle.createHandle(TITLE, () -> cancelled.compareAndSet(false, true));
     progress.start();
     progress.switchToIndeterminate();
+    List<ReflectionUsageSearch.Found> found;
     try {
-      for (Project project :
-          ReflectionUsageSearch.withSubprojects(
-              List.of(OpenProjects.getDefault().getOpenProjects()))) {
-        found.addAll(
-            ReflectionUsageSearch.in(
-                ReflectionUsageSearch.glassBoxRoots(project),
-                StandaloneProject::new,
-                cancelled::get,
-                file -> progress.progress(file.getNameExt())));
-      }
+      found =
+          search(
+              List.of(OpenProjects.getDefault().getOpenProjects()),
+              cancelled::get,
+              file -> progress.progress(file.getNameExt()));
     } finally {
       progress.finish();
     }
     InputOutput io = IOProvider.getDefault().getIO(TITLE, false);
     io.select();
     try (OutputWriter out = io.getOut()) {
-      out.reset();
-      if (found.isEmpty()) {
-        out.println("No reflection in test code that GlassBox can replace.");
-      }
-      for (ReflectionUsageSearch.Found usage : found) {
-        out.println(
-            FileUtil.getFileDisplayName(usage.file()) + ":" + usage.line() + ": " + usage.message(),
-            new OpenAt(usage));
-      }
+      print(found, out);
     } catch (IOException e) {
       // The Output window could not be reset; nothing more to show.
     }
   }
 
+  /**
+   * The reflective access in the test code of the projects and their subprojects that use GlassBox.
+   *
+   * @param projects the open projects
+   * @param cancelled asked before each file
+   * @param visiting told which file is searched next
+   * @return the usages, project by project
+   */
+  static List<ReflectionUsageSearch.Found> search(
+      Collection<? extends Project> projects,
+      BooleanSupplier cancelled,
+      Consumer<FileObject> visiting) {
+    List<ReflectionUsageSearch.Found> found = new ArrayList<>();
+    for (Project project : ReflectionUsageSearch.withSubprojects(projects)) {
+      found.addAll(
+          ReflectionUsageSearch.in(
+              ReflectionUsageSearch.glassBoxRoots(project),
+              StandaloneProject::new,
+              cancelled,
+              visiting));
+    }
+    return found;
+  }
+
+  /** Replaces the output with one line per usage, each opening its place when clicked. */
+  static void print(List<ReflectionUsageSearch.Found> found, OutputWriter out) throws IOException {
+    out.reset();
+    if (found.isEmpty()) {
+      out.println("No reflection in test code that GlassBox can replace.");
+    }
+    for (ReflectionUsageSearch.Found usage : found) {
+      out.println(
+          FileUtil.getFileDisplayName(usage.file()) + ":" + usage.line() + ": " + usage.message(),
+          new OpenAt(usage));
+    }
+  }
+
   /** Opens a found place in the editor. */
-  private record OpenAt(ReflectionUsageSearch.Found usage) implements OutputListener {
+  record OpenAt(ReflectionUsageSearch.Found usage) implements OutputListener {
 
     @Override
     public void outputLineAction(OutputEvent event) {

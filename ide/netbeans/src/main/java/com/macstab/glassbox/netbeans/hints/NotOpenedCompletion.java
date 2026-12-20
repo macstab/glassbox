@@ -67,26 +67,34 @@ public final class NotOpenedCompletion implements CompletionProvider {
           @Override
           protected void query(CompletionResultSet result, Document document, int caret) {
             try {
-              FileObject file = fileOf(document);
-              if (file != null) {
-                String text = document.getText(0, document.getLength());
-                if (TestCode.isTestFile(file) && GlassBoxProject.uses(file)) {
-                  for (Item item : items(file, text, caret, new StandaloneProject(file))) {
-                    result.addItem(item);
-                  }
-                }
-                for (AnnotationItem item : annotationItems(text, caret, TestCode.policy(file))) {
-                  result.addItem(item);
-                }
-              }
-            } catch (BadLocationException e) {
-              // the text changed meanwhile: nothing to offer
+              result.addAllItems(itemsAt(document, caret));
             } finally {
               result.finish();
             }
           }
         },
         component);
+  }
+
+  /**
+   * What the popup offers at the caret of a document: the members not opened yet in test code of a
+   * project that uses GlassBox, and the values inside the arguments of a GlassBox annotation.
+   */
+  static List<CompletionItem> itemsAt(Document document, int caret) {
+    List<CompletionItem> result = new ArrayList<>();
+    try {
+      FileObject file = fileOf(document);
+      if (file != null) {
+        String text = document.getText(0, document.getLength());
+        if (TestCode.isTestFile(file) && GlassBoxProject.uses(file)) {
+          result.addAll(items(file, text, caret, new StandaloneProject(file)));
+        }
+        result.addAll(annotationItems(text, caret, TestCode.policy(file)));
+      }
+    } catch (BadLocationException e) {
+      // the text changed meanwhile: nothing to offer
+    }
+    return result;
   }
 
   @Override
