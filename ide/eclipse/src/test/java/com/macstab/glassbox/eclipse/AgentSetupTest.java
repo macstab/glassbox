@@ -209,4 +209,44 @@ class AgentSetupTest {
 
     assertThat(AgentSetup.writableIni(tmp.resolve("MyIde"))).isNull();
   }
+
+  @Test
+  void withoutALauncherTheManualNoticeNamesTheIniOfTheInstallation() {
+    Path agent = Path.of("/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar");
+
+    assertThat(AgentSetup.manualNotice(null, agent, false))
+        .contains("the eclipse.ini of this installation")
+        .contains("-javaagent:" + agent);
+  }
+
+  @Test
+  void theQuestionOffersToAddTheMissingAgentOrToUpdateTheOlderOne() {
+    Path ini = Path.of("/opt/eclipse/eclipse.ini");
+
+    assertThat(AgentSetup.question(ini, false))
+        .startsWith("The GlassBox agent is not active")
+        .contains("Add it to " + ini + " and restart Eclipse?");
+    assertThat(AgentSetup.buttons(false))
+        .containsExactly("Add and Restart", "Not Now", "Don't Ask Again");
+    assertThat(AgentSetup.question(ini, true))
+        .contains("older than the one of the installed plugin")
+        .contains("Update it in " + ini + " and restart Eclipse?");
+    assertThat(AgentSetup.buttons(true)).containsExactly("Update and Restart", "Not Now");
+  }
+
+  @Test
+  void addingTheAgentWritesItToTheIniAndRestartsNotNowChangesNothing(@TempDir Path tmp)
+      throws Exception {
+    Path ini = Files.writeString(tmp.resolve("eclipse.ini"), "-vmargs\n");
+    Path agent = Path.of("/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar");
+    int[] restarts = {0};
+
+    AgentSetup.answer(1, ini, agent, () -> restarts[0]++);
+    assertThat(Files.readString(ini)).isEqualTo("-vmargs\n");
+    assertThat(restarts[0]).isZero();
+
+    AgentSetup.answer(0, ini, agent, () -> restarts[0]++);
+    assertThat(Files.readString(ini)).isEqualTo("-vmargs\n-javaagent:" + agent + "\n");
+    assertThat(restarts[0]).isOne();
+  }
 }

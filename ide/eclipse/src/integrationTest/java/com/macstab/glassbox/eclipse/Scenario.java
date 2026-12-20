@@ -647,7 +647,310 @@ public final class Scenario implements IApplication {
         new JavaModelProject(policed).policy().testSourceRoots().equals(List.of(testRoot)),
         "the policy of the build is read: " + new JavaModelProject(policed).policy());
 
+    quickFixesOutsideGlassBoxTests(calc, plainTest);
+    ICompilationUnit mainGhost =
+        JavaCore.createCompilationUnitFrom(project.getFile("src/main/java/com/acme/Ghost.java"));
+    check(
+        new GlassBoxQuickAssistProcessor()
+                .getAssists(context(mainGhost, 0, 0), new IProblemLocation[0])
+                .length
+            == 0,
+        "a unit whose source cannot be read gets no assist");
+    check(
+        ReflectionMarkers.find(MONITOR) == 0 && read(plainTest).contains("getDeclaredField"),
+        "the test code of a project without GlassBox is not searched");
+    reflectionResolutionEdges(project, notes);
+    placeholders(project);
+    findReflectionUsagesHandler(project);
+    agentSetup();
+
     workspace.save(true, MONITOR);
+  }
+
+  /** The quick fix offers nothing in main code, nor in the tests of a project without GlassBox. */
+  private static void quickFixesOutsideGlassBoxTests(IFile main, IFile plainTest) throws Exception {
+    GlassBoxQuickFixProcessor processor = new GlassBoxQuickFixProcessor();
+    ICompilationUnit mainUnit = JavaCore.createCompilationUnitFrom(main);
+    int field = read(main).indexOf("state");
+    check(
+        processor.getCorrections(
+                    context(mainUnit, field, 5),
+                    new IProblemLocation[] {location(IProblem.NotVisibleField, field, 5)})
+                .length
+            == 0,
+        "no correction in main code");
+    ICompilationUnit plainUnit = JavaCore.createCompilationUnitFrom(plainTest);
+    int access = read(plainTest).indexOf("calc.state");
+    check(
+        processor.getCorrections(
+                    context(plainUnit, access, 10),
+                    new IProblemLocation[] {location(IProblem.NotVisibleField, access, 10)})
+                .length
+            == 0,
+        "no correction in a project without GlassBox");
+  }
+
+  /**
+   * A resolution run on a marker it cannot rewrite drops or renews the marker instead; a label that
+   * no longer matches the code, and a file deleted since, change nothing.
+   */
+  private static void reflectionResolutionEdges(IProject project, IFile notes) throws Exception {
+    String message =
+        "Reflective access to 'Calc.state'; GlassBox turns it into plain Java that the compiler"
+            + " checks";
+    ReflectionResolutions generator = new ReflectionResolutions();
+    IMarker onNotes = notes.createMarker(ReflectionMarkers.TYPE);
+    onNotes.setAttribute(IMarker.MESSAGE, message);
+    check(
+        generator.getResolutions(onNotes).length == 0,
+        "a usage's marker on a file that is no Java unit has no resolution");
+
+    IFile usage =
+        write(
+            project,
+            "src/test/java/com/acme/EdgeTest.java",
+            """
+            package com.acme;
+
+            import java.lang.reflect.Field;
+
+            class EdgeTest {
+              int read(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+            }
+            """);
+    check(ReflectionMarkers.find(MONITOR) == 1, "one reflective access in EdgeTest");
+    IMarker marker = usage.findMarkers(ReflectionMarkers.TYPE, false, IResource.DEPTH_ZERO)[0];
+    var rewrite = generator.getResolutions(marker)[0];
+
+    IMarker stray = notes.createMarker(ReflectionMarkers.TYPE);
+    rewrite.run(stray);
+    check(!stray.exists(), "a marker on a file that is no Java unit is dropped");
+    IMarker onProject = project.createMarker(ReflectionMarkers.TYPE);
+    rewrite.run(onProject);
+    check(!onProject.exists(), "a marker on a project is dropped");
+
+    IMarker other = usage.createMarker(ReflectionMarkers.TYPE);
+    other.setAttribute(IMarker.MESSAGE, message.replace("Calc.state", "Calc.other"));
+    other.setAttribute(IMarker.CHAR_START, marker.getAttribute(IMarker.CHAR_START, -1));
+    generator.getResolutions(other)[0].run(marker);
+    IMarker[] renewed = usage.findMarkers(ReflectionMarkers.TYPE, false, IResource.DEPTH_ZERO);
+    check(
+        read(usage).contains("getDeclaredField")
+            && renewed.length == 1
+            && renewed[0].getAttribute(IMarker.CHAR_START, -1)
+                == read(usage).indexOf("Calc.class.getDeclaredField"),
+        "a label the code no longer offers rewrites nothing; the markers are renewed: "
+            + Arrays.toString(renewed));
+
+    IMarker gone = renewed[0];
+    usage.delete(true, MONITOR);
+    rewrite.run(gone);
+    check(!usage.exists(), "a resolution of a deleted file writes nothing");
+  }
+
+  /**
+   * Applied in an editor, a fix with empty values enters linked mode on them; without an editor on
+   * the document, or if the document no longer holds them, the values are there all the same.
+   */
+  private static void placeholders(IProject project) throws Exception {
+    Proposals.PlaceholderProposal noEditor = placeholder(project, "NoEditor");
+    org.eclipse.jface.text.Document document = new org.eclipse.jface.text.Document();
+    noEditor.performChange(null, document);
+    String applied = read(project.getFile(placeholderPath("NoEditor")));
+    check(
+        applied.contains("@GlassBox(\"\") private int bare;")
+            && noEditor.getSelection(document).x == applied.indexOf("(\"\")") + 2,
+        "the caret goes into the empty reason:\n" + applied);
+
+    placeholder(project, "NoViewer").performChange(editor(null), document);
+    placeholder(project, "OtherDocument")
+        .performChange(editor(viewer(new org.eclipse.jface.text.Document())), document);
+    placeholder(project, "OutOfRange").performChange(editor(viewer(document)), document);
+    for (String name : List.of("NoViewer", "OtherDocument", "OutOfRange")) {
+      check(
+          read(project.getFile(placeholderPath(name)))
+              .contains("@GlassBox(\"\") private int bare;"),
+          name + " gets the reason");
+    }
+  }
+
+  private static String placeholderPath(String name) {
+    return "src/main/java/com/acme/placeholder/" + name + ".java";
+  }
+
+  /** "Add missing GlassBox attributes" on a bare declaration of a new unit {@code name}. */
+  private static Proposals.PlaceholderProposal placeholder(IProject project, String name)
+      throws Exception {
+    IFile file =
+        write(
+            project,
+            placeholderPath(name),
+            "package com.acme.placeholder;\n\nimport com.macstab.glassbox.GlassBox;\n\nclass "
+                + name
+                + " {\n  @GlassBox private int bare;\n}\n");
+    IJavaCompletionProposal[] proposals =
+        assist(file, "@GlassBox private", "Add missing GlassBox attributes");
+    check(
+        proposals.length == 1 && proposals[0] instanceof Proposals.PlaceholderProposal,
+        "a proposal with a placeholder: " + Arrays.toString(proposals));
+    return (Proposals.PlaceholderProposal) proposals[0];
+  }
+
+  /** An editor whose text operation target is {@code viewer}, without any other adapter. */
+  private static org.eclipse.ui.IEditorPart editor(org.eclipse.jface.text.ITextViewer viewer) {
+    return (org.eclipse.ui.IEditorPart)
+        Proxy.newProxyInstance(
+            Scenario.class.getClassLoader(),
+            new Class<?>[] {org.eclipse.ui.IEditorPart.class},
+            (proxy, method, args) ->
+                switch (method.getName()) {
+                  case "getAdapter" ->
+                      args[0] == org.eclipse.jface.text.ITextOperationTarget.class ? viewer : null;
+                  default -> throw new UnsupportedOperationException(method.getName());
+                });
+  }
+
+  /** A text viewer of {@code document}; nothing else of it is used before linked mode. */
+  private static org.eclipse.jface.text.ITextViewer viewer(
+      org.eclipse.jface.text.IDocument document) {
+    return (org.eclipse.jface.text.ITextViewer)
+        Proxy.newProxyInstance(
+            Scenario.class.getClassLoader(),
+            new Class<?>[] {
+              org.eclipse.jface.text.ITextViewer.class,
+              org.eclipse.jface.text.ITextOperationTarget.class
+            },
+            (proxy, method, args) ->
+                switch (method.getName()) {
+                  case "getDocument" -> document;
+                  default -> throw new UnsupportedOperationException(method.getName());
+                });
+  }
+
+  /** The command marks the reflection of the workspace's test code in a job of its own. */
+  private static void findReflectionUsagesHandler(IProject project) throws Exception {
+    IFile usage =
+        write(
+            project,
+            "src/test/java/com/acme/HandlerTest.java",
+            """
+            package com.acme;
+
+            import java.lang.reflect.Field;
+
+            class HandlerTest {
+              int read(Calc calc) throws Exception {
+                Field field = Calc.class.getDeclaredField("state");
+                field.setAccessible(true);
+                return field.getInt(calc);
+              }
+            }
+            """);
+    check(
+        new FindReflectionUsagesHandler().execute(new org.eclipse.core.commands.ExecutionEvent())
+            == null,
+        "the command returns at once");
+    long deadline = System.currentTimeMillis() + 60_000;
+    while (usage.findMarkers(ReflectionMarkers.TYPE, false, IResource.DEPTH_ZERO).length == 0) {
+      check(System.currentTimeMillis() < deadline, "the job marks HandlerTest");
+      Thread.sleep(50);
+    }
+    usage.delete(true, MONITOR);
+  }
+
+  /**
+   * The startup with the plugin's agent jar: nothing to do while the right agent runs; otherwise
+   * the question for a writable ini file, or the notice for a missing one, once.
+   */
+  private static void agentSetup() throws Exception {
+    String hooks = "com.macstab.glassbox.jdt.hooks";
+    String running = System.getProperty(hooks);
+    String launcherProperty = System.getProperty("eclipse.launcher");
+    String home = System.getProperty("user.home");
+    var preferences = InstanceScope.INSTANCE.getNode("com.macstab.glassbox.eclipse");
+    Path tmp = Files.createTempDirectory("agent-setup");
+    try {
+      Path bundled = AgentSetup.bundledAgent();
+      check(bundled != null && Files.isRegularFile(bundled), "the plugin's agent jar: " + bundled);
+      System.setProperty("user.home", tmp.resolve("home").toString());
+      Path stable =
+          tmp.resolve("home/.glassbox/agents")
+              .resolve(
+                  "glassbox-jdt-agent-"
+                      + org.eclipse.core.runtime.Platform.getBundle("com.macstab.glassbox.eclipse")
+                          .getVersion()
+                      + ".jar");
+      List<String> asked = new ArrayList<>();
+      AgentSetup.Question question =
+          (ini, agent, update) -> asked.add(ini.getFileName() + " " + agent + " " + update);
+
+      System.clearProperty("eclipse.launcher");
+      new AgentSetup().earlyStartup();
+      check(
+          !Files.exists(tmp.resolve("home")) && preferences.get("manualNoticeFor", null) == null,
+          "the agent of the plugin runs: nothing to do");
+
+      Path withIni = Files.createDirectories(tmp.resolve("withIni"));
+      Path ini = Files.writeString(withIni.resolve("eclipse.ini"), "-vmargs\n");
+      AgentSetup.setUp(bundled, withIni.resolve("eclipse"), question);
+      check(asked.isEmpty() && !Files.exists(stable), "the right agent runs: nothing to ask");
+
+      System.setProperty(hooks, "true");
+      AgentSetup.setUp(bundled, withIni.resolve("eclipse"), question);
+      System.clearProperty(hooks);
+      AgentSetup.setUp(bundled, withIni.resolve("eclipse"), question);
+      check(
+          asked.equals(
+                  List.of("eclipse.ini " + stable + " true", "eclipse.ini " + stable + " false"))
+              && Files.isRegularFile(stable),
+          "an older agent is offered an update, a missing one the add: " + asked);
+
+      Files.writeString(ini, "-vmargs\n-javaagent:" + stable + "\n");
+      AgentSetup.setUp(bundled, withIni.resolve("eclipse"), question);
+      check(asked.size() == 2, "an ini that names the agent already needs only a restart");
+
+      Path noIni = Files.createDirectories(tmp.resolve("noIni"));
+      AgentSetup.setUp(bundled, noIni.resolve("eclipse"), question);
+      String key = AgentSetup.noticeKey(AgentJars.Action.ADD, AgentJars.version(bundled));
+      check(
+          asked.size() == 2 && key.equals(preferences.get("manualNoticeFor", null)),
+          "without an ini file the notice is shown and remembered: "
+              + preferences.get("manualNoticeFor", null));
+      AgentSetup.setUp(bundled, noIni.resolve("eclipse"), question);
+      check(key.equals(preferences.get("manualNoticeFor", null)), "the notice is shown once");
+
+      Path file = Files.writeString(tmp.resolve("home-is-a-file"), "");
+      System.setProperty("user.home", file.toString());
+      Files.writeString(ini, "-vmargs\n");
+      AgentSetup.setUp(bundled, withIni.resolve("eclipse"), question);
+      check(asked.size() == 2, "an agent that cannot be copied is not offered");
+
+      int[] restarts = {0};
+      AgentSetup.answer(0, tmp.resolve("missing.ini"), stable, () -> restarts[0]++);
+      check(restarts[0] == 0 && !AgentSetup.declined(), "a failed install does not restart");
+      AgentSetup.answer(2, ini, stable, () -> restarts[0]++);
+      check(
+          restarts[0] == 0 && AgentSetup.declined() && Files.readString(ini).equals("-vmargs\n"),
+          "Don't Ask Again is remembered and changes no ini");
+    } finally {
+      restore(hooks, running);
+      restore("eclipse.launcher", launcherProperty);
+      restore("user.home", home);
+      preferences.remove("agentDeclined");
+      preferences.remove("manualNoticeFor");
+    }
+  }
+
+  private static void restore(String key, String value) {
+    if (value == null) {
+      System.clearProperty(key);
+    } else {
+      System.setProperty(key, value);
+    }
   }
 
   /** A Java project of the workspace, with the Java nature and no classpath of its own yet. */
