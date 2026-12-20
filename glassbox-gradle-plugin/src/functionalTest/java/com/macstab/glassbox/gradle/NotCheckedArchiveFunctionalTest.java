@@ -164,4 +164,22 @@ class NotCheckedArchiveFunctionalTest {
     assertThat(result.getOutput()).doesNotContain("[GB0603]");
     assertThat(report()).doesNotContain("GB0603");
   }
+
+  @Test
+  void aLeftOverTarGetsNoNotCheckedFindingAndDoesNotForceReruns() throws IOException {
+    FixtureProject project =
+        FixtureProject.in(dir).plugins("application").build(APPLICATION).write();
+    project.runner(CURRENT_GRADLE, "build").build();
+    Files.writeString(
+        dir.resolve("src/main/java/com/acme/shop/Extra.java"),
+        "package com.acme.shop; public class Extra {}\n");
+
+    BuildResult first = project.runner(CURRENT_GRADLE, "check").build();
+    BuildResult second = project.runner(CURRENT_GRADLE, "check").build();
+
+    assertThat(first.task(":distTar")).isNull();
+    assertThat(first.getOutput()).doesNotContain("[GB0603]");
+    assertThat(report()).doesNotContain("GB0603").contains("shop-1.0.0.tar");
+    assertThat(second.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+  }
 }

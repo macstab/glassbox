@@ -105,14 +105,14 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
     if (!testApi.isEmpty()) {
       leaks.addAll(testApi);
     }
-    // Not checked is left out only for an archive of this build whose task inputs hold nothing
-    // GlassBox wrote, whether that task ran, is UP-TO-DATE or came FROM-CACHE. Any other archive,
-    // one that packs a copy of the opened classes or that this build did not produce, keeps its
-    // finding: this task cannot tell what went into it either.
-    leaks =
-        new ArrayList<>(
-            LeakReporting.withoutNotChecked(
-                leaks, names(quietArchives(leaks, artifacts, builtArchives))));
+    // Not checked is left out for an archive of this build whose task inputs hold nothing
+    // GlassBox wrote, whether that task ran, is UP-TO-DATE or came FROM-CACHE, and for every
+    // left-over archive: it is checked in full the next time its task runs, and a finding about
+    // a file this build never made must not warn on every build or keep this task from being
+    // UP-TO-DATE. An archive of this build that packs a copy of the opened classes keeps it.
+    List<Path> quiet = new ArrayList<>(quietArchives(leaks, builtThisBuild, builtArchives));
+    quiet.addAll(leftOver);
+    leaks = new ArrayList<>(LeakReporting.withoutNotChecked(leaks, names(quiet)));
     writeReport(artifacts, leftOver, leaks);
     boolean fail = getFailOnLeak().get();
     if (!fail) {

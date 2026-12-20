@@ -257,9 +257,11 @@ staging directory that the archive packs): a distribution then holds only jars t
 verified, scripts and third-party jars, so a `Tar` such as `distTar` stays quiet. A `Tar` that packs the opened
 classes, directly or by way of a staging directory, is still reported by its own task when it is built.
 `verifyGlassBoxNoLeak` leaves out the warning only for an archive of this build whose task inputs hold nothing
-GlassBox wrote, by the same test, whether that task ran, is `UP-TO-DATE` or came `FROM-CACHE`; every other archive that
-cannot be read keeps it. `verifyGlassBoxNoLeak` runs again on the next build while its last report holds
-a `GB0603`, so the warning shows on every build, like the other warnings. Files that cannot hold classes, such as the Maven 4
+GlassBox wrote, by the same test, whether that task ran, is `UP-TO-DATE` or came `FROM-CACHE`, and for every
+left-over archive (one whose task is not part of this build); any other archive of this build that cannot be read keeps
+it. The limit: a left-over `Tar` that packs opened classes, directly or by way of a staging directory, stays quiet until
+its task runs again, which checks it by its own self-check. `verifyGlassBoxNoLeak` runs again on the next build while its
+last report holds a `GB0603`, so the warning shows on every build, like the other warnings. Files that cannot hold classes, such as the Maven 4
 consumer POM, signatures or SBOMs, are skipped.
 
 | | Archives checked | Main jar |
