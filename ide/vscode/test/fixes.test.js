@@ -224,3 +224,15 @@ test('reflection markers far from the cursor do not trigger a request', () => {
   const cursorFar = farLines.slice(0, 4).join('\n').length + 1; // the start of the "cursor" line
   assert.deepStrictEqual(requests([], cursorFar, far), []);
 });
+
+test('parentheses inside the arguments of a GlassBox annotation do not close them', () => {
+  const inside = (text) => fixes.inGlassBoxArguments(text.replace('|', ''), text.indexOf('|'));
+  assert.ok(inside('@GlassBox(value = reason(1), accept = |'));
+  assert.ok(!inside('@GlassBox(value = reason(1)) int |'));
+});
+
+test('a string left open at the end of its line ends there, not at a quote of a later line', () => {
+  const inside = (text) => fixes.inGlassBoxArguments(text.replace('|', ''), text.indexOf('|'));
+  assert.ok(inside('@GlassBox(value = "open\n    , accept = |'));
+  assert.ok(!inside('@GlassBox(value = "open\n) int |'));
+});

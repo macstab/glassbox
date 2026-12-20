@@ -1247,3 +1247,241 @@ test(
     assert.deepStrictEqual(stale.classPaths, ['/stale/bin/main']);
     assert.deepStrictEqual(state.warnings, ['GlassBox: the opened classes of /stale are older than your code']);
   }));
+
+test(
+  'a workspace that declined the move hears only that GlassBox is not active once the agent is added',
+  withHome(async (home) => {
+    const { api, state } = fakeVscode({ answers: ['Add'], workspace: '-Xmx1G' });
+    const ctx = context();
+    ctx.workspaceValues.set('glassbox.overrideDeclined', true);
+    await load(api).activate(ctx);
+    await delay(0);
+
+    // Neither a user value nor a default: the agent is the whole user value.
+    assert.strictEqual(state.global, `-javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.messages.length, 1, 'the move is not offered again');
+    assert.strictEqual(state.warnings.length, 1);
+    assert.ok(state.warnings[0].startsWith('GlassBox is not active in this workspace'), state.warnings[0]);
+    assert.strictEqual(state.reloads, 0);
+  }),
+);
+
+for (const [why, answer] of [
+  ['fails the command', () => { throw new Error('command not found'); }],
+  ['answers nothing', () => null],
+]) {
+  test(
+    `a language server that ${why} offers no fixes and no audit edit`,
+    withHome(async () => {
+      const { api, handlers } = fakeVscode({
+        global: '-javaagent:already/there/glassbox-jdt.jar',
+        executeCommand: async (command, cmd) => (cmd === 'glassbox.fixes' ? answer() : undefined),
+      });
+      await load(api).activate(context());
+      const document = {
+        uri: { toString: () => 'file:///A.java' },
+        getText: () => 'class A { @GlassBox int x; }',
+        offsetAt: (position) => position.character,
+      };
+      const diagnostic = {
+        range: range(0, 10, 0, 19),
+        message: '[GB0110] accept = [OVERRIDE] requires a reason in @GlassBox("...")',
+      };
+
+      const actions = await handlers.codeActions.provideCodeActions(
+        document, range(0, 12, 0, 12), { diagnostics: [diagnostic] });
+
+      assert.deepStrictEqual(actions.map((a) => a.title), ['Add @GlassBoxAudit']);
+      const resolved = await handlers.codeActions.resolveCodeAction(actions[0]);
+      assert.strictEqual(resolved, actions[0]);
+      assert.strictEqual(resolved.edit, undefined);
+    }),
+  );
+}
+
+/** A WorkspaceEdit that records its edits. */
+class RecordingEdit {
+  constructor() {
+    this.entries = [];
+  }
+  set(uri, edits) {
+    this.entries.push(...edits.map((edit) => ({ uri: uri.toString(), snippet: edit.snippet })));
+  }
+  replace(uri, r, text) {
+    this.entries.push({ uri: uri.toString(), range: { start: r.start, end: r.end }, text });
+  }
+}
+
+test(
+  'a fix without a snippet replaces its text and claims an access error whose code is an object',
+  withHome(async () => {
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, uri, start, length, kind) =>
+        cmd === 'glassbox.fixes' && kind === 'access'
+          ? [{
+            title: '@GlassBox the accessed member',
+            changes: [{ uri: 'file:///Calc.java', range: range(3, 2, 3, 2), newText: '@GlassBox ' }],
+          }]
+          : undefined,
+    });
+    api.WorkspaceEdit = RecordingEdit;
+    await load(api).activate(context());
+    const text = 'class ATest {\n  void t(Calc c) {\n    int x = c.state;\n  }\n}\n';
+    const document = {
+      ...fakeDocument('file:///ATest.java', text),
+      offsetAt: (p) => text.split('\n').slice(0, p.line).join('\n').length + 1 + p.character,
+    };
+    // How the Java extension reports the problem id, with a link to its description.
+    const access = { code: { value: '33554503', target: 'https://example.org' }, range: range(2, 14, 2, 19) };
+
+    const [action] = await handlers.codeActions.provideCodeActions(
+      document, range(2, 14, 2, 14), { diagnostics: [access] });
+
+    assert.strictEqual(action.kind, 'quickfix');
+    assert.strictEqual(action.isPreferred, true);
+    assert.deepStrictEqual(action.diagnostics, [access]);
+    assert.deepStrictEqual(action.edit.entries, [{
+      uri: 'file:///Calc.java',
+      range: { start: { line: 3, character: 2 }, end: { line: 3, character: 2 } },
+      text: '@GlassBox ',
+    }]);
+  }),
+);
+
+test(
+  'a VS Code without snippet edits gets the plain text of the attributes fix',
+  withHome(async () => {
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, uri, start, length, kind) =>
+        cmd === 'glassbox.fixes' && kind === 'attributes'
+          ? [{
+            title: 'Add missing GlassBox attributes',
+            changes: [{
+              uri: 'file:///A.java',
+              range: range(0, 19, 0, 19),
+              newText: '(value = "")',
+              snippet: '(value = "$1")',
+            }],
+          }]
+          : undefined,
+    });
+    api.WorkspaceEdit = RecordingEdit; // and no SnippetTextEdit
+    await load(api).activate(context());
+    const document = {
+      uri: { toString: () => 'file:///A.java' },
+      getText: () => 'class A { @GlassBox int x; }',
+      offsetAt: (position) => position.character,
+    };
+    const attributes = {
+      range: range(0, 10, 0, 19),
+      message: '[GB0110] accept = [OVERRIDE] requires a reason in @GlassBox("...")',
+    };
+    const withoutMessage = { range: range(0, 10, 0, 19) };
+
+    const [action] = await handlers.codeActions.provideCodeActions(
+      document, range(0, 12, 0, 12), { diagnostics: [withoutMessage, attributes] });
+
+    assert.strictEqual(action.title, 'Add missing GlassBox attributes');
+    assert.deepStrictEqual(action.diagnostics, [attributes]);
+    assert.deepStrictEqual(action.edit.entries.map((e) => e.text), ['(value = "")']);
+  }),
+);
+
+test(
+  'annotation completion offers nothing when the language server fails or has no answer',
+  withHome(async () => {
+    const answers = [
+      () => { throw new Error('not ready'); },
+      () => null,
+      () => ({ items: [{ label: '1.3.0', text: '1.3.0' }] }),
+      () => ({ start: { line: 0, character: 28 } }),
+    ];
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd) =>
+        cmd === 'glassbox.annotationCompletions' ? answers.shift()() : undefined,
+    });
+    await load(api).activate(context());
+    const provider = handlers.completions[handlers.completions.length - 1];
+    const document = {
+      uri: { toString: () => 'file:///A.java' },
+      getText: () => 'class A { @GlassBox(until = "1.") int x; }',
+      offsetAt: (position) => position.character,
+    };
+    const position = { line: 0, character: 32 };
+
+    for (const what of ['failure', 'no answer', 'no start', 'no items']) {
+      assert.deepStrictEqual(await provider.provideCompletionItems(document, position), [], what);
+    }
+    assert.strictEqual(answers.length, 0);
+  }),
+);
+
+test(
+  'GlassBox: Find reflection usages treats no answer as none found',
+  withHome(async () => {
+    const { api, state, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async () => undefined,
+    });
+    await load(api).activate(context());
+
+    await handlers['glassbox.findReflectionUsages']();
+
+    assert.strictEqual(state.diagnostics.size, 0);
+    assert.strictEqual(
+      state.messages.at(-1).message,
+      'GlassBox: no reflection in test code that GlassBox can replace.');
+  }),
+);
+
+test(
+  'a changed document with listed reflection usages gets the new ones, keeps them on a failure, loses them on no answer',
+  withHome(async () => {
+    const refreshes = [
+      async () => [{ uri: 'file:///ATest.java', range: range(9, 4, 9, 30), message: USAGE }],
+      async () => { throw new Error('not ready'); },
+      async () => undefined,
+    ];
+    const { api, handlers } = fakeVscode({
+      global: '-javaagent:already/there/glassbox-jdt.jar',
+      executeCommand: async (command, cmd, ...args) => {
+        if (cmd !== 'glassbox.reflectionUsages') return undefined;
+        return args.length === 0
+          ? [{ uri: 'file:///ATest.java', range: range(4, 4, 4, 30), message: USAGE }]
+          : refreshes.shift()();
+      },
+    });
+    // The reflection usages in a collection of their own, apart from the declaration problems.
+    const usages = new Map();
+    const create = api.languages.createDiagnosticCollection;
+    api.languages.createDiagnosticCollection = (name) => (name === 'glassbox-reflection'
+      ? {
+        set: (uri, diagnostics) => usages.set(uri.toString(), diagnostics),
+        delete: (uri) => usages.delete(uri.toString()),
+        has: (uri) => usages.has(uri.toString()),
+        clear: () => usages.clear(),
+        dispose() {},
+      }
+      : create(name));
+    await load(api).activate(context());
+    await handlers['glassbox.findReflectionUsages']();
+    const document = fakeDocument('file:///ATest.java', 'class ATest {}');
+    const lines = () => usages.get('file:///ATest.java').map((d) => d.range.start.line);
+
+    handlers.change({ document });
+    await delay(600);
+    assert.deepStrictEqual(lines(), [9]);
+
+    handlers.change({ document });
+    await delay(600);
+    assert.deepStrictEqual(lines(), [9]);
+
+    handlers.change({ document });
+    await delay(600);
+    assert.strictEqual(usages.has('file:///ATest.java'), false);
+    assert.strictEqual(refreshes.length, 0);
+  }),
+);
