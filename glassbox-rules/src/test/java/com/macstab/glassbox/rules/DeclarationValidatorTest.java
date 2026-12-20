@@ -170,6 +170,18 @@ class DeclarationValidatorTest {
   }
 
   @Test
+  void acceptWithAReasonIsValid() {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+
+    boolean openable =
+        validateAsWritten(
+            PRIVATE_METHOD, Map.of("value", "why", "accept", List.of("override")), diagnostics);
+
+    assertThat(openable).isTrue();
+    assertThat(diagnostics.all()).isEmpty();
+  }
+
+  @Test
   void forbiddenAcceptWithoutReasonReportsThePolicyAndTheMissingReason() {
     Diagnostics forbidden = new Diagnostics(Policy.builder().allowAccept(false).build());
 

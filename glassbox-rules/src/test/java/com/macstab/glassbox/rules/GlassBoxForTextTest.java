@@ -37,4 +37,12 @@ class GlassBoxForTextTest {
   void aDeclarationAfterACommentIsFound() {
     assertThat(GlassBoxForText.declares("/* x */ @GlassBoxFor class T {}")).isTrue();
   }
+
+  @Test
+  void anUnterminatedCommentOrLiteralHidesTheRestOfTheFile() {
+    assertThat(GlassBoxForText.declares("class T {} /* @GlassBoxFor")).isFalse();
+    assertThat(GlassBoxForText.declares("class T { String s = \"\"\"\n@GlassBoxFor")).isFalse();
+    assertThat(GlassBoxForText.declares("class T { String s = \"@GlassBoxFor")).isFalse();
+    assertThat(GlassBoxForText.declares("@GlassBoxFor class T {} /* not closed")).isTrue();
+  }
 }

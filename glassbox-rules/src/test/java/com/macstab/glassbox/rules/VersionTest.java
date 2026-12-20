@@ -96,7 +96,11 @@ class VersionTest {
     "1.0.0-SNAP SHOT, 1.0.0",
     "1..0, 1",
     "1.0-, 1.0",
-    "7_beta, 7"
+    "7_beta, 7",
+    "6.4.0.RC1., 6.4.0",
+    "6.4.0.RC1-, 6.4.0",
+    "6.4.0.RC1a, 6.4.0",
+    "6.4.0.RC1+x, 6.4.0"
   })
   void aProjectVersionWithAnUnknownQualifierIsCutAfterItsLeadingNumbers(
       String text, String counted) {
@@ -206,7 +210,9 @@ class VersionTest {
     "6.4.0.Alpha3, 6.4.0-beta.1",
     "6.4.0.RC2, 6.4.0",
     "6.3.9, 6.4.0-rc.1",
-    "6.4.0-rc.1.2, 6.4.0-rc.1.5"
+    "6.4.0-rc.1.2, 6.4.0-rc.1.5",
+    "6.4.0.RC2, 6.5.0-RC1",
+    "6.4.RC1, 6.4.0-RC2"
   })
   void reachesIsFalseBelowUntil(String project, String until) {
     assertThat(Version.parseProject(project).orElseThrow().reaches(parseUntil(until))).isFalse();
@@ -231,7 +237,8 @@ class VersionTest {
     "6.4.0, 6.4.0-rc.1",
     "2.0.0-rc.1, 2.0.0-rc.1",
     "6.4.0-rc.1.5, 6.4.0-rc.1.2",
-    "6.4.0-rc.2, 6.4.0-rc.1.5"
+    "6.4.0-rc.2, 6.4.0-rc.1.5",
+    "6.4.0.RC2, 6.4-RC1"
   })
   void reachesIsTrueAtOrAboveUntil(String project, String until) {
     assertThat(Version.parseProject(project).orElseThrow().reaches(parseUntil(until))).isTrue();

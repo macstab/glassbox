@@ -2,6 +2,7 @@
 package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.Optional;
 import java.util.Set;
@@ -87,5 +88,41 @@ class DiagnosticsTest {
     diagnostics.at(CALC).report(RuleId.GB0203, "e", "m");
 
     assertThat(diagnostics.all()).isEmpty();
+  }
+
+  @Test
+  void reportAtMostCapsTheConfiguredSeverityAndKeepsARuleSwitchedOffSilent() {
+    Policy policy =
+        Policy.builder()
+            .severity(RuleId.GB0301, Severity.ERROR)
+            .severity(RuleId.GB0303, Severity.INFO)
+            .severity(RuleId.GB0203, Severity.NONE)
+            .build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    diagnostics.reportAtMost(RuleId.GB0301, Severity.WARN, "e", "capped");
+    diagnostics.reportAtMost(RuleId.GB0303, Severity.WARN, "e", "milder than the ceiling");
+    diagnostics.reportAtMost(RuleId.GB0203, Severity.WARN, "e", "off");
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity)
+        .containsExactly(tuple(RuleId.GB0301, Severity.WARN), tuple(RuleId.GB0303, Severity.INFO));
+  }
+
+  @Test
+  void reportAtLeastRaisesAMilderOrSwitchedOffRuleToTheFloor() {
+    Policy policy =
+        Policy.builder()
+            .severity(RuleId.GB0301, Severity.ERROR)
+            .severity(RuleId.GB0203, Severity.NONE)
+            .build();
+    Diagnostics diagnostics = new Diagnostics(policy);
+
+    diagnostics.reportAtLeast(RuleId.GB0301, Severity.WARN, "e", "stricter than the floor");
+    diagnostics.reportAtLeast(RuleId.GB0203, Severity.WARN, "e", "never silent");
+
+    assertThat(diagnostics.all())
+        .extracting(Diagnostic::rule, Diagnostic::severity)
+        .containsExactly(tuple(RuleId.GB0301, Severity.ERROR), tuple(RuleId.GB0203, Severity.WARN));
   }
 }

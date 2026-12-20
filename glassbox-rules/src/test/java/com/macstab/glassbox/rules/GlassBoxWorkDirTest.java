@@ -74,4 +74,13 @@ class GlassBoxWorkDirTest {
       Files.setPosixFilePermissions(dir, before);
     }
   }
+
+  @Test
+  void aCandidateThatVanishedSortsAsOldest(@TempDir Path dir) throws Exception {
+    Path present = Files.createDirectories(dir.resolve("out/glassbox"));
+
+    assertThat(GlassBoxWorkDir.modified(dir.resolve("gone/glassbox"))).isEqualTo(-1);
+    assertThat(GlassBoxWorkDir.modified(present))
+        .isEqualTo(Files.getLastModifiedTime(present).toMillis());
+  }
 }

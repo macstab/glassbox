@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -20,6 +21,8 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.macstab.glassbox.rules.SourceFingerprint.Fingerprint;
 
@@ -88,6 +91,17 @@ class OpenedCopiesTest {
         .contains("are missing")
         .contains("`mvn process-classes`")
         .contains("run the tests through Maven");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"build.gradle.kts", "build.gradle"})
+  void aProjectWithAPomAndAGradleBuildFileIsBuiltWithGradle(String gradleBuildFile)
+      throws Exception {
+    Path project = mavenProject();
+    Files.writeString(project.resolve(gradleBuildFile), "");
+
+    assertThat(OpenedCopies.testClasspath(project, classpath()).warning())
+        .contains("`./gradlew glassboxClasses`");
   }
 
   @Test
@@ -582,6 +596,60 @@ class OpenedCopiesTest {
   }
 
   @Test
+  void aSameNamedEntryBesideTheListedOriginalKeepsItsPlace() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Path other = original("other/client-1.0.jar");
+
+    assertThat(OpenedCopies.testClasspath(project, classpath(original, other)).classpath())
+        .containsExactly(opened, copy(project), other, annotation());
+  }
+
+  @Test
+  void aListedCopyThatIsGoneLeavesItsOriginal() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Files.delete(copy(project));
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+    assertThat(result.classpath()).containsExactly(opened, original, annotation());
+    assertThat(result.warning()).isNull();
+  }
+
+  @Test
+  void aLineOfTheLibraryListWithoutATabIsSkipped() throws Exception {
+    Path project = gradleProject();
+    Path opened = build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Path list = project.resolve("build/glassbox/libraries/test.replaced");
+    Files.writeString(list, "\n" + dir.resolve("damaged.jar") + "\n" + Files.readString(list));
+
+    assertThat(OpenedCopies.testClasspath(project, classpath(original)).classpath())
+        .containsExactly(opened, copy(project), annotation());
+  }
+
+  @Test
+  void aLibraryRecordThatCannotBeReadNeverBlocksTheRun() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path original = gradleLibrary(project, "cache/client-1.0.jar");
+    Path record = project.resolve("build/glassbox/libraries/" + LibraryFingerprint.FILE_NAME);
+
+    withoutPermissions(
+        record,
+        () -> {
+          OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(original));
+
+          assertThat(result.classpath()).isEqualTo(classpath(original));
+          assertThat(result.warning())
+              .isEqualTo("GlassBox: could not check the opened classes: " + record);
+        });
+  }
+
+  @Test
   void aLibraryCopyWhoseNameIsAmbiguousIsNotUsed() throws Exception {
     Path project = mavenProject();
     Path opened = build(project, "target/glassbox-classes");
@@ -721,6 +789,39 @@ class OpenedCopiesTest {
   }
 
   @Test
+  void anEntryNamedLikeTheAnnotationJarThatIsNoJarIsCheckedForTheAnnotations() throws Exception {
+    Path classes = Files.createDirectories(dir.resolve("glassbox-annotation"));
+
+    assertThat(OpenedCopies.usesGlassBox(List.of(classes))).isFalse();
+
+    Files.createDirectories(classes.resolve("com/macstab/glassbox"));
+    Files.writeString(classes.resolve("com/macstab/glassbox/GlassBox.class"), "");
+
+    assertThat(OpenedCopies.usesGlassBox(List.of(classes))).isTrue();
+  }
+
+  @Test
+  void anEntryThatIsNeitherADirectoryNorARegularFileHoldsNoAnnotation() {
+    Path device = Path.of("/dev/null");
+    assumeTrue(Files.exists(device), "no /dev/null on this system");
+
+    assertThat(OpenedCopies.usesGlassBox(List.of(device))).isFalse();
+  }
+
+  @Test
+  void aJarIsAskedAgainOnceItChanged() throws Exception {
+    Path jar = dir.resolve("libs/project-api.jar");
+    jarWith(jar, "com/macstab/glassbox/api/Access.class");
+    assertThat(OpenedCopies.usesGlassBox(List.of(jar))).isFalse();
+    assertThat(OpenedCopies.usesGlassBox(List.of(jar))).isFalse();
+
+    jarWith(jar, "com/macstab/glassbox/api/GlassBoxFor.class");
+    Files.setLastModifiedTime(jar, FileTime.fromMillis(System.currentTimeMillis() + 60_000));
+
+    assertThat(OpenedCopies.usesGlassBox(List.of(jar))).isTrue();
+  }
+
+  @Test
   void aProjectWithOnlyTheApiJarGetsItsLibraryCopies() throws Exception {
     Path project = gradleProject();
     Path opened = build(project, "build/glassbox/classes/main");
@@ -849,6 +950,43 @@ class OpenedCopiesTest {
     assertThat(opened).isDirectory();
     assertThat(result.classpath()).isEqualTo(classpath());
     assertThat(result.warning()).contains("without a fingerprint");
+  }
+
+  @Test
+  void aBlankMarkerFallsBackToTheDefaultPath() throws Exception {
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Files.writeString(project.resolve("build/glassbox/opened-classes.location"), " \n");
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath());
+
+    assertThat(result.classpath()).isEqualTo(classpath());
+    assertThat(result.warning()).contains("without a fingerprint");
+  }
+
+  @Test
+  void aSubprojectWithoutABuildFileIsTheProjectDirectoryWhenItHoldsMavenOpenedClasses()
+      throws Exception {
+    Path root = mavenProject();
+    Path module = root.resolve("module");
+    Files.createDirectories(module.resolve("target/glassbox-classes"));
+
+    assertThat(OpenedCopies.projectDir(module.resolve("src/main/java"))).isEqualTo(module);
+  }
+
+  @Test
+  void aFileThatVanishedIsNeverTheOldest() {
+    assertThat(OpenedCopies.modified(dir.resolve("gone.class"))).isEqualTo(Long.MAX_VALUE);
+  }
+
+  @Test
+  void theReasonOfAFailureIsTheMessageOfItsIoCauseElseOfItselfElseItsType() {
+    assertThat(OpenedCopies.reason(new UncheckedIOException(new IOException("disk gone"))))
+        .isEqualTo("disk gone");
+    assertThat(OpenedCopies.reason(new UncheckedIOException("walk", new IOException())))
+        .isEqualTo("IOException");
+    assertThat(OpenedCopies.reason(new IllegalArgumentException("bad path"))).isEqualTo("bad path");
+    assertThat(OpenedCopies.reason(new IllegalStateException())).isEqualTo("IllegalStateException");
   }
 
   @Test

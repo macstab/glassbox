@@ -131,6 +131,13 @@ class PolicyJsonTest {
   }
 
   @Test
+  void aFormatWrittenAsTextIsUnsupported() {
+    assertThatThrownBy(() -> PolicyJson.read("{\"format\": \"1\"}"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Unsupported GlassBox policy format 1;");
+  }
+
+  @Test
   void aPolicyWithOnlyKnownEntriesWarnsAboutNothing() {
     List<String> warnings = new ArrayList<>();
 

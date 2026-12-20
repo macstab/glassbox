@@ -3,6 +3,8 @@ package com.macstab.glassbox.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -285,6 +287,62 @@ class PolicyFilesTest {
 
     Path source = project.resolve("src/test/java/a/ATest.java");
     assertThat(PolicyFiles.near(source)).isEqualTo(Policy.defaults());
+  }
+
+  @Test
+  void aVersionFileRewrittenWithTheSameSizeInTheSameTimestampTickIsReadAgain(@TempDir Path dir)
+      throws Exception {
+    Path file = dir.resolve("policy.json");
+    Files.writeString(file, "{\"format\": 1}");
+    Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() - 60_000));
+    Path version = dir.resolve(PolicyFiles.VERSION_FILE);
+    FileTime tick = FileTime.fromMillis(System.currentTimeMillis());
+    Files.writeString(version, "1.0.0");
+    Files.setLastModifiedTime(version, tick);
+    assertThat(PolicyFiles.read(file).projectVersion()).isEqualTo("1.0.0");
+
+    Files.writeString(version, "2.0.0");
+    Files.setLastModifiedTime(version, tick);
+
+    assertThat(PolicyFiles.read(file).projectVersion()).isEqualTo("2.0.0");
+  }
+
+  @Test
+  void aWorkDirectoryWithoutAPolicyIsPassedOver(@TempDir Path dir) throws Exception {
+    Files.createDirectories(dir.resolve("app/build/glassbox"));
+    Path customPolicy = dir.resolve("app/out/glassbox/policy.json");
+    Files.createDirectories(customPolicy.getParent());
+    Files.writeString(customPolicy, "{\"testSourceRoots\": [\"/app/src/test/java\"]}");
+    Path source = dir.resolve("app/src/test/java/a/ATest.java");
+
+    assertThat(PolicyFiles.near(source).testSourceRoots())
+        .containsExactly(abs(dir, "/app/src/test/java"));
+  }
+
+  @Test
+  void theFileSystemRootHasNoPolicy(@TempDir Path dir) {
+    Path root = dir.toAbsolutePath().getRoot();
+
+    assertThat(PolicyFiles.near(root)).isEqualTo(Policy.defaults());
+    assertThat(PolicyFiles.exists(root)).isFalse();
+  }
+
+  @Test
+  void aPolicyThatVanishedIsNeverTheNewest(@TempDir Path dir) {
+    assertThat(PolicyFiles.modified(dir.resolve("gone/policy.json"))).isEqualTo(Long.MIN_VALUE + 1);
+  }
+
+  @Test
+  void aPolicyWithoutAProjectTwoLevelsAboveKeepsItsTestRootsAsWritten(@TempDir Path dir)
+      throws Exception {
+    // Only another file system puts a policy this close to its root without writing to "/".
+    try (FileSystem zip =
+        FileSystems.newFileSystem(dir.resolve("work.zip"), Map.of("create", "true"))) {
+      Path file = zip.getPath("/policy.json");
+      Files.writeString(file, "{\"testSourceRoots\": [\"src/test/java\"]}");
+
+      assertThat(PolicyFiles.read(file).testSourceRoots()).containsExactly("src/test/java");
+    }
   }
 
   /**

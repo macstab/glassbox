@@ -331,6 +331,45 @@ class SourceFingerprintTest {
   }
 
   @Test
+  void pathsWithOnlyACarriageReturnOrALineFeedRoundTripThroughTheMarker() {
+    Fingerprint fingerprint =
+        new Fingerprint(
+            List.of("src"),
+            List.of(new Entry("src/a\rb.java", 1, "h1"), new Entry("src/c\nd.java", 2, "h2")),
+            "policy");
+
+    Marker marker = SourceFingerprint.read(SourceFingerprint.write("loc", fingerprint));
+
+    assertThat(marker.fingerprint()).isEqualTo(fingerprint);
+  }
+
+  @Test
+  void aFileLineWithoutThreeFieldsIsIgnored() {
+    String text = "loc\nformat=4\npolicy=p\nfile=src/A.java\t1\nfile=src/B.java\t2\th2\n";
+
+    assertThat(SourceFingerprint.read(text).fingerprint().entries())
+        .containsExactly(new Entry("src/B.java", 2, "h2"));
+  }
+
+  @Test
+  void aFileNamedLikeOnlyTheStartOfADefaultExcludeIsFingerprinted() throws Exception {
+    Path project = project();
+    Files.writeString(project.resolve("src/main/java/a/#Draft.java"), "class Draft {}");
+    Files.writeString(project.resolve("src/main/java/a/#Draft.java#"), "autosave");
+
+    assertThat(SourceFingerprint.of(project, mainSources(project), POLICY).entries())
+        .extracting(Entry::path)
+        .containsExactly("src/main/java/a/#Draft.java", "src/main/java/a/Calc.java");
+  }
+
+  @Test
+  void aMissingPolicyFileDigestsAsNoBytes() throws Exception {
+    assertThat(SourceFingerprint.policyBytes(dir.resolve("policy.json"))).isEmpty();
+    assertThat(SourceFingerprint.policyBytes(Files.write(dir.resolve("policy.json"), POLICY)))
+        .isEqualTo(POLICY);
+  }
+
+  @Test
   void aPercentSignThatIsNoEscapeStaysLiteral() {
     String text =
         "loc\nformat=4\npolicy=p\n" + "file=src/a%zzb.java\t1\th1\n" + "file=src/tail%4\t2\th2\n";
@@ -419,6 +458,31 @@ class SourceFingerprintTest {
         .singleElement()
         .extracting(Entry::hash)
         .isNotEqualTo("racy");
+  }
+
+  @Test
+  void aCachedHashOfAnotherSizeOrModificationTimeIsNotReused() throws Exception {
+    Path project = project();
+    Path file = project.resolve("src/main/java/a/Calc.java");
+    Files.setLastModifiedTime(file, FileTime.fromMillis(1_000_000L));
+    long size = Files.size(file);
+    Map<Path, SourceFingerprint.CachedHash> cache = new HashMap<>();
+
+    cache.put(
+        file.toAbsolutePath(),
+        new SourceFingerprint.CachedHash(size + 1, 1_000_000L, 1_000_000L + 60_000, "other size"));
+    assertThat(SourceFingerprint.of(project, mainSources(project), POLICY, cache).entries())
+        .singleElement()
+        .extracting(Entry::hash)
+        .isNotEqualTo("other size");
+
+    cache.put(
+        file.toAbsolutePath(),
+        new SourceFingerprint.CachedHash(size, 999_000L, 1_000_000L + 60_000, "other time"));
+    assertThat(SourceFingerprint.of(project, mainSources(project), POLICY, cache).entries())
+        .singleElement()
+        .extracting(Entry::hash)
+        .isNotEqualTo("other time");
   }
 
   @Test

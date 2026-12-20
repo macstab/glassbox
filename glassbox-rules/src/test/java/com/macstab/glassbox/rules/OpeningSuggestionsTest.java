@@ -53,6 +53,13 @@ class OpeningSuggestionsTest {
                 Policy.builder().requiredAttributes(List.of("value")).build(),
                 none))
         .isEqualTo("@GlassBox(\"\")");
+    assertThat(
+            OpeningSuggestions.glassBox(
+                "GlassBox",
+                null,
+                Policy.defaults(),
+                Set.of(ConflictKind.FRAMEWORK, ConflictKind.OVERRIDE)))
+        .isEqualTo("@GlassBox(value = \"\", accept = {GlassBox.OVERRIDE, GlassBox.FRAMEWORK})");
   }
 
   @Test
