@@ -81,6 +81,23 @@ public class SourceSetModulesTest extends JavaCodeInsightFixtureTestCase {
     assertFalse(GlassBoxModules.uses(file("shop.test/com/acme/CalcTest.java")));
   }
 
+  public void testAProductionModuleWithoutGlassBoxDoesNotCount() throws IOException {
+    module("shop.other", false, "com/other/Other.java", "package com.other; public class Other {}");
+    WriteAction.runAndWait(
+        () -> TestModuleProperties.getInstance(test).setProductionModuleName("shop.other"));
+
+    assertFalse(GlassBoxModules.uses(file("shop.test/com/acme/CalcTest.java")));
+  }
+
+  public void testThePolicyTheBuildWroteOnDiskTakesEffect() throws IOException {
+    Path policy = Path.of(myFixture.getTempDirPath(), "shop.main/build/glassbox/policy.json");
+    Files.createDirectories(policy.getParent());
+    Files.writeString(policy, "{\"projectVersion\": \"3.1.0\"}");
+
+    assertEquals(
+        "3.1.0", OpenedMembers.policy(file("shop.main/com/acme/Calc.java")).projectVersion());
+  }
+
   private Module module(String name, boolean tests, String path, String source) throws IOException {
     Path root = Path.of(myFixture.getTempDirPath(), name);
     Files.createDirectories(root.resolve(path).getParent());

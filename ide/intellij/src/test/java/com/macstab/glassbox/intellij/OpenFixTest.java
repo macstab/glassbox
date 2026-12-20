@@ -46,6 +46,33 @@ public class OpenFixTest extends GlassBoxTestCase {
     assertEquals(List.of(), accessErrors());
   }
 
+  public void testAFixWhoseMemberWasOpenedMeanwhileChangesNothing() {
+    myFixture.addFileToProject(
+        "test/com/acme/CalcTest.java",
+        """
+        package com.acme;
+        class CalcTest {
+          int use(Calc calc) { return calc.state; }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+    moveCaretTo("state;");
+    var fix = intention("Open 'Calc.state' for tests with @GlassBox");
+    var state = myFixture.findClass("com.acme.Calc").findFieldByName("state", false);
+    com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(
+        getProject(),
+        () -> {
+          state.getModifierList().addAnnotation("com.macstab.glassbox.GlassBox");
+        });
+    String calc = text("com/acme/Calc.java");
+    String test = myFixture.getFile().getText();
+
+    myFixture.launchAction(fix);
+
+    assertEquals(calc, text("com/acme/Calc.java"));
+    assertEquals(test, myFixture.getFile().getText());
+  }
+
   public void testTheNarrowerFixOpensOnlyForThisTestClass() {
     myFixture.addFileToProject(
         "test/com/acme/CalcTest.java",
@@ -170,5 +197,75 @@ public class OpenFixTest extends GlassBoxTestCase {
     moveCaretTo("value");
 
     assertFalse(hasIntention("Open "));
+  }
+
+  public void testATestHelperOfTheTestSourcesGetsNoFix() {
+    myFixture.addFileToProject(
+        "test/com/acme/Helper.java", "package com.acme; class Helper { private int secret; }");
+    myFixture.addFileToProject(
+        "test/com/acme/HelperTest.java",
+        """
+        package com.acme;
+        class HelperTest { int use(Helper helper) { return helper.secret; } }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/HelperTest.java");
+    moveCaretTo("secret;");
+
+    assertFalse(hasIntention("Open "));
+  }
+
+  public void testOpensAPrivateNestedClassWithGlassBox() {
+    myFixture.addFileToProject(
+        "test/com/acme/RateTest.java",
+        """
+        package com.acme;
+        class RateTest { Calc.Rate rate; }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/RateTest.java");
+    moveCaretTo("Rate rate");
+
+    myFixture.launchAction(intention("Open 'Rate' for tests with @GlassBox"));
+
+    assertTrue(
+        text("com/acme/Calc.java"),
+        text("com/acme/Calc.java").contains("@GlassBox(\"\")\n  private static class Rate"));
+  }
+
+  public void testTheFrameworkConflictJoinsTheConflictsAnExistingDeclarationAccepts() {
+    policy("{\"frameworkPackages\": [\"com.acme.sdk.Managed\"]}");
+    String[][] cases = {
+      {"Conflict.OVERRIDE", "{Conflict.OVERRIDE, Conflict.FRAMEWORK}"},
+      {"{Conflict.OVERRIDE}", "{Conflict.OVERRIDE, Conflict.FRAMEWORK}"},
+      {"Conflict.FRAMEWORK", "Conflict.FRAMEWORK"}
+    };
+    for (int i = 0; i < cases.length; i++) {
+      String path = "test/com/acme/Managed" + i + "Test.java";
+      myFixture.addFileToProject(
+          path,
+          """
+          package com.acme;
+          import com.acme.sdk.ManagedClient;
+          import com.macstab.glassbox.api.Conflict;
+          import com.macstab.glassbox.api.GlassBoxFor;
+          class Managed%dTest {
+            @GlassBoxFor(fields = "x", reason = "r", accept = %s) ManagedClient client;
+            void use() { client.reset(); }
+          }
+          """
+              .formatted(i, cases[i][0]));
+      myFixture.configureFromTempProjectFile(path);
+      moveCaretTo("reset");
+
+      myFixture.launchAction(
+          intention("Open 'ManagedClient.reset()' for this test class with @GlassBoxFor"));
+
+      String text = myFixture.getFile().getText().replaceAll("\\s+", " ");
+      assertTrue(
+          text,
+          text.contains(
+              "@GlassBoxFor(methods = \"reset\", fields = \"x\", reason = \"r\", accept = "
+                  + cases[i][1]
+                  + ") ManagedClient client;"));
+    }
   }
 }

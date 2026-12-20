@@ -127,4 +127,39 @@ public class FindReflectionUsagesActionTest extends GlassBoxTestCase {
     assertEquals(1, fixes.length);
     assertEquals("GlassBox: replace reflection with direct access", fixes[0].getFamilyName());
   }
+
+  public void testWithoutAProjectTheActionIsHiddenAndDoesNothing() {
+    AnAction action = ActionManager.getInstance().getAction(FindReflectionUsagesAction.ID);
+    var event =
+        com.intellij.testFramework.TestActionEvent.createTestEvent(
+            action, com.intellij.openapi.actionSystem.DataContext.EMPTY_CONTEXT);
+    var withProject =
+        com.intellij.testFramework.TestActionEvent.createTestEvent(
+            action,
+            com.intellij.openapi.actionSystem.impl.SimpleDataContext.getProjectContext(
+                getProject()));
+
+    InspectionManagerEx manager = (InspectionManagerEx) InspectionManager.getInstance(getProject());
+    var running = List.copyOf(manager.getRunningContexts());
+
+    action.update(event);
+    action.update(withProject);
+    action.actionPerformed(event);
+
+    assertFalse(event.getPresentation().isEnabledAndVisible());
+    assertTrue(withProject.getPresentation().isEnabledAndVisible());
+    assertEquals(running, List.copyOf(manager.getRunningContexts()));
+  }
+
+  public void testAMissingInspectionIsAnError() {
+    com.intellij.testFramework.ExtensionTestUtil.maskExtensions(
+        com.intellij.codeInspection.LocalInspectionEP.LOCAL_INSPECTION,
+        List.of(),
+        getTestRootDisposable());
+
+    assertThrows(
+        IllegalStateException.class,
+        "The inspection GlassBoxReflection is not registered",
+        FindReflectionUsagesAction::tool);
+  }
 }

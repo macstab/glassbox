@@ -208,4 +208,192 @@ public class AnnotationArgumentTest extends GlassBoxTestCase {
         });
     assertTrue(fixes.toString(), fixes.contains("Add @GlassBoxAudit"));
   }
+
+  public void testGlassBoxForOffersTheConflictsOfTheTestApi() {
+    List<String> asAttribute =
+        offered(
+            """
+            import com.macstab.glassbox.api.GlassBoxFor;
+            @GlassBoxFor(<caret>) class CalcTest {}
+            """);
+    List<String> asValue =
+        offered(
+            """
+            import com.macstab.glassbox.api.GlassBoxFor;
+            @GlassBoxFor(reason = "why", accept = <caret>) class CalcTest {}
+            """);
+
+    assertTrue(asAttribute.toString(), asAttribute.contains("accept = Conflict.OVERRIDE"));
+    assertTrue(asValue.toString(), asValue.contains("com.macstab.glassbox.api.Conflict.FRAMEWORK"));
+    assertFalse(asValue.toString(), asValue.contains("com.macstab.glassbox.GlassBox.FRAMEWORK"));
+  }
+
+  public void testOtherAnnotationsGetNoGlassBoxSuggestions() {
+    List<String> strings =
+        offered(
+            """
+            class Calc { @SuppressWarnings(<caret>) int x; }
+            """);
+
+    assertFalse(strings.toString(), strings.stream().anyMatch(s -> s.startsWith("accept = ")));
+  }
+
+  public void testAnAttributeNameBeingTypedGetsTheWholeAcceptAttribute() {
+    List<String> beforeAValue =
+        offered(
+            """
+            import com.macstab.glassbox.GlassBox;
+            class Calc { @GlassBox(value = "why", acc<caret> = "x") int x; }
+            """);
+    List<String> beforeNothing =
+        offered(
+            """
+            import com.macstab.glassbox.GlassBox;
+            class Calc { @GlassBox(value = "why", acc<caret> = ) int x; }
+            """);
+
+    assertTrue(beforeAValue.toString(), beforeAValue.contains("accept = GlassBox.OVERRIDE"));
+    assertTrue(beforeNothing.toString(), beforeNothing.contains("accept = GlassBox.OVERRIDE"));
+  }
+
+  public void testAcceptIsNotOfferedTwiceNorOnTheAudit() {
+    List<String> declared =
+        offered(
+            """
+            import com.macstab.glassbox.GlassBox;
+            class Calc { @GlassBox(value = "why", accept = GlassBox.OVERRIDE, <caret>) int x; }
+            """);
+    List<String> audit =
+        offered(
+            """
+            import com.macstab.glassbox.GlassBoxAudit;
+            class Calc { @GlassBoxAudit(<caret>) int x; }
+            """);
+    List<String> auditAccept =
+        offered(
+            """
+            import com.macstab.glassbox.GlassBoxAudit;
+            class Calc { @GlassBoxAudit(accept = <caret>) int x; }
+            """);
+
+    assertFalse(declared.toString(), declared.stream().anyMatch(s -> s.startsWith("accept = ")));
+    assertFalse(audit.toString(), audit.stream().anyMatch(s -> s.startsWith("accept = ")));
+    assertFalse(auditAccept.toString(), auditAccept.stream().anyMatch(s -> s.contains("OVERRIDE")));
+  }
+
+  public void testTheRisksAreOfferedOnTheAuditOnly() {
+    List<String> strings =
+        offered(
+            """
+            import com.macstab.glassbox.GlassBox;
+            class Calc { @GlassBox(value = "why", risk = <caret>) int x; }
+            """);
+
+    assertFalse(strings.toString(), strings.stream().anyMatch(s -> s.contains("GlassBoxAudit.")));
+  }
+
+  public void testVersionsAreOfferedForUntilOnly() {
+    policy("{\"projectVersion\": \"1.2.0-SNAPSHOT\"}");
+    List<String> reason =
+        offered(
+            """
+            import com.macstab.glassbox.GlassBox;
+            class Calc { @GlassBox(value = "<caret>") int x; }
+            """);
+    List<String> glassBoxFor =
+        offered(
+            """
+            import com.macstab.glassbox.api.GlassBoxFor;
+            @GlassBoxFor(reason = "<caret>") class CalcTest {}
+            """);
+
+    assertFalse(reason.toString(), reason.contains("1.3.0"));
+    assertFalse(glassBoxFor.toString(), glassBoxFor.contains("1.3.0"));
+  }
+
+  public void testAQualifiedOrOtherValueGetsNoGlassBoxSuggestions() {
+    List<String> qualified =
+        offered(
+            """
+            import com.macstab.glassbox.GlassBox;
+            class Calc { @GlassBox(value = "why", accept = GlassBox.<caret>) int x; }
+            """);
+    List<String> creation =
+        offered(
+            """
+            import com.macstab.glassbox.GlassBox;
+            class Calc { @GlassBox(value = new Str<caret>()) int x; }
+            """);
+
+    assertFalse(qualified.toString(), qualified.contains("com.macstab.glassbox.GlassBox.OVERRIDE"));
+    assertFalse(creation.toString(), creation.stream().anyMatch(s -> s.startsWith("accept = ")));
+    assertFalse(creation.toString(), creation.contains("com.macstab.glassbox.GlassBox.OVERRIDE"));
+  }
+
+  public void testAValueWithoutAPairGetsTheWholeAcceptAttribute() {
+    List<String> strings =
+        offered(
+            """
+            import com.macstab.glassbox.GlassBox;
+            class Calc { @GlassBox("why" <caret>) int x; }
+            """);
+
+    assertTrue(strings.toString(), strings.contains("accept = GlassBox.OVERRIDE"));
+  }
+
+  public void testTheAuditIsOfferedOnTheHeaderOfAClassAndOfAMethodWithoutBody() {
+    myFixture.configureByText(
+        "Calc.java",
+        """
+        import com.macstab.glassbox.GlassBox;
+        abstract class Calc {
+          @GlassBox("why") static class <caret>Inner { /*body*/ }
+          @GlassBox("why") abstract void step();
+        }
+        @GlassBox("why") class Unfinished
+        """);
+
+    assertTrue(hasIntention("Add @GlassBoxAudit"));
+    moveCaretTo("/*body*/");
+    assertFalse(hasIntention("Add @GlassBoxAudit"));
+    moveCaretTo("step");
+    assertTrue(hasIntention("Add @GlassBoxAudit"));
+    moveCaretTo("Unfinished");
+    assertTrue(hasIntention("Add @GlassBoxAudit"));
+  }
+
+  public void testTheAuditIsNotOfferedInAnAnonymousClassAndItsFixLeavesOneAlone() {
+    myFixture.configureByText(
+        "Calc.java",
+        """
+        import com.macstab.glassbox.GlassBox;
+        class Calc {
+          @GlassBox("why") Object state = new Object() { /*anonymous*/ };
+        }
+        """);
+    moveCaretTo("/*anonymous*/");
+
+    assertFalse(hasIntention("Add @GlassBoxAudit"));
+    var anonymous =
+        com.intellij.psi.util.PsiTreeUtil.findChildOfType(
+            myFixture.getFile(), com.intellij.psi.PsiAnonymousClass.class);
+    var command =
+        new AddAuditAction(anonymous)
+            .perform(
+                com.intellij.modcommand.ActionContext.from(
+                    myFixture.getEditor(), myFixture.getFile()));
+    assertTrue(command.toString(), command.isEmpty());
+  }
+
+  /** Completes at the caret and returns every lookup string of every suggestion. */
+  private List<String> offered(String source) {
+    myFixture.configureByText("Calc.java", source);
+    var elements = myFixture.completeBasic();
+    if (elements == null) {
+      return List.of();
+    }
+    return java.util.Arrays.stream(elements)
+        .flatMap(element -> element.getAllLookupStrings().stream())
+        .toList();
+  }
 }

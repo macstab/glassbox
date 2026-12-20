@@ -2,15 +2,20 @@
 package com.macstab.glassbox.intellij;
 
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.intellij.execution.configurations.JavaParameters;
+import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ModuleRootModificationUtil;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
@@ -18,6 +23,7 @@ import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.PsiTestUtil;
+import com.intellij.testFramework.ServiceContainerUtil;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
 import com.macstab.glassbox.rules.OpenedCopies;
 import com.macstab.glassbox.rules.SourceFingerprint;
@@ -99,6 +105,67 @@ public class FingerprintWarmUpTest extends LightJavaCodeInsightFixtureTestCase {
     OpenedCopies.Result run = OpenedCopies.testClasspath(project, glassBoxClasspath());
 
     assertNotNull("the sources were hashed by the warm-up", run.warning());
+  }
+
+  public void testAClosedProjectIsNotWarmedUp() throws Exception {
+    withoutTheProjectsOwnWarmUp();
+    build();
+    usesGlassBox();
+
+    CompletableFuture<Void> warmUp = new FingerprintWarmUp(closing(0)).schedule();
+    Files.setPosixFilePermissions(source, PosixFilePermissions.fromString("---------"));
+    OpenedCopies.Result run = OpenedCopies.testClasspath(project, glassBoxClasspath());
+
+    assertTrue(warmUp.isDone());
+    assertNotNull("the sources were hashed by the warm-up", run.warning());
+  }
+
+  public void testAProjectClosedWhileTheWarmUpStartsIsLeftAlone() throws Exception {
+    withoutTheProjectsOwnWarmUp();
+    build();
+    usesGlassBox();
+
+    // Closed while it reads the modules, or before it hashes the first project: it stops there.
+    for (int open = 1; open <= 2; open++) {
+      PlatformTestUtil.waitForFuture(
+          new FingerprintWarmUp(closing(open)).schedule(), TimeUnit.SECONDS.toMillis(30));
+    }
+    Files.setPosixFilePermissions(source, PosixFilePermissions.fromString("---------"));
+    OpenedCopies.Result run = OpenedCopies.testClasspath(project, glassBoxClasspath());
+
+    assertNotNull("the sources were hashed by the warm-up", run.warning());
+  }
+
+  /** The roots change below warms up nothing on its own: only the warm-up under test runs. */
+  private void withoutTheProjectsOwnWarmUp() {
+    ServiceContainerUtil.replaceService(
+        getProject(),
+        FingerprintWarmUp.class,
+        new FingerprintWarmUp(closing(0)),
+        getTestRootDisposable());
+  }
+
+  /** The test's project, closed once {@code open} calls asked whether it is. */
+  private Project closing(int open) {
+    Project real = getProject();
+    AtomicInteger asked = new AtomicInteger();
+    return (Project)
+        Proxy.newProxyInstance(
+            Project.class.getClassLoader(),
+            new Class<?>[] {Project.class},
+            (proxy, method, args) -> {
+              if (method.getName().equals("isDisposed")) {
+                return asked.getAndIncrement() >= open;
+              }
+              if (method.getName().equals("dispose")) {
+                return null;
+              }
+              try {
+                return method.invoke(real, args);
+              } catch (InvocationTargetException e) {
+                throw e.getCause();
+              }
+            });
   }
 
   private void warmUp() throws Exception {
