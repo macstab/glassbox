@@ -299,7 +299,8 @@ final class TestCodeChecker {
             && select.getIdentifier().contentEquals("class")) {
           TypeMirror type =
               trees.getTypeMirror(new TreePath(getCurrentPath(), select.getExpression()));
-          if (type == null) {
+          if (type == null || type.getKind() == TypeKind.VOID) {
+            // void.class is the default: the declaration names its class by typeName.
             return;
           }
           if (type.getKind() != TypeKind.DECLARED) {

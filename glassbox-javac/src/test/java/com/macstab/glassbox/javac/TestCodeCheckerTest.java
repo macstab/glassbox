@@ -137,6 +137,41 @@ class TestCodeCheckerTest {
                 + " cannot be opened");
   }
 
+  @Test
+  void anExplicitVoidTypeIsNoTargetAndAConstantTypeNameIsOnlyReportedAsNotALiteral() {
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/ClientTest.java",
+        """
+        package com.acme;
+
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class ClientTest {
+          static final String NAME = "com.acme.sdk.Client";
+
+          @GlassBoxFor(reason = "r", type = void.class) static class VoidTest {}
+          @GlassBoxFor(reason = "r", typeName = NAME) static class ConstantNameTest {}
+          @GlassBoxFor(reason = "r", type = void.class, typeName = "com.acme.sdk.Client") static class NamedTest {}
+        }
+        """);
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(dir.resolve("test"), 17, sources, List.of(library()), true);
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, PluginCompiler.Finding::message)
+        .containsExactly(
+            tuple(
+                8L,
+                "[GB0103] com.acme.ClientTest.VoidTest: @GlassBoxFor on a test class needs type ="
+                    + " X.class or typeName = \"...\""),
+            tuple(
+                9L,
+                "[GB0205] com.acme.ClientTest.ConstantNameTest: typeName must be a literal:"
+                    + " GlassBox reads the declarations before the tests compile"));
+  }
+
   private PluginCompiler.Result compileWithModuleImport(String declaration) {
     Map<String, String> library =
         Map.of(
