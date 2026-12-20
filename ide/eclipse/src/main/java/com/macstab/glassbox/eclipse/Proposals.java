@@ -71,7 +71,7 @@ final class Proposals {
    * A proposal that leaves empty values for the author to fill: applied, the editor enters linked
    * mode on them, the caret in the first, Tab to the next, like a template.
    */
-  private static final class PlaceholderProposal extends ChangeCorrectionProposal {
+  static final class PlaceholderProposal extends ChangeCorrectionProposal {
     private final List<Integer> placeholders;
 
     PlaceholderProposal(GlassBoxFixes.Fix fix, CompositeChange change) {

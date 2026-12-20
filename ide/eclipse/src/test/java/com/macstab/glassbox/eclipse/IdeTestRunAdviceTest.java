@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.junit.model.ITestCaseElement;
@@ -47,7 +48,7 @@ class IdeTestRunAdviceTest {
 
   @Test
   void anAccessFailureInAGlassBoxProjectIsExplainedOncePerRun() {
-    IdeTestRunAdvice advice = new IdeTestRunAdvice(project -> true);
+    IdeTestRunAdvice advice = advice(project -> true);
     ITestRunSession run = session();
 
     assertThat(advice.needsExplanation(testCase(run, ACCESS_ERROR))).isTrue();
@@ -57,7 +58,7 @@ class IdeTestRunAdviceTest {
 
   @Test
   void aFailureThatIsNoAccessErrorIsNotExplained() {
-    IdeTestRunAdvice advice = new IdeTestRunAdvice(project -> true);
+    IdeTestRunAdvice advice = advice(project -> true);
 
     assertThat(advice.needsExplanation(testCase(session(), "AssertionFailedError: 1 != 2")))
         .isFalse();
@@ -65,7 +66,7 @@ class IdeTestRunAdviceTest {
 
   @Test
   void aPassingTestCaseIsNotExplained() {
-    IdeTestRunAdvice advice = new IdeTestRunAdvice(project -> true);
+    IdeTestRunAdvice advice = advice(project -> true);
 
     assertThat(advice.needsExplanation(testCase(session(), null))).isFalse();
   }
@@ -75,7 +76,7 @@ class IdeTestRunAdviceTest {
     List<IJavaProject> asked = new ArrayList<>();
     boolean[] glassBox = {false};
     IdeTestRunAdvice advice =
-        new IdeTestRunAdvice(project -> {
+        advice(project -> {
           asked.add(project);
           return glassBox[0];
         });
@@ -85,6 +86,53 @@ class IdeTestRunAdviceTest {
     glassBox[0] = true;
     assertThat(advice.needsExplanation(testCase(run, ACCESS_ERROR))).isTrue();
     assertThat(asked).hasSize(2).containsOnlyNulls();
+  }
+
+  @Test
+  void aFinishedAccessFailureShowsTheWarningOncePerRun() {
+    List<String> shown = new ArrayList<>();
+    IdeTestRunAdvice advice =
+        new IdeTestRunAdvice(project -> true, () -> true, () -> shown.add("warning"));
+    ITestRunSession run = session();
+
+    advice.testCaseFinished(testCase(run, ACCESS_ERROR));
+    advice.testCaseFinished(testCase(run, ACCESS_ERROR));
+    advice.testCaseFinished(testCase(run, "AssertionFailedError: 1 != 2"));
+
+    assertThat(shown).containsExactly("warning");
+  }
+
+  @Test
+  void withoutAWorkbenchNothingShowsAndTheRunIsNotTakenAsExplained() {
+    List<String> shown = new ArrayList<>();
+    boolean[] running = {false};
+    IdeTestRunAdvice advice =
+        new IdeTestRunAdvice(project -> true, () -> running[0], () -> shown.add("warning"));
+    ITestRunSession run = session();
+
+    advice.testCaseFinished(testCase(run, ACCESS_ERROR));
+    assertThat(shown).isEmpty();
+
+    running[0] = true;
+    advice.testCaseFinished(testCase(run, ACCESS_ERROR));
+    assertThat(shown).containsExactly("warning");
+  }
+
+  @Test
+  void theAdviceOfTheJUnitPluginAsksGlassBoxProjectsWhetherTheLaunchUsesGlassBox() {
+    // A run without a launched project uses no GlassBox, so its access failure is not explained.
+    assertThat(new IdeTestRunAdvice().needsExplanation(testCase(session(), ACCESS_ERROR)))
+        .isFalse();
+  }
+
+  /** An advice that would show its warning in a running workbench, but never does. */
+  private static IdeTestRunAdvice advice(Predicate<IJavaProject> usesGlassBox) {
+    return new IdeTestRunAdvice(
+        usesGlassBox,
+        () -> true,
+        () -> {
+          throw new AssertionError("needsExplanation shows nothing");
+        });
   }
 
   /** A run of the JUnit plugin; the real one comes from a launch. */

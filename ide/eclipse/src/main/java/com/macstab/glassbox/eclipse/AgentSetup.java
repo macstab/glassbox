@@ -60,7 +60,28 @@ public final class AgentSetup implements IStartup {
     if (bundled == null) {
       return;
     }
-    Path launcher = launcher();
+    setUp(bundled, launcher(), AgentSetup::askInWorkbench);
+  }
+
+  /** Asks whether to add the agent to an ini file, or to update it there. */
+  @FunctionalInterface
+  interface Question {
+    /**
+     * Asks, without blocking the caller.
+     *
+     * @param ini the writable ini file the launcher reads
+     * @param agent the stable copy of the agent to name there
+     * @param update whether an older agent runs, rather than none
+     */
+    void ask(Path ini, Path agent, boolean update);
+  }
+
+  /**
+   * What the startup does once the plugin's agent jar is located: nothing if the right agent runs
+   * or the user declined; else the question, or the manual notice if the ini file cannot be
+   * written.
+   */
+  static void setUp(Path bundled, @Nullable Path launcher, Question question) {
     Path ini = launcher == null ? null : writableIni(launcher);
     AgentJars.Action action =
         AgentJars.decide(runningAgent(), AgentJars.version(bundled), declined());
@@ -78,38 +99,59 @@ public final class AgentSetup implements IStartup {
     if (alreadyConfigured(ini, agent)) {
       return;
     }
-    boolean update = action == AgentJars.Action.UPDATE;
+    question.ask(ini, agent, action == AgentJars.Action.UPDATE);
+  }
+
+  private static void askInWorkbench(Path ini, Path agent, boolean update) {
     PlatformUI.getWorkbench()
         .getDisplay()
         .asyncExec(() -> {
-          String message =
-              update
-                  ? "The GlassBox agent that runs in this Eclipse is older than the one of the"
-                      + " installed plugin.\n\nUpdate it in "
-                      + ini
-                      + " and restart Eclipse?"
-                  : "The GlassBox agent is not active, so the compiler reports members opened"
-                      + " by @GlassBox and @GlassBoxFor as not visible in tests.\n\nAdd it to "
-                      + ini
-                      + " and restart Eclipse?";
-          String[] buttons =
-              update ? new String[] {UPDATE, NOT_NOW} : new String[] {ADD, NOT_NOW, NEVER};
           int choice =
               new MessageDialog(
                       Display.getCurrent().getActiveShell(),
                       "GlassBox",
                       null,
-                      message,
+                      question(ini, update),
                       MessageDialog.QUESTION,
                       0,
-                      buttons)
+                      buttons(update))
                   .open();
-          if (choice == 0 && install(ini, agent)) {
-            PlatformUI.getWorkbench().restart();
-          } else if (choice == 2) {
-            decline();
-          }
+          answer(choice, ini, agent, () -> PlatformUI.getWorkbench().restart());
         });
+  }
+
+  /** The question that offers to add the agent to {@code ini}, or to update it there. */
+  static String question(Path ini, boolean update) {
+    return update
+        ? "The GlassBox agent that runs in this Eclipse is older than the one of the"
+            + " installed plugin.\n\nUpdate it in "
+            + ini
+            + " and restart Eclipse?"
+        : "The GlassBox agent is not active, so the compiler reports members opened"
+            + " by @GlassBox and @GlassBoxFor as not visible in tests.\n\nAdd it to "
+            + ini
+            + " and restart Eclipse?";
+  }
+
+  /** The answers to the question, the first the one that installs the agent. */
+  static String[] buttons(boolean update) {
+    return update ? new String[] {UPDATE, NOT_NOW} : new String[] {ADD, NOT_NOW, NEVER};
+  }
+
+  /**
+   * Acts on the answer: installs the agent and restarts, or remembers not to ask again.
+   *
+   * @param choice the index of the button chosen in {@link #buttons}
+   * @param ini the ini file to add the agent to
+   * @param agent the agent to add
+   * @param restart restarts Eclipse
+   */
+  static void answer(int choice, Path ini, Path agent, Runnable restart) {
+    if (choice == 0 && install(ini, agent)) {
+      restart.run();
+    } else if (choice == 2) {
+      decline();
+    }
   }
 
   /** The agent publishes its version in a system property; agents of 1.x published "true". */
@@ -303,7 +345,7 @@ public final class AgentSetup implements IStartup {
   }
 
   /** The agent jar inside the plugin, or {@code null} if it cannot be located. */
-  private static @Nullable Path bundledAgent() {
+  static @Nullable Path bundledAgent() {
     Bundle bundle = Platform.getBundle(PLUGIN);
     URL entry = bundle == null ? null : bundle.getEntry(AGENT);
     if (entry == null) {

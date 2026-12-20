@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.eclipse;
 
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 import org.eclipse.jdt.core.IJavaProject;
@@ -32,25 +33,48 @@ public final class IdeTestRunAdvice extends TestRunListener {
           + " (Buildship) or Run As > Maven test (m2e).";
 
   private final Predicate<@Nullable IJavaProject> usesGlassBox;
+  private final BooleanSupplier workbenchRunning;
+  private final Runnable warning;
 
   private volatile @Nullable ITestRunSession explained;
 
   /** Created by the JUnit plugin. */
   public IdeTestRunAdvice() {
-    this(GlassBoxProjects::usesGlassBox);
+    this(
+        GlassBoxProjects::usesGlassBox,
+        PlatformUI::isWorkbenchRunning,
+        IdeTestRunAdvice::warnInWorkbench);
   }
 
-  IdeTestRunAdvice(Predicate<@Nullable IJavaProject> usesGlassBox) {
+  /**
+   * An advice with its collaborators.
+   *
+   * @param usesGlassBox whether the launched project uses GlassBox
+   * @param workbenchRunning whether a workbench runs to show the explanation in
+   * @param warning shows the explanation, without blocking the caller
+   */
+  IdeTestRunAdvice(
+      Predicate<@Nullable IJavaProject> usesGlassBox,
+      BooleanSupplier workbenchRunning,
+      Runnable warning) {
     this.usesGlassBox = usesGlassBox;
+    this.workbenchRunning = workbenchRunning;
+    this.warning = warning;
   }
 
   @Override
   public void testCaseFinished(ITestCaseElement testCase) {
-    // The notifier thread is none of the UI's: ask the workbench for its display, never
-    // Display.getDefault(), which would create one there.
-    if (!PlatformUI.isWorkbenchRunning() || !needsExplanation(testCase)) {
+    if (!workbenchRunning.getAsBoolean() || !needsExplanation(testCase)) {
       return;
     }
+    warning.run();
+  }
+
+  /**
+   * The notifier thread is none of the UI's: asks the workbench for its display, never
+   * Display.getDefault(), which would create one there.
+   */
+  private static void warnInWorkbench() {
     Display display = PlatformUI.getWorkbench().getDisplay();
     display.asyncExec(
         () -> MessageDialog.openWarning(display.getActiveShell(), "GlassBox", MESSAGE));
