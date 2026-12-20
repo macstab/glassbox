@@ -305,8 +305,9 @@ class GlassBoxAgentTest {
     List<String> without = compile(false, List.of());
     List<String> with = compile(true, List.of());
 
-    // Without the agent ECJ fails on ShapeTest with an internal error; main code is reported.
-    assertThat(without).contains("Rogue.java:1");
+    // Without the agent ECJ fails on ShapeTest. Whether it still reports Rogue after that
+    // internal error depends on the order it reads the units in (it did not on JDK 27, Windows).
+    assertThat(without).anyMatch(problem -> problem.startsWith("ShapeTest.java:"));
     // Main code and types without unseal keep their errors; so do anonymous subclasses, which ECJ
     // cannot compile against a sealed type (it replaces the supertype after the problem).
     assertThat(with).containsOnly("Rogue.java:1", "ShapeTest.java:7", "ShapeTest.java:9");
