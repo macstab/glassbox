@@ -338,6 +338,11 @@ public record LibraryFingerprint(
       return SourceFingerprint.fileEntry(projectDir.toAbsolutePath(), file, cache)
           .map(entry -> new Entry(path, entry.size(), entry.hash()));
     }
+    return directory(path, file, cache);
+  }
+
+  /** A class directory's entry, recorded as {@code path}; empty if it vanished. */
+  static Optional<Entry> directory(String path, Path file, Map<Path, CachedHash> cache) {
     StringBuilder listing = new StringBuilder();
     long count = 0;
     try (Stream<Path> files = Files.walk(file)) {

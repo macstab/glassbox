@@ -244,10 +244,7 @@ public final class Version implements Comparable<Version> {
   }
 
   private boolean isReleaseStage() {
-    return marker != null
-        && marker.rank() < SNAPSHOT_RANK
-        && marker.numberCount() <= 1
-        && !preRelease.isEmpty();
+    return marker != null && marker.rank() < SNAPSHOT_RANK && marker.numberCount() <= 1;
   }
 
   private boolean numbersEqual(Version other) {

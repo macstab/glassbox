@@ -8,9 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -93,7 +91,7 @@ public final class OpenedCopies {
    * launch recomputes the current fingerprint on every run, and a source tree of thousands of files
    * would otherwise be rehashed from scratch every time.
    */
-  private static final Map<Path, CachedHash> HASH_CACHE = bounded();
+  private static final Map<Path, CachedHash> HASH_CACHE = LruMaps.bounded(MAX_HASHES);
 
   private static final List<String> ANNOTATIONS =
       List.of("com/macstab/glassbox/GlassBox.class", "com/macstab/glassbox/api/GlassBoxFor.class");
@@ -102,19 +100,9 @@ public final class OpenedCopies {
    * Whether a jar holds GlassBox's annotations, by its path, for the size and time it was asked at:
    * every test launch asks about every jar of the classpath, and a jar is opened once.
    */
-  private static final Map<Path, JarAnswer> JAR_ANSWERS = bounded();
+  private static final Map<Path, JarAnswer> JAR_ANSWERS = LruMaps.bounded(MAX_HASHES);
 
   private OpenedCopies() {}
-
-  private static <V> Map<Path, V> bounded() {
-    return Collections.synchronizedMap(
-        new LinkedHashMap<>(16, 0.75f, true) {
-          @Override
-          protected boolean removeEldestEntry(Map.Entry<Path, V> eldest) {
-            return size() > MAX_HASHES;
-          }
-        });
-  }
 
   /**
    * The classpath of a test run, and the warning to show instead of blocking it.
@@ -262,8 +250,8 @@ public final class OpenedCopies {
   }
 
   /** The message of a failure to decide: the cause of an {@link UncheckedIOException}, else it. */
-  private static String reason(RuntimeException e) {
-    Throwable cause = e instanceof UncheckedIOException && e.getCause() != null ? e.getCause() : e;
+  static String reason(RuntimeException e) {
+    Throwable cause = e instanceof UncheckedIOException unchecked ? unchecked.getCause() : e;
     String message = cause.getMessage();
     return message != null ? message : cause.getClass().getSimpleName();
   }
@@ -479,7 +467,8 @@ public final class OpenedCopies {
     }
   }
 
-  private static long modified(Path path) {
+  /** The modification time, {@link Long#MAX_VALUE} (never the oldest) for a file that vanished. */
+  static long modified(Path path) {
     try {
       return Files.getLastModifiedTime(path).toMillis();
     } catch (IOException e) {

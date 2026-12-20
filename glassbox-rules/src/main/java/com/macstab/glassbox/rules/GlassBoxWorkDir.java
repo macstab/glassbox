@@ -6,9 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -46,14 +44,7 @@ public final class GlassBoxWorkDir {
    * write its work directory inside a child that already existed (the child's own modified time
    * changes, not this directory's).
    */
-  private static final Map<Path, Scan> SCANS =
-      Collections.synchronizedMap(
-          new LinkedHashMap<>(16, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<Path, Scan> eldest) {
-              return size() > MAX_ENTRIES;
-            }
-          });
+  private static final Map<Path, Scan> SCANS = LruMaps.bounded(MAX_ENTRIES);
 
   /**
    * How much older than the scan a directory's modification time must be for the listing to be
@@ -137,7 +128,8 @@ public final class GlassBoxWorkDir {
     }
   }
 
-  private static long modified(Path dir) {
+  /** The modification time, {@code -1} for a candidate that vanished since it was found. */
+  static long modified(Path dir) {
     try {
       return Files.getLastModifiedTime(dir).toMillis();
     } catch (IOException e) {

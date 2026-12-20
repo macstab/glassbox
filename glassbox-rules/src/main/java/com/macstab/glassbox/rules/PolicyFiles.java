@@ -5,8 +5,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
@@ -60,12 +58,12 @@ public final class PolicyFiles {
    */
   private static final int MAX_ENTRIES = 2_000;
 
-  private static final Map<Path, Cached> CACHE = bounded();
+  private static final Map<Path, Cached> CACHE = LruMaps.bounded(MAX_ENTRIES);
 
   /** The version of each policy file the unknown-entry warning was given for. */
-  private static final Map<Path, Stamp> WARNED = bounded();
+  private static final Map<Path, Stamp> WARNED = LruMaps.bounded(MAX_ENTRIES);
 
-  private static final Map<Path, Lookup> LOOKUPS = bounded();
+  private static final Map<Path, Lookup> LOOKUPS = LruMaps.bounded(MAX_ENTRIES);
 
   /** The identity of a file's content for the cache: its time and size, or -1 if it is absent. */
   private record Stamp(long modified, long size) {
@@ -97,16 +95,6 @@ public final class PolicyFiles {
   private record Lookup(@Nullable Path file, Policy policy, long at) {}
 
   private PolicyFiles() {}
-
-  private static <V> Map<Path, V> bounded() {
-    return Collections.synchronizedMap(
-        new LinkedHashMap<>(16, 0.75f, true) {
-          @Override
-          protected boolean removeEldestEntry(Map.Entry<Path, V> eldest) {
-            return size() > MAX_ENTRIES;
-          }
-        });
-  }
 
   /**
    * The policy of the project a file belongs to: the nearest {@link GlassBoxWorkDir} in the file's
@@ -175,7 +163,11 @@ public final class PolicyFiles {
     return null;
   }
 
-  private static long modified(Path file) {
+  /**
+   * The modification time; {@code Long.MIN_VALUE + 1} for a policy that vanished since it was
+   * found: above the start of the search, below any real time.
+   */
+  static long modified(Path file) {
     try {
       return Files.getLastModifiedTime(file).toMillis();
     } catch (IOException e) {
