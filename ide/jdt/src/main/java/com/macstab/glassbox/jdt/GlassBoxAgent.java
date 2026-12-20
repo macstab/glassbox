@@ -64,8 +64,7 @@ public final class GlassBoxAgent {
       Path jar =
           Path.of(GlassBoxAgent.class.getProtectionDomain().getCodeSource().getLocation().toURI());
       appendToBootstrap(instrumentation, jar);
-      String published = AgentJars.version(jar);
-      version = published == null ? AgentJars.UNKNOWN : published;
+      version = version(jar);
     } catch (IOException e) {
       throw new UncheckedIOException("GlassBox: cannot read the agent jar", e);
     } catch (URISyntaxException e) {
@@ -85,12 +84,17 @@ public final class GlassBoxAgent {
     }
   }
 
+  /** The version of the agent jar, or {@link AgentJars#UNKNOWN} if its manifest names none. */
+  static String version(Path jar) {
+    String published = AgentJars.version(jar);
+    return published == null ? AgentJars.UNKNOWN : published;
+  }
+
   /**
    * Adds the agent jar to the bootstrap search path. The JVM reads classes from the open jar for
    * the rest of its life, so on success the jar must stay open; only a failed append closes it.
    */
-  private static void appendToBootstrap(Instrumentation instrumentation, Path jar)
-      throws IOException {
+  static void appendToBootstrap(Instrumentation instrumentation, Path jar) throws IOException {
     JarFile file = new JarFile(jar.toFile());
     try {
       instrumentation.appendToBootstrapClassLoaderSearch(file);

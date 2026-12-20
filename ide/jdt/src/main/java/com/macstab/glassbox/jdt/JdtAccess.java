@@ -362,7 +362,7 @@ final class JdtAccess {
    * A method reached through a parameterized type, as declared: the build matches its erased
    * descriptor.
    */
-  private static Object genericDeclaration(Object method) {
+  static Object genericDeclaration(Object method) {
     Object original = JdtBindings.call(method, "original");
     return original == null ? method : original;
   }
