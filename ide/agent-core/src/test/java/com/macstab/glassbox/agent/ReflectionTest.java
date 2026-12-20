@@ -57,6 +57,14 @@ class ReflectionTest {
   }
 
   @Test
+  void aMethodThatCannotBeMadeAccessibleIsCachedAsMissingToo() throws Exception {
+    // String.coder() is package-private in java.base, which does not open java.lang to the agent.
+    assertThat(Reflection.call("text", "coder")).isNull();
+
+    assertThat(cacheSize("METHODS", String.class)).isEqualTo(1);
+  }
+
+  @Test
   void aFieldIsReadByName() {
     Probe probe = new Probe();
 
