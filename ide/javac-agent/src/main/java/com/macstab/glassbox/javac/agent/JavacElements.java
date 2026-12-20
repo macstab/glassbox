@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import javax.lang.model.element.AnnotationMirror;
@@ -180,18 +181,15 @@ final class JavacElements {
 
   /**
    * The name of a type's erasure, as the build reads it from the descriptor: a type variable is its
-   * first bound, an array its erased component.
+   * first bound, an array its erased component. The kind decides first: javac's intersection type
+   * is also a {@link javax.lang.model.type.DeclaredType}, of a synthetic class without a name.
    */
   private static String erasedName(TypeMirror type) {
-    String name = typeName(type);
-    if (name != null) {
-      return name;
-    }
     return switch (type.getKind()) {
       case ARRAY -> erasedName(((ArrayType) type).getComponentType()) + "[]";
       case TYPEVAR -> erasedName(((TypeVariable) type).getUpperBound());
       case INTERSECTION -> erasedName(((IntersectionType) type).getBounds().get(0));
-      default -> type.toString();
+      default -> Objects.requireNonNullElseGet(typeName(type), type::toString);
     };
   }
 
