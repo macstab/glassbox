@@ -185,9 +185,17 @@ public final class LeakVerifier {
       Policy policy,
       boolean exactCopiesOnly) {
     Map<String, byte[]> originals = new TreeMap<>();
+    Set<String> ownOriginals = new HashSet<>();
+    Set<String> libraries = new HashSet<>();
     for (Path dir : originalDirs) {
-      originals.putAll(classes(dir));
+      Map<String, byte[]> classes = classes(dir);
+      originals.putAll(classes);
+      (isLibraryDirectory(dir, LibraryTransformer.ORIGINAL_DIRECTORY, originalDirs, openedDirs)
+              ? libraries
+              : ownOriginals)
+          .addAll(classes.keySet());
     }
+    libraries.removeAll(ownOriginals);
     Map<String, byte[]> opened = new TreeMap<>();
     for (Path dir : openedDirs) {
       classes(dir)
@@ -198,7 +206,7 @@ public final class LeakVerifier {
             }
           });
     }
-    Catalog catalog = Catalog.of(originals, opened, exactCopiesOnly);
+    Catalog catalog = Catalog.of(originals, opened, libraries, exactCopiesOnly);
     Diagnostics diagnostics = new Diagnostics(policy);
     for (Path artifact : artifacts.stream().sorted().distinct().toList()) {
       if (!Files.isRegularFile(artifact)) {
@@ -226,6 +234,24 @@ public final class LeakVerifier {
     return diagnostics.all().stream().sorted(Diagnostic.ORDER).toList();
   }
 
+  /**
+   * Tells whether a directory is one {@link LibraryTransformer} wrote: {@code opened/} or {@code
+   * original/} next to its twin, both given. The opened classes of a library are not the project's
+   * own: the archive may hold another version of the same library class, which only the opened copy
+   * itself (its bytes or its marker) identifies as a leak.
+   */
+  private static boolean isLibraryDirectory(
+      Path dir, String name, List<Path> originalDirs, List<Path> openedDirs) {
+    if (dir.getFileName() == null || !dir.getFileName().toString().equals(name)) {
+      return false;
+    }
+    boolean original = name.equals(LibraryTransformer.ORIGINAL_DIRECTORY);
+    Path twin =
+        dir.resolveSibling(
+            original ? LibraryTransformer.OPENED_DIRECTORY : LibraryTransformer.ORIGINAL_DIRECTORY);
+    return (original ? openedDirs : originalDirs).contains(twin);
+  }
+
   /** The original and opened classes, indexed for the lookups {@link #checkClassEntry} needs. */
   private record Catalog(
       Map<String, byte[]> originals,
@@ -234,6 +260,7 @@ public final class LeakVerifier {
       Map<String, List<String>> openedByIdentity,
       Map<String, List<String>> originalsByIdentity,
       Map<String, String> codeShapes,
+      Set<String> libraryClasses,
       boolean exactCopiesOnly) {
 
     /**
@@ -242,11 +269,14 @@ public final class LeakVerifier {
      */
     Map<String, List<String>> originalIdentities() {
       if (originalsByIdentity.isEmpty() && !originals.isEmpty()) {
-        originals.forEach((name, bytes) ->
+        originals.forEach((name, bytes) -> {
+          if (!libraryClasses.contains(name)) {
             originalsByIdentity
                 .computeIfAbsent(
                     AccessSummary.of(bytes).relocationIdentity(), k -> new ArrayList<>())
-                .add(name));
+                .add(name);
+          }
+        });
       }
       return originalsByIdentity;
     }
@@ -270,17 +300,30 @@ public final class LeakVerifier {
     }
 
     static Catalog of(
-        Map<String, byte[]> originals, Map<String, byte[]> opened, boolean exactCopiesOnly) {
+        Map<String, byte[]> originals,
+        Map<String, byte[]> opened,
+        Set<String> libraryClasses,
+        boolean exactCopiesOnly) {
       Map<String, String> byHash = new HashMap<>();
       Map<String, List<String>> byIdentity = new HashMap<>();
       opened.forEach((name, bytes) -> {
         byHash.put(sha256(bytes), name);
+        if (libraryClasses.contains(name)) {
+          return;
+        }
         byIdentity
             .computeIfAbsent(AccessSummary.of(bytes).relocationIdentity(), k -> new ArrayList<>())
             .add(name);
       });
       return new Catalog(
-          originals, opened, byHash, byIdentity, new HashMap<>(), new HashMap<>(), exactCopiesOnly);
+          originals,
+          opened,
+          byHash,
+          byIdentity,
+          new HashMap<>(),
+          new HashMap<>(),
+          libraryClasses,
+          exactCopiesOnly);
     }
   }
 
@@ -553,6 +596,10 @@ public final class LeakVerifier {
           location,
           describeOpenedCopy(entryPath, bytes, marked, catalog, archiveClasses, ancestorClasses));
     } else if (catalog.exactCopiesOnly()) {
+      return;
+    } else if (catalog.libraryClasses().contains(name)) {
+      // A library class of the archive is GlassBox's opened copy only by its bytes or marker, both
+      // checked above: another version of the library may well have wider access.
       return;
     } else if (original != null) {
       if (catalog.opened().containsKey(name)

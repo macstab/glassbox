@@ -227,6 +227,10 @@ every checked archive, at any nesting depth inside a `.jar`, `.war`, `.ear` or `
    `BOOT-INF/classes` is not reported. Members are matched by their full key first; only members a relocation
    rewrote are compared without package names, and only when both sides have the same number of them, so a class
    that lost one of two overloads differing only in a package is not mistaken for a widened one.
+   Rules 3 and 4 do not apply to the classes opened with `@GlassBoxFor`: the archive may hold another version of the
+   library (the main runtime classpath can resolve an older one than the tests), whose wider access is no leak. Such a
+   class is a leak only as GlassBox's own copy (rules 1 and 2). A copy that lost its marker and was changed beyond
+   its exact bytes is therefore not found for a library class.
 4. In the main jar, a class that exists in the compiler output, or a relocated copy of one, must not grant more access
    than it: a wider visibility of the class, a member or an `InnerClasses` entry, a dropped `final`, or a dropped
    `PermittedSubclasses` (`AccessSummary.widens` and `widensRelocated`). A class whose bytes differ for any other

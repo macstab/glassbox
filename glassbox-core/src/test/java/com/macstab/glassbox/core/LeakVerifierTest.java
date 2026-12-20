@@ -117,6 +117,83 @@ class LeakVerifierTest {
         .contains("access flags wider than the compiler output");
   }
 
+  /**
+   * The opened library classes as the library transformer lays them out: {@code original/}, {@code
+   * opened/}.
+   */
+  private Path libraryLayout(byte[] original, byte[] opened) throws IOException {
+    Path libraries = dir.resolve("libraries");
+    Files.createDirectories(libraries.resolve("original/com/lib"));
+    Files.createDirectories(libraries.resolve("opened/com/lib"));
+    Files.write(libraries.resolve("original/com/lib/Foo.class"), original);
+    Files.write(libraries.resolve("opened/com/lib/Foo.class"), opened);
+    return libraries;
+  }
+
+  private List<Diagnostic> verifyWithLibrary(Path libraries, List<Path> artifacts, Path main) {
+    return LeakVerifier.verify(
+        List.of(classes, libraries.resolve("original")),
+        List.of(transformed, libraries.resolve("opened")),
+        artifacts,
+        main,
+        Policy.defaults());
+  }
+
+  private byte[] compileLibraryFoo(String name, String source) throws IOException {
+    Path out = Fixtures.compile(dir.resolve(name), 17, Map.of("com/lib/Foo.java", source));
+    return Files.readAllBytes(out.resolve("com/lib/Foo.class"));
+  }
+
+  private byte[] openLibraryFoo(byte[] original) throws IOException {
+    Path in = dir.resolve("lib-in");
+    Files.createDirectories(in.resolve("com/lib"));
+    Files.write(in.resolve("com/lib/Foo.class"), original);
+    Path out = dir.resolve("lib-out");
+    GlassBoxTransformer.transform(in, out, Options.defaults());
+    return Files.readAllBytes(out.resolve("com/lib/Foo.class"));
+  }
+
+  private static final String FOO_11 =
+      """
+      package com.lib;
+      import com.macstab.glassbox.GlassBox;
+      public class Foo { @GlassBox("t") int m() { return 1; } }
+      """;
+  private static final String FOO_10 =
+      "package com.lib; public class Foo { public int m() { return 1; } }";
+
+  @Test
+  void aDifferentVersionOfAnOpenedLibraryClassWithWiderAccessIsNoLeak() throws IOException {
+    byte[] foo11 = compileLibraryFoo("lib11", FOO_11);
+    byte[] foo10 = compileLibraryFoo("lib10", FOO_10);
+    Path libraries = libraryLayout(foo11, openLibraryFoo(foo11));
+    Path fat = jar("app.jar", Map.of("com/lib/Foo.class", foo10));
+    Path boot =
+        jar(
+            "boot.jar",
+            Map.of(
+                "BOOT-INF/lib/lib.jar",
+                Files.readAllBytes(jar("lib.jar", Map.of("com/lib/Foo.class", foo10)))));
+
+    assertThat(verifyWithLibrary(libraries, List.of(fat, boot), fat)).isEmpty();
+  }
+
+  @Test
+  void theOpenedCopyOfALibraryClassIsReportedWithAndWithoutItsMarker() throws IOException {
+    byte[] foo11 = compileLibraryFoo("lib11", FOO_11);
+    byte[] opened = openLibraryFoo(foo11);
+    Path libraries = libraryLayout(foo11, opened);
+    Path exact = jar("exact.jar", Map.of("com/lib/Foo.class", opened));
+    Path marked = jar("marked.jar", Map.of("com/lib/Foo.class", withSourceAttribute(opened)));
+    Path unmarked = jar("unmarked.jar", Map.of("com/lib/Foo.class", stripMarker(opened)));
+
+    assertThat(verifyWithLibrary(libraries, List.of(exact, marked), null))
+        .extracting(Diagnostic::rule)
+        .containsExactly(RuleId.GB0601, RuleId.GB0601);
+    // Without marker and with other bytes, nothing identifies it as GlassBox's copy.
+    assertThat(verifyWithLibrary(libraries, List.of(unmarked), null)).isEmpty();
+  }
+
   @Test
   void aMainClassRewrittenByAPackagingToolWithoutWideningAccessIsAccepted() throws IOException {
     Path main = jar("main.jar", Map.of("com/acme/Plain.class", withSourceAttribute(plain)));

@@ -71,6 +71,12 @@ import com.macstab.glassbox.rules.TestCodeMessages;
  */
 public final class LibraryTransformer {
 
+  /** The directory of the opened library classes in the output. */
+  static final String OPENED_DIRECTORY = "opened";
+
+  /** The directory of the original library classes in the output. */
+  static final String ORIGINAL_DIRECTORY = "original";
+
   private static final Pattern SIGNATURE =
       Pattern.compile("META-INF/[^/]+\\.(SF|RSA|DSA|EC)|META-INF/SIG-[^/]+");
 
@@ -340,8 +346,8 @@ public final class LibraryTransformer {
         // Also for a multi-release copy under META-INF/versions/<N>/: the leak verification needs
         // its original and opened bytes too, under the same path as in the jar.
         byte[] rewritten = ClassRewriter.rewrite(bytes, entry.plan());
-        writeFile(inside(outputDir.resolve("opened"), path), rewritten);
-        writeFile(inside(outputDir.resolve("original"), path), bytes);
+        writeFile(inside(outputDir.resolve(OPENED_DIRECTORY), path), rewritten);
+        writeFile(inside(outputDir.resolve(ORIGINAL_DIRECTORY), path), bytes);
         bytes = rewritten;
       }
       output.put(path, bytes);
