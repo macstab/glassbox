@@ -62,7 +62,15 @@ final class OpenFix extends PsiUpdateModCommandAction<PsiElement> {
 
   @Override
   protected @Nullable Presentation getPresentation(ActionContext context, PsiElement place) {
-    return target.getElement() == null ? null : Presentation.of(text);
+    PsiMember member = target.getElement();
+    if (member == null) {
+      return null;
+    }
+    // Not offered where it would do nothing: an import (no test class to annotate) and a
+    // declaration without selection (it opens every member already). The error stays.
+    return way == Openers.Way.GLASSBOX_FOR && !Openers.canOpenWithGlassBoxFor(member, place)
+        ? null
+        : Presentation.of(text);
   }
 
   @Override

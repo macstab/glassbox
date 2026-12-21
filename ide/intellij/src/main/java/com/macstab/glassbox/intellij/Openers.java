@@ -193,11 +193,33 @@ final class Openers {
   }
 
   /**
-   * Declares {@code @GlassBoxFor} for a member or class of a library, used at {@code place} in test
-   * code. The declaration goes on the field the member is reached through, if it belongs to the
-   * test class; otherwise on the test class, with {@code type = X.class}.
+   * Whether {@link #openWithGlassBoxFor} would change something: not for a place outside a test
+   * class (an import) and not for a declaration without selection, which opens every member
+   * already.
    */
-  static @Nullable PsiAnnotation openWithGlassBoxFor(PsiMember target, PsiElement place) {
+  static boolean canOpenWithGlassBoxFor(PsiMember target, PsiElement place) {
+    Declaration site = declarationSite(target, place);
+    return site != null && !site.opensEveryMember(target);
+  }
+
+  /** Where {@code @GlassBoxFor} goes: the type it opens, its holder and the declaration there. */
+  private record Declaration(
+      PsiClass owner,
+      @Nullable PsiVariable through,
+      PsiModifierListOwner declaring,
+      @Nullable PsiAnnotation existing) {
+
+    boolean opensEveryMember(PsiMember target) {
+      if (existing == null || attributeFor(target) == null) {
+        return false;
+      }
+      Map<String, List<String>> lists = new LinkedHashMap<>();
+      read(existing, lists, new LinkedHashMap<>());
+      return lists.isEmpty();
+    }
+  }
+
+  private static @Nullable Declaration declarationSite(PsiMember target, PsiElement place) {
     PsiClass owner =
         target instanceof PsiClass type ? ownerForType(type) : target.getContainingClass();
     PsiClass testClass = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
@@ -207,11 +229,28 @@ final class Openers {
     if (owner == null || testClass == null) {
       return null;
     }
-    String attribute = attributeFor(target);
-    String pattern = attribute == null ? null : patternFor(target);
     PsiVariable through = qualifierVariable(place, owner, testClass);
     PsiModifierListOwner declaring = through != null ? through : testClass;
-    PsiAnnotation existing = declarationFor(declaring, owner, through == null);
+    return new Declaration(
+        owner, through, declaring, declarationFor(declaring, owner, through == null));
+  }
+
+  /**
+   * Declares {@code @GlassBoxFor} for a member or class of a library, used at {@code place} in test
+   * code. The declaration goes on the field the member is reached through, if it belongs to the
+   * test class; otherwise on the test class, with {@code type = X.class}.
+   */
+  static @Nullable PsiAnnotation openWithGlassBoxFor(PsiMember target, PsiElement place) {
+    Declaration site = declarationSite(target, place);
+    if (site == null || site.opensEveryMember(target)) {
+      return null;
+    }
+    PsiClass owner = site.owner();
+    String attribute = attributeFor(target);
+    String pattern = attribute == null ? null : patternFor(target);
+    PsiVariable through = site.through();
+    PsiModifierListOwner declaring = site.declaring();
+    PsiAnnotation existing = site.existing();
     Map<String, List<String>> lists = new LinkedHashMap<>();
     Map<String, String> others = new LinkedHashMap<>();
     // A new declaration always gets an empty reason to fill; an existing one gets it only where the
@@ -222,10 +261,6 @@ final class Openers {
         OpeningSuggestions.requiredAttributesForGlassBoxFor().contains("value");
     if (existing != null) {
       read(existing, lists, others);
-      if (lists.isEmpty() && pattern != null) {
-        // A declaration without selection opens every member already.
-        return null;
-      }
       if (reasonRequired) {
         others.putIfAbsent("reason", "\"\"");
       }

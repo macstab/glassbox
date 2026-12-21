@@ -268,4 +268,57 @@ public class OpenFixTest extends GlassBoxTestCase {
                   + ") ManagedClient client;"));
     }
   }
+
+  public void testAnImportOfAPrivateLibraryTypeGetsNoFixBecauseThereIsNoTestClassToAnnotate() {
+    myFixture.addFileToProject(
+        "test/com/acme/SessionTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client.Session;
+        class SessionTest {}
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/SessionTest.java");
+    moveCaretTo("Session;");
+
+    assertEquals(List.of("Session"), accessErrors());
+    assertFalse(hasIntention("Open "));
+  }
+
+  public void testADeclarationThatSelectsNoMembersGetsNoFixBecauseItOpensThemAlready() {
+    myFixture.addFileToProject(
+        "test/com/acme/ClientTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.Access;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class ClientTest {
+          @GlassBoxFor(reason = "reads only", allow = Access.READ) Client client;
+          void use() { client.retries = 1; }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/ClientTest.java");
+    moveCaretTo("retries = 1");
+
+    assertEquals(List.of("retries"), accessErrors());
+    assertFalse(hasIntention("Open "));
+  }
+
+  public void testANestedTypeIsStillOfferedOnADeclarationWithoutSelection() {
+    myFixture.addFileToProject(
+        "test/com/acme/SessionTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = Client.class, reason = "opened")
+        class SessionTest {
+          Object create() { return new Client.Session(); }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/SessionTest.java");
+    moveCaretTo("Session()");
+
+    assertTrue(myFixture.getAvailableIntentions().toString(), hasIntention("Open "));
+  }
 }
