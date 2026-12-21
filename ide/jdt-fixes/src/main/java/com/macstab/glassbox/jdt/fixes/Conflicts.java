@@ -56,6 +56,8 @@ final class Conflicts {
   private static boolean frameworkAnnotated(IBinding binding, Policy policy) {
     for (IAnnotationBinding annotation : binding.getAnnotations()) {
       ITypeBinding type = annotation.getAnnotationType();
+      // The null case is not reached today: JDT gives every annotation a type, even an unresolved
+      // one; kept so an IDE change skips it instead of throwing.
       if (type != null && policy.isFrameworkAnnotation(type.getErasure().getBinaryName())) {
         return true;
       }

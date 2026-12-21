@@ -252,6 +252,8 @@ public final class Session {
     try {
       probe.apply(new Document(source));
     } catch (BadLocationException e) {
+      // Not reached today: the edit always fits the source of this session (an edit that does not
+      // fit throws the unchecked MalformedTreeException); the checked exception must be caught.
       return List.of();
     }
     List<Integer> offsets = new ArrayList<>();

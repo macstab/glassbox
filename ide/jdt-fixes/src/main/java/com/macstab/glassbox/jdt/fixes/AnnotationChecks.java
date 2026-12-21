@@ -116,6 +116,8 @@ final class AnnotationChecks {
     for (Object modifier : modifiers) {
       if (modifier instanceof Annotation candidate
           && candidate.resolveAnnotationBinding() instanceof IAnnotationBinding binding
+          // Not reached today: JDT gives every annotation a type; kept so an IDE change skips it
+          // instead of throwing.
           && binding.getAnnotationType() != null
           && GlassBoxAuditSpec.ANNOTATION_TYPE.equals(
               binding.getAnnotationType().getQualifiedName())) {
@@ -275,6 +277,8 @@ final class AnnotationChecks {
     if (parent instanceof SingleVariableDeclaration variable) {
       return qualified(parent, variable.getName().getIdentifier());
     }
+    // The binding is missing only for a duplicate type, whose annotations are skipped earlier; kept
+    // so such a type gets the plain annotation name instead of throwing.
     return parent instanceof org.eclipse.jdt.core.dom.AbstractTypeDeclaration declaration
             && declaration.resolveBinding() != null
             && !declaration.resolveBinding().getQualifiedName().isEmpty()
@@ -287,6 +291,8 @@ final class AnnotationChecks {
     for (org.eclipse.jdt.core.dom.ASTNode current = node;
         current != null;
         current = current.getParent()) {
+      // The binding is missing only for a duplicate type, whose annotations are skipped earlier;
+      // kept so the plain variable name is used instead of throwing.
       if (current instanceof org.eclipse.jdt.core.dom.AbstractTypeDeclaration declaration
           && declaration.resolveBinding() != null
           && !declaration.resolveBinding().getQualifiedName().isEmpty()) {

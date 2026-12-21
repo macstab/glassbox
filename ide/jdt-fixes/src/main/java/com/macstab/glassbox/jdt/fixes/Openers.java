@@ -387,6 +387,9 @@ public final class Openers {
       boolean framework,
       boolean reasonRequired) {
     IAnnotationBinding binding = existing.resolveAnnotationBinding();
+    // Not reached today: an existing @GlassBoxFor always has a binding, even a mistyped one; kept
+    // so
+    // an IDE change leaves the declaration as it is instead of throwing.
     if (binding == null) {
       return;
     }
@@ -397,6 +400,8 @@ public final class Openers {
         hasReason = true;
       } else if (pair.getName().equals("accept")) {
         Object value = pair.getValue();
+        // JDT returns an Object[] for an array value, also for a single constant; the other arm is
+        // not reached today and kept for a JDT change.
         for (Object item : value instanceof Object[] array ? array : new Object[] {value}) {
           if (item instanceof IVariableBinding constant) {
             accepted.add(constant.getName());
@@ -404,6 +409,9 @@ public final class Openers {
         }
       }
     }
+    // reasonRequired is always true today (the rules require the reason of @GlassBoxFor); kept for
+    // a
+    // future policy that does not.
     if (reasonRequired && !hasReason) {
       declaration.attribute("reason", "\"\"");
     }

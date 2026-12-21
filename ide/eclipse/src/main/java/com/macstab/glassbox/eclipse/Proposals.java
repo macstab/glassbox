@@ -56,6 +56,8 @@ final class Proposals {
   static @Nullable CompositeChange change(GlassBoxFixes.Fix fix) {
     CompositeChange change = new CompositeChange(fix.label());
     for (GlassBoxFixes.Change part : fix.changes()) {
+      // The unit is always a file in the workspace today, also a working copy; JDT documents the
+      // resource as nullable, so a unit without one gets no proposal instead of throwing.
       if (!(part.unit().getJavaElement() instanceof ICompilationUnit unit)
           || !(unit.getResource() instanceof IFile file)) {
         return null;

@@ -82,6 +82,9 @@ final class AddMissingAttributes implements Fix {
     }
     String changed = project.apply(fixes.get(0)).get(file);
     List<Integer> placeholders = fixes.get(0).placeholders();
+    // Not reached today: jdt-fixes always edits this file, and its fix always has a placeholder;
+    // kept
+    // so a change in that module makes the hint do nothing or use the offset instead of throwing.
     return changed == null
         ? null
         : new Edit(changed, placeholders.isEmpty() ? offset : placeholders.get(0));

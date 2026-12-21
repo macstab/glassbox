@@ -102,6 +102,8 @@ public final class DeclarationChecks {
 
           private void checkAnnotation(Annotation annotation) {
             IAnnotationBinding binding = annotation.resolveAnnotationBinding();
+            // The null cases are not reached today: JDT recovers a binding and a type even for an
+            // unresolved annotation; kept so an IDE change skips it instead of throwing.
             if (binding == null || binding.getAnnotationType() == null) {
               return;
             }
@@ -190,6 +192,8 @@ public final class DeclarationChecks {
               return;
             }
             ASTNode name = name(annotation.getParent());
+            // Not reached today: a declaration without a name has no binding either, so its
+            // annotation is skipped above; kept so it is skipped here too instead of throwing.
             if (name == null) {
               return;
             }

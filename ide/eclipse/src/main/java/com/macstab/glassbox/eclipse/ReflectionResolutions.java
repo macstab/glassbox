@@ -93,6 +93,9 @@ public final class ReflectionResolutions implements IMarkerResolutionGenerator2 
           // The rewrite moved the other usages of the file: mark it anew, this one is gone.
           refreshOrDelete(marker, monitor);
         } catch (CoreException e) {
+          // Not reached in the tests: it needs a change that fails after it was validated; the
+          // checked
+          // exception must be caught.
           Platform.getLog(ReflectionResolutions.class).error("GlassBox: cannot " + label, e);
         }
       }

@@ -74,6 +74,9 @@ final class AccessErrors {
    * and of no accessible one.
    */
   private static boolean onlyInaccessibleConstructorFits(CompilationInfo info, TreePath path) {
+    // The type test always holds today: javac resolves the identifier of a new expression to a
+    // class
+    // symbol, even an error one; kept as the pattern match's guard.
     if (!(path.getLeaf() instanceof NewClassTree newClass)
         || !(info.getTrees().getElement(new TreePath(path, newClass.getIdentifier()))
             instanceof TypeElement type)) {

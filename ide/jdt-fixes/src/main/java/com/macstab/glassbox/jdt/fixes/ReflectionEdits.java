@@ -299,6 +299,9 @@ final class ReflectionEdits {
       }
       for (Type alternative : caught) {
         ITypeBinding binding = alternative.resolveBinding();
+        // The null case is not reached today: even `catch (Missing e)` has a recovered binding;
+        // kept
+        // so an IDE change counts the type as not reflective instead of throwing.
         boolean reflective =
             binding != null && REFLECTIVE_EXCEPTIONS.contains(binding.getQualifiedName());
         if (reflective == any) {
@@ -403,6 +406,8 @@ final class ReflectionEdits {
   private static boolean isTrivial(CatchClause clause) {
     IVariableBinding caught = clause.getException().resolveBinding();
     List<?> statements = clause.getBody().statements();
+    // The null case is not reached today: the catch variable always has a binding; kept so an IDE
+    // change makes the clause not trivial instead of throwing.
     if (caught == null || statements.size() != 1) {
       return false;
     }
@@ -561,6 +566,8 @@ final class ReflectionEdits {
     }
     List<ITypeBinding> result = new ArrayList<>();
     for (Type alternative : alternatives) {
+      // The null case is not reached today: a catch type always resolves, even a missing one; kept
+      // so an IDE change skips it instead of throwing.
       if (alternative.resolveBinding() != null) {
         result.add(alternative.resolveBinding());
       }

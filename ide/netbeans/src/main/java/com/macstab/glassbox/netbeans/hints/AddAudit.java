@@ -97,6 +97,9 @@ public final class AddAudit {
     Map<FileObject, String> texts = project.apply(fixes.get(0));
     String changed = texts.get(file);
     List<Integer> placeholders = fixes.get(0).placeholders();
+    // Not reached today: jdt-fixes always edits this file, and its fix always has a placeholder;
+    // kept
+    // so a change in that module makes the hint do nothing or use the offset instead of throwing.
     return changed == null
         ? null
         : new AddMissingAttributes.Edit(
@@ -105,6 +108,8 @@ public final class AddAudit {
 
   private static boolean has(Element element, String annotation) {
     for (AnnotationMirror mirror : element.getAnnotationMirrors()) {
+      // The type test always holds today: javac gives even an unresolved annotation a class symbol;
+      // kept as the pattern match's guard.
       if (mirror.getAnnotationType().asElement() instanceof TypeElement type
           && annotation.equals(type.getQualifiedName().toString())) {
         return true;

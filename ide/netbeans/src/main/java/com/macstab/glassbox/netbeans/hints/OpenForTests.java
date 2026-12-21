@@ -266,6 +266,8 @@ public final class OpenForTests {
     }
     GlassBoxFixes.Fix fix = fixes.get(index);
     var newTexts = project.apply(fix);
+    // Not reached today: jdt-fixes always returns a text for the file its fix edits; kept so a
+    // change in that module makes the hint do nothing instead of throwing.
     return newTexts.isEmpty()
         ? null
         : new HintResult(

@@ -302,6 +302,8 @@ public final class GlassBoxFixes {
             ? OpeningSuggestions.requiredAttributesForGlassBoxFor()
             : OpeningSuggestions.requiredAttributes(policy);
     for (String attribute : required) {
+      // The null case is not reached today: the rules list only "value" for @GlassBoxFor; kept so
+      // another listed attribute is skipped instead of being added under a wrong name.
       String name = !glassBoxFor ? attribute : attribute.equals("value") ? "reason" : null;
       if (name != null && !declared.containsKey(name)) {
         missing.add(name);
