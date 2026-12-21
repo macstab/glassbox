@@ -184,6 +184,8 @@ public final class DeclarationInspection extends LocalInspectionTool {
     Diagnostics diagnostics = new Diagnostics(policy);
     GlassBoxForSpec spec = GlassBoxForSpec.parse(values, "@GlassBoxFor", diagnostics);
     // The reason of @GlassBoxFor is its reason attribute; it has no until yet.
+    // The false case is not reached today: the rules always require the reason of @GlassBoxFor; it
+    // is kept for a future policy that does not require it.
     boolean reason = OpeningSuggestions.requiredAttributesForGlassBoxFor().contains("value");
     register(
         annotation,
@@ -321,6 +323,8 @@ public final class DeclarationInspection extends LocalInspectionTool {
   /** The variable qualified by its enclosing class, as the javac plugin names it. */
   private static String declarationName(PsiVariable variable) {
     PsiClass owner = com.intellij.psi.util.PsiTreeUtil.getParentOfType(variable, PsiClass.class);
+    // The owner is missing only outside any class (a code fragment), which is never test code; kept
+    // so such a place gets the plain name instead of throwing.
     String qualified = owner == null ? null : owner.getQualifiedName();
     return qualified == null
         ? String.valueOf(variable.getName())
@@ -450,6 +454,8 @@ public final class DeclarationInspection extends LocalInspectionTool {
       ModTemplateBuilder template = updater.templateBuilder();
       for (String attribute : attributes) {
         PsiAnnotationMemberValue placeholder = annotation.findDeclaredAttributeValue(attribute);
+        // Not reached today: the attribute just set is always found; kept so a PSI change skips the
+        // caret placeholder instead of throwing.
         if (placeholder != null) {
           template.field(placeholder, new TextRange(1, 1), attribute, new ConstantNode(""));
         }

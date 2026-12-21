@@ -184,6 +184,8 @@ final class PolicyLookup {
 
   /** The project version file beside a policy file ({@link PolicyFiles#VERSION_FILE}), if any. */
   private static @Nullable VirtualFile versionFileOf(VirtualFile policyFile) {
+    // Not reached today: a policy file always lies in a glassbox directory; kept so a file without
+    // a parent has no version file instead of throwing.
     VirtualFile parent = policyFile.getParent();
     VirtualFile version = parent == null ? null : parent.findChild(PolicyFiles.VERSION_FILE);
     return version == null || version.isDirectory() ? null : version;
@@ -203,6 +205,9 @@ final class PolicyLookup {
       String text = version == null ? "" : VfsUtilCore.loadText(version).strip();
       return text.isEmpty() ? policy : policy.withProjectVersion(text);
     } catch (IOException e) {
+      // Not reached in the tests: the light fixture offers no way to make a virtual file
+      // unreadable;
+      // an unreadable policy file counts as no policy.
       return null;
     } catch (IllegalArgumentException e) {
       return Policy.defaults();

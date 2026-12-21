@@ -760,6 +760,8 @@ final class ReflectionRewriter {
       }
     }
     List<PsiTryStatement> tries = deadCatchTries(statements, List.of());
+    // Not reached today: canUnwrap already checked these tries; kept so a change of that check
+    // leaves the tries in place instead of breaking the code.
     if (canUnwrapAll(tries, List.of())) {
       tries.forEach(ReflectionRewriter::unwrapTry);
     }
@@ -982,6 +984,8 @@ final class ReflectionRewriter {
   private static boolean isTrivial(PsiCatchSection section) {
     PsiParameter parameter = section.getParameter();
     PsiCodeBlock block = section.getCatchBlock();
+    // parameter and block are missing only in broken code, which is not rewritten; kept so such a
+    // clause counts as not trivial instead of throwing.
     if (parameter == null || block == null || block.getStatementCount() != 1) {
       return false;
     }

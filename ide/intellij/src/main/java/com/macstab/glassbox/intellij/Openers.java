@@ -171,6 +171,8 @@ final class Openers {
     }
     for (PsiAnnotation annotation : modifiers.getAnnotations()) {
       String name = annotation.getQualifiedName();
+      // Not reached today: an unresolved annotation does not get here; kept so it is skipped
+      // instead of throwing.
       if (name != null && policy.isFrameworkAnnotation(name)) {
         return true;
       }
@@ -257,6 +259,8 @@ final class Openers {
     // policy or an accepted framework conflict requires it.
     Policy policy = OpenedMembers.policy(place);
     boolean framework = hasFrameworkConflict(target, policy);
+    // The false case is not reached today: the rules always require the reason of @GlassBoxFor; it
+    // is kept for a future policy that does not require it.
     boolean reasonRequired =
         OpeningSuggestions.requiredAttributesForGlassBoxFor().contains("value");
     if (existing != null) {
@@ -290,6 +294,8 @@ final class Openers {
       result = (PsiAnnotation) existing.replace(created);
     } else {
       PsiModifierList modifiers = declaring.getModifierList();
+      // Not reached today: a class and a field always have a modifier list; kept so a PSI change
+      // makes the fix do nothing instead of throwing.
       if (modifiers == null) {
         return null;
       }

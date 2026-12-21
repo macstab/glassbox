@@ -73,6 +73,8 @@ public final class AddAuditAction extends PsiUpdateModCommandAction<PsiMember> {
   protected void invoke(ActionContext context, PsiMember member, ModPsiUpdater updater) {
     PsiModifierList modifiers = member.getModifierList();
     if (modifiers == null) {
+      // Not reached today: a member always has a modifier list; kept so a PSI change makes the fix
+      // do nothing instead of throwing.
       return;
     }
     PsiAnnotation created =
@@ -83,6 +85,8 @@ public final class AddAuditAction extends PsiUpdateModCommandAction<PsiMember> {
     ModTemplateBuilder template = updater.templateBuilder();
     PsiAnnotationMemberValue risk = added.findDeclaredAttributeValue("risk");
     PsiAnnotationMemberValue ticket = added.findDeclaredAttributeValue("ticket");
+    // Not reached today: OpeningSuggestions.audit always writes both attributes; the checks keep a
+    // change of that text from making the fix throw.
     if (risk != null) {
       List<String> choices =
           OpeningSuggestions.RISKS.stream().map(name -> "GlassBoxAudit." + name).toList();

@@ -96,6 +96,8 @@ final class OpenFix extends PsiUpdateModCommandAction<PsiElement> {
     if (annotation == null) {
       return;
     }
+    // The loops below rely on the text Openers writes: named attributes, the empty reason first. A
+    // change of that text makes the caret stay where it is instead of throwing.
     if (annotation.getContainingFile() != place.getContainingFile()) {
       // A declaration in another file: templates work in the file the fix was invoked in only, so
       // the editor goes to the declaration with the caret between the quotes of the reason.
