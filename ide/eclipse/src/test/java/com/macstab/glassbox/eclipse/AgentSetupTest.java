@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -161,9 +162,20 @@ class AgentSetupTest {
     String message = AgentSetup.manualNotice(Path.of("/opt/sts/MyIde"), agent, false);
 
     assertThat(message)
-        .contains("-javaagent:" + agent)
+        .contains(EclipseIni.agentLine(agent.toString()))
         .contains(Path.of("/opt/sts/MyIde.ini").toString())
         .contains("after -vmargs");
+  }
+
+  @Test
+  void theLineOfTheManualNoticeIsTheOneTheIniCheckRecognisesOnWindows() {
+    Path agent = Path.of("C:\\Users\\h\\.glassbox\\agents\\glassbox-jdt-agent-2.0.0.jar");
+
+    String message = AgentSetup.manualNotice(Path.of("/opt/sts/MyIde"), agent, false);
+
+    String line = "-javaagent:C:/Users/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar";
+    assertThat(message).contains(line).doesNotContain("\\Users");
+    assertThat(EclipseIni.hasAgent(List.of("-vmargs", line), agent.toString())).isTrue();
   }
 
   @Test
@@ -175,7 +187,7 @@ class AgentSetupTest {
     assertThat(message)
         .contains("older than the one of the installed plugin")
         .contains("Replace the -javaagent:")
-        .contains("-javaagent:" + agent);
+        .contains(EclipseIni.agentLine(agent.toString()));
   }
 
   @Test
@@ -216,7 +228,7 @@ class AgentSetupTest {
 
     assertThat(AgentSetup.manualNotice(null, agent, false))
         .contains("the eclipse.ini of this installation")
-        .contains("-javaagent:" + agent);
+        .contains(EclipseIni.agentLine(agent.toString()));
   }
 
   @Test
@@ -246,7 +258,8 @@ class AgentSetupTest {
     assertThat(restarts[0]).isZero();
 
     AgentSetup.answer(0, ini, agent, () -> restarts[0]++);
-    assertThat(Files.readString(ini)).isEqualTo("-vmargs\n-javaagent:" + agent + "\n");
+    assertThat(Files.readString(ini))
+        .isEqualTo("-vmargs\n" + EclipseIni.agentLine(agent.toString()) + "\n");
     assertThat(restarts[0]).isOne();
   }
 

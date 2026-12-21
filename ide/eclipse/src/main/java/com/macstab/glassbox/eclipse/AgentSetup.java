@@ -217,7 +217,7 @@ public final class AgentSetup implements IStartup {
                 .normalize()
                 .toString();
     String cause = " cannot be changed from here (missing or read-only)";
-    String line = "-javaagent:" + agent;
+    String line = EclipseIni.agentLine(agent.toString());
     return update
         ? "The GlassBox agent that runs in this Eclipse is older than the one of the installed"
             + " plugin, and "
