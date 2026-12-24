@@ -204,6 +204,15 @@ final class JavacElements {
     return null;
   }
 
+  /**
+   * Tells whether the type of an annotation is on the class path of the compilation. Read from a
+   * class file of a library, an annotation whose type is missing is known by its name only: its
+   * type fails to complete, and javac gives it an error type from then on.
+   */
+  static boolean resolves(AnnotationMirror annotation) {
+    return annotation.getAnnotationType().asElement().asType().getKind() != TypeKind.ERROR;
+  }
+
   static @Nullable String annotationName(AnnotationMirror annotation) {
     Element type = annotation.getAnnotationType().asElement();
     return type instanceof TypeElement element ? element.getQualifiedName().toString() : null;

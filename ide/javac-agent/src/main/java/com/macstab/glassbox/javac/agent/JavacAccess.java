@@ -53,7 +53,8 @@ final class JavacAccess {
     if (file == null) {
       return false;
     }
-    Policy policy = PolicyFiles.near(Path.of(file));
+    Path source = Path.of(file);
+    Policy policy = PolicyFiles.near(source);
     if (!TestSources.isTest(file, policy.testSourceRoots())) {
       return false;
     }
@@ -71,7 +72,7 @@ final class JavacAccess {
       return false;
     }
     String testClass = JavacElements.binaryName(outermost(accessing));
-    return glassBox(element, owner, info, accessing, testClass, policy)
+    return glassBox(element, owner, info, accessing, testClass, source, policy)
         || glassBoxFor(element, owner, accessing, testClass, info, policy);
   }
 
@@ -142,10 +143,13 @@ final class JavacAccess {
       ElementInfo info,
       TypeElement accessing,
       String testClass,
+      Path source,
       Policy policy) {
-    Map<String, Object> values = JavacElements.values(JavacElements.annotation(element, GLASSBOX));
+    AnnotationMirror annotation = JavacElements.annotation(element, GLASSBOX);
+    Map<String, Object> values = JavacElements.values(annotation);
     if (values == null && !(element instanceof TypeElement)) {
-      Map<String, Object> onType = JavacElements.values(JavacElements.annotation(owner, GLASSBOX));
+      AnnotationMirror onOwner = JavacElements.annotation(owner, GLASSBOX);
+      Map<String, Object> onType = JavacElements.values(onOwner);
       String selector =
           info.kind() == ElementKind.FIELD
               ? "fields"
@@ -154,9 +158,10 @@ final class JavacAccess {
           && (Boolean.TRUE.equals(onType.get("all"))
               || Boolean.TRUE.equals(onType.get(selector)))) {
         values = onType;
+        annotation = onOwner;
       }
     }
-    if (values == null) {
+    if (values == null || !usesGlassBox(source, annotation)) {
       return false;
     }
     Diagnostics diagnostics = new Diagnostics(policy);
@@ -164,6 +169,19 @@ final class JavacAccess {
     return reachable(spec.visibility(), element, owner, accessing)
         && AccessDecider.checkTestClass(testClass, info, diagnostics)
         && spec.access().allows(testClass, PlaceholderContext.of(info, policy.moduleName()));
+  }
+
+  /**
+   * Tells whether the project of the accessing file uses GlassBox, as the build does: only a module
+   * with the plugin gets the test copy that opens members, and the plugin writes its {@code
+   * policy.json}. Before the first build there is none, so the annotation resolving in the
+   * accessing compilation decides: a dependency built with GlassBox keeps {@code @GlassBox} in its
+   * class files, but a module without GlassBox does not have the annotation type. A
+   * {@code @GlassBoxFor} needs no such check: it is in the test's own source, where it is only read
+   * if it resolves.
+   */
+  private static boolean usesGlassBox(Path source, AnnotationMirror annotation) {
+    return PolicyFiles.exists(source) || JavacElements.resolves(annotation);
   }
 
   // ------------------------------------------------------------- @GlassBoxFor

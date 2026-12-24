@@ -320,6 +320,72 @@ class JavacAgentTest {
         .doesNotContain("state has private access");
   }
 
+  @Test
+  void aModuleWhoseDependencyWasBuiltWithGlassBoxButDoesNotUseItIsNotOpened() throws Exception {
+    // The module has no GlassBox on its classpath: the build compiles its test against the
+    // original classes and rejects the accesses, so the editor must keep the errors.
+    assertThat(checkout(false))
+        .contains("CheckoutTest.java:2: error: state has private access")
+        .contains("CheckoutTest.java:2: error: count has private access");
+  }
+
+  @Test
+  void aModuleWithAPolicyIsOpenedBeforeTheAnnotationIsOnItsClasspath() throws Exception {
+    assertThat(checkout(true)).doesNotContain("error");
+  }
+
+  /**
+   * Compiles a test of the module {@code checkout} against a dependency built with GlassBox, a
+   * member and a class annotated, with only that dependency on the classpath.
+   */
+  private String checkout(boolean policy) throws Exception {
+    write(
+        "pricing/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc { @GlassBox private int state; }
+        """);
+    write(
+        "pricing/com/acme/Counter.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        @GlassBox(fields = true)
+        public class Counter { private int count; }
+        """);
+    Path pricing = Files.createDirectories(dir.resolve("pricing-out"));
+    assertThat(compileSources(false, List.of(dir.resolve("pricing")), pricing, List.of()))
+        .isEmpty();
+    write(
+        "checkout/src/test/java/com/shop/CheckoutTest.java",
+        """
+        package com.shop;
+        class CheckoutTest { int use(com.acme.Calc a, com.acme.Counter b) { return a.state + b.count; } }
+        """);
+    if (policy) {
+      write("checkout/build.gradle.kts", "");
+      write("checkout/build/glassbox/policy.json", "{}");
+    }
+    List<String> command = new ArrayList<>();
+    command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+    forkedJvmArgs(command);
+    command.add("-javaagent:" + System.getProperty("glassbox.javacAgent"));
+    compiler(command);
+    command.addAll(
+        List.of(
+            "-proc:none",
+            "-d",
+            Files.createDirectories(dir.resolve("checkout-out")).toString(),
+            "-cp",
+            pricing.toString(),
+            dir.resolve("checkout/src/test/java/com/shop/CheckoutTest.java").toString()));
+    Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    process.waitFor();
+    return output;
+  }
+
   private String probe(boolean agent, Path probe) throws Exception {
     List<String> command = new ArrayList<>();
     command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
