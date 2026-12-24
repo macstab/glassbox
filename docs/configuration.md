@@ -175,7 +175,9 @@ builder and the one limit it brings for integration-test coverage are described 
 
 Both plugins write the policy as JSON (`"format": 1`) with `testSourceRoots` (Gradle: source directories of the
 configured suites, all languages; Maven: `getTestCompileSourceRoots()`), the single rule GlassBox uses to tell
-test code from main code. The javac plugin gets `-Xplugin:GlassBox policy=<file URI>`, `scope=main|test` and,
+test code from main code. Maven writes the policy at `initialize`; when test compilation starts, the extension writes
+the test roots again if a plugin added one since, such as `build-helper-maven-plugin`'s `add-test-source`
+(`src/it/java`), and the records of the opened classes and library copies follow, so they do not turn stale. The javac plugin gets `-Xplugin:GlassBox policy=<file URI>`, `scope=main|test` and,
 for test compilation, one `access=<file URI>` per file of opened elements.
 
 ### The project version

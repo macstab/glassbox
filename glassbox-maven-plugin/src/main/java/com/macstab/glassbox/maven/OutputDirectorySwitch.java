@@ -2,6 +2,7 @@
 package com.macstab.glassbox.maven;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -14,6 +15,8 @@ import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Points {@code project.build.outputDirectory} to the opened classes and the dependency artifacts
@@ -39,12 +42,17 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  * reason is logged as a warning and recorded in the project, where {@code glassbox:verify} of that
  * project reports it as a failure.
  *
+ * <p>When test compilation starts, the test source roots are final: the policy's {@code
+ * testSourceRoots} is brought up to date then ({@link PolicyTestRoots}).
+ *
  * <p>The one failure raised from here is the missing {@code glassbox:transform}: a configuration
  * error that must stop before any test runs. A listener can only throw an internal error, which
  * stops the whole reactor whatever {@code --fail-at-end} or {@code --fail-never} say, and fires no
  * project failure event.
  */
 final class OutputDirectorySwitch implements ExecutionListener {
+
+  private static final Logger LOG = LoggerFactory.getLogger(OutputDirectorySwitch.class);
 
   /**
    * Mojos that see the opened classes: {@code groupId:artifactId:goal}. They also fail outright
@@ -113,6 +121,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
     }
     if (execution.getGoal().equals("testCompile")) {
       markTestScope(execution);
+      refreshTestRoots(project);
     }
     Switched switched = new Switched();
     Object opened = project.getContextValue(ContextKeys.OPENED_CLASSES);
@@ -138,6 +147,29 @@ final class OutputDirectorySwitch implements ExecutionListener {
     }
     synchronized (originals) {
       originals.put(execution, switched);
+    }
+  }
+
+  /**
+   * Writes the test source roots, final now, into the policy ({@link PolicyTestRoots}). A file that
+   * cannot be read or written is logged, not thrown: a listener can only raise an internal error,
+   * and the build itself does not need the roots, only the IDEs do.
+   */
+  private static void refreshTestRoots(MavenProject project) {
+    if (!Boolean.TRUE.equals(project.getContextValue(ContextKeys.ACTIVE))) {
+      return;
+    }
+    try {
+      if (PolicyTestRoots.refresh(project)) {
+        LOG.debug(
+            "GlassBox: policy.json names the test source roots of {}", project.getArtifactId());
+      }
+    } catch (IOException | RuntimeException e) {
+      LOG.warn(
+          "GlassBox: cannot write the test source roots of {} to policy.json, so the IDEs may take"
+              + " tests in a root added after glassbox:policy ran for main code: {}",
+          project.getArtifactId(),
+          e.toString());
     }
   }
 

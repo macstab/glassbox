@@ -30,6 +30,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyJson;
+
 class OutputDirectorySwitchTest {
 
   private final MavenProject project = new MavenProject();
@@ -403,6 +406,45 @@ class OutputDirectorySwitchTest {
 
     assertEquals(
         "own-classes", execution.getConfiguration().getChild("classesDirectory").getValue());
+  }
+
+  @Test
+  void testCompilationOfAnActiveProjectWritesTheFinalTestRootsIntoThePolicy() throws Exception {
+    Path policy = policyWithoutTestRoots();
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    project.addTestCompileSourceRoot(directory.resolve("src/it/java").toString());
+
+    listener.mojoStarted(event(surefire()));
+    assertFalse(Files.readString(policy).contains("src/it/java"));
+    listener.mojoStarted(event(testCompile()));
+    assertFalse(Files.readString(policy).contains("src/it/java"));
+
+    project.setContextValue(ContextKeys.ACTIVE, Boolean.TRUE);
+    listener.mojoStarted(event(testCompile()));
+
+    assertTrue(Files.readString(policy).contains("\"src/it/java\""), Files.readString(policy));
+  }
+
+  @Test
+  void aPolicyThatCannotBeReadDoesNotStopTheTestCompilation() throws Exception {
+    Path policy = policyWithoutTestRoots();
+    Files.writeString(policy, "{ not json");
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    project.setContextValue(ContextKeys.ACTIVE, Boolean.TRUE);
+    MojoExecution execution = testCompile();
+
+    listener.mojoStarted(event(execution));
+
+    assertEquals(opened.toString(), project.getBuild().getOutputDirectory());
+    assertEquals("{ not json", Files.readString(policy));
+  }
+
+  private Path policyWithoutTestRoots() throws Exception {
+    project.getBuild().setDirectory(directory.resolve("target").toString());
+    Path policy =
+        Files.createDirectories(directory.resolve("target/glassbox")).resolve("policy.json");
+    Files.writeString(policy, PolicyJson.write(Policy.builder().build()));
+    return policy;
   }
 
   @Test
