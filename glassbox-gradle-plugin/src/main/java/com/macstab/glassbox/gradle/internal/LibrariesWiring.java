@@ -3,6 +3,9 @@ package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
 
@@ -55,16 +58,17 @@ public final class LibrariesWiring {
                 task -> {
                   task.setDescription(
                       "Collects the @GlassBoxFor declarations of the " + name + " sources.");
-                  task.getSources().from(suite.getJava());
-                  task.getSourceRoots().from(suite.getJava().getSourceDirectories());
+                  // The groovy plugin may be applied after this task is registered, so the Java
+                  // files of the Groovy source directories are read lazily.
+                  task.getSources()
+                      .from(
+                          suite.getJava(),
+                          project.files((Callable<List<FileTree>>) () -> jointJavaSources(suite)));
                   // Read lazily, like the classpath: the roots are not final at registration. The
                   // snapshot walks every Java file below them, so exactly that tree is an input,
                   // not only what the suite's include/exclude filters leave (getSources above).
-                  Supplier<List<File>> roots =
-                      () ->
-                          suite.getJava().getSourceDirectories().getFiles().stream()
-                              .sorted()
-                              .toList();
+                  Supplier<List<File>> roots = () -> javaSourceRoots(suite);
+                  task.getSourceRoots().from(project.files((Callable<List<File>>) roots::get));
                   // A files(Callable), not a provider of file trees: Gradle 8's configuration cache
                   // cannot load the latter back.
                   task.getSnapshotSources()
@@ -136,7 +140,8 @@ public final class LibrariesWiring {
                               configurations.named(suite.getRuntimeClasspathConfigurationName()))
                           .filter(new ExcludeFiles(mainOutputs)));
               task.getProjectClasses().from(mainClasses);
-              task.getSourceRoots().from(suite.getJava().getSourceDirectories());
+              task.getSourceRoots()
+                  .from(project.files((Callable<List<File>>) () -> javaSourceRoots(suite)));
               task.getPolicyFile().set(policyFile);
               task.getOutputDirectory().set(buildDir.map(dir -> dir.dir("libraries/" + name)));
               task.getReplacementsFile()
@@ -152,14 +157,39 @@ public final class LibrariesWiring {
 
   /** Every Groovy file below the Groovy source directories of a source set, if it has any. */
   private static List<FileTree> groovyTrees(Project project, SourceSet suite) {
-    Object groovy = suite.getExtensions().findByName("groovy");
-    if (!(groovy instanceof SourceDirectorySet directories)) {
-      return List.of();
-    }
-    return directories.getSourceDirectories().getFiles().stream()
+    return groovy(suite).stream()
+        .flatMap(directories -> directories.getSourceDirectories().getFiles().stream())
         .sorted()
         .<FileTree>map(root -> project.fileTree(root, tree -> tree.include("**/*.groovy")))
         .toList();
+  }
+
+  /**
+   * The Java files of the Groovy source directories of a source set: groovyc compiles them jointly
+   * with the Groovy files, so their {@code @GlassBoxFor} declarations count like any other.
+   */
+  private static List<FileTree> jointJavaSources(SourceSet suite) {
+    return groovy(suite).stream()
+        .<FileTree>map(directories -> directories.matching(files -> files.include("**/*.java")))
+        .toList();
+  }
+
+  /**
+   * Every source directory that holds Java files of the suite, sorted: the Java source directories
+   * and the Groovy ones (see {@link #jointJavaSources}).
+   */
+  private static List<File> javaSourceRoots(SourceSet suite) {
+    Set<File> roots = new TreeSet<>(suite.getJava().getSourceDirectories().getFiles());
+    groovy(suite)
+        .ifPresent(directories -> roots.addAll(directories.getSourceDirectories().getFiles()));
+    return List.copyOf(roots);
+  }
+
+  /** The Groovy source directories of a source set, if the groovy plugin gave it any. */
+  private static Optional<SourceDirectorySet> groovy(SourceSet suite) {
+    return suite.getExtensions().findByName("groovy") instanceof SourceDirectorySet directories
+        ? Optional.of(directories)
+        : Optional.empty();
   }
 
   /**

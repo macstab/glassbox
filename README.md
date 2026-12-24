@@ -184,7 +184,10 @@ releases](https://github.com/macstab/glassbox/releases), setup and limits in [do
 - Kotlin tests are not supported: kotlinc reads visibility from Kotlin metadata, not from access flags.
 - Groovy tests work in Gradle, also with `@CompileStatic`: the suite's Groovy compile task sees the opened classes.
   `@GlassBox` and `@GlassBoxFor` are read from Java sources only; a Groovy source cannot declare them. A Groovy test that mentions `@GlassBoxFor` makes
-  `glassboxScan<Suite>` warn with the file name, because the declaration is ignored.
+  `glassboxScan<Suite>` warn with the file name, because the declaration is ignored. A Java test in the Groovy source
+  directory (compiled jointly by groovyc) has its `@GlassBoxFor` read like any other Java test, but the javac plugin
+  does not run in the Groovy compile task, so its compile-time checks and [test access](docs/semantics.md#test-access)
+  rules do not cover that file; put such a test under `src/<suite>/java` to have it checked.
 - Quarkus: plain JUnit tests are supported. A test class annotated with `@QuarkusTest`, `@QuarkusIntegrationTest`,
   `@QuarkusMainTest` or `@QuarkusComponentTest` (also its subclasses, classes with a custom annotation meta-annotated with it, and nested classes, lambdas and anonymous classes in it) that accesses an opened member is
   not supported in 2.0.0: Quarkus loads the application classes itself and does not see the opened copies. The javac

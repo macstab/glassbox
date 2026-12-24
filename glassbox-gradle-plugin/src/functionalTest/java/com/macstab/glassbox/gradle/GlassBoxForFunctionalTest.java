@@ -757,6 +757,40 @@ class GlassBoxForFunctionalTest {
         .containsPattern("<counter type=\"LINE\" missed=\"\\d+\" covered=\"[1-9]");
   }
 
+  @Test
+  void aJavaTestJointlyCompiledInTheGroovySourceDirectoryHasItsDeclarationRead() {
+    String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("groovy")
+            .settings("include(\"sdk\")")
+            .build(
+                """
+                repositories { maven { url = uri("%s") } }
+                dependencies {
+                    testImplementation(project(":sdk"))
+                    testImplementation("com.macstab.glassbox:glassbox-api:${property("glassbox.version")}")
+                    testImplementation("org.apache.groovy:groovy:4.0.26")
+                }
+                """
+                    .formatted(localRepo))
+            .file(
+                "sdk/build.gradle.kts",
+                """
+                plugins { `java-library` }
+                java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+                """)
+            .file("sdk/src/main/java/com/acme/sdk/Client.java", CLIENT)
+            // A Java source of the Groovy source directory: groovyc compiles it jointly, with
+            // javac.
+            .file("src/test/groovy/com/acme/shop/ClientTest.java", CLIENT_TEST)
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "test").build();
+
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
   private FixtureProject project() {
     String localRepo = Path.of(System.getProperty("glassbox.localRepo")).toUri().toString();
     return FixtureProject.in(dir)
