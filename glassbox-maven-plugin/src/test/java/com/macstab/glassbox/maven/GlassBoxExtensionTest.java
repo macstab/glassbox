@@ -312,6 +312,35 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void theExtensionWarnsAboutChecksTheBuildTurnsOffSoVerifyDoesNotRepeatIt() throws Exception {
+    MavenProject off = project(plugin(execution("verify", null)));
+    MavenSession session = session(off, "compile");
+    session.getUserProperties().setProperty("glassbox.failOnLeak", "false");
+    session.getUserProperties().setProperty("glassbox.allowGlassBoxInMain", "true");
+
+    maven("3.9.16").afterProjectsRead(session);
+
+    List<String> later = new ArrayList<>();
+    DisabledChecks.warnOnce(off, DisabledChecks.LEAK_CHECK, later::add);
+    DisabledChecks.warnOnce(off, DisabledChecks.TEST_API_CHECK, later::add);
+    assertEquals(List.of(), later);
+  }
+
+  @Test
+  void theExtensionLeavesChecksThatStayOnUnmentioned() throws Exception {
+    MavenProject on = project(plugin(execution("verify", null)));
+    MavenSession session = session(on, "compile");
+    session.getUserProperties().setProperty("glassbox.allowGlassBoxInMain", "false");
+
+    maven("3.9.16").afterProjectsRead(session);
+
+    List<String> later = new ArrayList<>();
+    DisabledChecks.warnOnce(on, DisabledChecks.LEAK_CHECK, later::add);
+    DisabledChecks.warnOnce(on, DisabledChecks.TEST_API_CHECK, later::add);
+    assertEquals(List.of(DisabledChecks.LEAK_CHECK, DisabledChecks.TEST_API_CHECK), later);
+  }
+
+  @Test
   void aSkipOnTheCommandLineAppliesWhereThePomLeavesItUnset() throws Exception {
     MavenProject project = project(plugin(execution("verify", null)));
     MavenSession session = session(project, "compile");

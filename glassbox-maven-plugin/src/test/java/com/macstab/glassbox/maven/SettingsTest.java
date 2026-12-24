@@ -61,6 +61,28 @@ class SettingsTest {
   }
 
   @Test
+  void oneVerifyExecutionWithFailOnLeakOffTurnsSomeLeakCheckOff() {
+    assertFalse(Settings.failOnLeakOffAnywhere(session, project, plugin));
+    plugin.setConfiguration(configuration("failOnLeak", "false"));
+    assertTrue(Settings.failOnLeakOffAnywhere(session, project, plugin));
+
+    plugin.setConfiguration(null);
+    PluginExecution off = new PluginExecution();
+    off.setGoals(java.util.List.of("verify"));
+    off.setConfiguration(configuration("failOnLeak", "false"));
+    PluginExecution on = new PluginExecution();
+    on.setGoals(java.util.List.of("verify"));
+    PluginExecution other = new PluginExecution();
+    other.setGoals(java.util.List.of("transform"));
+    plugin.addExecution(other);
+    plugin.addExecution(on);
+    assertFalse(Settings.failOnLeakOffAnywhere(session, project, plugin));
+    plugin.addExecution(off);
+    assertTrue(Settings.failOnLeakOffAnywhere(session, project, plugin));
+    assertFalse(Settings.failOnLeakOff(session, project, plugin));
+  }
+
+  @Test
   void skipFollowsThePomBeforeTheCommandLine() {
     session.getUserProperties().setProperty("glassbox.skip", "true");
     assertTrue(Settings.skip(session, project, plugin));

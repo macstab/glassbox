@@ -53,6 +53,9 @@ import org.slf4j.LoggerFactory;
  *       glassbox:transform} to be bound to a real phase on some execution, because test
  *       compilation, Surefire and Failsafe need the opened classes it builds; an execution that is
  *       skipped counts as bound, the skip is then the POM's own decision.
+ *   <li>Every build that runs GlassBox warns about a check the configuration turns off ({@code
+ *       failOnLeak = false} on the plugin or a {@code verify} execution, GB0602; {@code
+ *       allowGlassBoxInMain = true}, GB0212), also one that never reaches {@code glassbox:verify}.
  *   <li>A project whose every GlassBox execution resolves {@code skip} ({@code glassbox.skip}) to
  *       {@code true}, the way Maven resolves it for that execution's goals, is left alone; that is
  *       logged as a warning, because it turns off the leak check too.
@@ -104,6 +107,13 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       }
       used = true;
       project.setContextValue(ContextKeys.ACTIVE, Boolean.TRUE);
+      boolean allowMain = Settings.allowGlassBoxInMain(session, project, plugin);
+      if (Settings.failOnLeakOffAnywhere(session, project, plugin)) {
+        DisabledChecks.warnOnce(project, DisabledChecks.LEAK_CHECK, LOG::warn);
+      }
+      if (allowMain) {
+        DisabledChecks.warnOnce(project, DisabledChecks.TEST_API_CHECK, LOG::warn);
+      }
       if (concurrent) {
         project.setContextValue(ContextKeys.CONCURRENT_SESSION, Boolean.TRUE);
       }
@@ -128,7 +138,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
         JavacPluginInjector.inject(
             project,
             plugin.getVersion(),
-            Settings.allowGlassBoxInMain(session, project, plugin),
+            allowMain,
             Settings.requiresUntil(plugin) ? project.getVersion() : null);
         List<String> otherCompilers = JavacPluginInjector.otherCompilers(session, project);
         if (!otherCompilers.isEmpty()) {

@@ -98,6 +98,30 @@ class VerifyMojoTest {
   }
 
   @Test
+  void theWarningsAboutChecksTurnedOffAppearOncePerProjectAndBuild() throws Exception {
+    MavenProject project = new MavenProject();
+    project.setArtifactId("shop");
+    project.setFile(directory.resolve("pom.xml").toFile());
+    project.getBuild().setOutputDirectory(directory.resolve("classes").toString());
+    RecordingLog log = new RecordingLog();
+    // Two verify executions of the same project, both with failOnLeak = false (the field default
+    // here) and allowGlassBoxInMain = true.
+    for (int run = 0; run < 2; run++) {
+      VerifyMojo mojo = new VerifyMojo();
+      mojo.project = project;
+      mojo.openedClasses = directory.resolve("glassbox-classes").toFile();
+      mojo.workDirectory = directory.resolve("glassbox").toFile();
+      mojo.allowGlassBoxInMain = Boolean.TRUE;
+      mojo.setLog(log);
+      mojo.execute();
+    }
+
+    assertEquals(
+        List.of(DisabledChecks.LEAK_CHECK, DisabledChecks.TEST_API_CHECK),
+        log.at("warn").stream().filter(m -> m.contains("disabled")).toList());
+  }
+
+  @Test
   void aProjectTheExtensionSkippedFailsTheVerifyThatRunsAnyway() {
     MavenProject project = new MavenProject();
     project.setArtifactId("shop");

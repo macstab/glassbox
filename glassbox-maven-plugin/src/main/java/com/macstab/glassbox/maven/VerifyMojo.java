@@ -21,12 +21,11 @@ import com.macstab.glassbox.core.LeakOutcome;
 import com.macstab.glassbox.core.LeakVerifier;
 import com.macstab.glassbox.core.TestApiVerifier;
 import com.macstab.glassbox.rules.Diagnostic;
-import com.macstab.glassbox.rules.RuleId;
 
 /**
  * Proves that no opened class reached the main artifact or any attached artifact, such as the
  * {@code test-jar}. Fails the build unless {@code failOnLeak} is set to {@code false}, which logs a
- * warning on every build.
+ * warning on every build ({@link DisabledChecks}).
  */
 @Mojo(
     name = "verify",
@@ -57,11 +56,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     requireNotSkippedByTheExtension("verify");
     project.setContextValue(ContextKeys.VERIFIED, Boolean.TRUE);
     if (!failOnLeak) {
-      getLog()
-          .warn(
-              "GlassBox: ["
-                  + RuleId.GB0602
-                  + "] leak verification is disabled (glassbox.failOnLeak = false)");
+      DisabledChecks.warnOnce(project, DisabledChecks.LEAK_CHECK, getLog()::warn);
     }
     List<Path> artifacts = new ArrayList<>();
     Path main = file(project.getArtifact());
@@ -105,12 +100,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
     }
     List<Diagnostic> testApi = TestApiVerifier.verify(mainRuntime, artifacts, policy());
     if (allowedInMain()) {
-      getLog()
-          .warn(
-              "GlassBox: ["
-                  + RuleId.GB0212
-                  + "] the check that GlassBox's test API and engine stay out of the main code is"
-                  + " disabled (glassbox.allowGlassBoxInMain = true)");
+      DisabledChecks.warnOnce(project, DisabledChecks.TEST_API_CHECK, getLog()::warn);
       testApi = TestApiVerifier.asWarnings(testApi);
     }
     // Files that are no zip archive (the Maven 4 consumer POM, signatures) were looked at, not

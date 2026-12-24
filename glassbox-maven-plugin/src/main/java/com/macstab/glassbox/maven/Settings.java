@@ -189,12 +189,27 @@ final class Settings {
    * execution of it, or, if none is declared, at plugin level.
    */
   static boolean failOnLeakOff(MavenSession session, MavenProject project, Plugin plugin) {
-    List<PluginExecution> verifies =
-        plugin.getExecutions().stream().filter(e -> e.getGoals().contains("verify")).toList();
+    List<PluginExecution> verifies = verifyExecutions(plugin);
     if (verifies.isEmpty()) {
       return failOnLeakOff(session, project, plugin, null);
     }
     return verifies.stream().allMatch(e -> failOnLeakOff(session, project, plugin, e));
+  }
+
+  /**
+   * Whether {@code failOnLeak} is {@code false} for any execution of the {@code verify} goal, or,
+   * if none is declared, at plugin level: some leak check of the project is then off.
+   */
+  static boolean failOnLeakOffAnywhere(MavenSession session, MavenProject project, Plugin plugin) {
+    List<PluginExecution> verifies = verifyExecutions(plugin);
+    if (verifies.isEmpty()) {
+      return failOnLeakOff(session, project, plugin, null);
+    }
+    return verifies.stream().anyMatch(e -> failOnLeakOff(session, project, plugin, e));
+  }
+
+  private static List<PluginExecution> verifyExecutions(Plugin plugin) {
+    return plugin.getExecutions().stream().filter(e -> e.getGoals().contains("verify")).toList();
   }
 
   /**
