@@ -2507,6 +2507,50 @@ class GlassBoxFixesTest {
     }
   }
 
+  @Test
+  void aBoxingCastThatIsDereferencedIsKeptSoTheRewriteCompiles() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              String test(Calc calc) {
+                return ((Integer) ReflectionTestUtils.getField(calc, "state")).toString();
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getField").get("test/com/acme/CalcTest.java");
+    Workspace after =
+        new Workspace(dir.resolve("after"))
+            .main("com/acme/Calc.java", CALC.replace("private int state", "int state"))
+            .test("com/acme/CalcTest.java", test)
+            .parse();
+
+    assertThat(after.problems("test/com/acme/CalcTest.java")).as(test).isEmpty();
+  }
+
+  @Test
+  void aBoxingCastThatChoosesAnOverloadIsKept() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              void test(Calc calc, java.util.List<Integer> values) {
+                values.remove((Integer) ReflectionTestUtils.getField(calc, "state"));
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getField").get("test/com/acme/CalcTest.java");
+
+    // Without the cast, List.remove(int) removes by index instead of List.remove(Object).
+    assertThat(test).contains("values.remove((Integer) calc.state);");
+  }
+
   private static List<GlassBoxFixes.Fix> audit(Workspace workspace, String path, String marker) {
     return GlassBoxFixes.forAudit(
         workspace.unit(path), workspace.source(path), workspace.offset(path, marker));

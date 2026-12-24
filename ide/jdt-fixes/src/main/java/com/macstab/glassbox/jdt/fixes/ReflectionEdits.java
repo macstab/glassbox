@@ -186,7 +186,11 @@ final class ReflectionEdits {
         });
   }
 
-  /** The node to replace: the call, or a cast around it that the direct access makes redundant. */
+  /**
+   * The node to replace: the call, or a cast around it to the very type of the direct access. A
+   * boxing cast such as {@code (Integer)} around an {@code int} stays: it decides the overload that
+   * is called and whether the value can be dereferenced.
+   */
   private static ASTNode outer(Expression node, IBinding target) {
     ASTNode current = node;
     while (current.getParent() instanceof ParenthesizedExpression parenthesized) {
@@ -202,9 +206,7 @@ final class ReflectionEdits {
                   : null;
       if (castType != null
           && valueType != null
-          && (castType.getErasure().isEqualTo(valueType.getErasure())
-              || (valueType.isPrimitive()
-                  && castType.getQualifiedName().equals(boxed(valueType.getName()))))) {
+          && castType.getErasure().isEqualTo(valueType.getErasure())) {
         return cast;
       }
     }
@@ -697,13 +699,5 @@ final class ReflectionEdits {
       texts.add(session.text(arg));
     }
     return String.join(", ", texts);
-  }
-
-  private static String boxed(String primitive) {
-    return switch (primitive) {
-      case "int" -> "java.lang.Integer";
-      case "char" -> "java.lang.Character";
-      default -> "java.lang." + Character.toUpperCase(primitive.charAt(0)) + primitive.substring(1);
-    };
   }
 }
