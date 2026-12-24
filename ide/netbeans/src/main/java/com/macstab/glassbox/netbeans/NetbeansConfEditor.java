@@ -50,7 +50,7 @@ public final class NetbeansConfEditor {
                 new IllegalArgumentException("no netbeans_default_options line in netbeans.conf"));
     String value = line.group(1);
     String withoutAgent = AGENT_OPTION.matcher(value).replaceAll("").trim().replaceAll(" +", " ");
-    String option = "-J-javaagent:" + quoted(agentJarPath);
+    String option = agentOption(agentJarPath);
     String newValue = withoutAgent.isEmpty() ? option : withoutAgent + " " + option;
     return conf.substring(0, line.start(1)) + newValue + conf.substring(line.end(1));
   }
@@ -61,6 +61,16 @@ public final class NetbeansConfEditor {
    */
   private static Optional<MatchResult> optionsLine(String conf) {
     return OPTIONS_LINE.matcher(conf).results().reduce((earlier, later) -> later);
+  }
+
+  /**
+   * The option that starts the agent, as it goes into {@code netbeans_default_options}.
+   *
+   * @param agentJarPath the absolute path of the javac agent jar
+   * @return the {@code -J-javaagent:} option, the path quoted if it has spaces
+   */
+  static String agentOption(String agentJarPath) {
+    return "-J-javaagent:" + quoted(agentJarPath);
   }
 
   /**

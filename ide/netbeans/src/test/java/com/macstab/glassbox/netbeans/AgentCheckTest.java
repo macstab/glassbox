@@ -180,6 +180,21 @@ class AgentCheckTest {
   }
 
   @Test
+  void theLineToAddByHandQuotesAPathWithSpaces() throws IOException {
+    // NetBeans splits the options on spaces: C:\Users\John Doe needs the quoted form.
+    Path home = Files.createDirectory(dir.resolve("John Doe"));
+    File agent = agent("agent").toFile();
+
+    AgentCheck.Notice notice = AgentCheck.applyAndDescribe(List.of(), agent, home.toFile());
+
+    assertThat(notice.text())
+        .contains(
+            "Add -J-javaagent:\\\""
+                + AgentCheck.stableAgentJar(agent, home.toFile()).getAbsolutePath()
+                + "\\\" to netbeans_default_options yourself");
+  }
+
+  @Test
   void aConfThatCannotBeReadIsReportedWithItsReason() throws IOException {
     Path home = Files.createDirectory(dir.resolve("home"));
 

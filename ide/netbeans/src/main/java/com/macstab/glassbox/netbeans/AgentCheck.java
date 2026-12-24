@@ -188,8 +188,8 @@ public final class AgentCheck implements Runnable {
     }
     return new Notice(
         "GlassBox: could not update netbeans.conf",
-        "Add -J-javaagent:"
-            + stable.getAbsolutePath()
+        "Add "
+            + NetbeansConfEditor.agentOption(stable.getAbsolutePath())
             + " to netbeans_default_options yourself"
             + reason
             + ".");
