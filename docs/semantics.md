@@ -24,8 +24,9 @@ Only test compilation and test execution see the copy.
 | `module-info.class` | see [modules](#modules) |
 | `META-INF/versions/<n>/` copies | rewritten with the plan of their base class |
 
-Never opened: enum constructors, local and anonymous classes, synthetic members and bridges (`GB0101` when
-annotated), `<clinit>`, `package-info`. A request that does not widen is `GB0102`.
+Never opened: enum constructors, local and anonymous classes, synthetic members (`GB0101` when annotated),
+bridges (the copy of `@GlassBox` javac puts on a bridge is ignored; the bridged method is opened on its own),
+`<clinit>`, `package-info`. A request that does not widen is `GB0102`.
 
 ## `@GlassBox`
 

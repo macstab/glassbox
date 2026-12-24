@@ -53,7 +53,8 @@ public final class Planner {
       }
       for (ClassInfo.MethodInfo method : info.methods()) {
         Map<String, Object> raw = method.glassBox();
-        if (raw != null) {
+        // javac copies the annotation onto the bridge; the bridged method is planned on its own.
+        if (raw != null && !method.isBridge()) {
           planMember(elements.method(info, method), raw, plan, key(info, method));
         }
       }

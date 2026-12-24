@@ -85,6 +85,15 @@ public record ClassInfo(
     public boolean isInstanceMethod() {
       return (access & Opcodes.ACC_STATIC) == 0 && !name.startsWith("<");
     }
+
+    /**
+     * Tells whether this is a bridge method the compiler generated for an override.
+     *
+     * @return {@code true} if {@code ACC_BRIDGE} is set
+     */
+    public boolean isBridge() {
+      return (access & Opcodes.ACC_BRIDGE) != 0;
+    }
   }
 
   /**

@@ -35,7 +35,7 @@ JSON reports carry the location as `file` and `line`; `line` is `0` when only th
 
 | Id | Default | By | Trigger | Fix |
 |---|---|---|---|---|
-| <a id="gb0101"></a>GB0101 | error | J T | Element cannot be opened: enum constructor, local or anonymous class, synthetic member or bridge. | Annotate a supported element ([targets](semantics.md#targets)). |
+| <a id="gb0101"></a>GB0101 | error | J T | Element cannot be opened: enum constructor, local or anonymous class, synthetic member. | Annotate a supported element ([targets](semantics.md#targets)). |
 | <a id="gb0102"></a>GB0102 | warn | J T | Element already at least as visible as requested. | Remove `@GlassBox` or widen `visibility`. |
 | <a id="gb0103"></a>GB0103 | error | J T L | Invalid value: `visibility`, access kind, `accept`, `until` (it must be a semantic version such as `2.0.0`, unlike the project version, see [semantics](semantics.md)); top-level type opened `PROTECTED`; `@GlassBoxFor` on a test class without `type`/`typeName`. | Use the constants on `GlassBox` or the `glassbox-api` enums. Even if you lower this rule, an invalid value never widens: an invalid `visibility` is `PACKAGE`, an invalid access kind in `allow` or `deny` denies all kinds. |
 | <a id="gb0104"></a>GB0104 | error | J T L | Invalid combination: `all`/`fields`/`methods`/`constructors`/`types` on a member; `unseal` on a member or non-sealed type; `accept` with `allowAccept = false`; such an `accept` is ignored, so it suppresses nothing even when this rule is lowered. | Move the selection to the type, or drop `accept`. |

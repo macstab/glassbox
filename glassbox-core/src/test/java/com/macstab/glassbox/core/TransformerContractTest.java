@@ -92,6 +92,32 @@ class TransformerContractTest {
   }
 
   @Test
+  void opensAnOverridingMethodWhoseBridgeJavacAnnotatedToo(@TempDir Path dir) {
+    // javac copies the method's annotations onto the synthetic bridge it generates.
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/Impl.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                abstract class Base<T> { abstract void handle(T t); }
+                public class Impl extends Base<String> {
+                  @GlassBox("exercised by the test") void handle(String s) {}
+                }
+                """));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(report.diagnostics()).as("findings").isEmpty();
+    assertThat(report.widenings())
+        .extracting(Widening::element)
+        .containsExactly("com.acme.Impl.handle(java.lang.String)");
+  }
+
+  @Test
   void rejectsOverlappingDirectories(@TempDir Path dir) {
     Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
 
