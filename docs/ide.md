@@ -371,8 +371,9 @@ settings it asks *Update* / *Not Now*, and for one an older extension put into t
 the agent and the other arguments of the workspace value move into the user settings. A workspace value of
 `java.jdt.ls.vmargs` (for example a committed `.vscode/settings.json` with `-Xmx2G`) replaces the user value
 completely, VS Code does not merge them, so the language server would start without the agent: the extension asks
-*Move* / *Not Now* / *Don't Ask Again* to merge the workspace arguments into the user value (without repeats, with the
-agent) and remove the workspace value. Declining warns that GlassBox is not active in this workspace; *Don't Ask Again*
+*Move* / *Not Now* / *Don't Ask Again* to append the workspace arguments to the user value (in their order, so the
+workspace values still win; a collector such as `-XX:+UseG1GC` replaces the one of the user value, since the JVM refuses
+two; with the agent) and remove the workspace value. Declining warns that GlassBox is not active in this workspace; *Don't Ask Again*
 is remembered per workspace. *GlassBox: Add the agent to the Java language server*
 and *GlassBox: Remove the agent from the Java language server* change it later, also after *Don't Ask Again*; removing
 it clears the user value again if only the default arguments of the Java extension are left. By hand, appended:

@@ -103,8 +103,9 @@ const WORKSPACE_SCOPES = ['workspace', 'workspaceFolder'];
 
 /**
  * Puts the arguments of the workspace scopes, which replace the user value, into the user value
- * together with the agent, and removes them from the workspace: the effective value keeps every
- * argument and has the agent.
+ * together with the agent, and removes them from the workspace: the workspace arguments follow the
+ * user value in their order, so they win as before, a workspace collector replaces the user one, and
+ * the effective value has the agent.
  */
 async function moveToUser(agent) {
   const current = settings();

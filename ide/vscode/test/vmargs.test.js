@@ -41,8 +41,18 @@ test('removes only the GlassBox agent', () => {
   assert.strictEqual(withoutAgent(''), '');
 });
 
-test('merges the arguments of another value without repeating any', () => {
-  assert.strictEqual(merge('-Xmx4G -Dp="a b"', '-Xmx2G -Xmx4G -Dp="a b"'), '-Xmx4G -Dp="a b" -Xmx2G');
+test('appends the arguments of another value in their order, so that they still win', () => {
+  assert.strictEqual(
+    merge('-Xmx4G -Dp="a b"', '-Xmx2G -Xmx4G -Dp="a b"'),
+    '-Xmx4G -Dp="a b" -Xmx2G -Xmx4G -Dp="a b"');
   assert.strictEqual(merge(undefined, '-Xmx2G'), '-Xmx2G');
   assert.strictEqual(merge('-Xmx4G', ''), '-Xmx4G');
+});
+
+test('a collector of the other value replaces every collector of the base', () => {
+  assert.strictEqual(
+    merge('-XX:+UseParallelGC -Xmx2G -XX:+UseSerialGC', '-XX:+UseG1GC -Xmx4G'),
+    '-Xmx2G -XX:+UseG1GC -Xmx4G');
+  assert.strictEqual(merge('-XX:+UseParallelGC -Xmx2G', '-Xmx4G'), '-XX:+UseParallelGC -Xmx2G -Xmx4G');
+  assert.strictEqual(merge('-XX:-UseParallelGC', '-XX:+UseZGC'), '-XX:-UseParallelGC -XX:+UseZGC');
 });

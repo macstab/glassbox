@@ -17,11 +17,19 @@ function withAgent(vmargs, agentPath) {
   return rest ? `${rest} ${argument}` : argument;
 }
 
-/** The arguments of {@code base}, then those of {@code extra} it does not have yet. */
+// Selects a garbage collector; the JVM refuses to start with two of them.
+const COLLECTOR = /^-XX:\+Use\w*GC$/;
+
+/**
+ * The arguments of {@code base}, then all those of {@code extra} in their order, so that its values
+ * win as they did on their own; a collector of {@code extra} replaces the one of {@code base}.
+ */
 function merge(base, extra) {
   const tokens = (vmargs) => (vmargs || '').match(/"[^"]*"|\S+/g) || [];
-  const have = new Set(tokens(base));
-  return [...tokens(base), ...tokens(extra).filter((token) => !have.has(token))].join(' ');
+  const added = tokens(extra);
+  const selectsCollector = added.some((token) => COLLECTOR.test(token));
+  const kept = tokens(base).filter((token) => !(selectsCollector && COLLECTOR.test(token)));
+  return [...kept, ...added].join(' ');
 }
 
 module.exports = { withAgent, withoutAgent, merge };

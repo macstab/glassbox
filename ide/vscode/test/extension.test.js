@@ -311,7 +311,7 @@ test(
 
     assert.strictEqual(state.messages[0].message, OVERRIDE_QUESTION);
     assert.strictEqual(state.workspace, undefined);
-    assert.strictEqual(state.effective(), `-Xmx4G -Xmx2G ${agent}`);
+    assert.strictEqual(state.effective(), `-Xmx4G -Xmx2G -Xmx4G ${agent}`);
     assert.strictEqual(state.reloads, 1);
   }),
 );
@@ -1605,5 +1605,45 @@ test(
     await delay(300); // the refresh answers after the search
 
     assert.deepStrictEqual(usages.get(uri).map((d) => d.range.start.line), [7]);
+  }),
+);
+
+test(
+  'the override move keeps a JVM that starts: a workspace collector replaces the default one',
+  withHome(async (home) => {
+    // The default of java.jdt.ls.vmargs of the Red Hat Java extension.
+    const defaultValue = '-XX:+UseParallelGC -XX:GCTimeRatio=4 -XX:AdaptiveSizePolicyWeight=90'
+      + ' -Dsun.zip.disableMemoryMapping=true -Xmx2G -Xms100m -Xlog:disable';
+    const { api, state } = fakeVscode({
+      answers: ['Add', 'Move', 'Reload Window'],
+      defaultValue,
+      workspace: '-XX:+UseG1GC -Xmx4G',
+    });
+    await load(api).activate(context());
+    await delay(0);
+
+    // Before the move this workspace ran jdt.ls with G1 alone; the JVM refuses two collectors
+    // ("Multiple garbage collectors selected") and jdt.ls would not start in any workspace.
+    assert.strictEqual(
+      state.effective(),
+      '-XX:GCTimeRatio=4 -XX:AdaptiveSizePolicyWeight=90 -Dsun.zip.disableMemoryMapping=true'
+        + ` -Xmx2G -Xms100m -Xlog:disable -XX:+UseG1GC -Xmx4G -javaagent:${stablePath(home)}`);
+  }),
+);
+
+test(
+  'the override move of a workspace and a folder value selects the collector of the folder alone',
+  withHome(async (home) => {
+    const { api, state } = fakeVscode({
+      answers: ['Move', 'Reload Window'],
+      global: `-XX:+UseParallelGC -javaagent:${stablePath(home)}`,
+      workspace: '-XX:+UseG1GC -Xmx2G',
+      folder: '-XX:+UseZGC',
+    });
+    await load(api).activate(context());
+    await delay(0);
+
+    const collectors = state.effective().split(' ').filter((a) => /^-XX:\+Use\w*GC$/.test(a));
+    assert.deepStrictEqual(collectors, ['-XX:+UseZGC'], state.effective());
   }),
 );
