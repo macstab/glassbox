@@ -139,7 +139,8 @@ opened non-static method that was `private` or package-private, over the copy an
 | private `m()` in interface `I`; implementer inherits `default m()` from unrelated `J` | `I.m` | conflict |
 
 Call sites are `invokevirtual`/`invokeinterface` instructions and `REF_invokeVirtual`/`REF_invokeInterface`
-handles in `invokedynamic` bootstrap arguments and `ldc`. Class files for Java 10 and older call private
+handles in `invokedynamic` bootstrap arguments and `ldc`, on the opened class, a subclass, or a superclass up to
+the highest one whose method the opened method overrides once opened (JVMS §5.4.5, transitively). Class files for Java 10 and older call private
 methods with `invokespecial`, so nothing is reported, except an overridden `final` method (`GB0305`), which
 fails at class loading regardless of calls. Protected methods, static methods and constructors are
 not checked. The javac plugin also reports `GB0301` for a test class declaring a method with the signature of

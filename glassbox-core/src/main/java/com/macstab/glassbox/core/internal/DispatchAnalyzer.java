@@ -204,28 +204,62 @@ public final class DispatchAnalyzer {
 
   private boolean overridesOnlyAfterOpening(
       ClassInfo owner, ClassInfo subclass, ClassInfo.MethodInfo method, Plan.Change change) {
-    Visibility subclassVisibility =
-        plan.method(new Plan.MemberKey(subclass.name(), method.name(), method.descriptor()))
-            .map(Plan.Change::target)
-            .orElse(Visibility.ofAccess(method.access()));
-    if (subclassVisibility == Visibility.PRIVATE) {
+    if (visibilityAfterOpening(subclass, method) == Visibility.PRIVATE) {
       return false;
     }
     boolean samePackage = owner.packageName().equals(subclass.packageName());
     return Overriding.createdByOpening(change.element().visibility(), change.target(), samePackage);
   }
 
+  private Visibility visibilityAfterOpening(ClassInfo owner, ClassInfo.MethodInfo method) {
+    return plan.method(new Plan.MemberKey(owner.name(), method.name(), method.descriptor()))
+        .map(Plan.Change::target)
+        .orElse(Visibility.ofAccess(method.access()));
+  }
+
   private boolean hasVirtualCallSites(ClassInfo owner, Plan.MemberKey key) {
+    String root = dispatchRoot(owner, key);
     for (ClassInfo info : index.classes()) {
       for (ClassInfo.CallSite site : info.callSites()) {
         if (site.name().equals(key.name())
             && site.descriptor().equals(key.descriptor())
-            && index.isSameOrSubclass(site.owner(), owner.name())) {
+            && (index.isSameOrSubclass(site.owner(), owner.name())
+                || index.isSameOrSubclass(owner.name(), site.owner())
+                    && index.isSameOrSubclass(site.owner(), root))) {
           return true;
         }
       }
     }
     return false;
+  }
+
+  /**
+   * The highest superclass whose method the opened method overrides once opened, directly or
+   * transitively (JVMS §5.4.5); the owner itself if it overrides none. A call through this class or
+   * any class between it and the owner can select the opened method, and so an override of it.
+   */
+  private String dispatchRoot(ClassInfo owner, Plan.MemberKey key) {
+    String root = owner.name();
+    Set<String> overridingPackages = new LinkedHashSet<>(Set.of(owner.packageName()));
+    String current = owner.superName();
+    while (current != null) {
+      Optional<ClassInfo> info = index.resolve(current);
+      if (info.isEmpty()) {
+        break;
+      }
+      Optional<ClassInfo.MethodInfo> method = info.get().method(key.name(), key.descriptor());
+      if (method.isPresent() && method.get().isInstanceMethod()) {
+        Visibility visibility = visibilityAfterOpening(info.get(), method.get());
+        if (visibility != Visibility.PRIVATE
+            && (visibility != Visibility.PACKAGE
+                || overridingPackages.contains(info.get().packageName()))) {
+          root = current;
+          overridingPackages.add(info.get().packageName());
+        }
+      }
+      current = info.get().superName();
+    }
+    return root;
   }
 
   private boolean declaredBetween(ClassInfo subclass, ClassInfo owner, Plan.MemberKey key) {

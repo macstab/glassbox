@@ -685,6 +685,180 @@ class DispatchAnalysisTest {
     assertFinalOverrideReported(report, "com.acme.B");
   }
 
+  @Test
+  void reportsCallsThroughTheSuperclassMethodTheOpenedMethodOverrides(@TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/S.java",
+                """
+                package com.acme;
+                public class S {
+                  String m() { return "S.m"; }
+                  public static String run(S target) { return target.m(); }
+                }
+                """,
+                "com/acme/A.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public class A extends S {
+                  @GlassBox("exercised by the test") String m() { return "A.m"; }
+                }
+                """,
+                "com/other/C.java",
+                """
+                package com.other;
+                public class C extends com.acme.A {
+                  public String m() { return "C.m"; }
+                  public static String runC() { return com.acme.S.run(new C()); }
+                }
+                """));
+    Path out = dir.resolve("out");
+
+    Report report = GlassBoxTransformer.transform(classes, out, Options.defaults());
+
+    // Opening changes which method the existing call S.run -> target.m() selects for a C.
+    String before = (String) Fixtures.call("com.other.C", "runC", classes);
+    if (!report.hasErrors()) {
+      String after = (String) Fixtures.call("com.other.C", "runC", out);
+      assertThat(after).as("dispatch in the opened copy").isEqualTo(before);
+    }
+    assertThat(report.diagnostics()).extracting(Diagnostic::rule).contains(RuleId.GB0301);
+  }
+
+  @Test
+  void reportsCallsThroughASuperclassMethodThatIsOpenedAlongside(@TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/base/T.java",
+                """
+                package com.base;
+                import com.macstab.glassbox.GlassBox;
+                public class T {
+                  @GlassBox("exercised by the test") String m() { return "T.m"; }
+                  public static String run(T target) { return target.m(); }
+                }
+                """,
+                "com/acme/A.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public class A extends com.base.T {
+                  @GlassBox("exercised by the test") String m() { return "A.m"; }
+                }
+                """,
+                "com/other/C.java",
+                """
+                package com.other;
+                public class C extends com.acme.A { public String m() { return "C.m"; } }
+                """));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    // Both opened, A.m overrides T.m, so the call T.run -> target.m() reaches A.m or C.m.
+    assertThat(report.diagnostics())
+        .filteredOn(d -> d.rule() == RuleId.GB0301)
+        .extracting(Diagnostic::element)
+        .contains("com.acme.A.m()");
+  }
+
+  @Test
+  void ignoresCallsThroughASuperclassMethodTheOpenedMethodDoesNotOverride(@TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/base/T.java",
+                """
+                package com.base;
+                public class T {
+                  String m() { return "T.m"; }
+                  public static String run(T target) { return target.m(); }
+                }
+                """,
+                "com/mid/Q.java",
+                """
+                package com.mid;
+                public class Q extends com.base.T { static String m() { return "Q.m"; } }
+                """,
+                "com/acme/P.java",
+                """
+                package com.acme;
+                public class P extends com.mid.Q { private String m() { return "P.m"; } }
+                """,
+                "com/acme/A.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public class A extends P {
+                  @GlassBox("exercised by the test") String m() { return "A.m"; }
+                }
+                """,
+                "com/acme/U.java",
+                """
+                package com.acme;
+                public class U {
+                  String m() { return "U.m"; }
+                  static String run(U target) { return target.m(); }
+                }
+                """,
+                "com/other/C.java",
+                """
+                package com.other;
+                public class C extends com.acme.A {
+                  public String m() { return "C.m"; }
+                  public static String runC() { return com.base.T.run(new C()); }
+                }
+                """));
+    Path out = dir.resolve("out");
+
+    Report report = GlassBoxTransformer.transform(classes, out, Options.defaults());
+
+    // T.m is package-private in another package: neither A.m nor C.m overrides it, before or after.
+    assertThat(report.diagnostics()).isEmpty();
+    assertThat(Fixtures.call("com.other.C", "runC", out)).isEqualTo("T.m");
+  }
+
+  @Test
+  void stillReportsCallsThroughTheOpenedClassWhenASuperclassIsNotOnTheClasspath(@TempDir Path dir) {
+    Path lib =
+        Fixtures.compile(
+            dir.resolve("lib"),
+            17,
+            Map.of("com/lib/Base.java", "package com.lib; public class Base {}"));
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/A.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public class A extends com.lib.Base {
+                  @GlassBox("exercised by the test") String m() { return "A.m"; }
+                  public static String run(A target) { return target.m(); }
+                }
+                """,
+                "com/other/C.java",
+                """
+                package com.other;
+                public class C extends com.acme.A { public String m() { return "C.m"; } }
+                """),
+            lib);
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(report.diagnostics()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0301);
+  }
+
   private static void assertFinalOverrideReported(Report report, String subclass) {
     assertThat(report.hasErrors()).isTrue();
     assertThat(report.diagnostics())
