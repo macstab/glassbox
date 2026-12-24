@@ -80,6 +80,48 @@ class NetbeansConfEditorTest {
   }
 
   @Test
+  void addsTheAgentToTheActiveLineNotToACommentedOne() {
+    String conf = "#netbeans_default_options=\"-J-Xmx1g\"\nnetbeans_default_options=\"-J-Xss2m\"\n";
+
+    String result = NetbeansConfEditor.withAgent(conf, "/a/glassbox-javac-agent-1.jar");
+
+    assertThat(result)
+        .isEqualTo(
+            "#netbeans_default_options=\"-J-Xmx1g\"\n"
+                + "netbeans_default_options=\"-J-Xss2m -J-javaagent:/a/glassbox-javac-agent-1.jar\"\n");
+  }
+
+  @Test
+  void addsTheAgentToTheLastAssignmentWhichIsTheOneTheLauncherUses() {
+    String conf =
+        "netbeans_default_options=\"-J-Xmx1g\"\n  netbeans_default_options=\"-J-Xss2m\"\n";
+
+    String result = NetbeansConfEditor.withAgent(conf, "/opt/agent.jar");
+
+    assertThat(result)
+        .isEqualTo(
+            "netbeans_default_options=\"-J-Xmx1g\"\n"
+                + "  netbeans_default_options=\"-J-Xss2m -J-javaagent:/opt/agent.jar\"\n");
+  }
+
+  @Test
+  void rejectsAConfWhoseOnlyOptionsLineIsCommentedOut() {
+    assertThatThrownBy(() ->
+            NetbeansConfEditor.withAgent(
+                "# netbeans_default_options=\"-J-Xmx1g\"\n", "/opt/agent.jar"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void hasAgentReadsOnlyTheActiveLine() {
+    assertThat(
+            NetbeansConfEditor.hasAgent(
+                "#netbeans_default_options=\"-J-javaagent:/opt/glassbox-javac-agent.jar\"\n"
+                    + "netbeans_default_options=\"-J-Xss2m\"\n"))
+        .isFalse();
+  }
+
+  @Test
   void hasAgentTellsWhetherTheOptionIsPresent() {
     assertThat(NetbeansConfEditor.hasAgent("netbeans_default_options=\"-J-Xms24m\"")).isFalse();
     assertThat(

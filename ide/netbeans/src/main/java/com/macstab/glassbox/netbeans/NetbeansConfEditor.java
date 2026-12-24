@@ -1,7 +1,8 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.netbeans;
 
-import java.util.regex.Matcher;
+import java.util.Optional;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
 /**
@@ -11,8 +12,10 @@ import java.util.regex.Pattern;
  */
 public final class NetbeansConfEditor {
 
+  // Only an assignment that starts its line: a commented-out one is not read by the launcher.
   private static final Pattern OPTIONS_LINE =
-      Pattern.compile("netbeans_default_options\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+      Pattern.compile(
+          "^[ \\t]*netbeans_default_options\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", Pattern.MULTILINE);
   // Either form the launcher accepts: unquoted (no spaces) or escaped-double-quoted (NetBeans'
   // own documented way to put a path with spaces into netbeans_default_options).
   private static final Pattern AGENT_OPTION =
@@ -29,8 +32,7 @@ public final class NetbeansConfEditor {
    * @return {@code true} if an agent option is present
    */
   public static boolean hasAgent(String conf) {
-    Matcher line = OPTIONS_LINE.matcher(conf);
-    return line.find() && AGENT_OPTION.matcher(line.group(1)).find();
+    return optionsLine(conf).filter(line -> AGENT_OPTION.matcher(line.group(1)).find()).isPresent();
   }
 
   /**
@@ -42,15 +44,23 @@ public final class NetbeansConfEditor {
    * @return the new content
    */
   public static String withAgent(String conf, String agentJarPath) {
-    Matcher line = OPTIONS_LINE.matcher(conf);
-    if (!line.find()) {
-      throw new IllegalArgumentException("no netbeans_default_options line in netbeans.conf");
-    }
+    MatchResult line =
+        optionsLine(conf)
+            .orElseThrow(() ->
+                new IllegalArgumentException("no netbeans_default_options line in netbeans.conf"));
     String value = line.group(1);
     String withoutAgent = AGENT_OPTION.matcher(value).replaceAll("").trim().replaceAll(" +", " ");
     String option = "-J-javaagent:" + quoted(agentJarPath);
     String newValue = withoutAgent.isEmpty() ? option : withoutAgent + " " + option;
     return conf.substring(0, line.start(1)) + newValue + conf.substring(line.end(1));
+  }
+
+  /**
+   * The {@code netbeans_default_options} assignment the launcher uses: the conf is a shell script,
+   * so the last one wins.
+   */
+  private static Optional<MatchResult> optionsLine(String conf) {
+    return OPTIONS_LINE.matcher(conf).results().reduce((earlier, later) -> later);
   }
 
   /**
