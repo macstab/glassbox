@@ -30,7 +30,6 @@ import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
-import com.intellij.psi.PsiMethodCallExpression;
 import com.intellij.psi.PsiMethodReferenceExpression;
 import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiModifierListOwner;
@@ -422,15 +421,31 @@ final class OpenedMembers {
       } else {
         kinds.add(AccessKind.CALL);
       }
-    } else if (PsiTreeUtil.getParentOfType(place, PsiNewExpression.class, false) != null
-        && !(parent instanceof PsiMethodCallExpression)) {
-      kinds.add(AccessKind.NEW);
-    } else if (PsiTreeUtil.getParentOfType(place, PsiReferenceList.class, false) != null) {
-      kinds.add(AccessKind.EXTEND);
     } else {
-      kinds.add(AccessKind.REFERENCE);
+      kinds.add(typeAccess(place));
     }
     return kinds;
+  }
+
+  /**
+   * Mirrors the javac plugin: {@code NEW} for the class a {@code new} creates, {@code EXTEND} for a
+   * class in an {@code extends} or {@code implements} clause, {@code REFERENCE} for any other use,
+   * such as a type argument or a {@code throws} clause.
+   *
+   * @param reference the reference to the type
+   */
+  private static AccessKind typeAccess(PsiElement reference) {
+    PsiNewExpression creation = PsiTreeUtil.getParentOfType(reference, PsiNewExpression.class);
+    if (creation != null && creation.getClassOrAnonymousClassReference() == reference) {
+      return AccessKind.NEW;
+    }
+    if (reference.getParent() instanceof PsiReferenceList list) {
+      return switch (list.getRole()) {
+        case EXTENDS_LIST, IMPLEMENTS_LIST -> AccessKind.EXTEND;
+        default -> AccessKind.REFERENCE;
+      };
+    }
+    return AccessKind.REFERENCE;
   }
 
   static @Nullable ElementInfo describe(PsiMember target) {
