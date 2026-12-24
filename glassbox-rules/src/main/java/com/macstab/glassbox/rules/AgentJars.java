@@ -3,6 +3,7 @@ package com.macstab.glassbox.rules;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.jar.JarFile;
 
 import org.jspecify.annotations.Nullable;
@@ -10,8 +11,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * The version of a GlassBox IDE agent and what an IDE plugin does with it: the agent publishes the
  * version of its jar in the system property that marks it as running, and the plugin, at startup,
- * compares it with the version of the agent it bundles. An agent that runs while its plugin was
- * updated is outdated, and the plugin offers to update it.
+ * compares it with the version of the agent it bundles. An agent older than the bundled one, or of
+ * unknown version, is outdated, and the plugin offers to update it; an equal or newer one is left
+ * alone.
  */
 public final class AgentJars {
 
@@ -58,13 +60,21 @@ public final class AgentJars {
    * @param bundled the version of the agent jar the plugin bundles, or {@code null} if unknown
    * @param declined whether the user chose not to be asked to add the agent; an update of an agent
    *     already configured is offered all the same
-   * @return the action
+   * @return the action: {@link Action#UPDATE} only when the running agent is older than the bundled
+   *     one or publishes no version ({@code "true"}, {@link #UNKNOWN}); never a downgrade
    */
   public static Action decide(
       @Nullable String running, @Nullable String bundled, boolean declined) {
     if (running == null) {
       return declined ? Action.NONE : Action.ADD;
     }
-    return bundled == null || running.equals(bundled) ? Action.NONE : Action.UPDATE;
+    Optional<Version> offered = bundled == null ? Optional.empty() : Version.parse(bundled);
+    if (offered.isEmpty()) {
+      return Action.NONE;
+    }
+    Optional<Version> current = Version.parse(running);
+    return current.isEmpty() || current.get().compareTo(offered.get()) < 0
+        ? Action.UPDATE
+        : Action.NONE;
   }
 }

@@ -45,18 +45,29 @@ class AgentJarsTest {
   }
 
   @Test
-  void aRunningAgentOfAnotherVersionIsOfferedAnUpdateEvenIfDeclined() {
+  void aRunningAgentOlderThanTheBundledOneOrOfUnknownVersionIsOfferedAnUpdateEvenIfDeclined() {
     assertThat(AgentJars.decide("1.1.0", "2.0.0", false)).isEqualTo(Action.UPDATE);
     assertThat(AgentJars.decide("1.1.0", "2.0.0", true)).isEqualTo(Action.UPDATE);
     // An agent of a release that published "true" is older than any that publishes its version.
     assertThat(AgentJars.decide("true", "2.0.0", false)).isEqualTo(Action.UPDATE);
     assertThat(AgentJars.decide(AgentJars.UNKNOWN, "2.0.0", false)).isEqualTo(Action.UPDATE);
+    assertThat(AgentJars.decide("2.0.0-SNAPSHOT", "2.0.0", false)).isEqualTo(Action.UPDATE);
   }
 
   @Test
   void aRunningAgentOfTheBundledVersionOrOfAnUnknownBundleIsLeftAlone() {
     assertThat(AgentJars.decide("2.0.0", "2.0.0", false)).isEqualTo(Action.NONE);
+    assertThat(AgentJars.decide("2.0", "2.0.0", false)).isEqualTo(Action.NONE);
     assertThat(AgentJars.decide("1.1.0", null, false)).isEqualTo(Action.NONE);
+    // A bundled version that is no version cannot be compared: nothing to offer.
+    assertThat(AgentJars.decide("1.1.0", "dev", false)).isEqualTo(Action.NONE);
+  }
+
+  @Test
+  void aRunningAgentNewerThanTheBundledOneIsNotOfferedADowngrade() {
+    // A hand-configured newer agent must not be replaced by the older bundled one.
+    assertThat(AgentJars.decide("2.1.0", "2.0.0", false)).isEqualTo(Action.NONE);
+    assertThat(AgentJars.decide("2.1.0", "2.0.0", true)).isEqualTo(Action.NONE);
   }
 
   private Path jar(String name, String version) throws IOException {
