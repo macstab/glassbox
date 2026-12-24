@@ -181,8 +181,17 @@ public final class SourceFingerprint {
    * @return the bytes to digest
    */
   public static byte[] policyBytes(Path policyFile, Path versionFile) {
-    byte[] policy = policyBytes(policyFile);
-    byte[] version = policyBytes(versionFile);
+    return policyBytes(policyBytes(policyFile), policyBytes(versionFile));
+  }
+
+  /**
+   * {@link #policyBytes(Path, Path)} for contents already read.
+   *
+   * @param policy the bytes of the policy file, empty if it does not exist
+   * @param version the bytes of the project version file, empty if it does not exist
+   * @return the bytes to digest
+   */
+  public static byte[] policyBytes(byte[] policy, byte[] version) {
     if (version.length == 0) {
       return policy;
     }

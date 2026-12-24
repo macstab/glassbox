@@ -11,6 +11,7 @@ import org.apache.maven.project.MavenProject;
 
 import com.macstab.glassbox.rules.LibraryFingerprint;
 import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyFiles;
 import com.macstab.glassbox.rules.PolicyJson;
 import com.macstab.glassbox.rules.SourceFingerprint;
 import com.macstab.glassbox.rules.SourceFingerprint.Fingerprint;
@@ -62,16 +63,25 @@ final class PolicyTestRoots {
     byte[] after =
         PolicyJson.write(policy.withTestSourceRoots(roots)).getBytes(StandardCharsets.UTF_8);
     Files.write(file, after);
+    // The opened classes' record digests the project version with the policy, the library
+    // copies' record the policy alone.
+    byte[] version = SourceFingerprint.policyBytes(work.resolve(PolicyFiles.VERSION_FILE));
     String was = digest(basedir, before);
     String now = digest(basedir, after);
     Path marker = work.resolve("opened-classes.location");
     if (Files.isRegularFile(marker)) {
       Marker read = SourceFingerprint.read(Files.readString(marker, StandardCharsets.UTF_8));
       Fingerprint recorded = read.fingerprint();
-      if (recorded != null && recorded.policyDigest().equals(was)) {
+      if (recorded != null
+          && recorded
+              .policyDigest()
+              .equals(digest(basedir, SourceFingerprint.policyBytes(before, version)))) {
         Files.writeString(
             marker,
-            SourceFingerprint.write(read.location(), withDigest(recorded, now)),
+            SourceFingerprint.write(
+                read.location(),
+                withDigest(
+                    recorded, digest(basedir, SourceFingerprint.policyBytes(after, version)))),
             StandardCharsets.UTF_8);
       }
     }
