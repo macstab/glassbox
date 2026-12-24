@@ -1639,6 +1639,36 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertFalse(hasIntention(ACTION));
   }
 
+  public void testABoxingCastTheNewAccessMakesRedundantIsDropped() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              Integer test(Calc calc) {
+                return (Integer) ReflectionTestUtils.getField(calc, "state");
+              }
+            }
+            """);
+    assertContains(result, "return calc.state;");
+  }
+
+  public void testABoxingCastBeforeAMemberCallIsKept() {
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              String test(Calc calc) {
+                return ((Integer) ReflectionTestUtils.getField(calc, "state")).toString();
+              }
+            }
+            """);
+    assertContains(result, "return ((Integer) calc.state).toString();");
+  }
+
   private String rewrite(String caretAt, String body) {
     return rewrite(caretAt, body, "CalcTest");
   }

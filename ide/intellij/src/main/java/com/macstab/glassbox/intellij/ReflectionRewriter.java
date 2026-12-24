@@ -805,11 +805,25 @@ final class ReflectionRewriter {
           && TypeConversionUtil.isAssignable(castType.getType(), createdType)
           && (castType.getType().equals(createdType)
               || castType.getType().equals(TypeConversionUtil.erasure(createdType))
-              || castType.getType().getCanonicalText().equals(boxedName(createdType)))) {
+              || (castType.getType().getCanonicalText().equals(boxedName(createdType))
+                  && !isQualifier(cast)))) {
         return cast.replace(created);
       }
     }
     return outer.replace(created);
+  }
+
+  /**
+   * Whether the expression's value is the qualifier of a member access, such as {@code ((Integer)
+   * value).toString()}: a boxing cast there stays, a primitive has no members.
+   */
+  private static boolean isQualifier(PsiExpression expression) {
+    PsiElement outer = expression;
+    while (outer.getParent() instanceof PsiParenthesizedExpression parenthesized) {
+      outer = parenthesized;
+    }
+    // The only expression a reference expression holds is its qualifier.
+    return outer.getParent() instanceof PsiReferenceExpression;
   }
 
   private static @Nullable String boxedName(PsiType type) {
