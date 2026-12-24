@@ -250,6 +250,53 @@ class TestUseCounterTest {
             "Opened for tests by @GlassBox · 1 use in tests");
   }
 
+  /**
+   * The editor counts on every keystroke, before the main file is saved, while the test file is
+   * parsed against the saved one: saving it must not leave the count made against the old one.
+   */
+  @Test
+  void aMemberTypedInTheEditorIsCountedOnceTheMainFileIsSaved() throws Exception {
+    HintTest.create();
+    write("src/main/java/com/acme/Calc.java", SMALL_CALC);
+    write(
+        "src/main/java/com/macstab/glassbox/GlassBox.java",
+        "package com.macstab.glassbox;\npublic @interface GlassBox { String value() default \"\"; }\n");
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.state + calc.step(); }
+        }
+        """);
+    FileObject mainRoot = toFileObject(dir.resolve("src/main/java"));
+    FileObject testRoot = toFileObject(dir.resolve("src/test/java"));
+    FileObject calc = toFileObject(dir.resolve("src/main/java/com/acme/Calc.java"));
+    ClassPath mainSources = ClassPathSupport.createClassPath(mainRoot);
+    String typed =
+        SMALL_CALC.replace(
+            "@GlassBox private int state;",
+            "@GlassBox private int state;\n  @GlassBox private int step() { return 1; }");
+    List<DeclarationChecks.Opened> opened =
+        DeclarationChecks.opened(
+            new StandaloneProject(mainSources, null).parse(typed, "Calc.java"));
+    // Typed, not saved yet: the test file sees no step() and is cached so.
+    TestUseCounter.withUses(calc, typed, opened, List.of(testRoot), mainSources, null);
+
+    write("src/main/java/com/acme/Calc.java", typed);
+    FileUtil.refreshFor(dir.resolve("src/main/java/com/acme/Calc.java").toFile());
+
+    List<String> messages =
+        TestUseCounter.withUses(calc, typed, opened, List.of(testRoot), mainSources, null).stream()
+            .map(DeclarationChecks.Opened::message)
+            .toList();
+
+    assertThat(messages)
+        .containsExactly(
+            "Opened for tests by @GlassBox · 1 use in tests",
+            "Opened for tests by @GlassBox · 1 use in tests");
+  }
+
   @Test
   void theCacheDropsTheEntryOfADeletedTestFile() throws Exception {
     HintTest.create();
