@@ -423,6 +423,9 @@ class OutputDirectorySwitchTest {
     listener.mojoStarted(event(testCompile()));
 
     assertTrue(Files.readString(policy).contains("\"src/it/java\""), Files.readString(policy));
+    String refreshed = Files.readString(policy);
+    listener.mojoStarted(event(testCompile()));
+    assertEquals(refreshed, Files.readString(policy));
   }
 
   @Test
