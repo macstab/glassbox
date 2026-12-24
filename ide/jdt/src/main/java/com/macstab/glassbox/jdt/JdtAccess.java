@@ -259,9 +259,7 @@ final class JdtAccess {
           Object fieldType = JdtBindings.field(field, "type");
           Object erased = fieldType == null ? null : JdtBindings.call(fieldType, "erasure");
           if (values != null && erased != null) {
-            result.add(
-                new Declaration(
-                    JdtBindings.string(JdtBindings.call(erased, "readableName")), values));
+            result.add(new Declaration(JdtBindings.erasedName(erased), values));
           }
         }
       }
@@ -295,15 +293,15 @@ final class JdtAccess {
   /** Mirrors the selection of the build: the type, its members, nested types, superclasses. */
   private static boolean covers(
       String declared, GlassBoxForSpec spec, Object binding, Object owner) {
-    String ownerName = erasedName(owner);
+    String ownerName = JdtBindings.erasedName(owner);
     if (JdtBindings.isType(binding)) {
-      String name = erasedName(binding);
+      String name = JdtBindings.erasedName(binding);
       if (declared.equals(name) || declared.startsWith(name + ".")) {
         return true;
       }
       Object enclosing = JdtBindings.call(binding, "enclosingType");
       return enclosing != null
-          && declared.equals(erasedName(enclosing))
+          && declared.equals(JdtBindings.erasedName(enclosing))
           && (spec.selectsAll()
               || AccessShape.matches(
                   spec.types(), JdtBindings.string(JdtBindings.call(binding, "sourceName"))));
@@ -348,14 +346,7 @@ final class JdtAccess {
         declaring,
         t -> JdtBindings.call(t, "enclosingType"),
         t -> JdtBindings.call(t, "superclass"),
-        JdtAccess::erasedName);
-  }
-
-  /**
-   * The name the build selects by: a parameterized type such as {@code Box<String>} is {@code Box}.
-   */
-  private static String erasedName(Object type) {
-    return JdtBindings.string(JdtBindings.call(JdtBindings.call(type, "erasure"), "readableName"));
+        JdtBindings::erasedName);
   }
 
   /**

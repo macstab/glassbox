@@ -574,6 +574,66 @@ class GlassBoxAgentTest {
     assertThat(with).containsExactlyInAnyOrder("Use.java:3", "Use.java:4");
   }
 
+  @Test
+  void glassBoxForWithTheTypeNameOfAGenericLibraryClassOpensItsMembers() throws Exception {
+    Path library = dir.resolve("library");
+    Files.createDirectories(library);
+    write(
+        "lib/com/acme/sdk/Box.java",
+        """
+        package com.acme.sdk;
+        public class Box<T> {
+          private void reset() {}
+          private static class Key {}
+        }
+        """);
+    assertThat(compileSources(false, List.of(dir.resolve("lib")), library, List.of())).isEmpty();
+    write(
+        "src/test/java/com/acme/BoxTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Box;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(typeName = "com.acme.sdk.Box", methods = "reset", types = "Key")
+        class BoxTest {
+          void use(Box<String> box) { box.reset(); }
+          Box.Key key;
+        }
+        """);
+
+    assertThat(compile(false, List.of(library))).hasSizeGreaterThanOrEqualTo(2);
+    assertThat(compile(true, List.of(library))).isEmpty();
+  }
+
+  @Test
+  void aConstructorPatternMatchesAParameterOfAGenericTypeByItsErasure() throws Exception {
+    Path library = dir.resolve("library");
+    Files.createDirectories(library);
+    write(
+        "lib/com/acme/sdk/Bag.java",
+        """
+        package com.acme.sdk;
+        public class Bag {
+          private Bag(java.util.List<String> all) {}
+        }
+        """);
+    assertThat(compileSources(false, List.of(dir.resolve("lib")), library, List.of())).isEmpty();
+    write(
+        "src/test/java/com/acme/BagTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Bag;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = Bag.class, constructors = "\\\\(java\\\\.util\\\\.List\\\\)")
+        class BagTest {
+          Object use() { return new Bag(java.util.List.of()); }
+        }
+        """);
+
+    assertThat(compile(false, List.of(library))).isNotEmpty();
+    assertThat(compile(true, List.of(library))).isEmpty();
+  }
+
   private List<String> compile(boolean agent, List<Path> classpath) throws Exception {
     Path out = Files.createDirectories(dir.resolve(agent ? "with" : "without"));
     return compileSources(agent, false, List.of(dir.resolve("src")), out, classpath);

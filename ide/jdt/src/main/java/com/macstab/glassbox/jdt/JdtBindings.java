@@ -195,7 +195,7 @@ final class JdtBindings {
     List<String> names = new ArrayList<>();
     if (field(method, "parameters") instanceof Object[] parameters) {
       for (Object parameter : parameters) {
-        names.add(string(call(call(parameter, "erasure"), "readableName")));
+        names.add(erasedName(parameter));
       }
     }
     return String.join(", ", names);
@@ -271,9 +271,33 @@ final class JdtBindings {
       return string(field(value, "name"));
     }
     if (type.endsWith("TypeBinding") || type.endsWith("ReferenceBinding")) {
-      return string(call(call(value, "erasure"), "readableName"));
+      return erasedName(value);
     }
     return null;
+  }
+
+  /**
+   * The name the build selects by, as javac's qualified name: {@code Box<String>} and the generic
+   * {@code Box<T>} are both {@code Box}. ECJ's {@code readableName} of an erasure still appends the
+   * type variables of a generic type, also inside a member or array type ({@code Box<T>.Key}).
+   */
+  static @Nullable String erasedName(Object type) {
+    String readable = string(call(call(type, "erasure"), "readableName"));
+    if (readable == null) {
+      return null;
+    }
+    StringBuilder name = new StringBuilder(readable.length());
+    int depth = 0;
+    for (char c : readable.toCharArray()) {
+      if (c == '<') {
+        depth++;
+      } else if (c == '>') {
+        depth--;
+      } else if (depth == 0) {
+        name.append(c);
+      }
+    }
+    return name.toString();
   }
 
   static @Nullable String string(@Nullable Object value) {

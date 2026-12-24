@@ -25,6 +25,32 @@ class JdtAccessShapeTest {
     assertThat(JdtAccess.dropsSealedProblem(new Object(), new Object())).isFalse();
   }
 
+  // ---- erased names
+
+  /** A type as ECJ reads it: its erasure's readable name still carries the type variables. */
+  private record GenericType(String readable) {
+    @SuppressWarnings("unused")
+    GenericType erasure() {
+      return this;
+    }
+
+    @SuppressWarnings("unused")
+    char[] readableName() {
+      return readable.toCharArray();
+    }
+  }
+
+  @Test
+  void theErasedNameDropsTheTypeVariablesOfEveryGenericPart() {
+    assertThat(JdtBindings.erasedName(new GenericType("com.acme.Box<K, java.util.List<V>>.Key[]")))
+        .isEqualTo("com.acme.Box.Key[]");
+  }
+
+  @Test
+  void aTypeWithoutAReadableNameHasNoErasedName() {
+    assertThat(JdtBindings.erasedName(new Object())).isNull();
+  }
+
   // ---- the ECJ defect workaround of completeSuperTypes
 
   /** The {@code referenceContext} of a class scope: a type declaration without a permits clause. */
