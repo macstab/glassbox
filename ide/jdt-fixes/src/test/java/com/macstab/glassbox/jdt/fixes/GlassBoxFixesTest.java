@@ -2551,6 +2551,33 @@ class GlassBoxFixesTest {
     assertThat(test).contains("values.remove((Integer) calc.state);");
   }
 
+  @Test
+  void theImportOfACaughtReflectionExceptionGoesWithItsUnwrappedTry() {
+    Workspace workspace =
+        reflection(
+            """
+            package com.acme;
+            import java.lang.reflect.InvocationTargetException;
+            import java.lang.reflect.Method;
+            class CalcTest {
+              void test(Adder adder) {
+                try {
+                  Method inc = Adder.class.getDeclaredMethod("inc", int.class);
+                  inc.setAccessible(true);
+                  inc.invoke(adder, 1);
+                } catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """);
+
+    String test = rewrite(workspace, "getDeclaredMethod").get("test/com/acme/CalcTest.java");
+
+    assertThat(test).contains("adder.inc(1);").doesNotContain("catch (");
+    assertThat(test).doesNotContain("import java.lang.reflect.InvocationTargetException;");
+  }
+
   private static List<GlassBoxFixes.Fix> audit(Workspace workspace, String path, String marker) {
     return GlassBoxFixes.forAudit(
         workspace.unit(path), workspace.source(path), workspace.offset(path, marker));

@@ -182,7 +182,7 @@ final class ReflectionEdits {
             session.rewrite().remove(statement, null);
           }
           tries.forEach(tryStatement -> unwrapTry(tryStatement, replaced));
-          dropImports(replaced);
+          dropImports(replaced, tries);
         });
   }
 
@@ -583,8 +583,17 @@ final class ReflectionEdits {
     return bound.isSubTypeCompatible(caught) || caught.isSubTypeCompatible(bound);
   }
 
-  /** Imports of the reflection utilities that no remaining code uses are dropped. */
-  private void dropImports(Set<ASTNode> replaced) {
+  /**
+   * Imports of the reflection utilities and exceptions that no remaining code uses are dropped:
+   * neither the replaced nodes nor the catch clauses of the unwrapped tries remain.
+   */
+  private void dropImports(Set<ASTNode> replaced, List<TryStatement> unwrapped) {
+    Set<ASTNode> removed = new HashSet<>(replaced);
+    for (TryStatement tryStatement : unwrapped) {
+      for (Object catchClause : tryStatement.catchClauses()) {
+        removed.add((ASTNode) catchClause);
+      }
+    }
     org.eclipse.jdt.core.dom.CompilationUnit unit = session.unit();
     for (Object item : unit.imports()) {
       ImportDeclaration declaration = (ImportDeclaration) item;
@@ -601,7 +610,7 @@ final class ReflectionEdits {
           new ASTVisitor() {
             @Override
             public boolean preVisit2(ASTNode node) {
-              return !replaced.contains(node) && !(node instanceof ImportDeclaration);
+              return !removed.contains(node) && !(node instanceof ImportDeclaration);
             }
 
             @Override
@@ -624,7 +633,8 @@ final class ReflectionEdits {
         || name.equals(ReflectionRewriter.METHOD_UTILS)
         || name.equals(ReflectionRewriter.CONSTRUCTOR_UTILS)
         || ReflectionRewriter.WHITEBOX.contains(name)
-        || ReflectionRewriter.HANDLES.contains(name);
+        || ReflectionRewriter.HANDLES.contains(name)
+        || REFLECTIVE_EXCEPTIONS.contains(name);
   }
 
   // ------------------------------------------------------------- helpers
