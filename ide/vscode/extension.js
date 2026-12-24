@@ -490,6 +490,9 @@ async function openChosen(uri, start) {
 function watchReflectionUsages(context) {
   const collection = vscode.languages.createDiagnosticCollection('glassbox-reflection');
   const timers = new Map();
+  // A sequence number per document, as for the declarations: an answer to an older request cannot
+  // overwrite a newer one, nor the result of a search that came after it.
+  const sequences = new Map();
   const usages = (...uri) =>
     vscode.commands.executeCommand('java.execute.workspaceCommand', fixes.REFLECTION_USAGES, ...uri);
   const toDiagnostic = (usage) => {
@@ -519,6 +522,7 @@ function watchReflectionUsages(context) {
       if (!byUri.has(usage.uri)) byUri.set(usage.uri, []);
       byUri.get(usage.uri).push(toDiagnostic(usage));
     }
+    sequences.clear();
     collection.clear();
     byUri.forEach((diagnostics, uri) => collection.set(vscode.Uri.parse(uri), diagnostics));
     if (found.length === 0) {
@@ -538,11 +542,17 @@ function watchReflectionUsages(context) {
     },
     (progress, token) => list(token));
   const refresh = async (document) => {
+    const key = document.uri.toString();
+    const sequence = (sequences.get(key) || 0) + 1;
+    sequences.set(key, sequence);
     let found;
     try {
-      found = (await usages(document.uri.toString())) || [];
+      found = (await usages(key)) || [];
     } catch (e) {
       return;
+    }
+    if (sequences.get(key) !== sequence) {
+      return; // superseded by a later refresh of the same document or a new search
     }
     if (found.length === 0) {
       collection.delete(document.uri);

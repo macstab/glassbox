@@ -1437,6 +1437,26 @@ test(
   }),
 );
 
+function usageAt(uri, line) {
+  return { uri, range: range(line, 0, line, 10), message: USAGE };
+}
+
+/** The reflection usages in a collection of their own, apart from the declaration problems. */
+function reflectionCollection(api) {
+  const usages = new Map();
+  const create = api.languages.createDiagnosticCollection;
+  api.languages.createDiagnosticCollection = (name) => (name === 'glassbox-reflection'
+    ? {
+      set: (uri, diagnostics) => usages.set(uri.toString(), diagnostics),
+      delete: (uri) => usages.delete(uri.toString()),
+      has: (uri) => usages.has(uri.toString()),
+      clear: () => usages.clear(),
+      dispose() {},
+    }
+    : create(name));
+  return usages;
+}
+
 test(
   'a changed document with listed reflection usages gets the new ones, keeps them on a failure, loses them on no answer',
   withHome(async () => {
@@ -1454,18 +1474,7 @@ test(
           : refreshes.shift()();
       },
     });
-    // The reflection usages in a collection of their own, apart from the declaration problems.
-    const usages = new Map();
-    const create = api.languages.createDiagnosticCollection;
-    api.languages.createDiagnosticCollection = (name) => (name === 'glassbox-reflection'
-      ? {
-        set: (uri, diagnostics) => usages.set(uri.toString(), diagnostics),
-        delete: (uri) => usages.delete(uri.toString()),
-        has: (uri) => usages.has(uri.toString()),
-        clear: () => usages.clear(),
-        dispose() {},
-      }
-      : create(name));
+    const usages = reflectionCollection(api);
     await load(api).activate(context());
     await handlers['glassbox.findReflectionUsages']();
     const document = fakeDocument('file:///ATest.java', 'class ATest {}');
@@ -1535,5 +1544,66 @@ test(
     assert.ok(state.messages[2].message.includes('Reload the window'), state.messages[2].message);
     assert.strictEqual(state.effective(), workspace);
     assert.strictEqual(state.reloads, 1);
+  }),
+);
+
+test(
+  'a slow answer for an older edit does not bring back a reflection usage a newer edit removed',
+  withHome(async () => {
+    const uri = 'file:///CalcTest.java';
+    const usage = { uri, range: range(1, 0, 1, 10), message: USAGE };
+    let calls = 0;
+    const { api, handlers } = fakeVscode({
+      executeCommand: async (command, id, ...args) => {
+        if (id !== 'glassbox.reflectionUsages') return undefined;
+        if (args.length === 0) return [usage]; // the search over the workspace
+        calls++;
+        if (calls === 1) {
+          await delay(800); // the server is slow on the first edit, which still has the usage
+          return [usage];
+        }
+        return []; // the second edit removed it
+      },
+    });
+    const usages = reflectionCollection(api);
+    await load(api).activate(context());
+    await handlers['glassbox.findReflectionUsages']();
+    assert.strictEqual(usages.get(uri).length, 1);
+
+    const document = fakeDocument(uri, 'class CalcTest {}');
+    handlers.change({ document });
+    await delay(550); // first refresh is asked, answer pending
+    handlers.change({ document });
+    await delay(550); // second refresh answers [] and clears the file
+    await delay(400); // the first answer arrives late
+
+    assert.strictEqual(calls, 2);
+    assert.strictEqual(usages.has(uri), false);
+  }),
+);
+
+test(
+  'a slow answer for an edit does not overwrite the result of a search that came after it',
+  withHome(async () => {
+    const uri = 'file:///CalcTest.java';
+    const searches = [[usageAt(uri, 1)], [usageAt(uri, 7)]];
+    const { api, handlers } = fakeVscode({
+      executeCommand: async (command, id, ...args) => {
+        if (id !== 'glassbox.reflectionUsages') return undefined;
+        if (args.length === 0) return searches.shift();
+        await delay(300); // the edit's answer, for the text before the search
+        return [usageAt(uri, 3)];
+      },
+    });
+    const usages = reflectionCollection(api);
+    await load(api).activate(context());
+    await handlers['glassbox.findReflectionUsages']();
+
+    handlers.change({ document: fakeDocument(uri, 'class CalcTest {}') });
+    await delay(550); // the refresh is asked, its answer pending
+    await handlers['glassbox.findReflectionUsages']();
+    await delay(300); // the refresh answers after the search
+
+    assert.deepStrictEqual(usages.get(uri).map((d) => d.range.start.line), [7]);
   }),
 );
