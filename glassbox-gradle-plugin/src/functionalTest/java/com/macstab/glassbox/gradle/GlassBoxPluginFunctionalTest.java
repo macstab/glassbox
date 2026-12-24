@@ -1819,4 +1819,17 @@ class GlassBoxPluginFunctionalTest {
     assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     assertThat(result.task(":stubsJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
   }
+
+  @Test
+  void theMainSourceSetNamedAsASuiteIsReportedByGlassBox() {
+    FixtureProject project =
+        FixtureProject.in(dir).build("glassbox { suites = listOf(\"test\", \"main\") }").write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check").buildAndFail();
+
+    assertThat(result.getOutput())
+        .doesNotContain("Task with name 'glassboxLibrariesMain' not found")
+        .contains("GlassBox: suites")
+        .contains("\"main\" is the main source set");
+  }
 }

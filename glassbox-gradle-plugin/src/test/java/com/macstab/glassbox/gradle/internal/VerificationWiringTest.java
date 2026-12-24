@@ -16,6 +16,7 @@ import org.gradle.api.Task;
 import org.gradle.api.publish.PublishingExtension;
 import org.gradle.api.publish.ivy.IvyPublication;
 import org.gradle.api.publish.maven.MavenPublication;
+import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.bundling.Zip;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
@@ -31,24 +32,45 @@ class VerificationWiringTest {
   @TempDir Path dir;
 
   @Test
-  void theLibraryCopiesCheckedAreThoseOfTheConfiguredSuitesThatExist() {
+  void theLibraryCopiesCheckedAreThoseOfTheConfiguredSuites() {
+    project.getPluginManager().apply("java");
+    project.getPluginManager().apply("com.macstab.glassbox");
+    project.getExtensions().getByType(SourceSetContainer.class).create("integrationTest");
+    project
+        .getExtensions()
+        .getByType(GlassBoxExtension.class)
+        .getSuites()
+        .set(List.of("test", "integrationTest"));
+    VerifyNoLeakTask verify =
+        (VerifyNoLeakTask) project.getTasks().getByName(GlassBoxGradlePlugin.VERIFY_TASK);
+
+    assertThat(verify.getLibraryClasses().getFiles())
+        .containsExactly(librariesDirectory("test"), librariesDirectory("integrationTest"));
+  }
+
+  @Test
+  void theMainSourceSetAsASuiteFailsTheLibraryCopiesWithAGlassBoxMessage() {
     project.getPluginManager().apply("java");
     project.getPluginManager().apply("com.macstab.glassbox");
     project
         .getExtensions()
         .getByType(GlassBoxExtension.class)
         .getSuites()
-        .set(List.of("test", "noSuchSuite"));
+        .set(List.of("test", "main"));
     VerifyNoLeakTask verify =
         (VerifyNoLeakTask) project.getTasks().getByName(GlassBoxGradlePlugin.VERIFY_TASK);
 
-    assertThat(verify.getLibraryClasses().getFiles())
-        .containsExactly(
-            LibrariesWiring.librariesTask(project, "test")
-                .get()
-                .getOutputDirectory()
-                .get()
-                .getAsFile());
+    assertThatThrownBy(() -> verify.getLibraryClasses().getFiles())
+        .hasStackTraceContaining("GlassBox: suites")
+        .hasStackTraceContaining("\"main\"");
+  }
+
+  private File librariesDirectory(String suite) {
+    return LibrariesWiring.librariesTask(project, suite)
+        .get()
+        .getOutputDirectory()
+        .get()
+        .getAsFile();
   }
 
   @Test

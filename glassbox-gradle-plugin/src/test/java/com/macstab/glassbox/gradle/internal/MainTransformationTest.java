@@ -2,9 +2,11 @@
 package com.macstab.glassbox.gradle.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 
+import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
@@ -17,19 +19,33 @@ import com.macstab.glassbox.gradle.GlassBoxGradlePlugin;
 class MainTransformationTest {
 
   @Test
-  void aConfiguredSuiteWithoutASourceSetAddsNoTestSourceRoots() {
+  void aConfiguredSuiteWithoutASourceSetFailsWithAGlassBoxMessage() {
+    GlassBoxPolicyTask policy = policyWithSuites("test", "noSuchSuite");
+
+    assertThatThrownBy(() -> policy.getTestSourceRoots().get())
+        .rootCause()
+        .isInstanceOf(GradleException.class)
+        .hasMessageContaining("GlassBox: suites")
+        .hasMessageContaining("\"noSuchSuite\" is not a source set");
+  }
+
+  @Test
+  void theMainSourceSetAsASuiteFailsWithAGlassBoxMessage() {
+    GlassBoxPolicyTask policy = policyWithSuites("main", "test", "other");
+
+    assertThatThrownBy(() -> policy.getTestSourceRoots().get())
+        .rootCause()
+        .isInstanceOf(GradleException.class)
+        .hasMessageContaining("\"main\" is the main source set")
+        .hasMessageContaining("\"other\" is not a source set");
+  }
+
+  private static GlassBoxPolicyTask policyWithSuites(String... suites) {
     Project project = ProjectBuilder.builder().build();
     project.getPluginManager().apply("java");
     project.getPluginManager().apply("com.macstab.glassbox");
-    project
-        .getExtensions()
-        .getByType(GlassBoxExtension.class)
-        .getSuites()
-        .set(List.of("test", "noSuchSuite"));
-    GlassBoxPolicyTask policy =
-        (GlassBoxPolicyTask) project.getTasks().getByName(GlassBoxGradlePlugin.POLICY_TASK);
-
-    assertThat(policy.getTestSourceRoots().get()).containsExactly("src/test/java");
+    project.getExtensions().getByType(GlassBoxExtension.class).getSuites().set(List.of(suites));
+    return (GlassBoxPolicyTask) project.getTasks().getByName(GlassBoxGradlePlugin.POLICY_TASK);
   }
 
   @Test

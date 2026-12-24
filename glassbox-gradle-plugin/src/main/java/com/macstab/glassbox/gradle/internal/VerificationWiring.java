@@ -117,8 +117,9 @@ public final class VerificationWiring {
                           project.files(
                               (Callable<List<Provider<Directory>>>)
                                   () ->
-                                      extension.getSuites().get().stream()
-                                          .filter(suite -> sourceSets.findByName(suite) != null)
+                                      ConfiguredSuites.validated(
+                                              extension.getSuites().get(), sourceSets)
+                                          .stream()
                                           .map(suite ->
                                               LibrariesWiring.librariesTask(project, suite)
                                                   .flatMap(

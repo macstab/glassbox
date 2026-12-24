@@ -188,15 +188,14 @@ public final class MainTransformation {
    * The absolute source directories of the configured suites, every language (see {@link
    * #languageSources}). Resolved when the property is queried, after the suites and every source
    * set are configured.
+   *
+   * @throws org.gradle.api.GradleException if a suite is main or not a source set
    */
   private static List<String> testSourceRoots(
       File projectDir, SourceSetContainer sourceSets, List<String> suites) {
     Set<File> roots = new LinkedHashSet<>();
-    for (String suite : suites) {
-      SourceSet sourceSet = sourceSets.findByName(suite);
-      if (sourceSet != null) {
-        roots.addAll(sourceDirectories(sourceSet));
-      }
+    for (String suite : ConfiguredSuites.validated(suites, sourceSets)) {
+      roots.addAll(sourceDirectories(sourceSets.getByName(suite)));
     }
     // Relative to the project, so the policy (an input of compilation) does not depend on where the
     // project is checked out and the build cache stays relocatable.
