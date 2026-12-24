@@ -214,10 +214,12 @@ public @interface GlassBox {
    * "2.0.0"}.
    *
    * <p>Compared with the project version using semantic versioning; {@code 2.0.0-SNAPSHOT} is lower
-   * than {@code 2.0.0}. {@code until} itself must be a semantic version. A project version that is
-   * no semantic version is read leniently: {@code 6.4.0.CR1} or {@code 6.4.0.RC2} is lower than
-   * {@code 6.4.0}, and {@code 6.4.0.Final} equals {@code 6.4.0}. A project version that does not
-   * start with a number (for example {@code unspecified}) cannot be compared; the build warns
+   * than {@code 2.0.0}. {@code until} itself is one or more numeric segments separated by dots,
+   * missing ones counting as 0 ({@code 2.0} equals {@code 2.0.0}), with an optional {@code
+   * -pre-release} and {@code +build} metadata; anything else is {@code GB0103}. A project version
+   * that is no semantic version is read leniently: {@code 6.4.0.CR1} or {@code 6.4.0.RC2} is lower
+   * than {@code 6.4.0}, and {@code 6.4.0.Final} equals {@code 6.4.0}. A project version that does
+   * not start with a number (for example {@code unspecified}) cannot be compared; the build warns
    * ({@code GB0502}) that {@code until} is not checked.
    *
    * @return the expiry version, or an empty string

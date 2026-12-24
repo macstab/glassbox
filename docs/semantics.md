@@ -58,8 +58,12 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
   is `GB0502`, and with `closeExpired` the element is no longer opened. The version comes from
   `project.version` beside `policy.json`, not from the policy itself; the javac plugin receives it only when
   `requiredAttributes` lists `until` ([configuration](configuration.md#the-project-version)).
-- How a version is read. `until` must be a semantic version (`2.0.0`, `1.4.2-rc.1+build.7`); anything else
-  (`2.0,1`, `1..0`, `2.0.0-rc_1`, `2.0.0-rc..1`, `6.4.0.Final`) is `GB0103`; an empty identifier in the pre-release or in the build metadata is invalid. The project version is read leniently: a semantic
+- How a version is read. `until` is one or more numeric segments separated by dots (`2`, `2.0`, `2.0.0`,
+  `1.2.3.4`), compared by value (`01.2.3` is `1.2.3`) and missing segments counting as 0 (`2.0` equals `2.0.0`),
+  then an optional pre-release after `-` and optional build metadata after `+` (`1.4.2-rc.1+build.7`), both
+  dot-separated identifiers of letters, digits and `-`; the build metadata is ignored. Anything else (`2.0,1`,
+  `1..0`, `2.0.0-rc_1`, `2.0.0-rc..1`, `6.4.0.Final`) is `GB0103`; an empty identifier in the pre-release or in
+  the build metadata is invalid. The project version is read leniently: a semantic
   version is read as such; otherwise a known pre-release marker after the leading numbers (`CR`, `M`, `Alpha`,
   `Beta`, `RC`, `SNAPSHOT`, `BUILD-SNAPSHOT`, any case, optional number, separated by `.` or `-`) makes it a
   pre-release, below the release of the same numbers; any other qualifier is cut and ignored. `Final`, `RELEASE`

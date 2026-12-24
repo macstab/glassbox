@@ -70,6 +70,28 @@ class GlassBoxSpecTest {
     assertThat(diagnostics.all()).isEmpty();
   }
 
+  /** The accepted form semantics.md documents: numeric segments, missing ones count as 0. */
+  @ParameterizedTest
+  @ValueSource(strings = {"2", "2.0", "1.2.3.4", "01.2.3", "1.4.2-rc.1+build.7"})
+  void untilAcceptsTheDocumentedForms(String until) {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+
+    GlassBoxSpec spec = GlassBoxSpec.parse(Map.of("until", until), ELEMENT, diagnostics);
+
+    assertThat(spec.until()).isPresent();
+    assertThat(diagnostics.all()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2.0,1", "1..0", "2.0.0-rc_1", "2.0.0-rc..1", "6.4.0.Final"})
+  void untilRejectsWhatSemanticsMdNamesAsInvalid(String until) {
+    Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+
+    GlassBoxSpec.parse(Map.of("until", until), ELEMENT, diagnostics);
+
+    assertThat(diagnostics.all()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0103);
+  }
+
   @Test
   void reportsEveryInvalidValue() {
     Diagnostics diagnostics = new Diagnostics(Policy.defaults());
