@@ -8,6 +8,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.NestingKind;
+import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
@@ -124,6 +125,33 @@ final class ModelElements {
       return Visibility.PRIVATE;
     }
     return Visibility.PACKAGE;
+  }
+
+  /**
+   * The class that can carry a {@code @GlassBoxFor} for an access: the innermost class outside any
+   * local or anonymous class, the class the source scan takes as the declaring class.
+   */
+  static TypeElement namedClass(TypeElement accessing) {
+    TypeElement named = accessing;
+    for (TypeElement current = accessing; current != null; current = enclosingType(current)) {
+      if (current.getNestingKind() == NestingKind.LOCAL
+          || current.getNestingKind() == NestingKind.ANONYMOUS) {
+        named = enclosingType(current);
+      }
+    }
+    return named;
+  }
+
+  /** The class directly around a type, or {@code null} for a top-level type. */
+  static @Nullable TypeElement enclosingType(TypeElement type) {
+    Element current = type.getEnclosingElement();
+    while (!(current instanceof PackageElement)) {
+      if (current instanceof TypeElement enclosing) {
+        return enclosing;
+      }
+      current = current.getEnclosingElement();
+    }
+    return null;
   }
 
   private ElementInfo member(

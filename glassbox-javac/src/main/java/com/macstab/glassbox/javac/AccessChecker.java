@@ -1,6 +1,9 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.javac;
 
+import static com.macstab.glassbox.javac.ModelElements.enclosingType;
+import static com.macstab.glassbox.javac.ModelElements.namedClass;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -17,7 +20,6 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.NestingKind;
-import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
@@ -439,21 +441,6 @@ final class AccessChecker {
     return AccessDecider.checkTestClass(topLevel, element, diagnostics);
   }
 
-  /**
-   * The class that can carry a {@code @GlassBoxFor} for an access: the innermost class outside any
-   * local or anonymous class, the class the source scan takes as the declaring class.
-   */
-  private static TypeElement namedClass(TypeElement accessing) {
-    TypeElement named = accessing;
-    for (TypeElement current = accessing; current != null; current = enclosingType(current)) {
-      if (current.getNestingKind() == NestingKind.LOCAL
-          || current.getNestingKind() == NestingKind.ANONYMOUS) {
-        named = enclosingType(current);
-      }
-    }
-    return named;
-  }
-
   /** The declaring test class, everything nested in it and all their subclasses are covered. */
   private boolean covers(String declaringClass, TypeElement accessing) {
     TypeElement declaring = elements.getTypeElement(Names.sourceName(declaringClass));
@@ -571,20 +558,6 @@ final class AccessChecker {
         if (element instanceof TypeElement type) {
           return type;
         }
-      }
-    }
-    return null;
-  }
-
-  private static @Nullable TypeElement enclosingType(TypeElement type) {
-    for (Element current = type.getEnclosingElement();
-        current != null;
-        current = current.getEnclosingElement()) {
-      if (current instanceof TypeElement enclosing) {
-        return enclosing;
-      }
-      if (current instanceof PackageElement) {
-        return null;
       }
     }
     return null;

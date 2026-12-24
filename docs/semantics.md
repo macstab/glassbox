@@ -250,8 +250,12 @@ class SessionTest { ... }
 Build steps:
 
 1. `glassboxScan<Suite>` / `glassbox:transform` parses the test sources without compiling and resolves type
-   names like javac: same file, single-type imports, static imports of member types, same package, on-demand imports, `java.lang`, qualified
-   names. Hence values must be literals (`GB0205`); unreadable declarations are left to the javac plugin. Static imports of member types (`import static a.Outer.Inner;`, `import static a.Outer.*;`) are resolved. A type only visible through a Java 25 `import module` cannot be resolved before the tests compile; the javac plugin reports it as `GB0204` and asks for an import by name.
+   names like javac: member types of the classes around the declaration (also those inherited from a type they
+   directly extend or implement), top-level types of the same file, single-type imports, static imports of member types, same package, on-demand imports, `java.lang`, qualified
+   names. Hence values must be literals (`GB0205`); unreadable declarations are left to the javac plugin. A
+   name the scan resolves differently from javac (for example a member type inherited from further up) is
+   caught there: a declaration that would open something of a library class, while nothing of that class is
+   opened for its test class, is `GB0204`; write the name fully qualified or import it by name. Static imports of member types (`import static a.Outer.Inner;`, `import static a.Outer.*;`) are resolved. A type only visible through a Java 25 `import module` cannot be resolved before the tests compile; the javac plugin reports it as `GB0204` and asks for an import by name.
 2. `glassboxLibraries<Suite>` / `glassbox:transform` copies each classpath entry holding a declared type as a
    whole (jar to jar, directory to directory), changing only access flags (and marking every opened class with an invisible `GlassBoxOpened` annotation). Signature files and `*-Digest`
    manifest attributes are removed (`GB0304`), so code verifying its own signature fails in tests. The file

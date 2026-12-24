@@ -10,6 +10,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -52,11 +53,12 @@ import com.sun.source.util.Trees;
  *
  * <p>The sources are only parsed, not compiled: the classes to open must be prepared before the
  * test compilation starts. Type names are resolved like javac does it, as far as possible without
- * type checking: names declared in the same file, single-type imports, static imports of member
- * types, the same package, on-demand imports (also static), {@code java.lang} and fully qualified
- * names, each checked against the classpath. Java 25 module imports ({@code import module}) are not
- * resolved: a type that is only visible through one is skipped, and the javac plugin names that as
- * the cause.
+ * type checking: member types of the classes around the declaration, also those inherited from a
+ * library class they directly extend or implement, top-level types of the same file, single-type
+ * imports, static imports of member types, the same package, on-demand imports (also static),
+ * {@code java.lang} and fully qualified names, each checked against the classpath. Java 25 module
+ * imports ({@code import module}) are not resolved: a type that is only visible through one is
+ * skipped, and the javac plugin names that as the cause.
  *
  * <p>The scan never reports errors. Declarations it cannot read, for example with a non-literal
  * attribute value, an unresolvable or ambiguous type name or {@code var}, are skipped; the javac
@@ -147,6 +149,64 @@ public final class DeclarationScanner {
     }
   }
 
+  /**
+   * Reads the attribute values as the rules expect them: literals, lists of literals, a class
+   * literal's written name and enum constants by name; {@code null} if one of them is not a
+   * literal.
+   */
+  static @Nullable Map<String, Object> attributes(AnnotationTree annotation) {
+    Map<String, Object> values = new LinkedHashMap<>();
+    for (ExpressionTree argument : annotation.getArguments()) {
+      if (!(argument instanceof AssignmentTree assignment)) {
+        return null;
+      }
+      String name = assignment.getVariable().toString();
+      Object value = value(name, assignment.getExpression());
+      if (value == null) {
+        return null;
+      }
+      values.put(name, value);
+    }
+    return values;
+  }
+
+  private static @Nullable Object value(String attribute, ExpressionTree expression) {
+    if (expression instanceof NewArrayTree array) {
+      if (array.getInitializers() == null) {
+        return null;
+      }
+      List<String> items = new ArrayList<>();
+      for (ExpressionTree item : array.getInitializers()) {
+        Object value = value(attribute, item);
+        if (!(value instanceof String text)) {
+          return null;
+        }
+        items.add(text);
+      }
+      return items;
+    }
+    if (expression instanceof LiteralTree literal) {
+      Object value = literal.getValue();
+      return value instanceof String || value instanceof Boolean ? value : null;
+    }
+    if (attribute.equals("type")
+        && expression instanceof MemberSelectTree select
+        && select.getIdentifier().contentEquals("class")) {
+      return select.getExpression().toString();
+    }
+    // Enum constants such as Visibility.PACKAGE, Access.READ or a static import.
+    if (!ENUM_ATTRIBUTES.contains(attribute)) {
+      return null;
+    }
+    if (expression instanceof MemberSelectTree select) {
+      return select.getIdentifier().toString();
+    }
+    if (expression instanceof IdentifierTree identifier) {
+      return identifier.getName().toString();
+    }
+    return null;
+  }
+
   private static List<CompilationUnitTree> parse(JavacTask task) throws IOException {
     List<CompilationUnitTree> units = new ArrayList<>();
     for (CompilationUnitTree unit : task.parse()) {
@@ -225,11 +285,14 @@ public final class DeclarationScanner {
     /** Static single imports: the simple name and the type it is a member of. */
     private final Map<String, String> staticImports = new LinkedHashMap<>();
 
-    /** Binary names of the enclosing named classes; local and anonymous classes are skipped. */
-    private final Deque<String> classes = new ArrayDeque<>();
+    /** The enclosing named classes, innermost first; local and anonymous classes are skipped. */
+    private final Deque<Scope> classes = new ArrayDeque<>();
 
-    /** Simple names of the types declared in this file: test types, never opened. */
-    private final Set<String> fileTypes = new LinkedHashSet<>();
+    /** Simple names of the top-level types of this file: test types, never opened. */
+    private final Set<String> topLevelTypes = new LinkedHashSet<>();
+
+    /** The resolved library supertypes a class directly extends or implements. */
+    private final Map<ClassTree, List<String>> supertypes = new IdentityHashMap<>();
 
     UnitScanner(
         CompilationUnitTree unit,
@@ -256,9 +319,10 @@ public final class DeclarationScanner {
           singleImports.put(simple, name);
         }
       }
-      for (String declared : declaredTypes(unit)) {
-        fileTypes.add(
-            declared.substring(Math.max(declared.lastIndexOf('.'), declared.lastIndexOf('$')) + 1));
+      for (Tree type : unit.getTypeDecls()) {
+        if (type instanceof ClassTree declaration) {
+          topLevelTypes.add(declaration.getSimpleName().toString());
+        }
       }
     }
 
@@ -266,7 +330,7 @@ public final class DeclarationScanner {
     public Void visitClass(ClassTree tree, Void unused) {
       String name = className(tree);
       if (name != null) {
-        classes.push(name);
+        classes.push(new Scope(name, tree));
       }
       try {
         typeDeclarations(tree);
@@ -281,7 +345,7 @@ public final class DeclarationScanner {
     @Override
     public Void visitVariable(VariableTree tree, Void unused) {
       for (AnnotationTree annotation : annotations(tree.getModifiers())) {
-        String type = typeOf(tree.getType());
+        String type = typeOf(tree.getType(), List.copyOf(classes));
         if (type != null && !classes.isEmpty()) {
           Map<String, Object> attributes = attributes(annotation);
           if (attributes != null) {
@@ -306,7 +370,7 @@ public final class DeclarationScanner {
         if (typeName instanceof String binary && !binary.isBlank()) {
           target = binary;
         } else if (type instanceof String name && !name.equals("void")) {
-          target = resolve(name);
+          target = resolve(name, List.copyOf(classes));
         }
         if (target != null) {
           add(target, attributes, annotation);
@@ -317,7 +381,7 @@ public final class DeclarationScanner {
     private void add(String type, Map<String, Object> attributes, AnnotationTree annotation) {
       LineMap lines = unit.getLineMap();
       long line = lines.getLineNumber(positions.getStartPosition(unit, annotation));
-      result.add(new Declaration(classes.peek(), type, attributes, source, line));
+      result.add(new Declaration(classes.peek().binaryName(), type, attributes, source, line));
     }
 
     /** The binary name of a top-level or member class; {@code null} for local and anonymous. */
@@ -331,12 +395,11 @@ public final class DeclarationScanner {
             ? (packageName.isEmpty() ? "" : packageName + ".") + tree.getSimpleName()
             : null;
       }
-      return isMember(tree) ? classes.peek() + "$" + tree.getSimpleName() : null;
+      return isMember(tree) ? classes.peek().binaryName() + "$" + tree.getSimpleName() : null;
     }
 
     private boolean isMember(ClassTree tree) {
-      String outer = classes.peek();
-      return outer != null && lookup.isSourceType(outer + "$" + tree.getSimpleName());
+      return lookup.isSourceType(classes.peek().binaryName() + "$" + tree.getSimpleName());
     }
 
     /**
@@ -384,62 +447,12 @@ public final class DeclarationScanner {
           || (name.equals(SIMPLE_NAME + ".List") && isGlassBoxFor(SIMPLE_NAME));
     }
 
-    /** Reads the attribute values; {@code null} if one of them is not a literal. */
-    private @Nullable Map<String, Object> attributes(AnnotationTree annotation) {
-      Map<String, Object> values = new LinkedHashMap<>();
-      for (ExpressionTree argument : annotation.getArguments()) {
-        if (!(argument instanceof AssignmentTree assignment)) {
-          return null;
-        }
-        String name = assignment.getVariable().toString();
-        Object value = value(name, assignment.getExpression());
-        if (value == null) {
-          return null;
-        }
-        values.put(name, value);
-      }
-      return values;
-    }
-
-    private @Nullable Object value(String attribute, ExpressionTree expression) {
-      if (expression instanceof NewArrayTree array) {
-        if (array.getInitializers() == null) {
-          return null;
-        }
-        List<String> items = new ArrayList<>();
-        for (ExpressionTree item : array.getInitializers()) {
-          Object value = value(attribute, item);
-          if (!(value instanceof String text)) {
-            return null;
-          }
-          items.add(text);
-        }
-        return items;
-      }
-      if (expression instanceof LiteralTree literal) {
-        Object value = literal.getValue();
-        return value instanceof String || value instanceof Boolean ? value : null;
-      }
-      if (attribute.equals("type")
-          && expression instanceof MemberSelectTree select
-          && select.getIdentifier().contentEquals("class")) {
-        return select.getExpression().toString();
-      }
-      // Enum constants such as Visibility.PACKAGE, Access.READ or a static import.
-      if (!ENUM_ATTRIBUTES.contains(attribute)) {
-        return null;
-      }
-      if (expression instanceof MemberSelectTree select) {
-        return select.getIdentifier().toString();
-      }
-      if (expression instanceof IdentifierTree identifier) {
-        return identifier.getName().toString();
-      }
-      return null;
-    }
-
-    /** The binary name of a declared variable type; {@code null} if it cannot be opened. */
-    private @Nullable String typeOf(@Nullable Tree type) {
+    /**
+     * The binary name of a written type; {@code null} if it cannot be opened.
+     *
+     * @param scopes the classes around the type, innermost first
+     */
+    private @Nullable String typeOf(@Nullable Tree type, List<Scope> scopes) {
       Tree current = type;
       while (true) {
         if (current instanceof ParameterizedTypeTree parameterized) {
@@ -452,17 +465,34 @@ public final class DeclarationScanner {
       }
       if (current instanceof IdentifierTree || current instanceof MemberSelectTree) {
         String name = current.toString();
-        return name.equals("var") ? null : resolve(name);
+        return name.equals("var") ? null : resolve(name, scopes);
       }
       return null;
     }
 
-    /** Resolves a simple or qualified source name to a binary name, or {@code null}. */
-    private @Nullable String resolve(String name) {
+    /**
+     * Resolves a simple or qualified source name to a binary name, or {@code null}. A member type
+     * of a class around the name hides everything else, as in javac.
+     *
+     * @param scopes the classes around the name, innermost first
+     */
+    private @Nullable String resolve(String name, List<Scope> scopes) {
       int dot = name.indexOf('.');
       String first = dot < 0 ? name : name.substring(0, dot);
       String rest = dot < 0 ? "" : name.substring(dot).replace('.', '$');
-      if (fileTypes.contains(first)) {
+      for (int i = 0; i < scopes.size(); i++) {
+        Scope scope = scopes.get(i);
+        if (lookup.isSourceType(scope.binaryName() + "$" + first)) {
+          return null;
+        }
+        for (String supertype : supertypes(scope.tree(), scopes.subList(i + 1, scopes.size()))) {
+          String member = supertype + "$" + first;
+          if (lookup.exists(member)) {
+            return lookup.isSourceType(member) ? null : existing(member + rest);
+          }
+        }
+      }
+      if (topLevelTypes.contains(first)) {
         return null;
       }
       String imported = singleImports.get(first);
@@ -509,8 +539,36 @@ public final class DeclarationScanner {
       return qualified == null || lookup.isSourceType(qualified) ? null : qualified;
     }
 
+    /**
+     * The types a class directly extends or implements, whose member types it inherits. They are
+     * resolved where javac resolves them, in the classes around the class. Their own supertypes are
+     * not followed; what a class inherits from further up is left to the javac plugin.
+     */
+    private List<String> supertypes(ClassTree tree, List<Scope> outer) {
+      List<String> known = supertypes.get(tree);
+      if (known == null) {
+        List<Tree> written = new ArrayList<>();
+        if (tree.getExtendsClause() != null) {
+          written.add(tree.getExtendsClause());
+        }
+        written.addAll(tree.getImplementsClause());
+        known = new ArrayList<>();
+        for (Tree supertype : written) {
+          String resolved = typeOf(supertype, outer);
+          if (resolved != null) {
+            known.add(resolved);
+          }
+        }
+        supertypes.put(tree, known);
+      }
+      return known;
+    }
+
     private @Nullable String existing(String binaryName) {
       return lookup.exists(binaryName) ? binaryName : null;
     }
   }
+
+  /** A named class around a declaration: its binary name and its declaration. */
+  private record Scope(String binaryName, ClassTree tree) {}
 }

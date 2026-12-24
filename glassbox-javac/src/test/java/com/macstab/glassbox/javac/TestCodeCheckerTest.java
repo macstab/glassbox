@@ -869,4 +869,201 @@ class TestCodeCheckerTest {
     }
     return classes;
   }
+
+  private static final Map<String, String> SAFETY_NET_LIBRARY =
+      Map.of(
+          "com/acme/sdk/Grand.java",
+          "package com.acme.sdk; public class Grand { public static class Inner { private int x; } }",
+          "com/acme/sdk/Base.java",
+          "package com.acme.sdk; public class Base extends Grand {}",
+          "com/acme/sdk/Plain.java",
+          "package com.acme.sdk; public class Plain { public int open; public void call() {} }",
+          "com/acme/sdk/Mixed.java",
+          """
+          package com.acme.sdk;
+          public class Mixed {
+            private int hidden;
+            public void call() {}
+            private void secret() {}
+            public Mixed() {}
+            private Mixed(String... names) {}
+            static class Nested {}
+            public class Inner { private Inner(String name) {} }
+          }
+          """,
+          "com/acme/sdk/Color.java",
+          "package com.acme.sdk; public enum Color { RED }",
+          "com/acme/sdk/Point.java",
+          "package com.acme.sdk; public record Point(int x) {}",
+          "com/acme/sdk/Hidden.java",
+          "package com.acme.sdk; class Hidden {}");
+
+  @Test
+  void aDeclarationThatWouldOpenSomethingButGotNoOpeningIsReported() throws IOException {
+    Path library =
+        PluginCompiler.compile(dir.resolve("net-library"), 17, SAFETY_NET_LIBRARY, false).classes();
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/CasesTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.*;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class CasesTest extends Base {
+              static final String REASON = "r";
+              @GlassBoxFor(reason = "r") Inner inheritedTwoLevelsUp;
+              @GlassBoxFor(reason = "r") Plain opensNothing;
+              @GlassBoxFor(reason = "r", methods = "call") Mixed selectsOnlyPublicMembers;
+              @GlassBoxFor(reason = "r", methods = "secret") Mixed method;
+              @GlassBoxFor(reason = "r", fields = "hidden") Mixed field;
+              @GlassBoxFor(reason = "r", types = "Nested") Mixed type;
+              @GlassBoxFor(reason = "r", constructors = "\\\\(java\\\\.lang\\\\.String\\\\[\\\\]\\\\)") Mixed varargs;
+              @GlassBoxFor(reason = "r", constructors = "\\\\(java\\\\.lang\\\\.String\\\\)") Mixed.Inner inner;
+              @GlassBoxFor(reason = "r", constructors = "\\\\(\\\\)") Mixed publicConstructor;
+              @GlassBoxFor(reason = "r") Color enumConstructor;
+              @GlassBoxFor(reason = "r", methods = "x") Point recordComponent;
+              @GlassBoxFor(reason = REASON) Mixed notALiteral;
+            }
+            """,
+            "com/acme/GrantedTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Mixed;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            @GlassBoxFor(type = Mixed.class, reason = "r")
+            class GrantedTest {
+              @GlassBoxFor(reason = "r") Mixed mixed;
+              Runnable anonymous = new Runnable() {
+                public void run() { @GlassBoxFor(reason = "r") Mixed local = null; }
+              };
+            }
+            """,
+            "com/acme/OtherTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Mixed;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            @GlassBoxFor(type = Mixed.class, reason = "r")
+            class OtherTest {}
+            """,
+            "com/acme/NestedTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Mixed;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            @GlassBoxFor(type = Mixed.class, types = "Nested", reason = "r")
+            class NestedTest {}
+            """,
+            "com/acme/sdk/SamePackageTest.java",
+            """
+            package com.acme.sdk;
+
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class SamePackageTest {
+              @GlassBoxFor(reason = "r") Hidden hidden;
+            }
+            """);
+    ElementInfo hidden =
+        new ElementInfo(
+            ElementKind.FIELD,
+            "com.acme.sdk.Mixed",
+            "hidden",
+            "I",
+            Visibility.PRIVATE,
+            ElementKind.CLASS,
+            Set.of());
+    ElementInfo nested =
+        new ElementInfo(
+            ElementKind.CLASS,
+            "com.acme.sdk.Mixed$Nested",
+            "Nested",
+            "",
+            Visibility.PACKAGE,
+            ElementKind.CLASS,
+            Set.of(ElementInfo.Flag.STATIC));
+    Path access =
+        Files.writeString(
+            dir.resolve("access.json"),
+            OpenedElements.of(
+                    List.of(
+                        OpenedElement.glassBoxFor(
+                            hidden,
+                            Visibility.PUBLIC,
+                            List.of(
+                                new OpenedElement.Grant(
+                                    "com.acme.GrantedTest", Set.of(), Set.of())),
+                            Set.of()),
+                        OpenedElement.glassBoxFor(
+                            nested,
+                            Visibility.PUBLIC,
+                            List.of(
+                                new OpenedElement.Grant("com.acme.NestedTest", Set.of(), Set.of())),
+                            Set.of())))
+                .toJson());
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("net-test"),
+            17,
+            sources,
+            List.of(library),
+            true,
+            "scope=test",
+            "access=" + access.toUri());
+
+    assertThat(result.glassBox())
+        .as(result.findings().toString())
+        .extracting(f -> f.message().substring(0, f.message().indexOf(':')))
+        .containsExactlyInAnyOrder(
+            "[GB0204] com.acme.CasesTest.inheritedTwoLevelsUp",
+            "[GB0204] com.acme.CasesTest.method",
+            "[GB0204] com.acme.CasesTest.field",
+            "[GB0204] com.acme.CasesTest.type",
+            "[GB0204] com.acme.CasesTest.varargs",
+            "[GB0204] com.acme.CasesTest.inner",
+            "[GB0205] com.acme.CasesTest.notALiteral",
+            "[GB0204] com.acme.OtherTest",
+            "[GB0204] com.acme.sdk.SamePackageTest.hidden");
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::message)
+        .anySatisfy(message ->
+            assertThat(message)
+                .contains(
+                    "nothing of com.acme.sdk.Grand.Inner is opened for com.acme.CasesTest: the build reads"
+                        + " the declarations from the sources before they compile and resolved this name"
+                        + " differently from javac; write the name fully qualified or import it by name"));
+  }
+
+  @Test
+  void onlyATestCompilationComparesTheDeclarationsWithTheAccessFiles() throws IOException {
+    Path library =
+        PluginCompiler.compile(dir.resolve("net-library"), 17, SAFETY_NET_LIBRARY, false).classes();
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/UnscopedTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Mixed;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class UnscopedTest {
+              @GlassBoxFor(reason = "r") Mixed mixed;
+            }
+            """);
+
+    PluginCompiler.Result result =
+        PluginCompiler.compile(dir.resolve("unscoped"), 17, sources, List.of(library), true);
+
+    assertThat(result.glassBox()).isEmpty();
+  }
 }

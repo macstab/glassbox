@@ -416,6 +416,193 @@ class DeclarationScannerTest {
     assertThat(found).extracting(Declaration::type).containsExactly("com.acme.sdk.Client");
   }
 
+  @Test
+  void aMemberTypeOfAClassAroundTheDeclarationHidesOtherTypesAsInJavac() throws IOException {
+    Path scoping =
+        PluginCompiler.compile(
+                dir.resolve("scoping"),
+                17,
+                Map.of(
+                    "com/acme/sdk/Base.java",
+                    """
+                    package com.acme.sdk;
+                    public class Base<T> {
+                      public static class Inner { public static class Deeper {} }
+                      public static class Client {}
+                    }
+                    """,
+                    "com/acme/sdk/Contract.java",
+                    "package com.acme.sdk; public interface Contract { class Part {} }"),
+                false)
+            .classes();
+    List<Declaration> found =
+        scan(
+            List.of(classes, scoping),
+            "com/acme/AbstractTest.java",
+            """
+            package com.acme;
+
+            public abstract class AbstractTest extends com.acme.sdk.Base<String> {
+              public static class Own {}
+            }
+            """,
+            "com/acme/ScopedTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Base;
+            import com.acme.sdk.Client;
+            import com.acme.sdk.Contract;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class ScopedTest extends Base<String> implements Contract {
+              @GlassBoxFor(reason = "r") Inner inherited;
+              @GlassBoxFor(reason = "r") Inner.Deeper nested;
+              @GlassBoxFor(reason = "r") Part fromInterface;
+              @GlassBoxFor(reason = "r") Client inheritedBeforeImport;
+
+              static class Fakes { static class Pool {} }
+
+              static class Uses extends Unknown implements Contract {
+                @GlassBoxFor(reason = "r") Part outerScopeResolvesTheSupertypes;
+              }
+
+              static class FromTheTests extends AbstractTest {
+                @GlassBoxFor(reason = "r") Own declaredByATestClass;
+              }
+            }
+            """,
+            "com/acme/base/ImportedTest.java",
+            """
+            package com.acme.base;
+
+            public abstract class ImportedTest {
+              public static class Contract {}
+            }
+            """,
+            "com/acme/ImportingTest.java",
+            """
+            package com.acme;
+
+            import com.acme.base.ImportedTest;
+            import com.acme.sdk.Contract;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class ImportingTest extends ImportedTest {
+              @GlassBoxFor(reason = "r") Contract hiddenByTheTestSuperclass;
+
+              void method() {
+                class Local {
+                  @GlassBoxFor(reason = "r") com.acme.sdk.Pool inALocalClass;
+                }
+              }
+            };
+            """,
+            "com/acme/ShadowTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+            import com.acme.sdk.Pool;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class ShadowTest {
+              @GlassBoxFor(reason = "r") Client client;
+              @GlassBoxFor(reason = "r") Pool pool;
+
+              static class Fakes { static class Client {} }
+
+              static class Holder {
+                static class Pool {}
+
+                @GlassBoxFor(reason = "r") Pool hiddenByTheEnclosingClass;
+              }
+            }
+            """);
+
+    assertThat(found)
+        .extracting(Declaration::source, Declaration::line, Declaration::type)
+        .containsExactly(
+            tuple("com/acme/ImportingTest.java", 12L, "com.acme.sdk.Pool"),
+            tuple("com/acme/ScopedTest.java", 9L, "com.acme.sdk.Base$Inner"),
+            tuple("com/acme/ScopedTest.java", 10L, "com.acme.sdk.Base$Inner$Deeper"),
+            tuple("com/acme/ScopedTest.java", 11L, "com.acme.sdk.Contract$Part"),
+            tuple("com/acme/ScopedTest.java", 12L, "com.acme.sdk.Base$Client"),
+            tuple("com/acme/ScopedTest.java", 17L, "com.acme.sdk.Contract$Part"),
+            tuple("com/acme/ShadowTest.java", 8L, "com.acme.sdk.Client"),
+            tuple("com/acme/ShadowTest.java", 9L, "com.acme.sdk.Pool"));
+  }
+
+  @Test
+  void readsEnumConstantsByTheirNameAndSkipsValuesThatAreNoLiterals() throws IOException {
+    List<Declaration> found =
+        scan(
+            "com/acme/ValuesTest.java",
+            """
+            package com.acme;
+
+            import static com.macstab.glassbox.api.Access.READ;
+            import static com.macstab.glassbox.api.Visibility.PACKAGE;
+
+            import com.acme.sdk.Client;
+            import com.macstab.glassbox.api.GlassBoxFor;
+            import com.macstab.glassbox.api.Visibility;
+
+            @GlassBoxFor(type = Client.NAME)
+            class ValuesTest {
+              @GlassBoxFor(visibility = PACKAGE, allow = {READ}) Client staticallyImported;
+              @GlassBoxFor("value") Client noName;
+              @GlassBoxFor(methods = new String[1]) Client noInitializers;
+              @GlassBoxFor(methods = {1}) Client noString;
+              @GlassBoxFor(fields = Names.FIELD) Client constant;
+              @GlassBoxFor(visibility = Visibility.valueOf("PACKAGE")) Client call;
+            }
+
+            @GlassBoxFor(type = CLIENT)
+            class NotAClassLiteral {}
+            """);
+
+    assertThat(found)
+        .extracting(Declaration::line, Declaration::attributes)
+        .containsExactly(tuple(12L, Map.of("visibility", "PACKAGE", "allow", List.of("READ"))));
+  }
+
+  @Test
+  void varIsNoTypeToOpenAtAnySourceLevel() throws IOException {
+    Path root = dir.resolve("src");
+    Path file = root.resolve("com/acme/VarTest.java");
+    Files.createDirectories(file.getParent());
+    Files.writeString(
+        file,
+        """
+        package com.acme;
+
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class VarTest {
+          @GlassBoxFor var named;
+        }
+        """);
+
+    // Before Java 10, var is an ordinary name: the parser leaves it as written.
+    assertThat(
+            DeclarationScanner.scan(
+                List.of(root), List.of(file), List.of(classes), StandardCharsets.UTF_8, 8))
+        .isEmpty();
+  }
+
+  private List<Declaration> scan(List<Path> classpath, String... pathsAndSources)
+      throws IOException {
+    Path root = dir.resolve("src");
+    List<Path> sources = new ArrayList<>();
+    for (int i = 0; i < pathsAndSources.length; i += 2) {
+      Path file = root.resolve(pathsAndSources[i]);
+      Files.createDirectories(file.getParent());
+      sources.add(Files.writeString(file, pathsAndSources[i + 1]));
+    }
+    return DeclarationScanner.scan(List.of(root), sources, classpath);
+  }
+
   private List<Declaration> scan(String path, String source) throws IOException {
     Path root = dir.resolve("src");
     Path file = root.resolve(path);

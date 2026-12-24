@@ -1,14 +1,19 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.javac;
 
+import static com.macstab.glassbox.javac.ModelElements.enclosingType;
+import static com.macstab.glassbox.javac.ModelElements.namedClass;
+
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -30,6 +35,7 @@ import javax.lang.model.util.Types;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.ConflictKind;
+import com.macstab.glassbox.rules.Descriptors;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.Names;
@@ -39,6 +45,7 @@ import com.macstab.glassbox.rules.Overriding;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.TestCodeMessages;
+import com.macstab.glassbox.rules.Visibility;
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
@@ -68,7 +75,10 @@ import com.sun.source.util.Trees;
  *   <li>{@link RuleId#GB0205}: attribute values must be literals, because the declarations are read
  *       from the sources before they are compiled.
  *   <li>{@link RuleId#GB0204}: the declared type must be a class that can be opened: not {@code
- *       var}, a primitive, an array, a JDK class or a class of the test code itself.
+ *       var}, a primitive, an array, a JDK class or a class of the test code itself. In a test
+ *       compilation a declaration that would open something of a library class, but whose class the
+ *       access files grant nothing of to the test class, was lost by the source scan, which
+ *       resolves names without compiling; that is reported too.
  *   <li>{@link RuleId#GB0103}: on a test class, {@code type} or {@code typeName} is required.
  *   <li>{@link RuleId#GB0112}: every declaration needs a non-blank {@code reason}.
  *   <li>{@link RuleId#GB0301}: a test class declares a method with the signature of an opened
@@ -87,14 +97,18 @@ final class TestCodeChecker {
   private final Policy policy;
   private final OpenedElements opened;
   private final boolean classTypes;
+  private final boolean testCompilation;
   private final Set<Tree> checked = Collections.newSetFromMap(new IdentityHashMap<>());
 
   /**
-   * @param classTypes whether the type of a class-level declaration is checked; main code is not,
-   *     where GB0212 already reports the declaration
+   * @param scope the compiled code; the type of a class-level declaration is not checked in main
+   *     code, where GB0212 already reports the declaration, and only a test compilation gets the
+   *     access files the declarations are compared with
    */
-  TestCodeChecker(JavacTask task, Policy policy, OpenedElements opened, boolean classTypes) {
-    this.classTypes = classTypes;
+  TestCodeChecker(
+      JavacTask task, Policy policy, OpenedElements opened, GlassBoxPlugin.Scope scope) {
+    this.classTypes = scope != GlassBoxPlugin.Scope.MAIN;
+    this.testCompilation = scope == GlassBoxPlugin.Scope.TEST;
     this.trees = Trees.instance(task);
     this.elements = task.getElements();
     this.types = task.getTypes();
@@ -337,8 +351,12 @@ final class TestCodeChecker {
                 annotation);
             return;
           }
-          typeProblem((TypeElement) ((DeclaredType) type).asElement(), select.getExpression())
-              .ifPresent(message -> report(RuleId.GB0204, declaration, message, annotation));
+          TypeElement element = (TypeElement) ((DeclaredType) type).asElement();
+          Optional<String> problem = typeProblem(element, select.getExpression());
+          problem.ifPresent(message -> report(RuleId.GB0204, declaration, message, annotation));
+          if (problem.isEmpty()) {
+            checkOpened(element, declaration, annotation);
+          }
         }
       }
     }
@@ -348,11 +366,7 @@ final class TestCodeChecker {
      * com.acme.T.client}.
      */
     private String declarationName(VariableTree tree) {
-      TreePath current = getCurrentPath();
-      while (!(current.getLeaf() instanceof ClassTree)) {
-        current = current.getParentPath();
-      }
-      TypeElement type = (TypeElement) trees.getElement(current);
+      TypeElement type = declaringClass(getCurrentPath());
       return Names.sourceName(elements.getBinaryName(type).toString()) + "." + tree.getName();
     }
 
@@ -374,6 +388,121 @@ final class TestCodeChecker {
       TypeElement element = (TypeElement) ((DeclaredType) type).asElement();
       Optional<String> problem = typeProblem(element, tree.getType());
       problem.ifPresent(message -> report(RuleId.GB0204, declaration, message, annotation));
+      if (problem.isEmpty()) {
+        checkOpened(element, declaration, annotation);
+      }
+    }
+
+    /**
+     * The safety net for the source scan, which resolves names without compiling: a declaration
+     * that would open something of a library class, yet the access files grant nothing of that
+     * class (or of a class around it) to the declaring test class, was not seen by the scan. A
+     * declaration with a value that is no literal is reported as GB0205 already.
+     */
+    private void checkOpened(TypeElement type, String declaration, AnnotationTree annotation) {
+      Map<String, Object> attributes = DeclarationScanner.attributes(annotation);
+      if (!testCompilation || attributes == null) {
+        return;
+      }
+      GlassBoxForSpec spec =
+          GlassBoxForSpec.parse(attributes, declaration, new Diagnostics(policy));
+      String testClass =
+          elements.getBinaryName(namedClass(declaringClass(getCurrentPath()))).toString();
+      if (!opensSomething(type, spec) || isGranted(type, testClass)) {
+        return;
+      }
+      report(
+          RuleId.GB0204,
+          declaration,
+          "nothing of "
+              + Names.sourceName(elements.getBinaryName(type).toString())
+              + " is opened for "
+              + Names.sourceName(testClass)
+              + ": the build reads the declarations from the sources before they compile and"
+              + " resolved this name differently from javac; write the name fully qualified or"
+              + " import it by name",
+          annotation);
+    }
+
+    /**
+     * Whether the declaration widens the type, a class around it or one of its own members it
+     * selects. Members of superclasses ({@code inherited}) are left out: the result is then too
+     * small, never too large.
+     */
+    private boolean opensSomething(TypeElement type, GlassBoxForSpec spec) {
+      Visibility visibility = spec.visibility();
+      for (TypeElement current = type; current != null; current = enclosingType(current)) {
+        if (visibility.isWiderThan(model.visibility(current))) {
+          return true;
+        }
+      }
+      for (Element member : type.getEnclosedElements()) {
+        if (visibility.isWiderThan(model.visibility(member)) && selects(spec, type, member)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /**
+     * Whether the declaration selects a member like the build does. A constructor is matched by its
+     * source parameter list: without the enclosing instance of an inner class, a varargs parameter
+     * as an array. Static initializers and enum constructors are never opened, and a record
+     * component is opened as its field; the model holds no synthetic members.
+     */
+    private boolean selects(GlassBoxForSpec spec, TypeElement type, Element member) {
+      String name = member.getSimpleName().toString();
+      List<Pattern> patterns;
+      switch (member.getKind()) {
+        case STATIC_INIT, RECORD_COMPONENT -> {
+          return false;
+        }
+        case FIELD, ENUM_CONSTANT -> patterns = spec.fields();
+        case METHOD -> patterns = spec.methods();
+        case CONSTRUCTOR -> {
+          if (type.getKind() == ElementKind.ENUM) {
+            return false;
+          }
+          patterns = spec.constructors();
+          name =
+              "("
+                  + Descriptors.toJavaParameters(model.descriptor((ExecutableElement) member))
+                  + ")";
+        }
+        default -> patterns = spec.types();
+      }
+      String matched = name;
+      return spec.selectsAll()
+          || patterns.stream().anyMatch(pattern -> pattern.matcher(matched).matches());
+    }
+
+    /**
+     * Whether the access files grant the test class an element of the type, of a class around it or
+     * of a type nested in it.
+     */
+    private boolean isGranted(TypeElement type, String testClass) {
+      String nested = elements.getBinaryName(type) + "$";
+      Set<String> owners = new HashSet<>();
+      for (TypeElement current = type; current != null; current = enclosingType(current)) {
+        owners.add(elements.getBinaryName(current).toString());
+      }
+      for (OpenedElement element : opened.all()) {
+        String owner = element.element().ownerName();
+        if ((owners.contains(owner) || owner.startsWith(nested))
+            && element.grants().stream().anyMatch(grant -> grant.testClass().equals(testClass))) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /** The class whose body or header holds the current tree. */
+    private TypeElement declaringClass(TreePath path) {
+      TreePath current = path;
+      while (!(current.getLeaf() instanceof ClassTree)) {
+        current = current.getParentPath();
+      }
+      return (TypeElement) trees.getElement(current);
     }
 
     private boolean isImplicitlyTyped(VariableTree tree) {

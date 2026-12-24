@@ -74,8 +74,7 @@ public final class GlassBoxPlugin implements Plugin {
             ? null
             : new AccessChecker(task, arguments.policy(), arguments.opened());
     TestCodeChecker testCode =
-        new TestCodeChecker(
-            task, arguments.policy(), arguments.opened(), arguments.scope() != Scope.MAIN);
+        new TestCodeChecker(task, arguments.policy(), arguments.opened(), arguments.scope());
     TestApiChecker testApi =
         arguments.scope() == Scope.MAIN
             ? new TestApiChecker(task, arguments.policy(), arguments.allowMain())
