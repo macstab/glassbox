@@ -376,12 +376,12 @@ public class TransformMojo extends AbstractGlassBoxMojo {
                   + " was added as a compile source root after glassbox:fingerprint ran;"
                   + " fingerprinting every root at transform time, after compilation, instead.");
     }
-    // policy.json itself, the way OpenedCopies reads it to decide staleness later: recomputing
-    // policy() here instead could disagree with the file on disk, since test source roots other
-    // plugins add between PolicyMojo's initialize and this phase would change its output. An
-    // empty array if transform runs without policy bound (for example a test isolating this
-    // goal): the one rule OpenedCopies applies to a missing file too.
-    byte[] policyBytes = SourceFingerprint.policyBytes(policyFile().toPath());
+    // policy.json and project.version themselves, the way OpenedCopies reads them to decide
+    // staleness later: recomputing policy() here instead could disagree with the file on disk,
+    // since test source roots other plugins add between PolicyMojo's initialize and this phase
+    // would change its output. Empty if transform runs without policy bound (for example a test
+    // isolating this goal): the one rule OpenedCopies applies to missing files too.
+    byte[] policyBytes = openedPolicyBytes();
     return SourceFingerprint.of(
         basedir, Path.of(project.getBuild().getDirectory()), sourceRoots, policyBytes);
   }

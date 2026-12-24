@@ -165,15 +165,17 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
 - **stale**: not decided by file timestamps, but by an exact fingerprint. `glassboxClasses` and `transform` record,
   in the marker next to `policy.json`, the main source roots the build compiled (no resources, no generated roots
   below `build/` or `target/`) and a fingerprint over every file below them (its path, size and a SHA-256 of its
-  content) plus the policy content that decided what to open. An IDE recomputes that fingerprint over exactly those
+  content) plus the policy content and the project version (`project.version`, which with `closeExpired` decides
+  what is opened) that decided what to open. An IDE recomputes that fingerprint over exactly those
   roots and compares; any difference is stale, named where that is possible: *GlassBox: the opened classes of
   `<project>` are older than your code (`src/main/java/...` changed since the last build). Rebuild them with Gradle
   (`./gradlew glassboxClasses --rerun`) or run the tests through Gradle.* (Maven: `mvn process-classes`). A changed
-  policy (`glassbox {}` or the Maven plugin's configuration) is reported the same way, without naming a file. A
+  policy (`glassbox {}` or the Maven plugin's configuration) or project version is reported the same way, without
+  naming a file (*the GlassBox configuration or the project version changed since the last build*). A
   marker from before this fingerprint existed, or from a GlassBox version that fingerprinted by file timestamp
   instead of content, is always stale, with a message to rebuild once.
 
-  `glassboxClasses` takes the main source roots and the policy as inputs (their content, not their timestamps), so
+  `glassboxClasses` takes the main source roots, the policy and the project version as inputs (their content, not their timestamps), so
   Gradle reruns it, and refreshes the fingerprint, on any real edit, even one that leaves the compiled bytecode
   unchanged, for example a comment. Touching a file without changing it (same content, a newer modification time)
   is not stale: the hash is unchanged, whether the newer time comes from an editor's save or from a build cache hit

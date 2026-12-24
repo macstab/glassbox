@@ -23,10 +23,11 @@ import org.gradle.work.DisableCachingByDefault;
 import com.macstab.glassbox.rules.SourceFingerprint;
 
 /**
- * Snapshots the main source roots and the policy before compilation reads them, so {@link
- * GlassBoxClassesTask} can write that snapshot, not one taken after compilation, into the marker.
- * {@code compileJava} runs after this task (see {@code MainTransformation}); a save that lands
- * between the snapshot and the marker being written still shows up as stale, never as fresh.
+ * Snapshots the main source roots, the policy and the project version before compilation reads
+ * them, so {@link GlassBoxClassesTask} can write that snapshot, not one taken after compilation,
+ * into the marker. {@code compileJava} runs after this task (see {@code MainTransformation}); a
+ * save that lands between the snapshot and the marker being written still shows up as stale, never
+ * as fresh.
  */
 @DisableCachingByDefault(because = "Writes a tiny file faster than a cache entry is restored")
 public abstract class GlassBoxFingerprintTask extends DefaultTask {
@@ -52,6 +53,16 @@ public abstract class GlassBoxFingerprintTask extends DefaultTask {
   @InputFile
   @PathSensitive(PathSensitivity.NONE)
   public abstract RegularFileProperty getPolicyFile();
+
+  /**
+   * The project version written by {@link GlassBoxPolicyTask}: with {@code closeExpired} it decides
+   * what is opened, so the marker digests it with the policy.
+   *
+   * @return the version file
+   */
+  @InputFile
+  @PathSensitive(PathSensitivity.NONE)
+  public abstract RegularFileProperty getVersionFile();
 
   /**
    * The snapshot {@link GlassBoxClassesTask} reads back.
@@ -88,7 +99,10 @@ public abstract class GlassBoxFingerprintTask extends DefaultTask {
     List<Path> sourceRoots = FileSupport.paths(getSourceRoots());
     Path projectDir = getProjectDirectory().get().getAsFile().toPath();
     Path buildDir = projectDir.resolve(getBuildDirectoryPath().get());
-    byte[] policy = FileSupport.readBytes(getPolicyFile().get().getAsFile().toPath());
+    byte[] policy =
+        SourceFingerprint.policyBytes(
+            getPolicyFile().get().getAsFile().toPath(),
+            getVersionFile().get().getAsFile().toPath());
     SourceFingerprint.Fingerprint fingerprint =
         SourceFingerprint.of(projectDir, buildDir, sourceRoots, policy);
     // No location to record here: GlassBoxClassesTask owns the marker's location line, this

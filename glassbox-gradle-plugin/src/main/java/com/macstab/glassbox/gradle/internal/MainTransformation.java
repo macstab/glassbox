@@ -97,6 +97,7 @@ public final class MainTransformation {
                   task.setDescription("Snapshots the main sources before compileJava reads them.");
                   task.getSourceRoots().from(sourceDirectoryCollection(project, main));
                   task.getPolicyFile().set(policyFile);
+                  task.getVersionFile().set(policy.flatMap(GlassBoxPolicyTask::getVersionFile));
                   task.getSnapshotFile()
                       .set(buildDir.map(dir -> dir.file("fingerprint/main.snapshot")));
                   task.getProjectDirectory().set(project.getLayout().getProjectDirectory());

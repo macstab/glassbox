@@ -30,9 +30,9 @@ import com.macstab.glassbox.rules.SourceFingerprint.Marker;
  * them.
  *
  * <p>Stale means: {@link SourceFingerprint#of} over the main source roots the build recorded in its
- * marker, and the policy that decided what to open, no longer matches the fingerprint recorded
- * there. A marker from before this check existed (location only, no fingerprint) is always stale,
- * with a message to rebuild once.
+ * marker, and the policy and project version that decided what to open, no longer matches the
+ * fingerprint recorded there. A marker from before this check existed (location only, no
+ * fingerprint) is always stale, with a message to rebuild once.
  *
  * <p>The library copies have a decision of their own, independent of the main one: they depend on
  * the test sources (any test file can gain a {@code @GlassBoxFor}), the library artifacts they were
@@ -294,8 +294,8 @@ public final class OpenedCopies {
 
   /**
    * Whether the opened classes are stale: the fingerprint of the code now, over the roots {@code
-   * opened}'s marker recorded and the policy that built it, no longer matches the fingerprint
-   * recorded there.
+   * opened}'s marker recorded and the policy and project version that built it ({@link
+   * SourceFingerprint#policyBytes(Path, Path)}), no longer matches the fingerprint recorded there.
    *
    * @param projectDir the project directory, fingerprint paths are relative to it
    * @param opened the opened classes, with a recorded fingerprint
@@ -304,7 +304,10 @@ public final class OpenedCopies {
   private static Optional<String> stale(Path projectDir, Opened opened) {
     Fingerprint recorded = opened.recorded();
     List<Path> roots = recorded.roots().stream().map(projectDir::resolve).toList();
-    byte[] policy = SourceFingerprint.policyBytes(opened.workDir().resolve("policy.json"));
+    byte[] policy =
+        SourceFingerprint.policyBytes(
+            opened.workDir().resolve("policy.json"),
+            opened.workDir().resolve(PolicyFiles.VERSION_FILE));
     Path buildDir = opened.workDir().getParent();
     Fingerprint current = SourceFingerprint.of(projectDir, buildDir, roots, policy, HASH_CACHE);
     return SourceFingerprint.staleReason(recorded, current);

@@ -17,9 +17,14 @@ assert lines.any { it.startsWith('file=src/main/java/com/acme/shop/PriceCalculat
 
 // The writer (transform) and the reader (OpenedCopies) must digest the same bytes: policy.json
 // itself, not a policy recomputed at a later phase, which other plugins' test source roots could
-// have changed in between.
+// have changed in between, then a zero byte and project.version beside it.
 def policyFile = new File(basedir, 'target/glassbox/policy.json')
-def policyDigest = java.security.MessageDigest.getInstance('SHA-256').digest(policyFile.bytes)
+def versionFile = new File(basedir, 'target/glassbox/project.version')
+def digested = new ByteArrayOutputStream()
+digested.write(policyFile.bytes)
+digested.write(0)
+digested.write(versionFile.bytes)
+def policyDigest = java.security.MessageDigest.getInstance('SHA-256').digest(digested.toByteArray())
 def policyHex = policyDigest.collect { String.format('%02x', it & 0xFF) }.join('')
 assert lines.contains('policy=' + policyHex)
 true

@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -164,6 +165,30 @@ public final class SourceFingerprint {
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
+  }
+
+  /**
+   * The bytes the opened main classes' policy digest is computed from: {@link #policyBytes} of the
+   * policy and, after a zero byte, of the project version file beside it ({@link
+   * PolicyFiles#VERSION_FILE}). The version decides with {@code closeExpired} what is opened, so a
+   * new version makes the opened classes stale. A missing or empty version file adds nothing: the
+   * digest is the policy's alone, as before that file existed. The one rule the writers (the Gradle
+   * {@code glassboxFingerprint} task, the Maven {@code fingerprint} and {@code transform} goals)
+   * and {@link OpenedCopies} apply.
+   *
+   * @param policyFile the policy file, may not exist
+   * @param versionFile the project version file, may not exist
+   * @return the bytes to digest
+   */
+  public static byte[] policyBytes(Path policyFile, Path versionFile) {
+    byte[] policy = policyBytes(policyFile);
+    byte[] version = policyBytes(versionFile);
+    if (version.length == 0) {
+      return policy;
+    }
+    byte[] both = Arrays.copyOf(policy, policy.length + 1 + version.length);
+    System.arraycopy(version, 0, both, policy.length + 1, version.length);
+    return both;
   }
 
   /**
@@ -424,7 +449,8 @@ public final class SourceFingerprint {
    */
   public static Optional<String> staleReason(Fingerprint recorded, Fingerprint current) {
     if (!recorded.policyDigest().equals(current.policyDigest())) {
-      return Optional.of("the GlassBox configuration changed since the last build");
+      return Optional.of(
+          "the GlassBox configuration or the project version changed since the last build");
     }
     List<Entry> before = recorded.entries();
     List<Entry> after = current.entries();

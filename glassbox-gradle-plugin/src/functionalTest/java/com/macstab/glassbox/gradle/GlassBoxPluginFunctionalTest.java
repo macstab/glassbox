@@ -217,6 +217,26 @@ class GlassBoxPluginFunctionalTest {
   }
 
   @Test
+  void aNewProjectVersionMakesTheOpenedClassesStaleUntilGlassboxClassesRunsAgain() {
+    // With closeExpired the version decides what is opened: the marker digests it with the policy.
+    FixtureProject project =
+        FixtureProject.in(dir).build("version = findProperty(\"appVersion\") ?: \"1.0.0\"").write();
+    project.runner(CURRENT_GRADLE, "glassboxClasses").build();
+    Path annotation = Path.of(System.getProperty("glassbox.annotationJar"));
+    List<Path> classpath = List.of(dir.resolve("build/classes/java/main"), annotation);
+    assertThat(OpenedCopies.testClasspath(dir, classpath).warning()).isNull();
+
+    project.runner(CURRENT_GRADLE, "glassboxPolicy", "-PappVersion=1.1.0").build();
+
+    assertThat(OpenedCopies.testClasspath(dir, classpath).warning())
+        .contains("the GlassBox configuration or the project version changed since the last build");
+    BuildResult rebuilt =
+        project.runner(CURRENT_GRADLE, "glassboxClasses", "-PappVersion=1.1.0").build();
+    assertThat(rebuilt.task(":glassboxFingerprint").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(OpenedCopies.testClasspath(dir, classpath).warning()).isNull();
+  }
+
+  @Test
   void testsUseOpenedInterfacesAnnotationTypesAndPrivateInterfaceMethods() {
     FixtureProject project =
         FixtureProject.in(dir)

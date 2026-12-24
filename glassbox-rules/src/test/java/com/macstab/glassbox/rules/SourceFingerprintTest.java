@@ -94,7 +94,7 @@ class SourceFingerprintTest {
             project, mainSources(project), "{\"format\":2}".getBytes(StandardCharsets.UTF_8));
 
     assertThat(SourceFingerprint.staleReason(built, now))
-        .contains("the GlassBox configuration changed since the last build");
+        .contains("the GlassBox configuration or the project version changed since the last build");
   }
 
   @Test
@@ -367,6 +367,22 @@ class SourceFingerprintTest {
     assertThat(SourceFingerprint.policyBytes(dir.resolve("policy.json"))).isEmpty();
     assertThat(SourceFingerprint.policyBytes(Files.write(dir.resolve("policy.json"), POLICY)))
         .isEqualTo(POLICY);
+  }
+
+  @Test
+  void theProjectVersionIsDigestedAfterThePolicyAndAMissingOneAddsNothing() throws Exception {
+    Path policy = Files.write(dir.resolve("policy.json"), POLICY);
+    Path version = dir.resolve(PolicyFiles.VERSION_FILE);
+    assertThat(SourceFingerprint.policyBytes(policy, version)).isEqualTo(POLICY);
+    Files.writeString(version, "");
+    assertThat(SourceFingerprint.policyBytes(policy, version)).isEqualTo(POLICY);
+
+    Files.writeString(version, "1.9.0\n");
+
+    byte[] expected =
+        (new String(POLICY, StandardCharsets.UTF_8) + "\0" + "1.9.0\n")
+            .getBytes(StandardCharsets.UTF_8);
+    assertThat(SourceFingerprint.policyBytes(policy, version)).isEqualTo(expected);
   }
 
   @Test

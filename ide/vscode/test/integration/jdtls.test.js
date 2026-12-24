@@ -335,10 +335,14 @@ function start(dir) {
 }
 
 // The marker format testClasspath's OpenedCopies reads: the opened classes' location, then a
-// fingerprint over the given main source root and the policy, so it tells the opened copy is
-// fresh by content, not by file timestamps.
+// fingerprint over the given main source root, the policy and the project version beside it
+// (after a zero byte, if the file is not empty), so it tells the opened copy is fresh by content,
+// not by file timestamps.
 function writeMarker(workDir, location, policy, sourceFile) {
-  const policyDigest = crypto.createHash('sha256').update(policy).digest('hex');
+  const versionFile = path.join(workDir, 'project.version');
+  const version = fs.existsSync(versionFile) ? fs.readFileSync(versionFile) : Buffer.alloc(0);
+  const digested = version.length === 0 ? policy : Buffer.concat([policy, Buffer.from([0]), version]);
+  const policyDigest = crypto.createHash('sha256').update(digested).digest('hex');
   const content = fs.readFileSync(sourceFile);
   const hash = crypto.createHash('sha256').update(content).digest('hex');
   const marker = [

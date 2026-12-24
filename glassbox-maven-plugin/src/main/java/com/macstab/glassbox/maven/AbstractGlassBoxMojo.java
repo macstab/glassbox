@@ -12,7 +12,9 @@ import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.project.MavenProject;
 
 import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.PolicyFiles;
 import com.macstab.glassbox.rules.PolicySettings;
+import com.macstab.glassbox.rules.SourceFingerprint;
 
 /**
  * Configuration shared by all GlassBox goals. Configure it once at plugin level:
@@ -169,6 +171,17 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
    */
   protected File policyFile() {
     return new File(workDirectory, "policy.json");
+  }
+
+  /**
+   * Returns the bytes the marker of the opened classes digests: the policy file and the project
+   * version file beside it, as {@code OpenedCopies} reads them to decide staleness.
+   *
+   * @return the bytes, see {@link SourceFingerprint#policyBytes(Path, Path)}
+   */
+  protected byte[] openedPolicyBytes() {
+    Path policy = policyFile().toPath();
+    return SourceFingerprint.policyBytes(policy, policy.resolveSibling(PolicyFiles.VERSION_FILE));
   }
 
   /**

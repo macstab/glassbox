@@ -274,7 +274,7 @@ class OpenedCopiesTest {
 
     assertThat(OpenedCopies.testClasspath(project, classpath()).warning())
         .contains("are older than")
-        .contains("the GlassBox configuration changed since the last build");
+        .contains("the GlassBox configuration or the project version changed since the last build");
   }
 
   @Test
@@ -660,6 +660,28 @@ class OpenedCopiesTest {
 
     assertThat(OpenedCopies.testClasspath(project, classpath(one, two)).classpath())
         .containsExactly(opened, one, two, annotation());
+  }
+
+  @Test
+  void aChangedProjectVersionMakesTheOpenedClassesStale() throws Exception {
+    // With closeExpired an until reached by the new version stops opening the element: the build
+    // takes the version as an input of glassboxClasses, so the copy it would write now differs.
+    Path project = gradleProject();
+    build(project, "build/glassbox/classes/main");
+    Path version = project.resolve("build/glassbox/" + PolicyFiles.VERSION_FILE);
+    Files.writeString(version, "1.9.0\n");
+    // Re-record the marker as the build does after writing the version file.
+    build(project, "build/glassbox/classes/main");
+    List<Path> classpath = classpath(project.resolve("bin/main"));
+    assertThat(OpenedCopies.testClasspath(project, classpath).warning()).isNull();
+
+    Files.writeString(version, "2.0.0\n");
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath);
+
+    assertThat(result.classpath()).isEqualTo(classpath);
+    assertThat(result.warning())
+        .contains(
+            "are older than your code (the GlassBox configuration or the project version changed");
   }
 
   @Test
@@ -1223,7 +1245,12 @@ class OpenedCopiesTest {
     Files.writeString(opened.resolve("a/Calc.class"), "class");
     Files.createDirectories(workDir);
     Files.write(workDir.resolve("policy.json"), policyBytes);
-    Fingerprint fingerprint = SourceFingerprint.of(project, mainSources(project), policyBytes);
+    Fingerprint fingerprint =
+        SourceFingerprint.of(
+            project,
+            mainSources(project),
+            SourceFingerprint.policyBytes(
+                workDir.resolve("policy.json"), workDir.resolve(PolicyFiles.VERSION_FILE)));
     Files.writeString(
         workDir.resolve("opened-classes.location"), SourceFingerprint.write(location, fingerprint));
     return opened;

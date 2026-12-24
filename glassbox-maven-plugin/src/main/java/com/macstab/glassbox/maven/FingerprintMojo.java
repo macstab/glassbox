@@ -10,9 +10,9 @@ import org.apache.maven.plugins.annotations.Mojo;
 import com.macstab.glassbox.rules.SourceFingerprint;
 
 /**
- * Snapshots the main source roots and the policy before {@code compile} reads them, so {@link
- * TransformMojo} can use that snapshot, not one taken after compilation, for the marker. Hands the
- * fingerprint to {@code transform} through the project's context value ({@link
+ * Snapshots the main source roots, the policy and the project version before {@code compile} reads
+ * them, so {@link TransformMojo} can use that snapshot, not one taken after compilation, for the
+ * marker. Hands the fingerprint to {@code transform} through the project's context value ({@link
  * ContextKeys#FINGERPRINT}): both goals run in the same Maven process, so nothing needs to survive
  * on disk between them, and nothing is left behind for a later build without this goal to misread
  * as still current.
@@ -38,7 +38,7 @@ public class FingerprintMojo extends AbstractGlassBoxMojo {
     }
     Path basedir = project.getBasedir().toPath();
     List<Path> sourceRoots = project.getCompileSourceRoots().stream().map(Path::of).toList();
-    byte[] policy = SourceFingerprint.policyBytes(policyFile().toPath());
+    byte[] policy = openedPolicyBytes();
     SourceFingerprint.Fingerprint fingerprint =
         SourceFingerprint.of(
             basedir, Path.of(project.getBuild().getDirectory()), sourceRoots, policy);
