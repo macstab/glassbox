@@ -315,7 +315,7 @@ from `glassbox-eclipse-update-site-X.Y.Z.zip` (`:glassbox-eclipse:updateSiteZip`
 built against JDT Core 3.47.
 
 At startup `AgentSetup` looks for the system property `com.macstab.glassbox.jdt.hooks`. If absent, it copies the
-agent to `~/.glassbox/agents/glassbox-jdt-agent-<version>.jar` and offers to add it to a writable `eclipse.ini` and
+agent to `~/.glassbox/agents/glassbox-jdt-agent-<version>.jar` and offers to add it to `eclipse.ini`, if that file and its folder are writable, and
 restart (*Add and Restart*, *Not Now*, or *Don't Ask Again*, which is kept: to be asked again, delete the line
 `agentDeclined=true` from `<workspace>/.metadata/.plugins/org.eclipse.core.runtime/.settings/com.macstab.glassbox.eclipse.prefs`
 with Eclipse closed, or add the agent by hand as below). If the agent that runs is older than the
@@ -442,7 +442,7 @@ which tools copy as `String`s (NetBeans then fails to create its default Java pl
 | Same | Agent not running | Check `eclipse.ini` (below `-vmargs`), `java.jdt.ls.vmargs` then *Clean Java Language Server Workspace*, or `netbeans_default_options` |
 | Same | `testClasses`, `testPackages`, `visibility` or project `access` rules | The build reports it too (`GB0201`, `GB0202`, `GB0206`); build once so the editor reads `policy.json` |
 | Same, outside IntelliJ | `@GlassBoxFor` on a parameter or local | Declare it on a field or the test class |
-| No agent dialog in Eclipse | `eclipse.ini` not writable | Add the line by hand |
+| No agent dialog in Eclipse | `eclipse.ini` or its folder not writable | Add the line by hand |
 | Eclipse compiles with its own runtime | SDKMAN and Gradle toolchain JDKs are not detected | Register them in *Installed JREs*; set Buildship's Java home |
 | Eclipse or jdt.ls refuses to import a project | Workspace directory inside the project | Keep the workspace outside |
 | `IllegalAccessError` at test runtime | Tests ran on IDE compiler output | Run them with Gradle or Maven |

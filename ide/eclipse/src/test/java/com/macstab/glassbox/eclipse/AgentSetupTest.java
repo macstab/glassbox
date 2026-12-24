@@ -189,6 +189,21 @@ class AgentSetupTest {
   }
 
   @Test
+  void aWritableIniInAReadOnlyFolderGivesNone(@TempDir Path tmp) throws Exception {
+    // install writes the new content next to the ini first: the folder must take a new file.
+    Path folder = Files.createDirectories(tmp.resolve("eclipse"));
+    Files.writeString(folder.resolve("eclipse.ini"), "-vmargs\n");
+    assertThat(folder.toFile().setWritable(false)).isTrue();
+    try {
+      assumeThat(Files.isWritable(folder)).as("the folder is read-only for this user").isFalse();
+
+      assertThat(AgentSetup.writableIni(folder.resolve("eclipse"))).isNull();
+    } finally {
+      assertThat(folder.toFile().setWritable(true)).isTrue();
+    }
+  }
+
+  @Test
   void theManualNoticeNamesTheExactLineAndTheIniFile() {
     Path agent = Path.of("/h/.glassbox/agents/glassbox-jdt-agent-2.0.0.jar");
 

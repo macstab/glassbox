@@ -349,12 +349,14 @@ public final class AgentSetup implements IStartup {
   }
 
   /**
-   * The ini file the launcher reads, if it can be written, else {@code null}: a read-only ini is
-   * never replaced by a writable one further down the list, since the launcher ignores that one.
+   * The ini file the launcher reads, if it can be replaced, else {@code null}: {@link #install}
+   * writes the new content next to it first, so its folder must be writable as well. A read-only
+   * ini is never replaced by a writable one further down the list, since the launcher ignores that
+   * one.
    */
   static @Nullable Path writableIni(Path launcher) {
     Path ini = existingIni(launcher);
-    return ini != null && Files.isWritable(ini) ? ini : null;
+    return ini != null && Files.isWritable(ini) && Files.isWritable(ini.getParent()) ? ini : null;
   }
 
   /** The agent jar inside the plugin, or {@code null} if it cannot be located. */
