@@ -532,7 +532,8 @@ final class OpenedMembers {
 
   /**
    * Reads annotation values as the rule engine expects them: strings, booleans, lists of strings;
-   * enum constants by name, {@code X.class} as the class. {@code null} if a value is not constant.
+   * enum constants by name, {@code X.class} as the class ({@code int.class} as the type). {@code
+   * null} if a value is not constant.
    */
   static @Nullable Map<String, Object> values(@Nullable PsiAnnotation annotation) {
     if (annotation == null) {
@@ -564,9 +565,9 @@ final class OpenedMembers {
       return items;
     }
     if (value instanceof PsiClassObjectAccessExpression classLiteral) {
-      return classLiteral.getOperand().getType() instanceof PsiClassType type
-          ? type.resolve()
-          : null;
+      // A primitive or array type stays a type: GB0204 names it, it is no class to open.
+      PsiType type = classLiteral.getOperand().getType();
+      return type instanceof PsiClassType classType ? classType.resolve() : type;
     }
     if (value instanceof PsiReferenceExpression reference
         && reference.resolve() instanceof PsiEnumConstant constant) {

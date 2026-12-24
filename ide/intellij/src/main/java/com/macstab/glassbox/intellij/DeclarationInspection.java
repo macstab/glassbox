@@ -28,6 +28,7 @@ import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiNameValuePair;
+import com.intellij.psi.PsiType;
 import com.intellij.psi.PsiTypeElement;
 import com.intellij.psi.PsiVariable;
 import com.macstab.glassbox.rules.DeclarationValidator;
@@ -278,7 +279,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
             ProblemHighlightType.GENERIC_ERROR);
         return null;
       }
-      return jdkCheck(classType.resolve(), annotation, holder);
+      return openable(classType.resolve(), annotation, holder);
     }
     if (values.get("typeName") instanceof String binary && !binary.isBlank()) {
       PsiClass found =
@@ -291,10 +292,20 @@ public final class DeclarationInspection extends LocalInspectionTool {
                 RuleId.GB0204, elementName(annotation), TestCodeMessages.notOnClasspath(binary)),
             ProblemHighlightType.GENERIC_ERROR);
       }
-      return found == null ? null : jdkCheck(found, annotation, holder);
+      return found == null ? null : openable(found, annotation, holder);
     }
     if (values.get("type") instanceof PsiClass type) {
-      return jdkCheck(type, annotation, holder);
+      return openable(type, annotation, holder);
+    }
+    if (values.get("type") instanceof PsiType other) {
+      holder.registerProblem(
+          annotation,
+          TestCodeMessages.format(
+              RuleId.GB0204,
+              elementName(annotation),
+              TestCodeMessages.notAClassType(other.getPresentableText())),
+          ProblemHighlightType.GENERIC_ERROR);
+      return null;
     }
     holder.registerProblem(
         annotation,
@@ -331,19 +342,33 @@ public final class DeclarationInspection extends LocalInspectionTool {
         : qualified + "." + variable.getName();
   }
 
-  private static @org.jetbrains.annotations.Nullable PsiClass jdkCheck(
+  /** The target if {@code @GlassBoxFor} can open it, else {@code null} after reporting GB0204. */
+  private static @org.jetbrains.annotations.Nullable PsiClass openable(
       PsiClass type, PsiAnnotation annotation, ProblemsHolder holder) {
-    if (Openers.isJdkClass(type)) {
+    String problem = typeProblem(type);
+    if (problem != null) {
       holder.registerProblem(
           annotation,
-          TestCodeMessages.format(
-              RuleId.GB0204,
-              elementName(annotation),
-              TestCodeMessages.jdkClass(type.getQualifiedName())),
+          TestCodeMessages.format(RuleId.GB0204, elementName(annotation), problem),
           ProblemHighlightType.GENERIC_ERROR);
       return null;
     }
     return type;
+  }
+
+  /**
+   * Why the build cannot open the type, as its javac plugin and planner tell: a JDK class, a class
+   * compiled with the tests or an annotation type. {@code null} if it can.
+   */
+  private static @org.jetbrains.annotations.Nullable String typeProblem(PsiClass type) {
+    String name = type.getQualifiedName();
+    if (Openers.isJdkClass(type)) {
+      return TestCodeMessages.jdkClass(name);
+    }
+    if (GlassBoxErrorFilter.isTestCode(type.getContainingFile())) {
+      return TestCodeMessages.compiledWithTests(name);
+    }
+    return type.isAnnotationType() ? TestCodeMessages.annotationType(name) : null;
   }
 
   private static void check(
