@@ -91,7 +91,7 @@ final class BindingGuard {
    */
   static void checkVerifyBinding(MavenSession session, MavenProject project, Plugin plugin)
       throws MavenExecutionException {
-    String problem = verifyBindingProblem(plugin);
+    String problem = verifyBindingProblem(session, project, plugin);
     if (problem == null) {
       return;
     }
@@ -268,7 +268,8 @@ final class BindingGuard {
    * @return why no {@code verify} execution of this plugin would run, or {@code null} if at least
    *     one does
    */
-  private static String verifyBindingProblem(Plugin plugin) {
+  private static String verifyBindingProblem(
+      MavenSession session, MavenProject project, Plugin plugin) {
     List<PluginExecution> executions = plugin.getExecutions();
     boolean found = false;
     for (PluginExecution execution : executions) {
@@ -277,11 +278,12 @@ final class BindingGuard {
       }
       found = true;
       // Maven has already interpolated <phase> and <skip> by the time this hook runs, command
-      // line first, then the project's own properties, so <skip>${skipLeaks}</skip> counts too.
+      // line first, then the project's own properties, so <skip>${skipLeaks}</skip> counts too;
+      // an execution that leaves skip unset follows -Dglassbox.skip, as its goal does.
       if ("none".equals(execution.getPhase())) {
         continue;
       }
-      if (Settings.skipConfigured(execution)) {
+      if (Settings.skip(session, project, plugin, execution)) {
         continue;
       }
       return null;

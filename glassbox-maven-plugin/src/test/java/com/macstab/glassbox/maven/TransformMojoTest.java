@@ -125,6 +125,35 @@ class TransformMojoTest {
   }
 
   @Test
+  void withoutTheExtensionTheGoalAsksForIt() {
+    MavenProject project = project();
+    project.setContextValue(ContextKeys.ACTIVE, null);
+    TransformMojo mojo = mojo(project, request -> result(List.of()));
+
+    MojoFailureException e = assertThrows(MojoFailureException.class, mojo::execute);
+
+    assertTrue(e.getMessage().contains("Add <extensions>true</extensions>"), e.getMessage());
+  }
+
+  @Test
+  void aProjectTheExtensionSkippedNamesTheConflictingSkipSettingsNotTheExtension() {
+    MavenProject project = project();
+    project.setContextValue(ContextKeys.ACTIVE, null);
+    project.setContextValue(ContextKeys.SKIPPED, Boolean.TRUE);
+    TransformMojo mojo = mojo(project, request -> result(List.of()));
+
+    MojoFailureException e = assertThrows(MojoFailureException.class, mojo::execute);
+
+    assertTrue(
+        e.getMessage()
+            .startsWith(
+                "GlassBox: glassbox:transform runs with skip = false, but the build extension"
+                    + " resolved skip = true for every glassbox-maven-plugin execution of shop"),
+        e.getMessage());
+    assertTrue(!e.getMessage().contains("<extensions>"), e.getMessage());
+  }
+
+  @Test
   void anUnresolvedCompileClasspathFailsWithAClearMessage() throws Exception {
     MavenProject project =
         new MavenProject() {

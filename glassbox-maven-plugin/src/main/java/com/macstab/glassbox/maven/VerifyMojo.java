@@ -54,6 +54,7 @@ public class VerifyMojo extends AbstractGlassBoxMojo {
       getLog().info("GlassBox: skipped (glassbox.skip)");
       return;
     }
+    requireNotSkippedByTheExtension("verify");
     project.setContextValue(ContextKeys.VERIFIED, Boolean.TRUE);
     if (!failOnLeak) {
       getLog()

@@ -36,8 +36,12 @@ plugin needs Maven 3.9 or newer.
 | | `<openedClasses>`, `glassbox.openedClasses` | `${project.build.directory}/glassbox-classes` | directory of the opened main classes |
 | | `<additionalArtifacts><additionalArtifact>` (`verify`) | empty | further archives to check, such as an unattached assembly; files that cannot hold classes (POMs, signatures, SBOMs) are skipped, other archives GlassBox cannot read, such as a tar, are reported as not checked ([`GB0603`](rules.md#gb0603)); an entry that is not an existing file fails the build, with `failOnLeak = false` it only warns |
 
-The Maven extension reads `skip`, `javacPlugin` and `allowGlassBoxInMain` before any goal runs, from the plugin-level
-`<configuration>`, then `-D`, then a project property; `<execution>` values are not seen.
+The Maven extension reads `skip`, `javacPlugin` and `allowGlassBoxInMain` before any goal runs. It resolves `skip` for
+every execution the way Maven resolves it for that execution's goals (the execution's `<skip>`, then the plugin's, then
+`-D`, then a project property) and leaves the project alone only if every execution resolves it to `true`; one execution
+with `skip = false` keeps GlassBox on for the project. `javacPlugin` and `allowGlassBoxInMain` apply to the compiler of
+the whole project, so the extension reads them from the plugin-level `<configuration>`, then `-D`, then a project
+property; `<execution>` values of these two are not seen.
 
 `allowGlassBoxInMain` is resolved the same way on Gradle and Maven: a value set in the build file wins (Gradle: the
 `glassbox { }` block, then `-Pglassbox.allowGlassBoxInMain`; Maven: the execution, then the plugin `<configuration>`, then
@@ -130,9 +134,13 @@ configure `annotationProcessorPaths` on the compiler plugin, where GlassBox adds
 instead and no dependency is injected.
 
 Every setting follows Maven's own precedence for a mojo parameter, in the extension as in the goals: a value the POM
-sets (the execution, then the plugin level) wins, and `-Dglassbox.<name>` (command line, then `MAVEN_OPTS`, then the
-project's properties) applies only to a parameter the POM leaves unset. `<skip>false</skip>` in the POM therefore
-keeps GlassBox on despite `-Dglassbox.skip=true`.
+sets wins, and `-Dglassbox.<name>` (command line, then `MAVEN_OPTS`, then the project's properties) applies only to a
+parameter the POM leaves unset (for `javacPlugin` and `allowGlassBoxInMain` the extension reads the plugin level only, see
+above). `<skip>false</skip>` in the POM, on the plugin or on one execution, therefore keeps GlassBox on despite
+`-Dglassbox.skip=true`. A POM value that is still an unresolved `${...}` expression stands for the parameter's default,
+as in Maven, so `<skip>${undefined}</skip>` counts as `false`. Should a goal still run with `skip = false` in a
+project the extension left alone, `glassbox:transform` and `glassbox:verify` fail and name the conflicting `skip`
+settings.
 
 Maven 4's concurrent builder (`-b concurrent`, 4.0.0-rc-7) does not reliably order a module's `clean` before its
 first default-lifecycle step in a multi-module build with an aggregator parent. A plugin that writes to `target`

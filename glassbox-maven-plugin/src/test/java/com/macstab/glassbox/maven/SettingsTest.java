@@ -35,12 +35,17 @@ class SettingsTest {
   }
 
   @Test
-  void aBlankPomValueAndAnUnresolvedExpressionCountAsUnset() {
+  void aBlankPomValueCountsAsUnsetAndAnUnresolvedExpressionStandsForTheDefault() {
     session.getUserProperties().setProperty("glassbox.skip", "true");
     plugin.setConfiguration(configuration("skip", " "));
     assertEquals("true", Settings.value(session, project, plugin, null, "skip"));
-    plugin.setConfiguration(configuration("skip", "${glassbox.skip}"));
-    assertEquals("true", Settings.value(session, project, plugin, null, "skip"));
+    // Maven finds no value for the expression and gives the mojo the parameter's default.
+    plugin.setConfiguration(configuration("skip", "${undefined}"));
+    assertNull(Settings.value(session, project, plugin, null, "skip"));
+    PluginExecution execution = new PluginExecution();
+    execution.setConfiguration(configuration("skip", "${undefined}"));
+    plugin.setConfiguration(configuration("skip", "true"));
+    assertNull(Settings.value(session, project, plugin, execution, "skip"));
   }
 
   @Test

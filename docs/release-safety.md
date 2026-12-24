@@ -157,9 +157,11 @@ also required to actually run, not only to pass:
 - Maven: `GlassBoxExtension.afterProjectsRead` fails the build for a project that uses GlassBox and is not
   skipped if the requested goals name a default-lifecycle phase at or after `package`, where an archive could
   first be produced, and no `verify` execution of the plugin is bound to a real phase, or every bound one is set
-  to phase `none` or skipped on that execution alone (a plugin-level `skip` is already caught by the loop above);
-  by the time this hook runs, Maven has already interpolated `<phase>` and `<skip>`, command line first,
-  then the project's own properties, so `<skip>${skipLeaks}</skip>` counts too. The check looks at the binding,
+  to phase `none` or skipped, with `skip` resolved for that execution as Maven resolves it for its goal (the
+  execution's `<skip>`, the plugin's, then `-Dglassbox.skip` and the properties; a project whose every execution
+  is skipped is left alone before this check); by the time this hook runs, Maven has already interpolated
+  `<phase>` and `<skip>`, command line first, then the project's own properties, so `<skip>${skipLeaks}</skip>`
+  counts too. The check looks at the binding,
   not at the phase it runs in: `mvn package` and `mvn integration-test` pass it although the build stops before
   the phase `glassbox:verify` runs in (`verify` by default), and an execution bound to an earlier phase counts as
   bound. A goal that names no such phase
@@ -168,7 +170,7 @@ also required to actually run, not only to pass:
   execution (or, if there is none, of the plugin), and only where the POM leaves it unset
   `-Dglassbox.failOnLeak` (command line, then system properties) and the project property. A value in the POM
   is not overridden by `-D`, as for any Maven parameter. With several `verify` executions, every one of them must
-  have `failOnLeak = false` for the build to go on with a warning. A project with `glassbox.skip = true` logs a warning that its leak check is off too.
+  have `failOnLeak = false` for the build to go on with a warning. A project with `glassbox.skip = true` on every execution logs a warning that its leak check is off too.
 - Maven 4 with the concurrent builder (`-b concurrent`, on the command line or in `.mvn/maven.config`; Maven 4 rc-7
   takes the builder id from `-b` only, not from a property): that builder runs `install` and `deploy` without
   passing through the phase `verify`, and runs the
@@ -378,7 +380,8 @@ single-goal message), `skip-transform-execution`
 that a transform execution skipped on its own leaves `OutputDirectorySwitch` silent, not the "did not run"
 message; `verify-not-bound`, `skip-verify-execution` and `verify-phase-none` that a `verify` goal which would not
 run fails the build, that `failOnLeak = false` still accepts it, that a goal before `package` is never affected,
-and that a `${...}`-expressed `skip` or `phase` is resolved rather than taken literally; `skip-in-pom` the warning
+and that a `${...}`-expressed `skip` or `phase` is resolved rather than taken literally; `skip-false-on-execution` that an execution's `<skip>false</skip>` keeps the project active despite
+`-Dglassbox.skip=true`; `skip-in-pom` the warning
 for a globally skipped project; `LeakVerifierTest` the rules above. On Gradle, `GlassBoxPluginFunctionalTest`
 covers the same ground: `glassboxClasses` excluded or disabled, a project dependency does not build the other
 project's publication artifacts or its `verifyGlassBoxNoLeak`, a custom `Zip` packing the opened classes fails

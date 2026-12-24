@@ -8,6 +8,7 @@ import java.util.Map;
 
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.project.MavenProject;
 
@@ -155,6 +156,29 @@ public abstract class AbstractGlassBoxMojo extends AbstractMojo {
               .toList());
     } catch (IllegalArgumentException e) {
       throw new MojoExecutionException(e.getMessage(), e);
+    }
+  }
+
+  /**
+   * Fails a goal that runs with {@code skip = false} although the build extension resolved {@code
+   * skip = true} for every execution and left the project alone: the goal would work without the
+   * opened classes, the javac plugin and the binding checks the extension adds.
+   *
+   * @param goal the goal, for the message
+   * @throws MojoFailureException if the extension left the project alone
+   */
+  protected void requireNotSkippedByTheExtension(String goal) throws MojoFailureException {
+    if (Boolean.TRUE.equals(project.getContextValue(ContextKeys.SKIPPED))) {
+      throw new MojoFailureException(
+          "GlassBox: glassbox:"
+              + goal
+              + " runs with skip = false, but the build extension resolved skip = true for every"
+              + " glassbox-maven-plugin execution of "
+              + project.getArtifactId()
+              + " (the execution's <skip>, then the plugin's, then -Dglassbox.skip, the system and"
+              + " the project properties) and left the project alone. Make the skip settings"
+              + " agree: give <skip> a value Maven resolves from the POM and the properties, or"
+              + " leave it unset and use -Dglassbox.skip.");
     }
   }
 

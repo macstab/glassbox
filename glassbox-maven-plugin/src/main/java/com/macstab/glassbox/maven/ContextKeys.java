@@ -16,6 +16,13 @@ final class ContextKeys {
   /** Project context key: the extension is active for this project. */
   static final String ACTIVE = PREFIX + "active";
 
+  /**
+   * Project context key: the build extension left this project alone, because every execution of
+   * the plugin resolved {@code skip} to {@code true}. A goal that runs anyway with {@code skip =
+   * false} names that conflict instead of a missing extension.
+   */
+  static final String SKIPPED = PREFIX + "skipped";
+
   /** Project context key: absolute path of the opened classes, set by {@link TransformMojo}. */
   static final String OPENED_CLASSES = PREFIX + "openedClasses";
 

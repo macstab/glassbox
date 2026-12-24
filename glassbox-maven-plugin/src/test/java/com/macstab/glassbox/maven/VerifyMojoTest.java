@@ -3,6 +3,8 @@ package com.macstab.glassbox.maven;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -18,6 +20,7 @@ import java.util.zip.ZipOutputStream;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.DefaultArtifact;
 import org.apache.maven.artifact.handler.DefaultArtifactHandler;
+import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.project.MavenProject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -92,6 +95,21 @@ class VerifyMojoTest {
 
     assertTrue(log.at("info").contains("GlassBox: verified 0 archive(s)"), log.messages.toString());
     assertEquals(Boolean.TRUE, project.getContextValue(ContextKeys.VERIFIED));
+  }
+
+  @Test
+  void aProjectTheExtensionSkippedFailsTheVerifyThatRunsAnyway() {
+    MavenProject project = new MavenProject();
+    project.setArtifactId("shop");
+    project.setContextValue(ContextKeys.SKIPPED, Boolean.TRUE);
+    VerifyMojo mojo = new VerifyMojo();
+    mojo.project = project;
+    mojo.setLog(new RecordingLog());
+
+    MojoFailureException e = assertThrows(MojoFailureException.class, mojo::execute);
+
+    assertTrue(e.getMessage().startsWith("GlassBox: glassbox:verify runs with skip = false"));
+    assertNull(project.getContextValue(ContextKeys.VERIFIED));
   }
 
   private static Artifact artifact(String type, File file) {

@@ -95,6 +95,7 @@ public class TransformMojo extends AbstractGlassBoxMojo {
       return;
     }
     if (!Boolean.TRUE.equals(project.getContextValue(ContextKeys.ACTIVE))) {
+      requireNotSkippedByTheExtension("transform");
       throw new MojoFailureException(
           "GlassBox: the build extension is needed to show the opened classes to the tests. Add"
               + " <extensions>true</extensions> to the glassbox-maven-plugin declaration.");

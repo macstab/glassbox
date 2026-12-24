@@ -68,11 +68,13 @@ final class Settings {
 
   /**
    * A setting of this plugin, {@code glassbox.<name>} on the command line or {@code <name>} in the
-   * POM.
+   * POM. Maven has interpolated the POM by now, so a {@code ${...}} still in it names nothing Maven
+   * knows ({@code <skip>${undefined}</skip>}): the POM sets the parameter, Maven finds no value for
+   * it and gives the mojo the parameter's default, never {@code -Dglassbox.<name>}.
    *
    * @param execution the execution whose configuration is read first, or {@code null} for the
    *     plugin level only
-   * @return the value, or {@code null} if it is not set
+   * @return the value, or {@code null} if it is not set or the parameter's default applies
    */
   static String value(
       MavenSession session,
@@ -80,17 +82,41 @@ final class Settings {
       Plugin plugin,
       PluginExecution execution,
       String name) {
-    return resolve(
-        session,
-        project,
-        "glassbox." + name,
-        execution == null ? null : configValue(execution.getConfiguration(), name),
-        configValue(plugin.getConfiguration(), name));
+    for (String explicit :
+        new String[] {
+          execution == null ? null : configValue(execution.getConfiguration(), name),
+          configValue(plugin.getConfiguration(), name),
+        }) {
+      if (isSet(explicit)) {
+        return explicit.contains("${") ? null : explicit.trim();
+      }
+    }
+    return resolve(session, project, "glassbox." + name);
   }
 
-  /** Whether {@code skip} is set: the project is left alone. */
+  /**
+   * Whether the project is left alone: every execution of the plugin resolves {@code skip} to
+   * {@code true}, as Maven resolves it for that execution's goals, or, with no execution declared,
+   * the plugin level does. One execution that resolves it to {@code false} keeps the project
+   * active, because its goals run.
+   */
   static boolean skip(MavenSession session, MavenProject project, Plugin plugin) {
-    return isTrue(value(session, project, plugin, null, "skip"));
+    List<PluginExecution> executions = plugin.getExecutions();
+    if (executions.isEmpty()) {
+      return skip(session, project, plugin, null);
+    }
+    return executions.stream().allMatch(e -> skip(session, project, plugin, e));
+  }
+
+  /**
+   * Whether {@code skip} is {@code true} for one execution, the way Maven hands it to the mojos of
+   * that execution.
+   *
+   * @param execution the execution, or {@code null} to read the plugin level only
+   */
+  static boolean skip(
+      MavenSession session, MavenProject project, Plugin plugin, PluginExecution execution) {
+    return isTrue(value(session, project, plugin, execution, "skip"));
   }
 
   /** Whether the build extension adds the GlassBox javac plugin ({@code javacPlugin}). */
@@ -181,11 +207,6 @@ final class Settings {
       MavenSession session, MavenProject project, Plugin plugin, PluginExecution execution) {
     String value = value(session, project, plugin, execution, "failOnLeak");
     return value != null && !isTrue(value);
-  }
-
-  /** Whether the execution's own configuration sets {@code skip} to {@code true}. */
-  static boolean skipConfigured(PluginExecution execution) {
-    return isTrue(configValue(execution.getConfiguration(), "skip"));
   }
 
   /** The value of {@code <name>} in a configuration, or {@code null}. */

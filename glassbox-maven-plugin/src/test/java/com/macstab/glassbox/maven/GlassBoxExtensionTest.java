@@ -240,6 +240,78 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void aSkipFalseOnTheExecutionKeepsTheProjectActiveDespiteTheCommandLine() throws Exception {
+    // Maven hands policy, transform and verify of this execution skip = false (the execution's
+    // value beats -Dglassbox.skip=true), so they all run; transform then needs the extension.
+    PluginExecution execution = execution("transform", null);
+    execution.setGoals(List.of("policy", "transform", "verify"));
+    execution.setConfiguration(configuration("skip", "false"));
+    MavenProject project = project(plugin(execution));
+    MavenSession session = session(project, "verify");
+    session.getUserProperties().setProperty("glassbox.skip", "true");
+
+    maven("3.9.16").afterProjectsRead(session);
+
+    assertEquals(Boolean.TRUE, project.getContextValue(ContextKeys.ACTIVE));
+  }
+
+  @Test
+  void anExecutionSkipFalseBeatsAPluginLevelSkipTrue() throws Exception {
+    PluginExecution execution = execution("transform", null);
+    execution.setConfiguration(configuration("skip", "false"));
+    Plugin plugin = plugin(execution, execution("verify", null));
+    plugin.setConfiguration(configuration("skip", "true"));
+    MavenProject project = project(plugin);
+
+    maven("3.9.16").afterProjectsRead(session(project, "compile"));
+
+    assertEquals(Boolean.TRUE, project.getContextValue(ContextKeys.ACTIVE));
+    assertNull(project.getContextValue(ContextKeys.SKIPPED));
+  }
+
+  @Test
+  void aProjectIsSkippedOnlyWhenEveryExecutionResolvesSkipToTrue() throws Exception {
+    PluginExecution transform = execution("transform", null);
+    transform.setConfiguration(configuration("skip", "true"));
+    MavenProject project = project(plugin(transform, execution("verify", null)));
+    MavenSession session = session(project, "compile");
+    session.getUserProperties().setProperty("glassbox.skip", "true");
+
+    maven("3.9.16").afterProjectsRead(session);
+
+    assertNull(project.getContextValue(ContextKeys.ACTIVE));
+    assertEquals(Boolean.TRUE, project.getContextValue(ContextKeys.SKIPPED));
+  }
+
+  @Test
+  void anUndefinedExpressionInSkipCountsAsFalseLikeMavenReadsIt() throws Exception {
+    Plugin plugin = plugin(execution("verify", null));
+    plugin.setConfiguration(configuration("skip", "${undefinedProperty}"));
+    MavenProject project = project(plugin);
+    MavenSession session = session(project, "compile");
+    session.getUserProperties().setProperty("glassbox.skip", "true");
+
+    maven("3.9.16").afterProjectsRead(session);
+
+    assertEquals(Boolean.TRUE, project.getContextValue(ContextKeys.ACTIVE));
+  }
+
+  @Test
+  void aVerifyExecutionTheCommandLineSkipsIsNoBindingWhenAnotherExecutionKeepsGlassBoxOn() {
+    PluginExecution transform = execution("transform", null);
+    transform.setConfiguration(configuration("skip", "false"));
+    MavenProject project = project(plugin(transform, execution("verify", null)));
+    MavenSession session = session(project, "verify");
+    session.getUserProperties().setProperty("glassbox.skip", "true");
+
+    MavenExecutionException e =
+        assertThrows(
+            MavenExecutionException.class, () -> maven("3.9.16").afterProjectsRead(session));
+
+    assertTrue(e.getMessage().contains("skipped on every execution"), e.getMessage());
+  }
+
+  @Test
   void aSkipOnTheCommandLineAppliesWhereThePomLeavesItUnset() throws Exception {
     MavenProject project = project(plugin(execution("verify", null)));
     MavenSession session = session(project, "compile");

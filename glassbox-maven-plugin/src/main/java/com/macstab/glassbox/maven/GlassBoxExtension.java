@@ -49,8 +49,9 @@ import org.slf4j.LoggerFactory;
  *       glassbox:transform} to be bound to a real phase on some execution, because test
  *       compilation, Surefire and Failsafe need the opened classes it builds; an execution that is
  *       skipped counts as bound, the skip is then the POM's own decision.
- *   <li>A project with {@code skip} set ({@code glassbox.skip}) is left alone; that is logged as a
- *       warning, because it turns off the leak check too.
+ *   <li>A project whose every GlassBox execution resolves {@code skip} ({@code glassbox.skip}) to
+ *       {@code true}, the way Maven resolves it for that execution's goals, is left alone; that is
+ *       logged as a warning, because it turns off the leak check too.
  * </ul>
  */
 @Named("glassbox")
@@ -91,6 +92,7 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
         continue;
       }
       if (Settings.skip(session, project, plugin)) {
+        project.setContextValue(ContextKeys.SKIPPED, Boolean.TRUE);
         LOG.warn(
             "GlassBox: skipped for {} (glassbox.skip = true); its leak check does not run either.",
             project.getArtifactId());
