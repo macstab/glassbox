@@ -2,7 +2,9 @@
 package com.macstab.glassbox.jdt.fixes;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.eclipse.jdt.core.IClasspathEntry;
@@ -12,6 +14,7 @@ import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IPackageFragment;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.ASTVisitor;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.IVariableBinding;
@@ -86,6 +89,9 @@ public final class ReflectionUsages {
       CompilationUnit unit, String source, ReflectionRewriter.Types types) {
     ReflectionRewriter rewriter = new ReflectionRewriter(new Session(unit, source), types);
     List<Usage> usages = new ArrayList<>();
+    // A Class looked up by name into a local is rewritten together with every use of the local,
+    // and each use finds that same rewrite again: it is listed once, at the lookup.
+    Set<ASTNode> anchors = new HashSet<>();
     unit.accept(
         new ASTVisitor() {
           @Override
@@ -98,7 +104,7 @@ public final class ReflectionUsages {
               return true;
             }
             ReflectionRewriter.Rewrite rewrite = rewriter.find(call);
-            if (rewrite != null) {
+            if (rewrite != null && anchors.add(rewrite.anchor())) {
               usages.add(
                   new Usage(
                       call.getStartPosition(),

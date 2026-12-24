@@ -251,6 +251,31 @@ class ReflectionUsagesTest {
     assertThat(ReflectionUsages.mayContain("Whitebox.getInternalState(a, \"b\")")).isTrue();
   }
 
+  @Test
+  void aClassLookedUpByNameIntoALocalIsListedOnce() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                "package com.acme; public class Calc { private enum Mode { FAST, SAFE } }")
+            .test(
+                "com/acme/CalcTest.java",
+                """
+                package com.acme;
+                class CalcTest {
+                  Object[] test() throws Exception {
+                    Class<?> mode = Class.forName("com.acme.Calc$Mode");
+                    return mode.getEnumConstants();
+                  }
+                }
+                """)
+            .parse();
+    String source = workspace.source(TEST);
+
+    // One rewrite (every use of the local together), so one place in the list.
+    assertThat(ReflectionUsages.in(workspace.unit(TEST), source, workspace)).hasSize(1);
+  }
+
   private Workspace workspace(String test) {
     return new Workspace(dir)
         .main("com/acme/Calc.java", CALC)
