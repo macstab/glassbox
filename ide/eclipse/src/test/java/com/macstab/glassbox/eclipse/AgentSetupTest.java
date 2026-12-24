@@ -2,10 +2,16 @@
 package com.macstab.glassbox.eclipse;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assumptions.assumeThat;
 
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -109,6 +115,33 @@ class AgentSetupTest {
 
     assertThat(Files.readString(ini))
         .isEqualTo("-startup\nlauncher.jar\n-vmargs\n-javaagent:/a/glassbox-jdt-agent.jar\n-Xmx2G");
+  }
+
+  @Test
+  void installKeepsThePermissionsOfTheIni(@TempDir Path tmp) throws Exception {
+    // The launcher of every other user of a shared installation reads this file.
+    Path ini = Files.writeString(tmp.resolve("eclipse.ini"), "-vmargs\n-Xmx2G\n");
+    assumeThat(Files.getFileAttributeView(ini, PosixFileAttributeView.class)).isNotNull();
+    Files.setPosixFilePermissions(ini, PosixFilePermissions.fromString("rw-rw-r--"));
+
+    assertThat(AgentSetup.install(ini, Path.of("/a/glassbox-jdt-agent.jar"))).isTrue();
+
+    assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(ini)))
+        .isEqualTo("rw-rw-r--");
+  }
+
+  @Test
+  void aFileSystemWithoutPosixPermissionsHasNoneToCopy(@TempDir Path tmp) throws Exception {
+    try (FileSystem zip =
+        FileSystems.newFileSystem(tmp.resolve("ini.zip"), Map.of("create", "true"))) {
+      Path ini = Files.writeString(zip.getPath("eclipse.ini"), "old");
+      Path temp = Files.writeString(zip.getPath("eclipse.ini.tmp"), "new");
+      assertThat(Files.getFileAttributeView(ini, PosixFileAttributeView.class)).isNull();
+
+      AgentSetup.copyPermissions(ini, temp);
+
+      assertThat(Files.readString(temp)).isEqualTo("new");
+    }
   }
 
   @Test
