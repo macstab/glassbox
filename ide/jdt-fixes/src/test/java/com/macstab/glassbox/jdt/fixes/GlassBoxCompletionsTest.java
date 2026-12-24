@@ -55,6 +55,67 @@ class GlassBoxCompletionsTest {
   }
 
   @Test
+  void offersTheMembersThatAGlassBoxOnTheirClassDoesNotSelect() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                @GlassBox(value = "fields only", fields = true, methods = false)
+                public class Calc {
+                  private int state;
+                  private int twice(int value) { return 2 * value; }
+                }
+                """)
+            .test(
+                "com/acme/other/CalcTest.java",
+                """
+                package com.acme.other;
+                class CalcTest {
+                  int use(com.acme.Calc calc) { return calc.tw; }
+                }
+                """)
+            .parse();
+
+    // The class's @GlassBox opens its fields, not twice(): the agent does not offer twice(), the
+    // fix opens it with @GlassBox on the method, so completion must offer it.
+    assertThat(items(workspace, "test/com/acme/other/CalcTest.java", "calc.tw"))
+        .extracting(GlassBoxCompletions.Item::name)
+        .containsExactly("twice");
+  }
+
+  @Test
+  void offersNoMemberOfAClassWhoseGlassBoxOpensAll() {
+    Workspace workspace =
+        new Workspace(dir)
+            .main(
+                "com/acme/Calc.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                @SuppressWarnings("unused")
+                @GlassBox(all = true)
+                public class Calc {
+                  private int state;
+                  private int twice(int value) { return 2 * value; }
+                }
+                """)
+            .test(
+                "com/acme/other/CalcTest.java",
+                """
+                package com.acme.other;
+                class CalcTest {
+                  int use(com.acme.Calc calc) { return calc.tw; }
+                }
+                """)
+            .parse();
+
+    assertThat(items(workspace, "test/com/acme/other/CalcTest.java", "calc.tw")).isEmpty();
+  }
+
+  @Test
   void offersLibraryMembersUntilTheTestClassDeclaresThem() {
     Workspace workspace =
         new Workspace(dir)
