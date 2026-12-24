@@ -172,8 +172,8 @@ public final class VerificationWiring {
               .withPropertyName("glassboxPolicyFile")
               .withPathSensitivity(PathSensitivity.NONE);
           // Ordering only: if glassboxClasses is in the graph, it ran before the self-check reads
-          // it.
-          task.mustRunAfter(opened);
+          // it. Not for an archive glassboxClasses itself needs; see openedUnlessItNeeds.
+          task.mustRunAfter(project.provider(() -> openedUnlessItNeeds(project, task, opened)));
           // Which archives belong to this build: recorded by the self-check when the task runs, and
           // by the up-to-date check (always satisfied) when it is UP_TO_DATE or FROM_CACHE.
           task.usesService(builtArchives);
@@ -269,6 +269,29 @@ public final class VerificationWiring {
       }
     }
     return archives;
+  }
+
+  /**
+   * What an archive task is ordered after: {@code glassboxClasses} (through its output {@code
+   * opened}), unless {@code glassboxClasses} itself depends on that archive, for example when the
+   * main code compiles against a jar of the same project ({@code implementation(files(stubsJar))});
+   * ordering that archive after {@code glassboxClasses} would close a cycle. Its self-check then
+   * may read an opened directory of an earlier build, which still finds every exact or marked copy.
+   * Under Isolated Projects the task dependencies cannot be read, so every archive is ordered
+   * after, and Gradle reports such a cycle (docs/release-safety.md).
+   *
+   * @param project the project
+   * @param archive the archive task being ordered
+   * @param opened the output directory of {@code glassboxClasses}
+   * @return {@code opened}, or nothing if {@code glassboxClasses} depends on {@code archive}
+   */
+  private static Object openedUnlessItNeeds(
+      Project project, Task archive, Provider<Directory> opened) {
+    if (isolatedProjects(project)) {
+      return opened;
+    }
+    Task classes = project.getTasks().getByName(GlassBoxGradlePlugin.CLASSES_TASK);
+    return dependsOnTransitively(classes, archive, new HashMap<>()) ? List.of() : opened;
   }
 
   /**

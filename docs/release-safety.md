@@ -109,6 +109,11 @@ also required to actually run, not only to pass:
   because either would be a real cycle. Only its self-check covers it, for as long as the build script keeps the
   dependency. The limit is the aggregate task's wider checks (a `@GlassBoxFor` library's opened classes, `GB0212`),
   not `GB0601`, which the self-check still proves.
+- Gradle, archive order: every archive task runs after `glassboxClasses` when both are in the graph, so its
+  self-check reads this build's opened classes. An archive that `glassboxClasses` itself needs, such as a jar of
+  the same project that the main code compiles against (`implementation(files(stubsJar))`), is not ordered, because
+  that would be a cycle; its self-check may read the opened classes of an earlier build, which still finds every
+  exact or marked copy.
 - Gradle, publishing: `verifyGlassBoxNoLeak` is a dependency of `check` and of every publishing task. A task is a
   publishing task if it is a `PublishToMavenRepository`, `PublishToMavenLocal` (`AbstractPublishToMaven`) or
   `PublishToIvyRepository`, or if its group is `publishing` (case-insensitive) and its name does not start with
@@ -133,7 +138,9 @@ also required to actually run, not only to pass:
   under it: the exclusion of an archive that depends on `verifyGlassBoxNoLeak` (above) needs to walk task
   dependencies, so it is off, and every archive is ordered before `verifyGlassBoxNoLeak`; an archive that the build
   script makes depend on `build` then closes a dependency cycle, which Gradle reports and names. Break it (an
-  archive that `build` needs must not depend on `build`) or run without Isolated Projects. Everything else, the
+  archive that `build` needs must not depend on `build`) or run without Isolated Projects. For the same reason
+  every archive is ordered after `glassboxClasses` (archive order, above), so a jar the main code compiles against
+  closes a cycle too. Everything else, the
   self-check of every archive, the aggregate task and the publishing guard, behaves as without it. Without the
   feature the behaviour is unchanged.
 

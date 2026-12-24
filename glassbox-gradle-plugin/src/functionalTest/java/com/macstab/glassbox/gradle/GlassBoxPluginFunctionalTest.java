@@ -1794,4 +1794,29 @@ class GlassBoxPluginFunctionalTest {
 
     assertThat(copies.warning()).contains("PriceCalculator.java changed since the last build");
   }
+
+  @Test
+  void anArchiveOfTheProjectOnItsOwnMainCompileClasspathDoesNotCloseACycle() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                // Generated client stubs, compiled and packed by this project, used by its main code.
+                val stubs = sourceSets.create("stubs")
+                val stubsJar = tasks.register<Jar>("stubsJar") {
+                    archiveClassifier = "stubs"
+                    from(stubs.output)
+                }
+                dependencies { implementation(files(stubsJar)) }
+                """)
+            .file(
+                "src/stubs/java/com/acme/stubs/Stub.java",
+                "package com.acme.stubs; public class Stub { public static int one() { return 1; } }\n")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "test", "jar").build();
+
+    assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(result.task(":stubsJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
 }
