@@ -27,6 +27,13 @@ final class ContextKeys {
   static final String OPENED_CLASSES = PREFIX + "openedClasses";
 
   /**
+   * Project context key: the {@link TransformMojo.Refresh} that opens the compiler output again if
+   * it changed after {@link TransformMojo} copied it; set by {@link TransformMojo}, called by
+   * {@link OutputDirectorySwitch} when test compilation starts.
+   */
+  static final String REFRESH = PREFIX + "refresh";
+
+  /**
    * Project context key: the fingerprint {@link FingerprintMojo} computed in this build, read by
    * {@link TransformMojo} instead of recomputing one of its own; absent if {@code fingerprint} did
    * not run in this build (goal not bound, an inactive profile, or a skipped execution).

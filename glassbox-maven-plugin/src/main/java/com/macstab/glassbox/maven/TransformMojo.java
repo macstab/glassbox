@@ -3,11 +3,16 @@ package com.macstab.glassbox.maven;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,10 +51,11 @@ import com.macstab.glassbox.rules.SourceFingerprint;
 
 /**
  * Copies {@code target/classes} to {@code target/glassbox-classes} and opens every
- * {@code @GlassBox} element in the copy. Then collects the {@code @GlassBoxFor} declarations of the
- * test sources and opens the declared classes of dependencies in copies below {@code
- * target/glassbox/libraries}. The build extension shows the copies to test compilation and test
- * execution only.
+ * {@code @GlassBox} element in the copy; if {@code target/classes} changed by the time test
+ * compilation starts, the copy is made again ({@link Refresh}). Then collects the
+ * {@code @GlassBoxFor} declarations of the test sources and opens the declared classes of
+ * dependencies in copies below {@code target/glassbox/libraries}. The build extension shows the
+ * copies to test compilation and test execution only.
  *
  * <p>Only the compile classpath is resolved before the goal runs: {@code mvn process-classes} must
  * not need the test classes of sibling modules, which exist only after their {@code test-compile}.
@@ -73,6 +79,9 @@ public class TransformMojo extends AbstractGlassBoxMojo {
    */
   @Parameter(property = "glassbox.allowConcurrentBuilder", defaultValue = "false")
   private boolean allowConcurrentBuilder;
+
+  /** The content of the compiler output when {@link #open()} last read it. */
+  private byte[] classesDigest;
 
   /** Resolves the test classpath, only when a {@code @GlassBoxFor} declaration needs it. */
   private final ProjectDependenciesResolver resolver;
@@ -101,7 +110,80 @@ public class TransformMojo extends AbstractGlassBoxMojo {
               + " <extensions>true</extensions> to the glassbox-maven-plugin declaration.");
     }
     checkConcurrentBuilder();
+    open();
+    project.setContextValue(ContextKeys.REFRESH, (Refresh) this::refreshIfChanged);
+  }
+
+  /**
+   * Opens the compiler output again if it changed since {@link #open()} read it, and tells whether
+   * it did; {@link OutputDirectorySwitch} calls it, through {@link ContextKeys#REFRESH}, when test
+   * compilation starts.
+   */
+  @FunctionalInterface
+  interface Refresh {
+    boolean ifChanged() throws MojoExecutionException, MojoFailureException;
+  }
+
+  /**
+   * A plugin bound to {@code process-classes} after this goal, such as {@code jandex-maven-plugin}
+   * or a JPA enhancer, writes to the compiler output after the copy was taken. When test
+   * compilation starts, the classes are as the main artifact will hold them: if their content
+   * changed since, the copy is taken and opened again, so the tests see them as they are, whatever
+   * order the POM declares the plugins in.
+   */
+  private boolean refreshIfChanged() throws MojoExecutionException, MojoFailureException {
     Path input = Path.of(project.getBuild().getOutputDirectory());
+    if (Arrays.equals(classesDigest, digest(input))) {
+      return false;
+    }
+    getLog()
+        .info(
+            "GlassBox: "
+                + location(project.getBasedir().toPath(), input)
+                + " changed after glassbox:transform ran (a plugin later in process-classes wrote"
+                + " to it); opening it again for the tests.");
+    open();
+    return true;
+  }
+
+  /**
+   * The content of every file below {@code classes}, relative path and bytes in path order; an
+   * empty digest for a directory that does not exist.
+   */
+  static byte[] digest(Path classes) throws MojoExecutionException {
+    MessageDigest digest = sha256();
+    if (Files.isDirectory(classes)) {
+      try (Stream<Path> files = Files.walk(classes)) {
+        for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+          byte[] content = Files.readAllBytes(file);
+          digest.update(location(classes, file).getBytes(StandardCharsets.UTF_8));
+          digest.update(
+              ByteBuffer.allocate(1 + Long.BYTES).put((byte) 0).putLong(content.length).array());
+          digest.update(content);
+        }
+      } catch (IOException | UncheckedIOException e) {
+        throw new MojoExecutionException("GlassBox: cannot read " + classes, e);
+      }
+    }
+    return digest.digest();
+  }
+
+  private static MessageDigest sha256() {
+    try {
+      return MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("every JDK has SHA-256", e);
+    }
+  }
+
+  /**
+   * Copies the compiler output, opens the copy and the {@code @GlassBoxFor} libraries, and records
+   * the content it read, for {@link #refreshIfChanged()}.
+   */
+  private void open() throws MojoExecutionException, MojoFailureException {
+    Path input = Path.of(project.getBuild().getOutputDirectory());
+    // Before the copy reads it: a change while it runs shows up as a change, never as none.
+    classesDigest = digest(input);
     Path output = openedClasses.toPath();
     Path report = workDirectory.toPath().resolve("report.json");
     Path basedir = project.getBasedir().toPath();

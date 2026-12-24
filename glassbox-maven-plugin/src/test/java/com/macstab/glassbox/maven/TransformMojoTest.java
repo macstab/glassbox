@@ -2,6 +2,7 @@
 package com.macstab.glassbox.maven;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -122,6 +123,57 @@ class TransformMojoTest {
                     + " cannot be resolved: org.acme:gone:1.0"),
         e.getMessage());
     assertTrue(e.getCause() instanceof DependencyResolutionException);
+  }
+
+  @Test
+  void theCopyIsMadeAgainOnlyWhenTheCompilerOutputChangedAfterIt() throws Exception {
+    Files.writeString(classes.resolve("stage.properties"), "stage=compiled");
+    MavenProject project = project();
+    TransformMojo mojo = mojo(project, request -> result(List.of()));
+    mojo.execute();
+    TransformMojo.Refresh refresh =
+        (TransformMojo.Refresh) project.getContextValue(ContextKeys.REFRESH);
+    Path copy = target.resolve("glassbox-classes/stage.properties");
+
+    assertFalse(refresh.ifChanged());
+
+    Files.writeString(classes.resolve("stage.properties"), "stage=enhanced");
+    Files.createDirectories(classes.resolve("META-INF"));
+    Files.writeString(classes.resolve("META-INF/jandex.idx"), "index");
+    assertTrue(refresh.ifChanged());
+
+    assertEquals("stage=enhanced", Files.readString(copy));
+    assertTrue(Files.isRegularFile(target.resolve("glassbox-classes/META-INF/jandex.idx")));
+    assertTrue(
+        log.at("info")
+            .contains(
+                "GlassBox: target/classes changed after glassbox:transform ran (a plugin later in"
+                    + " process-classes wrote to it); opening it again for the tests."),
+        log.messages.toString());
+    assertFalse(refresh.ifChanged());
+  }
+
+  @Test
+  void theDigestTellsContentAndNamesApartAndCannotReadWhatIsUnreadable() throws Exception {
+    byte[] missing = TransformMojo.digest(directory.resolve("missing"));
+    assertTrue(java.util.Arrays.equals(missing, TransformMojo.digest(classes)));
+    Files.writeString(classes.resolve("a"), "bc");
+    byte[] first = TransformMojo.digest(classes);
+    Files.delete(classes.resolve("a"));
+    Files.writeString(classes.resolve("ab"), "c");
+    assertFalse(java.util.Arrays.equals(first, TransformMojo.digest(classes)));
+
+    assumeTrue(Files.getFileStore(classes).supportsFileAttributeView("posix"));
+    Path unreadable = classes.resolve("ab");
+    Files.setPosixFilePermissions(unreadable, PosixFilePermissions.fromString("---------"));
+    try {
+      assumeTrue(!Files.isReadable(unreadable), "running with permissions that read anything");
+      MojoExecutionException e =
+          assertThrows(MojoExecutionException.class, () -> TransformMojo.digest(classes));
+      assertEquals("GlassBox: cannot read " + classes, e.getMessage());
+    } finally {
+      Files.setPosixFilePermissions(unreadable, PosixFilePermissions.fromString("rw-------"));
+    }
   }
 
   @Test

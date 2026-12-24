@@ -426,6 +426,37 @@ class OutputDirectorySwitchTest {
   }
 
   @Test
+  void testCompilationRenewsTheCopyFirstAndAFailureToRenewItStopsTheBuild() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    List<String> calls = new ArrayList<>();
+    project.setContextValue(
+        ContextKeys.REFRESH,
+        (TransformMojo.Refresh)
+            () -> {
+              calls.add(project.getBuild().getOutputDirectory());
+              return true;
+            });
+
+    ExecutionEvent tests = event(surefire());
+    listener.mojoStarted(tests);
+    listener.mojoSkipped(tests);
+    listener.mojoStarted(event(testCompile()));
+
+    // Called once, for test compilation only, while the output directory is still the original.
+    assertEquals(List.of(original), calls);
+
+    project.setContextValue(
+        ContextKeys.REFRESH,
+        (TransformMojo.Refresh)
+            () -> {
+              throw new org.apache.maven.plugin.MojoFailureException("GlassBox: found 1 error(s)");
+            });
+    IllegalStateException e =
+        assertThrows(IllegalStateException.class, () -> listener.mojoStarted(event(testCompile())));
+    assertEquals("GlassBox: found 1 error(s)", e.getMessage());
+  }
+
+  @Test
   void aPolicyThatCannotBeReadDoesNotStopTheTestCompilation() throws Exception {
     Path policy = policyWithoutTestRoots();
     Files.writeString(policy, "{ not json");

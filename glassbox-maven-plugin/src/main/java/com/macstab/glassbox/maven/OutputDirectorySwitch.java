@@ -13,6 +13,8 @@ import org.apache.maven.execution.ExecutionEvent;
 import org.apache.maven.execution.ExecutionListener;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecution;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.slf4j.Logger;
@@ -42,13 +44,15 @@ import org.slf4j.LoggerFactory;
  * reason is logged as a warning and recorded in the project, where {@code glassbox:verify} of that
  * project reports it as a failure.
  *
- * <p>When test compilation starts, the test source roots are final: the policy's {@code
+ * <p>When test compilation starts, the compiler output is as the main artifact will hold it: if a
+ * plugin changed it after {@code glassbox:transform} copied it, the copy is made again ({@link
+ * TransformMojo.Refresh}). The test source roots are final then too: the policy's {@code
  * testSourceRoots} is brought up to date then ({@link PolicyTestRoots}).
  *
- * <p>The one failure raised from here is the missing {@code glassbox:transform}: a configuration
- * error that must stop before any test runs. A listener can only throw an internal error, which
- * stops the whole reactor whatever {@code --fail-at-end} or {@code --fail-never} say, and fires no
- * project failure event.
+ * <p>The failures raised from here are the missing {@code glassbox:transform}, a configuration
+ * error that must stop before any test runs, and a renewed copy that cannot be made. A listener can
+ * only throw an internal error, which stops the whole reactor whatever {@code --fail-at-end} or
+ * {@code --fail-never} say, and fires no project failure event.
  */
 final class OutputDirectorySwitch implements ExecutionListener {
 
@@ -121,6 +125,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
     }
     if (execution.getGoal().equals("testCompile")) {
       markTestScope(execution);
+      refreshOpenedClasses(project);
       refreshTestRoots(project);
     }
     Switched switched = new Switched();
@@ -147,6 +152,22 @@ final class OutputDirectorySwitch implements ExecutionListener {
     }
     synchronized (originals) {
       originals.put(execution, switched);
+    }
+  }
+
+  /**
+   * Opens the compiler output again if a plugin changed it after {@code glassbox:transform} copied
+   * it ({@link TransformMojo.Refresh}), before the opened classes are shown to test compilation. A
+   * failure to do so stops the build, as a missing transform does: the tests must not run against a
+   * copy that no longer matches the classes.
+   */
+  private static void refreshOpenedClasses(MavenProject project) {
+    if (project.getContextValue(ContextKeys.REFRESH) instanceof TransformMojo.Refresh refresh) {
+      try {
+        refresh.ifChanged();
+      } catch (MojoExecutionException | MojoFailureException e) {
+        throw new IllegalStateException(e.getMessage(), e);
+      }
     }
   }
 
