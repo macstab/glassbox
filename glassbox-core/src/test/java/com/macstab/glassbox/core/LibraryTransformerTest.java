@@ -280,10 +280,78 @@ class LibraryTransformerTest {
         .singleElement()
         .satisfies(grant -> {
           assertThat(grant.testClass()).isEqualTo("com.acme.ATest");
-          // Neither allow list is empty, so the union of both is kept, not "allow everything".
+          // The first declaration allows READ, the second WRITE: the union allows both, not
+          // "allow everything".
           assertThat(grant.allow()).containsExactlyInAnyOrder(AccessKind.READ, AccessKind.WRITE);
-          // Only CALL is denied by both declarations; WRITE is denied by the first one only.
-          assertThat(grant.deny()).containsExactly(AccessKind.CALL);
+          assertThat(grant.deny()).isEmpty();
+        });
+  }
+
+  @Test
+  void mergedDeclarationsOfOneTestClassNeverAllowAKindNeitherAllows() throws IOException {
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
+
+    LibraryReport report =
+        transform(
+            List.of(
+                new Declaration(
+                    "com.acme.ATest",
+                    "com.acme.sdk.Client",
+                    Map.of(
+                        "reason", "exercised by the test",
+                        "fields", List.of("retries"),
+                        "deny", List.of("WRITE")),
+                    "A.java",
+                    3),
+                new Declaration(
+                    "com.acme.ATest",
+                    "com.acme.sdk.Client",
+                    Map.of(
+                        "reason", "exercised by the test",
+                        "fields", List.of("retries"),
+                        "allow", List.of("READ")),
+                    "A.java",
+                    9)),
+            List.of(jar));
+
+    OpenedElement retries = report.opened().field("com.acme.sdk.Client", "retries").orElseThrow();
+    // The first declaration allows everything but WRITE, the second only READ: neither allows
+    // WRITE, so their union must not either.
+    assertThat(retries.grants())
+        .singleElement()
+        .satisfies(grant -> assertThat(grant.allows(AccessKind.WRITE)).isFalse());
+  }
+
+  @Test
+  void mergedDeclarationsOfOneTestClassAllowEverythingWhenOneOfThemDoes() throws IOException {
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
+
+    LibraryReport report =
+        transform(
+            List.of(
+                new Declaration(
+                    "com.acme.ATest",
+                    "com.acme.sdk.Client",
+                    Map.of("reason", "exercised by the test", "fields", List.of("retries")),
+                    "A.java",
+                    3),
+                new Declaration(
+                    "com.acme.ATest",
+                    "com.acme.sdk.Client",
+                    Map.of(
+                        "reason", "exercised by the test",
+                        "fields", List.of("retries"),
+                        "allow", List.of("READ")),
+                    "A.java",
+                    9)),
+            List.of(jar));
+
+    OpenedElement retries = report.opened().field("com.acme.sdk.Client", "retries").orElseThrow();
+    assertThat(retries.grants())
+        .singleElement()
+        .satisfies(grant -> {
+          assertThat(grant.allow()).as("empty means every kind").isEmpty();
+          assertThat(grant.deny()).isEmpty();
         });
   }
 

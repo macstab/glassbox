@@ -4,7 +4,6 @@ package com.macstab.glassbox.core.internal;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -423,23 +422,19 @@ public final class ForPlanner {
       return new Plan.Change(element, target, spec, origin, List.copyOf(grants.values()));
     }
 
-    /** Two declarations in the same test class: the wider access wins. */
+    /**
+     * Two declarations in the same test class: a kind is allowed if either declaration allows it.
+     */
     private static OpenedElement.Grant union(OpenedElement.Grant a, OpenedElement.Grant b) {
-      Set<AccessKind> allow =
-          a.allow().isEmpty() || b.allow().isEmpty() ? Set.of() : union(a.allow(), b.allow());
-      Set<AccessKind> deny = EnumSet.noneOf(AccessKind.class);
-      for (AccessKind kind : a.deny()) {
-        if (b.deny().contains(kind)) {
-          deny.add(kind);
+      Set<AccessKind> allow = EnumSet.noneOf(AccessKind.class);
+      for (AccessKind kind : AccessKind.values()) {
+        if (a.allows(kind) || b.allows(kind)) {
+          allow.add(kind);
         }
       }
-      return new OpenedElement.Grant(a.testClass(), allow, deny);
-    }
-
-    private static <T> Set<T> union(Set<T> a, Set<T> b) {
-      Set<T> result = new LinkedHashSet<>(a);
-      result.addAll(b);
-      return result;
+      // An empty allow list means every kind.
+      return new OpenedElement.Grant(
+          a.testClass(), allow.size() == AccessKind.values().length ? Set.of() : allow, Set.of());
     }
   }
 }
