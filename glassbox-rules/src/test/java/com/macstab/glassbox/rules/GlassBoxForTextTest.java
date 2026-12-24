@@ -45,4 +45,27 @@ class GlassBoxForTextTest {
     assertThat(GlassBoxForText.declares("class T { String s = \"@GlassBoxFor")).isFalse();
     assertThat(GlassBoxForText.declares("@GlassBoxFor class T {} /* not closed")).isTrue();
   }
+
+  @Test
+  void aUnicodeEscapedLineBreakEndsALineCommentAsItDoesForJavac() {
+    // javac translates a unicode-escaped line feed before it lexes, so the annotation after it is
+    // code, not comment.
+    assertThat(GlassBoxForText.declares("class T { // note \\u000a @GlassBoxFor Client c; }"))
+        .isTrue();
+  }
+
+  @Test
+  void unicodeEscapesAreTranslatedAsJavacDoes() {
+    assertThat(GlassBoxForText.declares("\\uu0040GlassBoxFor class T {}")).isTrue();
+    assertThat(GlassBoxForText.declares("\\u005c\\u0040GlassBoxFor class T {}")).isTrue();
+    assertThat(GlassBoxForText.declares("\\\\\\u0040GlassBoxFor class T {}")).isTrue();
+    assertThat(GlassBoxForText.declares("// \\\\u000a @GlassBoxFor class T {}")).isFalse();
+  }
+
+  @Test
+  void anIncompleteUnicodeEscapeStaysAsWritten() {
+    assertThat(GlassBoxForText.declares("@GlassBoxFor class T {} // \\u00g0")).isTrue();
+    assertThat(GlassBoxForText.declares("@GlassBoxFor class T {} // \\u")).isTrue();
+    assertThat(GlassBoxForText.declares("// \\u00g0 @GlassBoxFor\nclass T {}")).isFalse();
+  }
 }
