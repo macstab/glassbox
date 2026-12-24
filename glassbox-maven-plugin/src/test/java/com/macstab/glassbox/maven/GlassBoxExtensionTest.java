@@ -341,6 +341,25 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void anotherCompilerIdIsDetectedOnlyWhereTheJavacPluginIsAdded() throws Exception {
+    Plugin plugin = plugin(execution("verify", null));
+    plugin.setConfiguration(configuration("javacPlugin", "true"));
+    MavenProject project = project(plugin);
+    Plugin compiler = new Plugin();
+    compiler.setGroupId("org.apache.maven.plugins");
+    compiler.setArtifactId("maven-compiler-plugin");
+    compiler.setConfiguration(configuration("compilerId", "eclipse"));
+    project.getBuild().addPlugin(compiler);
+    MavenSession session = session(project, "compile");
+
+    maven("3.9.16").afterProjectsRead(session);
+
+    // The argument is still added; ECJ ignores it, and the extension has warned about that.
+    assertEquals(List.of("eclipse"), JavacPluginInjector.otherCompilers(session, project));
+    assertTrue(compiler.getConfiguration().toString().contains("-Xplugin:GlassBox"));
+  }
+
+  @Test
   void aSkipOnTheCommandLineAppliesWhereThePomLeavesItUnset() throws Exception {
     MavenProject project = project(plugin(execution("verify", null)));
     MavenSession session = session(project, "compile");
