@@ -64,7 +64,8 @@ test runs, and the test classpath is left as the IDE computed it.
 
 The fixes read *Open 'Calc.state' for tests with @GlassBox*, *Open 'Calc.state' only for CalcTest with @GlassBox*
 (adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. An existing `@GlassBoxFor` is extended. JDK types
-(`java.*`, `javax.*`, `jdk.*`) get no fix.
+get no fix: in IntelliJ the classes of the `java.*` and `jdk.*` modules, as in the build, so a library in a `javax`
+package can be opened; Eclipse and NetBeans still go by the `java.*`, `javax.*` and `jdk.*` packages.
 
 IntelliJ counts a member that `@GlassBox` opens as accessible only for the tests of its own module, of its production
 module and, for a custom suite without one (such as `integrationTest`), of the main source set of the same Gradle

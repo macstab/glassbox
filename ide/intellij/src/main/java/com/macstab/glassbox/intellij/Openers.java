@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.intellij.codeInsight.daemon.impl.analysis.JavaModuleGraphUtil;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaPsiFacade;
@@ -26,6 +27,7 @@ import com.intellij.psi.PsiElementFactory;
 import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiJavaModule;
 import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
@@ -70,11 +72,7 @@ final class Openers {
     if (owner == null || owner.isInterface() || owner.isAnnotationType()) {
       return Way.NONE;
     }
-    String name = owner.getQualifiedName();
-    if (name == null
-        || name.startsWith("java.")
-        || name.startsWith("javax.")
-        || name.startsWith("jdk.")) {
+    if (owner.getQualifiedName() == null || isJdkClass(owner)) {
       return Way.NONE;
     }
     if (target instanceof PsiMethod method && method.isConstructor() && owner.isEnum()) {
@@ -93,6 +91,17 @@ final class Openers {
     }
     // @GlassBox opens a member only for the tests of its own module (or suites of its project).
     return GlassBoxModules.opensTo(place, target) ? Way.GLASSBOX : Way.GLASSBOX_FOR;
+  }
+
+  /**
+   * Tells whether a class belongs to the JDK, as the build decides it: by its module ({@code
+   * java.*} or {@code jdk.*}), not by its package, so a library class in a {@code javax} package is
+   * no JDK class.
+   */
+  static boolean isJdkClass(PsiClass type) {
+    PsiJavaModule module = JavaModuleGraphUtil.findDescriptorByElement(type);
+    String name = module == null ? "" : module.getName();
+    return name.startsWith("java.") || name.startsWith("jdk.");
   }
 
   /**

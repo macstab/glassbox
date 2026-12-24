@@ -333,13 +333,13 @@ public final class DeclarationInspection extends LocalInspectionTool {
 
   private static @org.jetbrains.annotations.Nullable PsiClass jdkCheck(
       PsiClass type, PsiAnnotation annotation, ProblemsHolder holder) {
-    String name = type.getQualifiedName();
-    if (name != null
-        && (name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("jdk."))) {
+    if (Openers.isJdkClass(type)) {
       holder.registerProblem(
           annotation,
           TestCodeMessages.format(
-              RuleId.GB0204, elementName(annotation), TestCodeMessages.jdkClass(name)),
+              RuleId.GB0204,
+              elementName(annotation),
+              TestCodeMessages.jdkClass(type.getQualifiedName())),
           ProblemHighlightType.GENERIC_ERROR);
       return null;
     }
