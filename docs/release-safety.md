@@ -294,7 +294,7 @@ A leak is `GB0601` (error) and fails the build:
 
 `failOnLeak = false` (Gradle `glassbox { }`, Maven `glassbox.failOnLeak`) turns errors into warnings and logs
 `GB0602`: on Gradle once per project in every build that builds an archive, also one found `UP-TO-DATE` or taken
-`FROM-CACHE`, or runs `verifyGlassBoxNoLeak`, which is then never up to date; on Maven whenever `glassbox:verify` runs. `severities` cannot
+`FROM-CACHE`, or runs `verifyGlassBoxNoLeak`, which is then never up to date; on Maven once per project in every build that runs GlassBox, also one that never reaches `glassbox:verify`. `severities` cannot
 lower `GB0601`: `PolicySettings` rejects `none`, `info` and `warn` for it, so the switch above stays the only one.
 
 ### Library classes in an archive
