@@ -1,0 +1,21 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.acme.othercompiler</groupId><artifactId>ecj</artifactId><version>1.0.0</version>
+  <properties><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding><maven.compiler.release>17</maven.compiler.release></properties>
+  <dependencies>
+    <dependency><groupId>com.macstab.glassbox</groupId><artifactId>glassbox-annotation</artifactId><version>@project.version@</version><scope>provided</scope></dependency>
+    <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.4</version><scope>test</scope></dependency>
+  </dependencies>
+  <build><plugins>
+    <plugin><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version><configuration><compilerId>eclipse</compilerId></configuration><dependencies><dependency><groupId>org.codehaus.plexus</groupId><artifactId>plexus-compiler-eclipse</artifactId><version>2.15.0</version></dependency></dependencies></plugin>
+    <plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version></plugin>
+    <plugin>
+      <groupId>com.macstab.glassbox</groupId><artifactId>glassbox-maven-plugin</artifactId><version>@project.version@</version>
+      <extensions>true</extensions>
+      <!-- CalcTest is not allowed: GB0202 with javac. -->
+      <configuration><testClasses><testClass>OnlyThisNameMayAccess</testClass></testClasses></configuration>
+      <executions><execution><id>gb</id>
+        <goals><goal>policy</goal><goal>transform</goal><goal>verify</goal></goals></execution></executions>
+    </plugin>
+  </plugins></build>
+</project>

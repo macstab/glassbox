@@ -4,7 +4,12 @@ package com.macstab.glassbox.maven;
 import java.io.File;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
@@ -29,7 +34,41 @@ final class JavacPluginInjector {
   private static final String GROUP = "com.macstab.glassbox";
   private static final String ARTIFACT = "glassbox-javac";
 
+  /** The compiler that runs javac plug-ins: {@code maven-compiler-plugin}'s default compilerId. */
+  private static final String JAVAC = "javac";
+
   private JavacPluginInjector() {}
+
+  /**
+   * The compilers other than javac that the compiler plugin of a project uses ({@code compilerId}
+   * of an execution, else of the plugin, else {@code maven.compiler.compilerId}, read as Maven
+   * reads the parameter). They ignore {@code -Xplugin:GlassBox}, so the rules only the javac plugin
+   * checks are off for that compilation.
+   *
+   * @return the distinct compiler ids, in execution order; empty if every compilation uses javac
+   */
+  static List<String> otherCompilers(MavenSession session, MavenProject project) {
+    Plugin compiler = project.getPlugin(COMPILER);
+    if (compiler == null) {
+      return List.of();
+    }
+    String pluginLevel = Settings.configValue(compiler.getConfiguration(), "compilerId");
+    List<String> executionLevel =
+        compiler.getExecutions().isEmpty()
+            ? Collections.singletonList(null)
+            : compiler.getExecutions().stream()
+                .map(e -> Settings.configValue(e.getConfiguration(), "compilerId"))
+                .toList();
+    Set<String> others = new LinkedHashSet<>();
+    for (String execution : executionLevel) {
+      String id =
+          Settings.resolve(session, project, "maven.compiler.compilerId", execution, pluginLevel);
+      if (id != null && !JAVAC.equals(id)) {
+        others.add(id);
+      }
+    }
+    return List.copyOf(others);
+  }
 
   /**
    * Adds the GlassBox javac plugin to the compiler plugin of a project.

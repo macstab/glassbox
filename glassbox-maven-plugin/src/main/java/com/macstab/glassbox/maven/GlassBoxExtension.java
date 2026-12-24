@@ -1,6 +1,8 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.maven;
 
+import java.util.List;
+
 import javax.inject.Inject;
 import javax.inject.Named;
 import javax.inject.Singleton;
@@ -26,7 +28,9 @@ import org.slf4j.LoggerFactory;
  *       the original classes.
  *   <li>It adds the GlassBox javac plugin to the compiler plugin of every project that uses
  *       GlassBox, unless {@code javacPlugin} is {@code false}; with {@code allowGlassBoxInMain} it
- *       reports test API uses in main code as warnings (GB0212).
+ *       reports test API uses in main code as warnings (GB0212). A compiler plugin that compiles
+ *       with another {@code compilerId}, such as {@code eclipse}, does not run it: that is logged
+ *       as a warning on every build, because the compile-time rules are then off.
  *   <li>It binds {@code glassbox:policy} to {@code initialize} and {@code glassbox:fingerprint} to
  *       {@code process-sources} for every project that does not already bind them itself: the
  *       compiler plugin reads the policy file, and the before-compile snapshot {@link
@@ -126,6 +130,17 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
             plugin.getVersion(),
             Settings.allowGlassBoxInMain(session, project, plugin),
             Settings.requiresUntil(plugin) ? project.getVersion() : null);
+        List<String> otherCompilers = JavacPluginInjector.otherCompilers(session, project);
+        if (!otherCompilers.isEmpty()) {
+          LOG.warn(
+              "GlassBox: {} compiles with compilerId {}, which does not run javac plug-ins: the"
+                  + " compile-time rules are not checked, among them test access (GB0201, GB0202),"
+                  + " GlassBox in the main code (GB0212, still checked in the archives by"
+                  + " glassbox:verify) and the required audit data (GB0108). Compile with javac,"
+                  + " the default compilerId, to check them.",
+              project.getArtifactId(),
+              String.join(", ", otherCompilers));
+        }
       }
     }
     if (rebound) {

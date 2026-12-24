@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
@@ -151,6 +152,40 @@ class JavacPluginInjectorTest {
     execution.setConfiguration(configuration);
     compiler.addExecution(execution);
     return execution;
+  }
+
+  @Test
+  void javacIsNoOtherCompilerWhetherDefaultOrNamed() {
+    MavenSession session = GlassBoxExtensionTest.session(project);
+    assertEquals(List.of(), JavacPluginInjector.otherCompilers(session, new MavenProject()));
+    assertEquals(List.of(), JavacPluginInjector.otherCompilers(session, project));
+    compiler.setConfiguration(compilerId("javac"));
+    assertEquals(List.of(), JavacPluginInjector.otherCompilers(session, project));
+  }
+
+  @Test
+  void theCompilerIdComesFromTheExecutionThenThePluginThenTheProperty() {
+    MavenSession session = GlassBoxExtensionTest.session(project);
+    session.getUserProperties().setProperty("maven.compiler.compilerId", "eclipse");
+    assertEquals(List.of("eclipse"), JavacPluginInjector.otherCompilers(session, project));
+
+    compiler.setConfiguration(compilerId("javac"));
+    assertEquals(List.of(), JavacPluginInjector.otherCompilers(session, project));
+
+    execution("default-compile", compilerId("eclipse"));
+    execution("default-testCompile", null);
+    execution("ajc-compile", compilerId("aspectj"));
+    execution("other-compile", compilerId("eclipse"));
+    assertEquals(
+        List.of("eclipse", "aspectj"), JavacPluginInjector.otherCompilers(session, project));
+  }
+
+  private static Xpp3Dom compilerId(String id) {
+    Xpp3Dom configuration = new Xpp3Dom("configuration");
+    Xpp3Dom child = new Xpp3Dom("compilerId");
+    child.setValue(id);
+    configuration.addChild(child);
+    return configuration;
   }
 
   private static Xpp3Dom processorPaths() {

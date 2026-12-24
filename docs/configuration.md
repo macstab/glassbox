@@ -133,6 +133,13 @@ That injected `provided` dependency is not used by any class of the project, so 
 configure `annotationProcessorPaths` on the compiler plugin, where GlassBox adds it to the processor paths
 instead and no dependency is injected.
 
+The javac plugin runs only where `maven-compiler-plugin` compiles with javac, its default `compilerId`. Another
+compiler, such as `<compilerId>eclipse</compilerId>` (ECJ), ignores `-Xplugin:GlassBox`: the rules only the javac
+plugin checks (marked J in [rules](rules.md)) are off, among them test access (`GB0201`, `GB0202`), `GB0212` at compile
+time and `GB0108`. The extension resolves `compilerId` for every compiler execution (the execution, the plugin, then
+`maven.compiler.compilerId`) and logs a warning on every build that uses another compiler. The opened classes and the
+leak check, `GB0212` in the archives included, work as with javac.
+
 Every setting follows Maven's own precedence for a mojo parameter, in the extension as in the goals: a value the POM
 sets wins, and `-Dglassbox.<name>` (command line, then `MAVEN_OPTS`, then the project's properties) applies only to a
 parameter the POM leaves unset (for `javacPlugin` and `allowGlassBoxInMain` the extension reads the plugin level only, see
