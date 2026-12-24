@@ -18,6 +18,7 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.project.ProjectUtil;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.util.Key;
+import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiElement;
@@ -103,10 +104,14 @@ final class PolicyLookup {
    */
   private static @Nullable Policy virtualPolicy(VirtualFile root, Project project) {
     List<VirtualFile> files = new ArrayList<>();
+    // The directory each file was found in: the project directory its test source roots are
+    // relative to.
+    List<VirtualFile> projectDirs = new ArrayList<>();
     for (VirtualFile dir : ancestorsWithinProject(root, project)) {
       VirtualFile file = policyFileOf(dir);
       if (file != null) {
         files.add(file);
+        projectDirs.add(dir);
       }
     }
     // The version file beside each policy is part of what the cached policy was made from.
@@ -121,11 +126,8 @@ final class PolicyLookup {
       return cached.policy();
     }
     Policy found = null;
-    for (VirtualFile file : files) {
-      found = readPolicy(file);
-      if (found != null) {
-        break;
-      }
+    for (int i = 0; i < files.size() && found == null; i++) {
+      found = readPolicy(files.get(i), projectDirs.get(i));
     }
     policies.put(root, new VirtualPolicy(files, stamps, found));
     return found;
@@ -196,11 +198,17 @@ final class PolicyLookup {
     return version == null ? -1L : version.getModificationStamp();
   }
 
-  /** {@code file}'s policy; {@code null} if it cannot be read, the defaults if it is invalid. */
-  private static @Nullable Policy readPolicy(VirtualFile file) {
+  /**
+   * {@code file}'s policy, with its test source roots resolved against {@code projectDir} as {@link
+   * PolicyFiles} resolves them on disk; {@code null} if it cannot be read, the defaults if it is
+   * invalid.
+   */
+  private static @Nullable Policy readPolicy(VirtualFile file, VirtualFile projectDir) {
     try {
       Policy policy =
-          PolicyJson.read(VfsUtilCore.loadText(file), warning -> warnOnce(file, warning));
+          resolved(
+              PolicyJson.read(VfsUtilCore.loadText(file), warning -> warnOnce(file, warning)),
+              projectDir);
       VirtualFile version = versionFileOf(file);
       String text = version == null ? "" : VfsUtilCore.loadText(version).strip();
       return text.isEmpty() ? policy : policy.withProjectVersion(text);
@@ -212,6 +220,14 @@ final class PolicyLookup {
     } catch (IllegalArgumentException e) {
       return Policy.defaults();
     }
+  }
+
+  /** The policy with its test source roots, which the build writes relative, below {@code dir}. */
+  private static Policy resolved(Policy policy, VirtualFile dir) {
+    return policy.withTestSourceRoots(
+        policy.testSourceRoots().stream()
+            .map(root -> FileUtil.toCanonicalPath(dir.getPath() + "/" + root))
+            .toList());
   }
 
   /**
