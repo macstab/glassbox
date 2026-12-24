@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.agent.AccessShape;
+import com.macstab.glassbox.agent.Modules;
 import com.macstab.glassbox.rules.AccessDecider;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
@@ -78,7 +79,8 @@ final class JdtAccess {
     ElementInfo element = JdtBindings.describe(binding, owner);
     String testClass = JdtBindings.binaryName(outermost(accessing));
     boolean allowed =
-        glassBox(binding, owner, element, accessing, testClass, policy)
+        (glassBox(binding, owner, element, accessing, testClass, policy)
+                && declaredInModule(owner, name, file))
             || glassBoxFor(binding, owner, accessing, testClass, element, policy);
     if (allowed && !JdtBindings.isType(binding)) {
       ALLOWED_PAIRS
@@ -202,6 +204,17 @@ final class JdtAccess {
     return reachable(spec.visibility(), binding, owner, accessing)
         && AccessDecider.checkTestClass(testClass, element, diagnostics)
         && spec.access().allows(testClass, PlaceholderContext.of(element, policy.moduleName()));
+  }
+
+  /**
+   * Tells whether the accessing file's module declares the owner: the build opens a member that
+   * GlassBox annotates only for the tests of that module; the tests of every other module need a
+   * declaration with GlassBoxFor.
+   */
+  private static boolean declaredInModule(Object owner, String name, Path file) {
+    Object type = outermost(owner);
+    return Modules.declares(
+        file, JdtBindings.location(type, name, file), JdtBindings.binaryName(type));
   }
 
   // ------------------------------------------------------------- @GlassBoxFor

@@ -76,6 +76,14 @@ IntelliJ skips some checks of a call whose target it finds inaccessible. For a c
 GlassBox removes, the plugin runs them itself, with IntelliJ's messages: the arguments must fit the parameters, and a
 checked exception of an opened method must be caught or declared, as javac requires.
 
+Eclipse, VS Code and NetBeans apply the same rule: a member that `@GlassBox` opens is accessible for the tests of the
+module that declares it, in any of its source sets, and for no other test. Their compilers know no IDE modules, so a
+module is a project directory: the nearest directory above a file that holds a Gradle or Maven build file
+(`build.gradle(.kts)`, `settings.gradle(.kts)`, `pom.xml`) or a source set (`src/<set>/java`, `kotlin`, `groovy` or
+`scala`). A class belongs to the module if its source file, class file or jar lies in that directory and not in a project
+below it, or if one of the module's source sets holds its source file. A test of another module keeps the access error,
+and the fix is `@GlassBoxFor` in the test.
+
 A new declaration always starts with an empty reason to fill, never an invented one: `@GlassBox("")` (`reason = ""`
 on `@GlassBoxFor`), with the caret between the quotes (IntelliJ template, Eclipse linked mode, VS Code snippet,
 NetBeans caret). The build rejects a blank reason, and so does the editor: the rules' GB0112 shows as an error on a

@@ -62,6 +62,34 @@ final class JavacElements {
     return uri.getPath() != null ? uri.getPath() : source.getName();
   }
 
+  /**
+   * The file on the disk a type comes from: its source file, else its class file or the jar of
+   * that. javac names the source file a class file was compiled from by its name only.
+   *
+   * @param type a top-level type
+   * @return the file, {@code null} if javac names none on the disk
+   */
+  static @Nullable Path location(Object type) {
+    Path source = onDisk(field(type, "sourcefile"));
+    return source != null ? source : onDisk(field(type, "classfile"));
+  }
+
+  private static @Nullable Path onDisk(@Nullable Object file) {
+    if (!(file instanceof JavaFileObject object)) {
+      return null;
+    }
+    URI uri = object.toUri();
+    if ("file".equals(uri.getScheme())) {
+      return Path.of(uri);
+    }
+    // A class in a jar: jar:file:/lib.jar!/com/acme/Calc.class.
+    String part = uri.getRawSchemeSpecificPart();
+    int entry = part.indexOf("!/");
+    return "jar".equals(uri.getScheme()) && part.startsWith("file:") && entry > 0
+        ? Path.of(URI.create(part.substring(0, entry)))
+        : null;
+  }
+
   static @Nullable TypeElement enclosingType(Element element) {
     for (Element current = element.getEnclosingElement();
         current != null;

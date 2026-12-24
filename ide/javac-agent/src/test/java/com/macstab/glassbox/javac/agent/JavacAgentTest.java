@@ -334,9 +334,145 @@ class JavacAgentTest {
     assertThat(checkout(true)).doesNotContain("error");
   }
 
+  @Test
+  void aGlassBoxMemberOfAnotherModuleStaysClosedForATestOfAModuleThatUsesGlassBox()
+      throws Exception {
+    // docs/ide.md: the build tests every other module against its original classes, so only the
+    // tests of the declaring module see a member @GlassBox opens.
+    write(
+        "pricing/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc { @GlassBox private int state; }
+        """);
+    Path pricing = Files.createDirectories(dir.resolve("pricing-out"));
+    assertThat(compileSources(false, List.of(dir.resolve("pricing")), pricing, List.of()))
+        .isEmpty();
+    write(
+        "checkout/src/test/java/com/shop/CheckoutTest.java",
+        """
+        package com.shop;
+        class CheckoutTest { int use(com.acme.Calc c) { return c.state; } }
+        """);
+
+    List<String> with =
+        compileSources(
+            true,
+            List.of(dir.resolve("checkout")),
+            Files.createDirectories(dir.resolve("checkout-out")),
+            List.of(pricing));
+
+    assertThat(with).containsOnly("CheckoutTest.java:2");
+  }
+
+  @Test
+  void theMainCodeOfTheSameModuleIsOpenedAsSourceAsItsOutputItsJarAndACachedCopy()
+      throws Exception {
+    write("checkout/build.gradle.kts", "");
+    write(
+        "checkout/src/main/java/com/shop/Cart.java",
+        """
+        package com.shop;
+        import com.macstab.glassbox.GlassBox;
+        public class Cart { @GlassBox private int items; }
+        """);
+    write(
+        "checkout/src/test/java/com/shop/other/CartTest.java",
+        """
+        package com.shop.other;
+        class CartTest { int use(com.shop.Cart c) { return c.items; } }
+        """);
+    Path main = Files.createDirectories(dir.resolve("checkout/build/classes/java/main"));
+    assertThat(compileSources(false, List.of(dir.resolve("checkout/src/main")), main, List.of()))
+        .isEmpty();
+    Path jar = jar(main, dir.resolve("checkout/build/libs/checkout.jar"));
+    // A copy outside the project, as NetBeans reads the classes of other source roots from its
+    // cache: the module's source set holds the source.
+    Path cache = Files.createDirectories(dir.resolve("cache/index/s1/java/15/classes"));
+    Files.createDirectories(cache.resolve("com/shop"));
+    Files.copy(main.resolve("com/shop/Cart.class"), cache.resolve("com/shop/Cart.class"));
+
+    List<String> asSource =
+        compileSources(
+            true,
+            List.of(dir.resolve("checkout/src")),
+            Files.createDirectories(dir.resolve("out-source")),
+            List.of());
+    List<String> asJar =
+        compileSources(
+            true,
+            List.of(dir.resolve("checkout/src/test")),
+            Files.createDirectories(dir.resolve("out-jar")),
+            List.of(jar));
+    List<String> asCachedCopy =
+        compileSources(
+            true,
+            List.of(dir.resolve("checkout/src/test")),
+            Files.createDirectories(dir.resolve("out-cache")),
+            List.of(cache));
+    List<String> asOutput =
+        compileSources(
+            true,
+            List.of(dir.resolve("checkout/src/test")),
+            Files.createDirectories(dir.resolve("out-output")),
+            List.of(main));
+
+    assertThat(asSource).isEmpty();
+    assertThat(asJar).isEmpty();
+    assertThat(asCachedCopy).isEmpty();
+    assertThat(asOutput).isEmpty();
+  }
+
+  @Test
+  void aModuleNestedInTheAccessingProjectIsAnotherModule() throws Exception {
+    // A Gradle root project with tests of its own and a subproject in a directory below it.
+    write("settings.gradle.kts", "");
+    write("pricing/build.gradle.kts", "");
+    write(
+        "pricing/src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc { @GlassBox private int state; }
+        """);
+    Path pricing = Files.createDirectories(dir.resolve("pricing/build/classes/java/main"));
+    assertThat(compileSources(false, List.of(dir.resolve("pricing/src/main")), pricing, List.of()))
+        .isEmpty();
+    write(
+        "src/test/java/com/shop/RootTest.java",
+        """
+        package com.shop;
+        class RootTest { int use(com.acme.Calc c) { return c.state; } }
+        """);
+
+    List<String> with =
+        compileSources(
+            true,
+            List.of(dir.resolve("src/test")),
+            Files.createDirectories(dir.resolve("root-out")),
+            List.of(pricing));
+
+    assertThat(with).containsOnly("RootTest.java:2");
+  }
+
+  /** Packs the class files of a directory into a jar. */
+  private static Path jar(Path classes, Path jarFile) throws IOException {
+    Files.createDirectories(jarFile.getParent());
+    try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(jarFile));
+        Stream<Path> files = Files.walk(classes)) {
+      for (Path file : files.filter(Files::isRegularFile).toList()) {
+        jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+        jar.write(Files.readAllBytes(file));
+        jar.closeEntry();
+      }
+    }
+    return jarFile;
+  }
+
   /**
-   * Compiles a test of the module {@code checkout} against a dependency built with GlassBox, a
-   * member and a class annotated, with only that dependency on the classpath.
+   * Compiles a test of the module {@code checkout} against its main classes built with GlassBox, a
+   * member and a class annotated, with only those classes on the classpath.
    */
   private String checkout(boolean policy) throws Exception {
     write(
@@ -354,7 +490,7 @@ class JavacAgentTest {
         @GlassBox(fields = true)
         public class Counter { private int count; }
         """);
-    Path pricing = Files.createDirectories(dir.resolve("pricing-out"));
+    Path pricing = Files.createDirectories(dir.resolve("checkout/build/classes/java/main"));
     assertThat(compileSources(false, List.of(dir.resolve("pricing")), pricing, List.of()))
         .isEmpty();
     write(

@@ -2,6 +2,7 @@
 package com.macstab.glassbox.jdt;
 
 import java.lang.reflect.Method;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -118,13 +119,66 @@ final class JdtBindings {
    * @param file the name the compiler gives the unit
    */
   static Path diskPath(@Nullable Object unit, String file) {
+    String location = resourceLocation(unit);
+    return Path.of(location == null ? file : location);
+  }
+
+  /** The location on the disk of a unit's resource, {@code null} without one. */
+  private static @Nullable String resourceLocation(@Nullable Object unit) {
     Object source = field(call(unit, "compilationResult"), "compilationUnit");
     Object resource = field(source, "resource");
     if (resource == null) {
       resource = call(source, "getResource");
     }
     String location = string(call(call(resource, "getLocation"), "toOSString"));
-    return Path.of(location == null || location.isEmpty() ? file : location);
+    return location == null || location.isEmpty() ? null : location;
+  }
+
+  /**
+   * The file on the disk a type comes from: the source file of a source type, the class file or the
+   * jar of a binary one. The IDE names a source type that is not open in an editor, and a class
+   * file of the workspace, by its workspace path, without a resource; it is resolved as the
+   * accessing unit's name resolves to that unit's file.
+   *
+   * @param type a top-level type
+   * @param accessingName the name the compiler gives the accessing unit
+   * @param accessingFile the accessing unit's file on the disk
+   * @return the file, {@code null} if the compiler does not name one
+   */
+  static @Nullable Path location(Object type, String accessingName, Path accessingFile) {
+    String location = resourceLocation(call(field(type, "scope"), "referenceCompilationUnit"));
+    if (location != null) {
+      return Path.of(location);
+    }
+    String name = string(call(type, "getFileName"));
+    if (name == null) {
+      return null;
+    }
+    // A class in a jar: "lib.jar|com/acme/Calc.class".
+    int entry = name.indexOf('|');
+    Path file = Path.of(entry < 0 ? name : name.substring(0, entry));
+    return Files.exists(file) ? file : rebased(file.toString(), accessingName, accessingFile);
+  }
+
+  /**
+   * A workspace path on the disk: the accessing unit's name and file end alike, and what differs
+   * before that, the workspace's prefix and the disk's, is swapped. A name that does not start with
+   * the workspace's prefix stays as it is.
+   */
+  static Path rebased(String name, String accessingName, Path accessingFile) {
+    // Workspace paths have "/" on Windows too.
+    String disk = accessingFile.toString().replace('\\', '/');
+    int common = 0;
+    while (common < accessingName.length()
+        && common < disk.length()
+        && accessingName.charAt(accessingName.length() - 1 - common)
+            == disk.charAt(disk.length() - 1 - common)) {
+      common++;
+    }
+    String prefix = accessingName.substring(0, accessingName.length() - common);
+    return name.startsWith(prefix)
+        ? Path.of(disk.substring(0, disk.length() - common) + name.substring(prefix.length()))
+        : Path.of(name);
   }
 
   /**

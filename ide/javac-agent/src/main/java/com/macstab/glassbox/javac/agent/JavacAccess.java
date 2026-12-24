@@ -18,6 +18,7 @@ import javax.lang.model.type.TypeMirror;
 import javax.tools.JavaFileObject;
 
 import com.macstab.glassbox.agent.AccessShape;
+import com.macstab.glassbox.agent.Modules;
 import com.macstab.glassbox.rules.AccessDecider;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
@@ -72,7 +73,8 @@ final class JavacAccess {
       return false;
     }
     String testClass = JavacElements.binaryName(outermost(accessing));
-    return glassBox(element, owner, info, accessing, testClass, source, policy)
+    return (glassBox(element, owner, info, accessing, testClass, source, policy)
+            && declaredInModule(owner, source))
         || glassBoxFor(element, owner, accessing, testClass, info, policy);
   }
 
@@ -182,6 +184,17 @@ final class JavacAccess {
    */
   private static boolean usesGlassBox(Path source, AnnotationMirror annotation) {
     return PolicyFiles.exists(source) || JavacElements.resolves(annotation);
+  }
+
+  /**
+   * Tells whether the accessing file's module declares the owner: the build opens a member that
+   * GlassBox annotates only for the tests of that module; the tests of every other module need a
+   * declaration with GlassBoxFor.
+   */
+  private static boolean declaredInModule(TypeElement owner, Path source) {
+    TypeElement type = outermost(owner);
+    return Modules.declares(
+        source, JavacElements.location(type), type.getQualifiedName().toString());
   }
 
   // ------------------------------------------------------------- @GlassBoxFor

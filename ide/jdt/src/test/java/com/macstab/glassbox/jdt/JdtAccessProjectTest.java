@@ -153,6 +153,84 @@ class JdtAccessProjectTest {
         .isEqualTo(Path.of("/real/Calc.java"));
   }
 
+  // ---- where a type comes from, to tell its module
+
+  /** A type binding: {@code SourceTypeBinding} has a scope, {@code BinaryTypeBinding} none. */
+  private record TypeBinding(Object scope, char[] fileName) {
+    @SuppressWarnings("unused")
+    char[] getFileName() {
+      return fileName;
+    }
+  }
+
+  private record ClassScope(Unit unit) {
+    @SuppressWarnings("unused")
+    Unit referenceCompilationUnit() {
+      return unit;
+    }
+  }
+
+  private static final String ACCESSING = "/checkout/src/test/java/com/shop/CalcTest.java";
+
+  private Path accessingFile() {
+    return dir.resolve("ws" + ACCESSING);
+  }
+
+  private Path locationOf(Object scope, String fileName) {
+    return JdtBindings.location(
+        new TypeBinding(scope, fileName == null ? null : fileName.toCharArray()),
+        ACCESSING,
+        accessingFile());
+  }
+
+  @Test
+  void aSourceTypeWithAResourceComesFromTheResourcesLocation() {
+    Path onDisk = dir.resolve("ws/checkout/src/main/java/com/acme/Calc.java");
+    Unit unit =
+        unitOf(
+            new BuilderSourceFile(
+                "/checkout/src/main/java/com/acme/Calc.java",
+                new Resource(new Location(onDisk.toString()))));
+
+    assertThat(locationOf(new ClassScope(unit), "/checkout/src/main/java/com/acme/Calc.java"))
+        .isEqualTo(onDisk);
+  }
+
+  @Test
+  void aWorkspacePathResolvesAsTheAccessingUnitsNameResolves() {
+    // A source type not open in an editor, or a class file of the workspace: no resource.
+    assertThat(locationOf(new ClassScope(unitOf(new Object())), "/checkout/src/main/java/A.java"))
+        .isEqualTo(dir.resolve("ws/checkout/src/main/java/A.java"));
+    assertThat(locationOf(null, "/pricing/bin/main/com/acme/Calc.class"))
+        .isEqualTo(dir.resolve("ws/pricing/bin/main/com/acme/Calc.class"));
+  }
+
+  @Test
+  void aClassFileOrAJarOnTheDiskIsTheLocationAsTheCompilerNamesIt() throws Exception {
+    Path jar = Files.writeString(dir.resolve("calc.jar"), "");
+    Path classFile = Files.writeString(dir.resolve("Calc.class"), "");
+
+    assertThat(locationOf(null, jar + "|com/acme/Calc.class")).isEqualTo(jar);
+    assertThat(locationOf(null, classFile.toString())).isEqualTo(classFile);
+    assertThat(locationOf(null, null)).isNull();
+  }
+
+  @Test
+  void aNameIsRebasedOnlyWhereItSharesTheWorkspacesPrefix() {
+    Path disk = Path.of("/disk/checkout/src/test/java/X.java");
+
+    // The project's directory has another name than the project.
+    assertThat(JdtBindings.rebased("/co/src/main/java/C.java", "/co/src/test/java/X.java", disk))
+        .isEqualTo(Path.of("/disk/checkout/src/main/java/C.java"));
+    assertThat(JdtBindings.rebased("/pricing/C.java", "/co/src/test/java/X.java", disk))
+        .isEqualTo(Path.of("/pricing/C.java"));
+    // The batch compiler names the files on the disk: nothing to swap.
+    assertThat(JdtBindings.rebased("/lib/C.class", disk.toString(), disk))
+        .isEqualTo(Path.of("/lib/C.class"));
+    assertThat(JdtBindings.rebased("/ws/c/D.java", "/ws/a/B.java", Path.of("a/B.java")))
+        .isEqualTo(Path.of("c/D.java"));
+  }
+
   // ---- B1: a project without GlassBox gets no access
 
   private static Scope scopeWithTypes(Predicate<String> types) {

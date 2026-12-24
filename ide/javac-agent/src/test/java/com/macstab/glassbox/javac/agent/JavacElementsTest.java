@@ -4,6 +4,7 @@ package com.macstab.glassbox.javac.agent;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.List;
 
 import javax.lang.model.element.ExecutableElement;
@@ -45,6 +46,49 @@ class JavacElementsTest {
         .containsExactly(
             "java.lang.Object, java.lang.Number[], java.util.List, int",
             "java.lang.Number, Missing");
+  }
+
+  // ---- where a type comes from, to tell its module
+
+  /** Shaped like javac's {@code ClassSymbol}: the files are fields. */
+  private record Symbol(Object sourcefile, Object classfile) {}
+
+  /** A file object with any URI, also one without a path, as javac's jar entries have. */
+  private static JavaFileObject file(String text) {
+    return new SimpleJavaFileObject(URI.create("string:///file"), JavaFileObject.Kind.OTHER) {
+      @Override
+      public URI toUri() {
+        return URI.create(text);
+      }
+    };
+  }
+
+  @Test
+  void aTypeComesFromItsSourceFileElseFromItsClassFileOrItsJar() {
+    Path source = Path.of("/work/checkout/src/main/java/com/acme/Calc.java");
+    Path classes = Path.of("/work/checkout/build/classes/java/main/com/acme/Calc.class");
+    // javac names the source of a class file by its name only.
+    JavaFileObject named = file("Calc.java");
+
+    assertThat(JavacElements.location(new Symbol(file(source.toUri().toString()), null)))
+        .isEqualTo(source);
+    assertThat(JavacElements.location(new Symbol(named, file(classes.toUri().toString()))))
+        .isEqualTo(classes);
+    assertThat(
+            JavacElements.location(
+                new Symbol(null, file("jar:file:/work/lib/calc.jar!/com/acme/Calc.class"))))
+        .isEqualTo(Path.of("/work/lib/calc.jar"));
+  }
+
+  @Test
+  void aTypeFromNoFileOnTheDiskComesFromNowhere() {
+    assertThat(JavacElements.location(new Symbol(null, null))).isNull();
+    assertThat(JavacElements.location(new Symbol("Calc.java", "Calc.class"))).isNull();
+    assertThat(JavacElements.location(new Symbol(null, file("jrt:/java.base/java/lang/A.class"))))
+        .isNull();
+    assertThat(JavacElements.location(new Symbol(null, file("jar:http://host/lib.jar!/A.class"))))
+        .isNull();
+    assertThat(JavacElements.location(new Symbol(null, file("jar:file:/work/lib.jar")))).isNull();
   }
 
   private static TypeElement analyze(String name, String source) throws Exception {
