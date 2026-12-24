@@ -19,6 +19,7 @@ import org.netbeans.spi.java.hints.TriggerTreeKind;
 import org.openide.filesystems.FileObject;
 
 import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
+import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.TestApi;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.Tree;
@@ -28,8 +29,8 @@ import com.sun.source.util.TreePath;
 /**
  * The declaration checks of the build on {@code @GlassBox} and {@code @GlassBoxFor} while typing,
  * with their rule ids and the build's severities: the same checks as the Eclipse, VS Code and
- * IntelliJ plugins ({@code glassbox-jdt-fixes}). The checks of a file run once per text, however
- * many annotations it has.
+ * IntelliJ plugins ({@code glassbox-jdt-fixes}). The checks of a file run once per text and policy,
+ * however many annotations it has.
  */
 @Hint(
     displayName = "GlassBox declaration problems",
@@ -41,8 +42,9 @@ public final class DeclarationHint {
   private static final String GLASSBOX_FOR = "com.macstab.glassbox.api.GlassBoxFor";
 
   /**
-   * The problems of the last text of each file: a bounded cache like the other hints', so no file
-   * (nor its text) stays here beyond the bound for the rest of the IDE session.
+   * The problems of the last text of each file under the policy they were checked with, so a build
+   * that writes a new policy shows in a file that was not edited: a bounded cache like the other
+   * hints', so no file (nor its text) stays here beyond the bound for the rest of the IDE session.
    */
   private static final FileCache<Checked> CHECKED = new FileCache<>(16);
 
@@ -184,7 +186,9 @@ public final class DeclarationHint {
 
   /** For tests: the same lookup, without needing a {@link CompilationInfo}. */
   static synchronized Checked checked(FileObject file, String text) {
-    Checked checked = CHECKED.get(file, text);
+    Policy policy = TestCode.policy(file);
+    List<Object> version = List.of(text, policy);
+    Checked checked = CHECKED.get(file, version);
     if (checked != null) {
       return checked;
     }
@@ -192,10 +196,9 @@ public final class DeclarationHint {
     CompilationUnit unit = project.parseAnchor(file, text);
     checked =
         new Checked(
-            DeclarationChecks.check(
-                unit, TestCode.isTestFile(file), project, TestCode.policy(file)),
+            DeclarationChecks.check(unit, TestCode.isTestFile(file), project, policy),
             DeclarationChecks.opened(unit));
-    CHECKED.put(file, text, checked);
+    CHECKED.put(file, version, checked);
     return checked;
   }
 

@@ -14,6 +14,7 @@ import org.netbeans.modules.java.hints.test.api.HintTest;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
+import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.PolicyJson;
@@ -452,6 +453,41 @@ public class DeclarationHintTest extends NbTestCase {
     FileObject fileObject = FileUtil.toFileObject(FileUtil.normalizeFile(file));
     assertNotNull("no FileObject for " + file, fileObject);
     return fileObject;
+  }
+
+  public void testABuildThatWritesANewPolicyChangesTheProblemsOfAnUnchangedText() throws Exception {
+    String calc =
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        class Calc { @GlassBox("why") private int state; }
+        """;
+    HintTest.create()
+        .input("src/main/java/com/acme/Calc.java", calc)
+        .input("src/main/java/com/macstab/glassbox/GlassBox.java", GLASSBOX)
+        .run(DeclarationHint.class)
+        .assertWarnings();
+    FileObject file = sourceFile("src/main/java/com/acme/Calc.java");
+    assertFalse(
+        "no GB0113 without a policy", hasExpiryProblem(DeclarationHint.checked(file, calc)));
+
+    Files.writeString(
+        Files.createDirectories(new File(getWorkDir(), "src/build/glassbox").toPath())
+            .resolve("policy.json"),
+        PolicyJson.write(Policy.builder().requiredAttributes(List.of("until")).build()));
+    Thread.sleep(2_500); // past the window in which PolicyFiles reuses the policy it found
+
+    assertTrue(
+        "GB0113 once the build requires until",
+        hasExpiryProblem(DeclarationHint.checked(file, calc)));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static boolean hasExpiryProblem(Object checked) throws Exception {
+    Field field = checked.getClass().getDeclaredField("problems");
+    field.setAccessible(true);
+    return ((List<DeclarationChecks.Problem>) field.get(checked))
+        .stream().anyMatch(problem -> problem.message().startsWith("[GB0113]"));
   }
 
   public void testTheCacheIsBoundedLikeTheOthersInsteadOfHoldingEveryTextForever()
