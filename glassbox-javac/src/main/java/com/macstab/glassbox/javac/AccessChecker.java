@@ -2,11 +2,11 @@
 package com.macstab.glassbox.javac;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -20,6 +20,7 @@ import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -94,7 +95,9 @@ final class AccessChecker {
   private final ModelElements model;
   private final Policy policy;
   private final OpenedElements opened;
-  private final Set<Tree> checked = Collections.newSetFromMap(new IdentityHashMap<>());
+
+  /** The elements each tree was checked for: a member access also checks its qualifying type. */
+  private final Map<Tree, Set<Element>> checked = new IdentityHashMap<>();
 
   AccessChecker(JavacTask task, Policy policy, OpenedElements opened) {
     this.trees = Trees.instance(task);
@@ -143,6 +146,7 @@ final class AccessChecker {
       return super.visitMemberSelect(tree, unused);
     }
 
+    /** The created type is always written, so the type check covers it as a qualifying type. */
     @Override
     public Void visitNewClass(NewClassTree tree, Void unused) {
       Element constructor = trees.getElement(getCurrentPath());
@@ -158,6 +162,7 @@ final class AccessChecker {
       if (target instanceof ExecutableElement executable) {
         boolean constructor = executable.getKind() == ElementKind.CONSTRUCTOR;
         check(executable, List.of(constructor ? AccessKind.NEW : AccessKind.REFERENCE));
+        checkQualifyingType(tree.getQualifierExpression());
       }
       return super.visitMemberReference(tree, unused);
     }
@@ -175,13 +180,81 @@ final class AccessChecker {
           && (field.getKind() == ElementKind.FIELD
               || field.getKind() == ElementKind.ENUM_CONSTANT)) {
         check(field, fieldAccess(getCurrentPath()));
+        checkQualifyingType(element);
       } else if (element instanceof ExecutableElement executable
           && parent instanceof MethodInvocationTree invocation
           && invocation.getMethodSelect() == leaf) {
         // super(...) and this(...) resolve to the constructor.
         boolean constructor = executable.getKind() == ElementKind.CONSTRUCTOR;
         check(executable, List.of(constructor ? AccessKind.NEW : AccessKind.CALL));
+        checkQualifyingType(element);
       }
+    }
+
+    /**
+     * javac accepts a member access only if the type the member is selected from is accessible (JLS
+     * 6.6.1): the type of the qualifier, or for a bare name the type of its static import. An
+     * opened type is used there without its name being written, for example in {@code
+     * client.session().close()}, so it is checked as a {@code reference}. A qualifier that names a
+     * type is checked as written; a bare name found in an enclosing class has that class as its
+     * qualifying type.
+     */
+    private void checkQualifyingType(Element member) {
+      Tree leaf = getCurrentPath().getLeaf();
+      if (leaf instanceof MemberSelectTree select) {
+        checkQualifyingType(select.getExpression());
+      } else if (member.getModifiers().contains(Modifier.STATIC)) {
+        TypeElement imported = staticImportOf(member);
+        if (imported != null) {
+          check(imported, List.of(AccessKind.REFERENCE));
+        }
+      }
+    }
+
+    private void checkQualifyingType(ExpressionTree qualifier) {
+      TreePath path = new TreePath(getCurrentPath(), qualifier);
+      if (isSuper(qualifier)
+          || isThis(qualifier)
+          || trees.getElement(path) instanceof TypeElement) {
+        return;
+      }
+      TypeMirror type = trees.getTypeMirror(path);
+      while (type instanceof ArrayType array) {
+        type = array.getComponentType();
+      }
+      if (type instanceof DeclaredType declared) {
+        check((TypeElement) declared.asElement(), List.of(AccessKind.REFERENCE));
+      }
+    }
+
+    /**
+     * The type whose static import makes a bare name refer to the member, or {@code null} if a
+     * class around the access has the member itself.
+     */
+    private @Nullable TypeElement staticImportOf(Element member) {
+      TypeMirror declaring = types.erasure(member.getEnclosingElement().asType());
+      for (TypeElement enclosing = accessingClass(getCurrentPath());
+          enclosing != null;
+          enclosing = enclosingType(enclosing)) {
+        if (types.isSubtype(types.erasure(enclosing.asType()), declaring)) {
+          return null;
+        }
+      }
+      TreePath unitPath = new TreePath(unit);
+      for (ImportTree imported : unit.getImports()) {
+        // Every import is qualified: a.B, a.B.m or a.B.*.
+        MemberSelectTree select = (MemberSelectTree) imported.getQualifiedIdentifier();
+        if (imported.isStatic()
+            && (select.getIdentifier().contentEquals(member.getSimpleName())
+                || select.getIdentifier().contentEquals("*"))
+            && trees.getElement(
+                    new TreePath(new TreePath(unitPath, imported), select.getExpression()))
+                instanceof TypeElement type
+            && elements.getAllMembers(type).contains(member)) {
+          return type;
+        }
+      }
+      return null;
     }
 
     /**
@@ -238,7 +311,7 @@ final class AccessChecker {
 
     private void check(Element element, List<AccessKind> kinds) {
       Tree leaf = getCurrentPath().getLeaf();
-      if (!checked.add(leaf)) {
+      if (!checked.computeIfAbsent(leaf, unused -> new HashSet<>()).add(element)) {
         return;
       }
       Optional<OpenedElement> found = lookup(element);
@@ -451,8 +524,17 @@ final class AccessChecker {
 
   /** Bare {@code super} or the qualified {@code Type.super}. */
   private static boolean isSuper(ExpressionTree tree) {
-    return tree instanceof IdentifierTree identifier && identifier.getName().contentEquals("super")
-        || tree instanceof MemberSelectTree select && select.getIdentifier().contentEquals("super");
+    return isKeyword(tree, "super");
+  }
+
+  /** Bare {@code this} or the qualified {@code Outer.this}: a class around the access. */
+  private static boolean isThis(ExpressionTree tree) {
+    return isKeyword(tree, "this");
+  }
+
+  private static boolean isKeyword(ExpressionTree tree, String keyword) {
+    return tree instanceof IdentifierTree identifier && identifier.getName().contentEquals(keyword)
+        || tree instanceof MemberSelectTree select && select.getIdentifier().contentEquals(keyword);
   }
 
   private Optional<OpenedElement> lookup(Element element) {

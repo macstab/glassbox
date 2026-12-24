@@ -938,4 +938,211 @@ class AccessCheckerTest {
     ElementKind kind = "<init>".equals(name) ? ElementKind.CONSTRUCTOR : ElementKind.METHOD;
     return new ElementInfo(kind, owner, name, descriptor, visibility, ElementKind.CLASS, Set.of());
   }
+
+  @Test
+  void anOpenedTypeIsCheckedAlsoWhereItsNameIsNotWritten() throws IOException {
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/sdk/Client.java",
+        """
+        package com.acme.sdk;
+
+        public class Client {
+          public Session session() { return new Session(); }
+          public static class Session {
+            public static Session create() { return new Session(); }
+            public void close() {}
+          }
+        }
+        """);
+    sources.put(
+        "com/acme/OtherTest.java",
+        """
+        package com.acme;
+
+        import static com.acme.sdk.Client.Session.create;
+
+        import com.acme.sdk.Client;
+
+        class OtherTest {
+          void viaStaticImport() { create(); }
+          void viaExpression(Client client) { client.session().close(); }
+        }
+        """);
+    OpenedElements opened =
+        OpenedElements.of(
+            List.of(
+                OpenedElement.glassBoxFor(
+                    SESSION,
+                    Visibility.PUBLIC,
+                    List.of(new OpenedElement.Grant("com.acme.ClientTest", Set.of(), Set.of())),
+                    Set.of())));
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    // Without the opening javac rejects both lines: Session is private in Client.
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(tuple(8L, "[GB0201]"), tuple(9L, "[GB0201]"));
+  }
+
+  private static final String SESSIONS =
+      """
+      package com.acme.sdk;
+
+      public class Client {
+        public Session session() { return new Session(); }
+        public Session[] sessions() { return new Session[0]; }
+        public static PublicSession publicSession() { return new PublicSession(); }
+        public static class Session {
+          public static int count;
+          public int id;
+          public static Session create() { return new Session(); }
+          public void close() {}
+        }
+        public static class PublicSession extends Session {}
+      }
+      """;
+
+  @Test
+  void anOpenedTypeIsCheckedAsTheTypeAMemberIsSelectedFrom() throws IOException {
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/sdk/Client.java",
+            SESSIONS,
+            "com/acme/OtherTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+            import static java.util.Objects.*;
+            import static com.acme.sdk.Client.Session.*;
+
+            class OtherTest {
+              void use(Client client) {
+                create();
+                count++;
+                Runnable reference = client.session()::close;
+                int id = client.sessions()[0].id;
+                int length = client.sessions().length;
+                client.session().toString();
+              }
+            }
+            """);
+
+    PluginCompiler.Result result = compile(sources, sessionGrantedTo(), Policy.defaults());
+
+    // Without the opening javac rejects every line: Session is private in Client.
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(
+            tuple(9L, "[GB0201]"),
+            tuple(10L, "[GB0201]"),
+            tuple(11L, "[GB0201]"),
+            tuple(12L, "[GB0201]"),
+            tuple(13L, "[GB0201]"),
+            tuple(14L, "[GB0201]"));
+  }
+
+  @Test
+  void aMemberSelectedFromATypeThatWasAccessibleIsNotCheckedAsTheOpenedType() throws IOException {
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/sdk/Client.java",
+            SESSIONS,
+            "com/acme/OtherTest.java",
+            """
+            package com.acme;
+
+            import static java.util.Objects.requireNonNull;
+            import static com.acme.sdk.Client.PublicSession.create;
+
+            import com.acme.sdk.Client;
+
+            class OtherTest {
+              static int own;
+              int counter;
+
+              <T extends Comparable<T>> void use(Client client, T value) {
+                Client.publicSession().close();
+                create();
+                int count = Client.PublicSession.count;
+                Runnable reference = Client.publicSession()::close;
+                Object session = requireNonNull(client.session());
+                value.compareTo(value);
+                this.counter = own++;
+                super.toString();
+              }
+            }
+            """);
+
+    PluginCompiler.Result result = compile(sources, sessionGrantedTo(), Policy.defaults());
+
+    // All of it compiles without the opening: the public subclass is the qualifying type.
+    assertThat(result.glassBox()).isEmpty();
+    assertThat(result.success()).as(result.findings().toString()).isTrue();
+  }
+
+  @Test
+  void theDeclaringClassUsesTheOpenedTypeThroughExpressionsAsAReference() throws IOException {
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/sdk/Client.java",
+            SESSIONS,
+            "com/acme/ClientTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class ClientTest {
+              void use(Client client) {
+                client.session().close();
+              }
+            }
+            """);
+    OpenedElements referenceOnly = sessionGrantedTo(AccessKind.REFERENCE);
+    OpenedElements newOnly = sessionGrantedTo(AccessKind.NEW);
+
+    assertThat(compile(sources, referenceOnly, Policy.defaults()).glassBox()).isEmpty();
+    assertThat(compile(sources, newOnly, Policy.defaults()).glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(tuple(7L, "[GB0206]"));
+  }
+
+  @Test
+  void aStaticImportJavacCannotResolveIsPassedOver() throws IOException {
+    Map<String, String> sources =
+        Map.of(
+            "com/acme/sdk/Client.java",
+            SESSIONS,
+            "com/acme/OtherTest.java",
+            """
+            package com.acme;
+
+            import static com.acme.Missing.*;
+            import static com.acme.sdk.Client.Session.create;
+
+            class OtherTest {
+              void use() { create(); }
+            }
+            """);
+
+    PluginCompiler.Result result = compile(sources, sessionGrantedTo(), Policy.defaults());
+
+    assertThat(result.success()).isFalse();
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(tuple(7L, "[GB0201]"));
+  }
+
+  private static OpenedElements sessionGrantedTo(AccessKind... kinds) {
+    return OpenedElements.of(
+        List.of(
+            OpenedElement.glassBoxFor(
+                SESSION,
+                Visibility.PUBLIC,
+                List.of(new OpenedElement.Grant("com.acme.ClientTest", Set.of(kinds), Set.of())),
+                Set.of())));
+  }
 }

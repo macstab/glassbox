@@ -198,6 +198,10 @@ accesses that compile solely because of the opening are checked.
 
 - Kinds: `read`, `write` (`x += 1`, `x++` are both), `call`, `reference` (method references, type names),
   `new` (also `super(...)`, `this(...)`), `extend`.
+- An opened type is checked as `reference` also where its name is not written: as the type a member is
+  selected from, like javac decides access (`client.session().close()`, `client.session()::close`, a member
+  reached through `import static ...Session.create`). A member selected from a type that was accessible, such
+  as a public subclass, is not.
 - Rules match the top-level class around the access: nested, local and anonymous classes and lambdas of
   `FooTest` count as `FooTest`. Package patterns match its package, class patterns its simple name; full
   match, deny wins, empty lists allow all. Element rules only narrow the project rules.
