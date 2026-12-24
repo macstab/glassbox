@@ -233,7 +233,7 @@ public final class GlassBoxCommandHandler implements IDelegateCommandHandler {
       return List.of();
     }
     String source = unit.getSource();
-    if (source == null || !source.contains("GlassBox")) {
+    if (source == null || !DeclarationChecks.concerns(source)) {
       return List.of();
     }
     List<Object> result = new ArrayList<>();

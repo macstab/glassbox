@@ -30,14 +30,18 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
+import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
+import com.macstab.glassbox.jdt.fixes.DeclarationChecks.Problem;
 import com.macstab.glassbox.jdt.fixes.GlassBoxCompletions;
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 import com.macstab.glassbox.jdt.fixes.ReflectionUsages;
 import com.macstab.glassbox.rules.Policy;
+import com.macstab.glassbox.rules.Severity;
 
 /**
  * The commands of the handler against a workspace of mocks: the workspace and the Java model need a
@@ -423,7 +427,40 @@ class GlassBoxCommandHandlerCommandsTest {
         .isEqualTo(Map.of("classPaths", List.of("/a.jar"), "modulePaths", List.of("/m.jar")));
   }
 
+  @Test
+  void mainCodeThatUsesTheTestApiWithoutTheWordGlassBoxStillGetsItsDeclarationProblems()
+      throws Exception {
+    String source =
+        "package a;\nimport com.macstab.glassbox.api.Conflict;\nclass Calc { Conflict c; }\n";
+
+    assertThat(declarations(source)).hasSize(1);
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "package a;\nclass Calc {}\n")
+  void aUnitWithoutAnythingOfGlassBoxIsNotChecked(String source) throws Exception {
+    assertThat(declarations(source)).isEmpty();
+  }
+
   // ------------------------------------------------------------------ helpers
+
+  /** The declarations command on a main unit whose check, if it runs, finds one problem. */
+  private List<?> declarations(String source) throws Exception {
+    unit(MAIN_URI, source, false, true);
+    // The check needs bindings; whether a source may hold a problem is plain text and stays real.
+    Problem problem = new Problem(17, 32, Severity.ERROR, "[GB0212] x");
+    try (MockedStatic<DeclarationChecks> checks =
+        mockStatic(
+            DeclarationChecks.class,
+            call ->
+                call.getMethod().getName().equals("check")
+                    ? List.of(problem)
+                    : call.callRealMethod())) {
+      return list(
+          handler.executeCommand(GlassBoxCommandHandler.DECLARATIONS, List.of(MAIN_URI), null));
+    }
+  }
 
   private Object fixes(String uri, int offset, int length, String kind) throws Exception {
     return handler.executeCommand(

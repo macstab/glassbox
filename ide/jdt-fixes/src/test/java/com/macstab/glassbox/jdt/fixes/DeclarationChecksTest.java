@@ -386,6 +386,14 @@ class DeclarationChecksTest {
             "ERROR [GB0204] com.acme.Other: com.acme.Nope is not on the test classpath");
   }
 
+  @Test
+  void aUnitConcernsTheChecksIfItNamesGlassBoxOrTheTestApiPackage() {
+    assertThat(DeclarationChecks.concerns("@GlassBox(\"why\") class Calc {}")).isTrue();
+    // Main code that uses the test API names its package, not necessarily the word GlassBox.
+    assertThat(DeclarationChecks.concerns("import com.macstab.glassbox.api.Conflict;")).isTrue();
+    assertThat(DeclarationChecks.concerns("class Calc {}")).isFalse();
+  }
+
   private static List<String> messages(Workspace workspace, String path, boolean test) {
     return DeclarationChecks.check(workspace.unit(path), test, workspace, Policy.defaults())
         .stream()

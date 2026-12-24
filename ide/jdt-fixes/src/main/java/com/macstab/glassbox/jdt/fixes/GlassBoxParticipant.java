@@ -40,8 +40,8 @@ public final class GlassBoxParticipant extends CompilationParticipant {
     try {
       ICompilationUnit unit = context.getWorkingCopy();
       String source = unit.getSource();
-      // Cheap: most units have no GlassBox annotation at all.
-      if (source == null || !source.contains("GlassBox")) {
+      // Cheap: most units have nothing to do with GlassBox at all.
+      if (source == null || !DeclarationChecks.concerns(source)) {
         return;
       }
       CompilationUnit ast = context.getAST(AST.getJLSLatest());

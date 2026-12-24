@@ -72,6 +72,18 @@ public final class DeclarationChecks {
   private DeclarationChecks() {}
 
   /**
+   * Tells cheaply, before a unit is parsed, whether it can have anything to check: a GlassBox
+   * annotation names {@code GlassBox}; main code that uses the test API ({@code GB0212}) names its
+   * package in an import or a qualified name, not necessarily the word {@code GlassBox}.
+   *
+   * @param source the source of the unit
+   * @return {@code false} if {@link #check} cannot find a problem in it
+   */
+  public static boolean concerns(String source) {
+    return source.contains("GlassBox") || source.contains(TestApi.PACKAGE);
+  }
+
+  /**
    * Checks the GlassBox declarations of a unit.
    *
    * @param unit the unit, parsed with bindings
