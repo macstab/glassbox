@@ -2,14 +2,19 @@
 package com.macstab.glassbox.gradle.internal;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Callable;
 
 import org.gradle.api.Project;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
+import org.gradle.api.file.SourceDirectorySet;
+import org.gradle.api.plugins.ExtensionContainer;
+import org.gradle.api.plugins.ExtensionsSchema;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
@@ -90,7 +95,7 @@ public final class MainTransformation {
                 GlassBoxFingerprintTask.class,
                 task -> {
                   task.setDescription("Snapshots the main sources before compileJava reads them.");
-                  task.getSourceRoots().from(sourceDirectoryCollection(main));
+                  task.getSourceRoots().from(sourceDirectoryCollection(project, main));
                   task.getPolicyFile().set(policyFile);
                   task.getSnapshotFile()
                       .set(buildDir.map(dir -> dir.file("fingerprint/main.snapshot")));
@@ -111,7 +116,7 @@ public final class MainTransformation {
         .getTasks()
         .named(main.getCompileJavaTaskName())
         .configure(task -> task.mustRunAfter(fingerprint));
-    // The snapshot covers every language (getAllSource), but only compileJava is ordered above.
+    // The snapshot covers every language (languageSources), but only compileJava is ordered above.
     // Groovy's and Scala's own compile task already depends on compileJava (so it runs after,
     // transitively after the snapshot too), but Kotlin's compileKotlin is the other way round:
     // compileJava depends on it, so it can run, and read the Kotlin sources, before the snapshot
@@ -134,7 +139,7 @@ public final class MainTransformation {
                       "Copies the main classes and opens every @GlassBox element for the tests.");
                   task.getClassesDirs().from(main.getOutput().getClassesDirs());
                   task.getAnalysisClasspath().from(main.getCompileClasspath());
-                  task.getSourceRoots().from(sourceDirectoryCollection(main));
+                  task.getSourceRoots().from(sourceDirectoryCollection(project, main));
                   task.getPolicyFile().set(policyFile);
                   task.getProjectVersion()
                       .set(policy.flatMap(GlassBoxPolicyTask::getProjectVersion));
@@ -179,9 +184,9 @@ public final class MainTransformation {
   }
 
   /**
-   * The absolute source directories of the configured suites, every language (the sources that make
-   * up a source set, minus its resources). Resolved when the property is queried, after the suites
-   * and every source set are configured.
+   * The absolute source directories of the configured suites, every language (see {@link
+   * #languageSources}). Resolved when the property is queried, after the suites and every source
+   * set are configured.
    */
   private static List<String> testSourceRoots(
       File projectDir, SourceSetContainer sourceSets, List<String> suites) {
@@ -200,19 +205,40 @@ public final class MainTransformation {
   /**
    * The source directories of a source set as a file collection that keeps the build dependencies
    * of its source directory sets ({@code java.srcDir(generateTask)} stays produced by that task),
-   * which the plain {@code File}s of {@link #sourceDirectories} lose.
+   * which the plain {@code File}s of {@link #sourceDirectories} lose. Read lazily, so a language
+   * plugin applied after this one still counts.
    */
-  private static FileCollection sourceDirectoryCollection(SourceSet sourceSet) {
-    return sourceSet
-        .getAllSource()
-        .getSourceDirectories()
-        .minus(sourceSet.getResources().getSourceDirectories());
+  private static FileCollection sourceDirectoryCollection(Project project, SourceSet sourceSet) {
+    return project.files(
+        (Callable<List<FileCollection>>)
+            () ->
+                languageSources(sourceSet).stream()
+                    .map(SourceDirectorySet::getSourceDirectories)
+                    .toList());
   }
 
-  /** The source directories of a source set, every language: its sources minus its resources. */
+  /** The source directories of a source set, every language (see {@link #languageSources}). */
   private static Set<File> sourceDirectories(SourceSet sourceSet) {
-    Set<File> dirs = new LinkedHashSet<>(sourceSet.getAllSource().getSrcDirs());
-    dirs.removeAll(sourceSet.getResources().getSrcDirs());
+    Set<File> dirs = new LinkedHashSet<>();
+    languageSources(sourceSet).forEach(language -> dirs.addAll(language.getSrcDirs()));
     return dirs;
+  }
+
+  /**
+   * The source directory sets of a source set's languages: {@code java} and each one a plugin adds
+   * as an extension of the source set ({@code groovy}, {@code kotlin}, {@code scala}). Not its
+   * resources: a directory that holds both (markup or mapper files next to the classes, as in
+   * Wicket or MyBatis) is still a source directory.
+   */
+  private static List<SourceDirectorySet> languageSources(SourceSet sourceSet) {
+    List<SourceDirectorySet> languages = new ArrayList<>();
+    languages.add(sourceSet.getJava());
+    ExtensionContainer extensions = sourceSet.getExtensions();
+    for (ExtensionsSchema.ExtensionSchema schema : extensions.getExtensionsSchema()) {
+      if (SourceDirectorySet.class.isAssignableFrom(schema.getPublicType().getConcreteClass())) {
+        languages.add((SourceDirectorySet) extensions.getByName(schema.getName()));
+      }
+    }
+    return languages;
   }
 }

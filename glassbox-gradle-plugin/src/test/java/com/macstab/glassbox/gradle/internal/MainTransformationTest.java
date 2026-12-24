@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 
 import org.gradle.api.Project;
+import org.gradle.api.tasks.SourceSet;
+import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 
@@ -28,5 +30,20 @@ class MainTransformationTest {
         (GlassBoxPolicyTask) project.getTasks().getByName(GlassBoxGradlePlugin.POLICY_TASK);
 
     assertThat(policy.getTestSourceRoots().get()).containsExactly("src/test/java");
+  }
+
+  @Test
+  void theTestSourceRootsAreEveryLanguageDirectoryEvenOneThatAlsoHoldsResources() {
+    Project project = ProjectBuilder.builder().build();
+    project.getPluginManager().apply("groovy");
+    project.getPluginManager().apply("com.macstab.glassbox");
+    SourceSet test = project.getExtensions().getByType(SourceSetContainer.class).getByName("test");
+    test.getResources().srcDir("src/test/java");
+    test.getExtensions().add("notASourceDirectorySet", "ignored");
+    GlassBoxPolicyTask policy =
+        (GlassBoxPolicyTask) project.getTasks().getByName(GlassBoxGradlePlugin.POLICY_TASK);
+
+    assertThat(policy.getTestSourceRoots().get())
+        .containsExactly("src/test/java", "src/test/groovy");
   }
 }

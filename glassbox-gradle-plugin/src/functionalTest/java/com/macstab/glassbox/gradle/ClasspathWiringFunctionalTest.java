@@ -190,7 +190,8 @@ class ClasspathWiringFunctionalTest {
   }
 
   @Test
-  void aJavaTestCanUseAKotlinTestHelperTheKotlinPluginPutsOnTheCompileClasspath() {
+  void aJavaTestCanUseAKotlinTestHelperTheKotlinPluginPutsOnTheCompileClasspath()
+      throws IOException {
     FixtureProject project =
         FixtureProject.in(dir)
             .plugins("kotlin(\"jvm\") version \"2.4.21\"")
@@ -214,6 +215,9 @@ class ClasspathWiringFunctionalTest {
 
     assertThat(result.task(":compileTestJava").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
     assertThat(result.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    // The Kotlin directory is a test source root too: the plugin adds it as a source directory set.
+    assertThat(Files.readString(dir.resolve("build/glassbox/policy.json")))
+        .contains("src/test/kotlin");
   }
 
   @Test

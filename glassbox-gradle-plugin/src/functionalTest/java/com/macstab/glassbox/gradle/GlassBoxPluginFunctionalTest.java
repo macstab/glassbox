@@ -1741,4 +1741,37 @@ class GlassBoxPluginFunctionalTest {
         .contains("unknown rule id \"GB9999\"")
         .contains("targets.deny: \"(broken\" is not a valid regular expression");
   }
+
+  @Test
+  void aResourceDirectoryThatIsAlsoTheSourceDirectoryKeepsTheSourcesInTheFingerprint()
+      throws IOException {
+    // Markup and mapper files next to the classes (Wicket, MyBatis): the Java directory is also a
+    // resource directory, with the Java files excluded from the resources.
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                sourceSets {
+                    main { resources { srcDir("src/main/java"); exclude("**/*.java") } }
+                    test { resources { srcDir("src/test/java"); exclude("**/*.java") } }
+                }
+                """)
+            .write();
+    project.runner(CURRENT_GRADLE, "test").build();
+
+    assertThat(Files.readString(dir.resolve("build/glassbox/opened-classes.location")))
+        .contains("root=src/main/java")
+        .contains("file=src/main/java/com/acme/shop/PriceCalculator.java");
+    assertThat(Files.readString(dir.resolve("build/glassbox/policy.json")))
+        .contains("src/test/java");
+
+    Path source = dir.resolve("src/main/java/com/acme/shop/PriceCalculator.java");
+    Files.writeString(source, Files.readString(source) + "\n// edited after the build\n");
+    Path annotation = Path.of(System.getProperty("glassbox.annotationJar"));
+    OpenedCopies.Result copies =
+        OpenedCopies.testClasspath(
+            dir, List.of(dir.resolve("build/classes/java/main"), annotation));
+
+    assertThat(copies.warning()).contains("PriceCalculator.java changed since the last build");
+  }
 }
