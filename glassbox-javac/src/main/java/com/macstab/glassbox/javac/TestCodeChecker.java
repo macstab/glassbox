@@ -140,7 +140,7 @@ final class TestCodeChecker {
 
     @Override
     public Void visitVariable(VariableTree tree, Void unused) {
-      if (checked.add(tree)) {
+      if (checked.add(tree) && !isRecordComponentCopy(tree)) {
         for (AnnotationTree annotation : declarations(tree.getModifiers().getAnnotations())) {
           String declaration = declarationName(tree);
           checkLiterals(annotation, declaration);
@@ -158,6 +158,21 @@ final class TestCodeChecker {
         checkOverride(method, tree);
       }
       return super.visitMethod(tree, unused);
+    }
+
+    /**
+     * A parameter of an implicit or compact canonical constructor: javac copies the record
+     * component into it, annotations included, so the component alone is checked. Only such a copy
+     * lies outside the source of its method; the origin MANDATED marks it on JDK 21 and later only.
+     */
+    private boolean isRecordComponentCopy(VariableTree tree) {
+      if (!(getCurrentPath().getParentPath().getLeaf() instanceof MethodTree method)) {
+        return false;
+      }
+      SourcePositions positions = trees.getSourcePositions();
+      long start = positions.getStartPosition(unit, tree);
+      return start < positions.getStartPosition(unit, method)
+          || start > positions.getEndPosition(unit, method);
     }
 
     private List<AnnotationTree> declarations(List<? extends AnnotationTree> annotations) {

@@ -3,6 +3,7 @@ package com.macstab.glassbox.javac;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -298,6 +299,54 @@ class TestCodeCheckerTest {
                 "[GB0204] ClientTest.client: com.acme.sdk.Client is visible only through an import"
                     + " module declaration, which GlassBox cannot read before the tests compile;"
                     + " import the type by name"));
+  }
+
+  @Test
+  void aDeclarationOnARecordComponentIsCheckedOnceAndHasItsDeclaredType() {
+    PluginCompiler.Result valid =
+        PluginCompiler.compile(
+            dir.resolve("valid"),
+            17,
+            Map.of(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+
+                import com.acme.sdk.Client;
+                import com.macstab.glassbox.api.GlassBoxFor;
+
+                record ClientTest(@GlassBoxFor(reason = "r") Client client) {}
+                """),
+            List.of(library()),
+            true,
+            "scope=test");
+    PluginCompiler.Result compact =
+        PluginCompiler.compile(
+            dir.resolve("compact"),
+            17,
+            Map.of(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+
+                import com.acme.sdk.Client;
+                import com.macstab.glassbox.api.GlassBoxFor;
+
+                record ClientTest(@GlassBoxFor Client client) {
+                  ClientTest {}
+                }
+                """),
+            List.of(library()),
+            true,
+            "scope=test");
+
+    assertSoftly(softly -> {
+      softly.assertThat(valid.glassBox()).isEmpty();
+      softly
+          .assertThat(compact.glassBox())
+          .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+          .containsExactly(tuple(6L, "[GB0112]"));
+    });
   }
 
   @Test
