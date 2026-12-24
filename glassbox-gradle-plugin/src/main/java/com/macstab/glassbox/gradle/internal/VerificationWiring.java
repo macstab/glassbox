@@ -96,6 +96,25 @@ public final class VerificationWiring {
             .getGradle()
             .getSharedServices()
             .registerIfAbsent(serviceName, ArchivesBuiltInThisBuild.class, spec -> {});
+    // One per project, in the same class loader rule: it remembers whether this project already
+    // announced its switched-off checks in this build.
+    Provider<DisabledCheckWarnings> warnings =
+        project
+            .getGradle()
+            .getSharedServices()
+            .registerIfAbsent(
+                "glassboxDisabledChecks-"
+                    + Integer.toHexString(
+                        System.identityHashCode(DisabledCheckWarnings.class.getClassLoader()))
+                    + "-"
+                    + project.getBuildTreePath(),
+                DisabledCheckWarnings.class,
+                spec -> {
+                  spec.getParameters().getFailOnLeak().set(extension.getFailOnLeak());
+                  spec.getParameters()
+                      .getAllowGlassBoxInMain()
+                      .set(extension.getAllowGlassBoxInMain());
+                });
 
     TaskProvider<VerifyNoLeakTask> verify =
         project
@@ -139,6 +158,8 @@ public final class VerificationWiring {
                   task.getMainArtifact().set(mainArtifact);
                   task.getBuiltArchives().set(builtArchives);
                   task.usesService(builtArchives);
+                  task.getDisabledCheckWarnings().set(warnings);
+                  task.usesService(warnings);
                   task.getPolicyFile().set(policyFile);
                   task.getFailOnLeak().set(extension.getFailOnLeak());
                   task.getAllowGlassBoxInMain().set(extension.getAllowGlassBoxInMain());
@@ -178,10 +199,18 @@ public final class VerificationWiring {
           // Which archives belong to this build: recorded by the self-check when the task runs, and
           // by the up-to-date check (always satisfied) when it is UP_TO_DATE or FROM_CACHE.
           task.usesService(builtArchives);
+          // Every build that builds an archive announces the switched-off checks: from the
+          // up-to-date check when the task is UP_TO_DATE or FROM_CACHE, else from the self-check.
+          task.usesService(warnings);
           task.getOutputs()
               .upToDateWhen(
                   new RecordArchive(
-                      builtArchives, buildDir, policyFile, selfCheckOriginals, selfCheckOpened));
+                      builtArchives,
+                      warnings,
+                      buildDir,
+                      policyFile,
+                      selfCheckOriginals,
+                      selfCheckOpened));
           task.doLast(
               new ArchiveSelfCheck(
                   selfCheckOriginals,
@@ -190,7 +219,8 @@ public final class VerificationWiring {
                   policyFile,
                   extension.getFailOnLeak(),
                   mainArtifact,
-                  builtArchives));
+                  builtArchives,
+                  warnings));
         });
     // Publishing tasks by group, not by name (artifactoryPublish): the group is only final once the
     // project is evaluated, so the dependency is a provider resolved when the graph is built.
@@ -423,10 +453,10 @@ public final class VerificationWiring {
    * every execution instead, which this {@code whenReady} listener, registered once while the graph
    * is built, cannot do. A build with such an {@code onlyIf} that skips the check is not caught.
    *
-   * <p>This listener does not run again when the configuration cache reuses a cached graph (a
-   * {@code whenReady} action is part of configuration, which a cache hit skips entirely), so the
-   * {@code GB0602} warning for {@code failOnLeak = false} is only logged on the build that stores
-   * the cache entry, not on one that reuses it.
+   * <p>With {@code failOnLeak = false} it does nothing: the archive tasks of the publication
+   * announce {@code GB0602} when they run ({@link DisabledCheckWarnings}). Not logged here, at
+   * configuration time: the configuration cache skips this listener when it reuses an entry, and
+   * the build that stores one runs its tasks with new service instances, so it would warn twice.
    */
   private static void requireVerifyForPublishing(
       Project project, GlassBoxExtension extension, TaskProvider<VerifyNoLeakTask> verify) {
@@ -452,11 +482,6 @@ public final class VerificationWiring {
           if (extension.getFailOnLeak().get()) {
             throw new GradleException(message);
           }
-          project
-              .getLogger()
-              .warn(
-                  "GlassBox: [{}] leak verification is disabled (glassbox.failOnLeak = false)",
-                  RuleId.GB0602);
         });
   }
 
@@ -468,6 +493,7 @@ public final class VerificationWiring {
   private static final class RecordArchive implements Spec<Task> {
 
     private final Provider<ArchivesBuiltInThisBuild> builtArchives;
+    private final Provider<DisabledCheckWarnings> warnings;
     private final Provider<Directory> glassboxDirectory;
     private final Provider<RegularFile> policyFile;
     private final FileCollection originals;
@@ -475,11 +501,13 @@ public final class VerificationWiring {
 
     RecordArchive(
         Provider<ArchivesBuiltInThisBuild> builtArchives,
+        Provider<DisabledCheckWarnings> warnings,
         Provider<Directory> glassboxDirectory,
         Provider<RegularFile> policyFile,
         FileCollection originals,
         FileCollection opened) {
       this.builtArchives = builtArchives;
+      this.warnings = warnings;
       this.glassboxDirectory = glassboxDirectory;
       this.policyFile = policyFile;
       this.originals = originals;
@@ -488,6 +516,7 @@ public final class VerificationWiring {
 
     @Override
     public boolean isSatisfiedBy(Task task) {
+      warnings.get().announce(task.getLogger());
       builtArchives
           .get()
           .record(
@@ -531,6 +560,7 @@ public final class VerificationWiring {
     private final Provider<Boolean> failOnLeak;
     private final Provider<RegularFile> mainJar;
     private final Provider<ArchivesBuiltInThisBuild> builtArchives;
+    private final Provider<DisabledCheckWarnings> warnings;
 
     ArchiveSelfCheck(
         FileCollection originals,
@@ -539,7 +569,8 @@ public final class VerificationWiring {
         Provider<RegularFile> policyFile,
         Provider<Boolean> failOnLeak,
         Provider<RegularFile> mainJar,
-        Provider<ArchivesBuiltInThisBuild> builtArchives) {
+        Provider<ArchivesBuiltInThisBuild> builtArchives,
+        Provider<DisabledCheckWarnings> warnings) {
       this.originals = originals;
       this.opened = opened;
       this.glassboxDirectory = glassboxDirectory;
@@ -547,10 +578,12 @@ public final class VerificationWiring {
       this.failOnLeak = failOnLeak;
       this.mainJar = mainJar;
       this.builtArchives = builtArchives;
+      this.warnings = warnings;
     }
 
     @Override
     public void execute(Task task) {
+      warnings.get().announce(task.getLogger());
       File archive = ((AbstractArchiveTask) task).getArchiveFile().get().getAsFile();
       builtArchives.get().record(archive, () -> packsGlassBoxFiles(task));
       if (!archive.isFile()) {

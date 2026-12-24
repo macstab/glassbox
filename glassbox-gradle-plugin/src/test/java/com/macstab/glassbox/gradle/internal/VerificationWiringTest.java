@@ -116,7 +116,17 @@ class VerificationWiringTest {
             .file(project.provider(() -> dir.resolve("missing-policy.json").toFile())),
         project.provider(() -> true),
         project.getObjects().fileProperty(),
-        project.provider(() -> builtArchives));
+        project.provider(() -> builtArchives),
+        project
+            .getGradle()
+            .getSharedServices()
+            .registerIfAbsent(
+                "warnings",
+                DisabledCheckWarnings.class,
+                spec -> {
+                  spec.getParameters().getFailOnLeak().set(true);
+                  spec.getParameters().getAllowGlassBoxInMain().set(false);
+                }));
   }
 
   @Test

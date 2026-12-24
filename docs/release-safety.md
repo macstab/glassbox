@@ -123,13 +123,12 @@ also required to actually run, not only to pass:
   archive and stays free of the check. Another publisher is covered if it sets the `publishing` group. The dependencies are read
   lazily when the task graph resolves them, so a task registered later, even in a later `afterEvaluate`, is covered.
 - Gradle, guard: a `whenReady` check fails the build if something is published while `verifyGlassBoxNoLeak` was
-  excluded (`-x`) or disabled (`enabled = false`). With `failOnLeak = false` it warns instead (`GB0602`). Archives
+  excluded (`-x`) or disabled (`enabled = false`). With `failOnLeak = false` it lets the build go on; the archives it
+  publishes log `GB0602` when they are built or found up to date (not in a `--dry-run`, which runs no task). Archives
   need no such guard, since their self-check runs whether or not `verifyGlassBoxNoLeak` is in the graph. An `onlyIf`
   on the task is not caught: its predicate can depend on state that is only correct once other tasks have run, so
   checking it before any task of the graph has executed could answer wrongly either way (see `VerificationWiring`).
-  For archives this is not a gap, because their self-check is not mediated by that `onlyIf`. When the configuration
-  cache reuses a cached graph, the `whenReady` check does not run again, so the `GB0602` warning appears only on the
-  build that stores the cache entry.
+  For archives this is not a gap, because their self-check is not mediated by that `onlyIf`.
 
   Isolated Projects (`-Dorg.gradle.unsafe.isolated-projects=true`, tested on every Gradle version of the matrix, 8.13 and later) is supported: under it a
   project may neither read the task dependencies of a task nor the tasks of the task graph that other projects
@@ -292,7 +291,8 @@ A leak is `GB0601` (error) and fails the build:
 ```
 
 `failOnLeak = false` (Gradle `glassbox { }`, Maven `glassbox.failOnLeak`) turns errors into warnings and logs
-`GB0602` on every build; on Gradle the task is then never up to date, so the warning repeats. `severities` cannot
+`GB0602`: on Gradle once per project in every build that builds an archive, also one found `UP-TO-DATE` or taken
+`FROM-CACHE`, or runs `verifyGlassBoxNoLeak`, which is then never up to date; on Maven whenever `glassbox:verify` runs. `severities` cannot
 lower `GB0601`: `PolicySettings` rejects `none`, `info` and `warn` for it, so the switch above stays the only one.
 
 ### Library classes in an archive

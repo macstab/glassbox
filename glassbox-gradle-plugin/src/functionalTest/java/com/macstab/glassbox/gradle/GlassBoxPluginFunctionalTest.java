@@ -1200,13 +1200,17 @@ class GlassBoxPluginFunctionalTest {
 
   @Test
   void publishingWithTheVerificationExcludedOnlyWarnsWhenLeakFailuresAreTurnedOff() {
+    // The jar it publishes announces GB0602 when it is built.
     FixtureProject project =
-        FixtureProject.in(dir).build(PUBLISHING_TASK + "glassbox { failOnLeak = false }\n").write();
+        FixtureProject.in(dir)
+            .build(
+                PUBLISHING_TASK
+                    + "tasks.named(\"artifactoryPublish\") { dependsOn(\"jar\") }\n"
+                    + "glassbox { failOnLeak = false }\n")
+            .write();
 
     BuildResult result =
-        project
-            .runner(CURRENT_GRADLE, "artifactoryPublish", "-x", "verifyGlassBoxNoLeak", "--dry-run")
-            .build();
+        project.runner(CURRENT_GRADLE, "artifactoryPublish", "-x", "verifyGlassBoxNoLeak").build();
 
     assertThat(result.getOutput())
         .contains("[GB0602] leak verification is disabled (glassbox.failOnLeak = false)")
@@ -1831,5 +1835,66 @@ class GlassBoxPluginFunctionalTest {
         .doesNotContain("Task with name 'glassboxLibrariesMain' not found")
         .contains("GlassBox: suites")
         .contains("\"main\" is the main source set");
+  }
+
+  private static final String GB0602_BANNER = "[GB0602] leak verification is disabled";
+  private static final String GB0212_BANNER = "[GB0212] the check that GlassBox's test API";
+
+  @ParameterizedTest
+  @ValueSource(strings = {"jar", "assemble", "build"})
+  void aDisabledCheckIsAnnouncedOnceOnEveryBuildThatBuildsAnArchive(String task) {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build(
+                """
+                glassbox {
+                    failOnLeak = false
+                    allowGlassBoxInMain = true
+                }
+                tasks.register<Jar>("extraJar") {
+                    archiveClassifier = "extra"
+                    from(sourceSets["main"].output)
+                }
+                tasks.assemble { dependsOn("extraJar") }
+                """)
+            .write();
+
+    // The second build reuses the configuration cache and finds every archive UP-TO-DATE.
+    for (int build = 0; build < 2; build++) {
+      String output =
+          project.runner(CURRENT_GRADLE, task, "--configuration-cache").build().getOutput();
+
+      assertThat(occurrences(output, GB0602_BANNER)).as(output).isEqualTo(1);
+      assertThat(occurrences(output, GB0212_BANNER)).as(output).isEqualTo(1);
+    }
+  }
+
+  @Test
+  void publishingWithTheVerificationExcludedAndFailOnLeakOffWarnsOnce() {
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .plugins("`maven-publish`")
+            .build(
+                """
+                publishing {
+                    publications { create<MavenPublication>("lib") { from(components["java"]) } }
+                    repositories { maven { url = uri(layout.buildDirectory.dir("repo")) } }
+                }
+                glassbox { failOnLeak = false }
+                """)
+            .write();
+
+    String output =
+        project
+            .runner(
+                CURRENT_GRADLE, "publish", "-x", "verifyGlassBoxNoLeak", "--configuration-cache")
+            .build()
+            .getOutput();
+
+    assertThat(occurrences(output, GB0602_BANNER)).as(output).isEqualTo(1);
+  }
+
+  private static int occurrences(String text, String part) {
+    return text.split(java.util.regex.Pattern.quote(part), -1).length - 1;
   }
 }

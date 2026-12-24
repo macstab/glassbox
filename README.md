@@ -150,7 +150,8 @@ than the compiler output (a relocating shade rewrite that widens nothing is fine
 archive (sources, javadoc, `test-jar`, Spring Boot jar, war, assemblies) for opened classes and widened copies of
 them. In Gradle a Shadow jar that replaces a disabled `jar` is not the main jar and gets the scan, not the main-jar
 rule;
-`failOnLeak = false` disables it with a warning on every build. Mechanism
+`failOnLeak = false` disables it with a warning (`GB0602`) on every build that builds an archive (Gradle) or runs
+`glassbox:verify` (Maven). Mechanism
 and threat model: [docs/release-safety.md](docs/release-safety.md).
 
 ## Configuration

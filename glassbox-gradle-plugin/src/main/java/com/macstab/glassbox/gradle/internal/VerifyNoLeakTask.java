@@ -46,9 +46,18 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
   @Internal
   public abstract Property<ArchivesBuiltInThisBuild> getBuiltArchives();
 
+  /**
+   * Announces the switched-off checks once per build, whichever task of the project asks first.
+   *
+   * @return the service
+   */
+  @Internal
+  public abstract Property<DisabledCheckWarnings> getDisabledCheckWarnings();
+
   /** Verifies all artifacts. */
   @TaskAction
   public void verify() {
+    getDisabledCheckWarnings().get().announce(getLogger());
     List<Path> originals = new ArrayList<>(FileSupport.paths(getOriginalClasses()));
     List<Path> opened = new ArrayList<>(List.of(getOpenedClasses().get().getAsFile().toPath()));
     for (Path libraries : FileSupport.paths(getLibraryClasses())) {
@@ -95,11 +104,6 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
         TestApiVerifier.verify(
             FileSupport.paths(getMainRuntimeClasspath()), builtThisBuild, policy);
     if (getAllowGlassBoxInMain().get()) {
-      getLogger()
-          .warn(
-              "GlassBox: [{}] the check that GlassBox's test API and engine stay out of the main"
-                  + " code is disabled (glassbox.allowGlassBoxInMain = true)",
-              RuleId.GB0212);
       testApi = TestApiVerifier.asWarnings(testApi);
     }
     if (!testApi.isEmpty()) {
@@ -114,14 +118,7 @@ public abstract class VerifyNoLeakTask extends GlassBoxVerifyNoLeakTask {
     quiet.addAll(leftOver);
     leaks = new ArrayList<>(LeakReporting.withoutNotChecked(leaks, quietNames(artifacts, quiet)));
     writeReport(artifacts, leftOver, leaks);
-    boolean fail = getFailOnLeak().get();
-    if (!fail) {
-      getLogger()
-          .warn(
-              "GlassBox: [{}] leak verification is disabled (glassbox.failOnLeak = false)",
-              RuleId.GB0602);
-    }
-    LeakReporting.reportOrFail(getLogger(), fail, leaks);
+    LeakReporting.reportOrFail(getLogger(), getFailOnLeak().get(), leaks);
   }
 
   /**
