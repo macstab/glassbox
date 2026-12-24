@@ -274,6 +274,52 @@ class JavacAgentTest {
     assertThat(with).contains("CalcTest.java=true", "Peek.java=false");
   }
 
+  @Test
+  void theAgentLoadedTwiceUnderTwoJarNamesWorksAsOnce() throws Exception {
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc { @GlassBox private int state; private int hidden; }
+        """);
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest { int use(com.acme.Calc c) { return c.state + c.hidden; } }
+        """);
+    Path renamed =
+        Files.copy(
+            Path.of(System.getProperty("glassbox.javacAgent")), dir.resolve("renamed-agent.jar"));
+    List<String> sources = new ArrayList<>();
+    try (Stream<Path> files = Files.walk(dir.resolve("src"))) {
+      files.filter(f -> f.toString().endsWith(".java")).map(Path::toString).forEach(sources::add);
+    }
+    List<String> command = new ArrayList<>();
+    command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+    forkedJvmArgs(command);
+    command.add("-javaagent:" + System.getProperty("glassbox.javacAgent"));
+    command.add("-javaagent:" + renamed);
+    compiler(command);
+    command.addAll(
+        List.of(
+            "-proc:none",
+            "-d",
+            Files.createDirectories(dir.resolve("twice")).toString(),
+            "-cp",
+            System.getProperty("java.class.path")));
+    command.addAll(sources);
+    Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    process.waitFor();
+
+    assertThat(output).doesNotContain("Error", "Exception");
+    assertThat(output)
+        .contains("CalcTest.java:2: error: hidden has private access")
+        .doesNotContain("state has private access");
+  }
+
   private String probe(boolean agent, Path probe) throws Exception {
     List<String> command = new ArrayList<>();
     command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());

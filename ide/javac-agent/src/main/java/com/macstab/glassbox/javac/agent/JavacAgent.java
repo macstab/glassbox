@@ -53,6 +53,11 @@ public final class JavacAgent {
    * them through method handles, so no class of the agent needs to be visible to it.
    */
   private static void install(Instrumentation instrumentation) {
+    // A second copy of the agent (another jar name, another setting that adds it) would weave
+    // javac's classes again, which javac cannot load; the first copy serves the whole JVM.
+    if (System.getProperty(JavacHook.KEY) != null) {
+      return;
+    }
     openCompiler(instrumentation, JavacAgent.class.getModule());
     JavacHook.publish(version(JavacAgent.class.getProtectionDomain()));
     instrumentation.addTransformer(new JavacTransformer());
