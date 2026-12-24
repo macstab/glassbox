@@ -92,6 +92,23 @@ class TransformerContractTest {
   }
 
   @Test
+  void reportsAnEmptyClassFileAsGb0303LikeAnyOtherTruncatedOne(@TempDir Path dir) throws Exception {
+    Path classes = Files.createDirectories(dir.resolve("classes/com/acme"));
+    // A compiler or disk failure can leave a zero-byte class file behind.
+    Files.write(classes.resolve("Broken.class"), new byte[0]);
+    Path out = dir.resolve("out");
+
+    Report report = GlassBoxTransformer.transform(dir.resolve("classes"), out, Options.defaults());
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.rule()).isEqualTo(RuleId.GB0303);
+          assertThat(d.element()).isEqualTo("com/acme/Broken.class");
+        });
+  }
+
+  @Test
   void opensAnOverridingMethodWhoseBridgeJavacAnnotatedToo(@TempDir Path dir) {
     // javac copies the method's annotations onto the synthetic bridge it generates.
     Path classes =

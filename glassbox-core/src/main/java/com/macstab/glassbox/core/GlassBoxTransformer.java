@@ -62,7 +62,7 @@ public final class GlassBoxTransformer {
    * @param options the options
    * @return the report; without output if it has errors
    * @throws UncheckedIOException if reading or writing fails
-   * @throws IllegalArgumentException if the directories overlap or a file is not a valid class
+   * @throws IllegalArgumentException if the directories overlap
    */
   public static Report transform(Path inputDir, Path outputDir, Options options) {
     return transform(List.of(inputDir), outputDir, options);
@@ -77,8 +77,7 @@ public final class GlassBoxTransformer {
    * @param options the options
    * @return the report; without output if it has errors
    * @throws UncheckedIOException if reading or writing fails
-   * @throws IllegalArgumentException if the directories overlap, two inputs contain the same file
-   *     or a file is not a valid class
+   * @throws IllegalArgumentException if the directories overlap or two inputs contain the same file
    */
   public static Report transform(List<Path> inputDirs, Path outputDir, Options options) {
     long start = System.nanoTime();
@@ -183,7 +182,13 @@ public final class GlassBoxTransformer {
   private record Scanned(
       String path, byte[] bytes, @Nullable ClassInfo info, @Nullable String unsupported) {
     static Scanned of(String path, byte[] bytes) {
-      Optional<String> unsupported = checkVersion(bytes, path);
+      Optional<String> unsupported;
+      try {
+        unsupported = ClassFiles.unsupportedVersion(bytes);
+      } catch (IllegalArgumentException e) {
+        // Fewer bytes than the header, or no class file at all, for example left empty by a crash.
+        return malformed(path, bytes, e);
+      }
       if (unsupported.isPresent()) {
         return new Scanned(path, bytes, null, unsupported.get());
       }
@@ -194,17 +199,13 @@ public final class GlassBoxTransformer {
         return new Scanned(path, bytes, ClassScanner.scan(bytes, true), null);
       } catch (RuntimeException e) {
         // ASM reports a truncated or damaged class file with whatever exception it trips over.
-        return new Scanned(
-            path, bytes, null, "the class file is malformed (" + e.getMessage() + ")");
+        return malformed(path, bytes, e);
       }
     }
-  }
 
-  private static Optional<String> checkVersion(byte[] bytes, String path) {
-    try {
-      return ClassFiles.unsupportedVersion(bytes);
-    } catch (IllegalArgumentException e) {
-      throw new IllegalArgumentException(path + ": " + e.getMessage(), e);
+    private static Scanned malformed(String path, byte[] bytes, RuntimeException cause) {
+      return new Scanned(
+          path, bytes, null, "the class file is malformed (" + cause.getMessage() + ")");
     }
   }
 
