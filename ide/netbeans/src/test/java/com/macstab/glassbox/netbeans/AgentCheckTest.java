@@ -6,9 +6,14 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -250,6 +255,35 @@ class AgentCheckTest {
     assertThat(Files.readString(conf)).isEqualTo("netbeans_default_options=\"-J-Xmx2g\"\n");
     try (var siblings = Files.list(dir)) {
       assertThat(siblings).containsExactly(conf);
+    }
+  }
+
+  @Test
+  void theRewrittenConfKeepsItsPermissions() throws IOException {
+    // The launcher of every other user of a shared installation sources this file.
+    Path conf = dir.resolve("netbeans.conf");
+    Files.writeString(conf, "netbeans_default_options=\"-J-Xss2m\"\n");
+    assumeThat(Files.getFileAttributeView(conf, PosixFileAttributeView.class)).isNotNull();
+    Files.setPosixFilePermissions(conf, PosixFilePermissions.fromString("rw-r--r--"));
+
+    assertThat(AgentCheck.addToConf(conf.toFile(), new File("/a/glassbox-javac-agent-1.jar")))
+        .isTrue();
+
+    assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(conf)))
+        .isEqualTo("rw-r--r--");
+  }
+
+  @Test
+  void aFileSystemWithoutPosixPermissionsHasNoneToCopy() throws IOException {
+    try (FileSystem zip =
+        FileSystems.newFileSystem(dir.resolve("conf.zip"), Map.of("create", "true"))) {
+      Path conf = Files.writeString(zip.getPath("netbeans.conf"), "old");
+      Path tmp = Files.writeString(zip.getPath("netbeans.conf.tmp"), "new");
+      assertThat(Files.getFileAttributeView(conf, PosixFileAttributeView.class)).isNull();
+
+      AgentCheck.copyPermissions(conf, tmp);
+
+      assertThat(Files.readString(tmp)).isEqualTo("new");
     }
   }
 

@@ -10,6 +10,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -265,9 +266,21 @@ public final class AgentCheck implements Runnable {
     Path tmp = Files.createTempFile(target.getParent(), target.getFileName().toString(), ".tmp");
     try {
       Files.writeString(tmp, content, StandardCharsets.UTF_8);
+      copyPermissions(target, tmp);
       move(tmp, target);
     } finally {
       Files.deleteIfExists(tmp);
+    }
+  }
+
+  /**
+   * Gives a file the POSIX permissions of another, where the file system has them: a temporary file
+   * is created readable by its owner only, and the launcher of every other user of a shared
+   * installation must still read the {@code netbeans.conf} that replaces the original.
+   */
+  static void copyPermissions(Path from, Path to) throws IOException {
+    if (Files.getFileAttributeView(from, PosixFileAttributeView.class) != null) {
+      Files.setPosixFilePermissions(to, Files.getPosixFilePermissions(from));
     }
   }
 
