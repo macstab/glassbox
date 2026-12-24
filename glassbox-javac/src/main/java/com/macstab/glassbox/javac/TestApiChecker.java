@@ -6,8 +6,11 @@ import java.util.IdentityHashMap;
 import java.util.Set;
 
 import javax.lang.model.element.Element;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic.Kind;
+
+import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
@@ -69,8 +72,8 @@ final class TestApiChecker {
       }
 
       private boolean report(Tree tree) {
-        Element element = trees.getElement(getCurrentPath());
-        if (!(element instanceof TypeElement used) || !checked.add(tree)) {
+        TypeElement used = usedType(trees.getElement(getCurrentPath()));
+        if (used == null || !checked.add(tree)) {
           return false;
         }
         String qualifiedName = used.getQualifiedName().toString();
@@ -91,5 +94,19 @@ final class TestApiChecker {
         return true;
       }
     }.scan(path, null);
+  }
+
+  /**
+   * The type a name uses: the type it names, or the type that declares the static member it names,
+   * which a static import such as {@code PUBLIC} names without its type. Other members are reached
+   * through a name of their type, and an annotation names its attributes, {@code reason = "..."}.
+   */
+  private static @Nullable TypeElement usedType(@Nullable Element element) {
+    if (element instanceof TypeElement type) {
+      return type;
+    }
+    return element != null && element.getModifiers().contains(Modifier.STATIC)
+        ? (TypeElement) element.getEnclosingElement()
+        : null;
   }
 }

@@ -102,6 +102,31 @@ class TestApiCheckerTest {
   }
 
   @Test
+  void aStaticallyImportedConstantOfTheTestApiIsAUseToo() {
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("static"),
+            17,
+            Map.of(
+                "com/acme/Shop.java",
+                """
+                package com.acme;
+
+                import static com.macstab.glassbox.api.Visibility.PUBLIC;
+
+                class Shop {
+                  Object level = PUBLIC;
+                }
+                """),
+            true,
+            "scope=main");
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 50))
+        .containsExactly(tuple(6L, "[GB0212] com.macstab.glassbox.api.Visibility: is G"));
+  }
+
+  @Test
   void testCodeAndUnknownScopesMayUseIt() {
     assertThat(
             PluginCompiler.compile(dir.resolve("test"), 17, SOURCES, true, "scope=test").glassBox())
