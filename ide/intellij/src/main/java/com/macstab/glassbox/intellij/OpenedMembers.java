@@ -34,6 +34,7 @@ import com.intellij.psi.PsiMethodReferenceExpression;
 import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiModifierListOwner;
 import com.intellij.psi.PsiNewExpression;
+import com.intellij.psi.PsiRecordComponent;
 import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.PsiReferenceList;
 import com.intellij.psi.PsiType;
@@ -379,6 +380,17 @@ final class OpenedMembers {
     String ownerName = owner == null ? null : ClassUtil.getJVMClassName(owner);
     if (ownerName == null) {
       return null;
+    }
+    if (target instanceof PsiRecordComponent component) {
+      // The private final field the record keeps the component in, as the javac plugin sees it.
+      return new ElementInfo(
+          ElementKind.FIELD,
+          ownerName,
+          component.getName(),
+          ClassUtil.getBinaryPresentation(component.getType()),
+          Visibility.PRIVATE,
+          ElementKind.RECORD,
+          EnumSet.of(ElementInfo.Flag.FINAL));
     }
     ElementKind kind;
     String name;
