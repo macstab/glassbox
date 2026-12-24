@@ -38,7 +38,6 @@ import com.intellij.psi.PsiVariable;
 import com.intellij.psi.codeStyle.JavaCodeStyleManager;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.PsiUtil;
-import com.intellij.psi.util.TypeConversionUtil;
 import com.macstab.glassbox.rules.ConflictKind;
 import com.macstab.glassbox.rules.OpeningSuggestions;
 import com.macstab.glassbox.rules.Policy;
@@ -338,11 +337,7 @@ final class Openers {
    */
   static @Nullable String patternFor(PsiMember target) {
     if (target instanceof PsiMethod method && method.isConstructor()) {
-      String parameters =
-          java.util.Arrays.stream(method.getParameterList().getParameters())
-              .map(p -> TypeConversionUtil.erasure(p.getType()).getCanonicalText())
-              .collect(Collectors.joining(", "));
-      return regex("(" + parameters + ")");
+      return regex(OpenedMembers.parameterList(method));
     }
     String name = target.getName();
     return name == null ? null : regex(name);

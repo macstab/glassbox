@@ -173,6 +173,55 @@ public class OpenFixTest extends GlassBoxTestCase {
     assertEquals(List.of(), accessErrors());
   }
 
+  public void testAVarargsConstructorPatternNamesAnArray() {
+    myFixture.addFileToProject(
+        "test/com/acme/OuterTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Outer;
+        class OuterTest {
+          Object create() { return new Outer("a", "b"); }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/OuterTest.java");
+    moveCaretTo("Outer(\"a\"");
+
+    myFixture.launchAction(intention("Open 'Outer.Outer()' for this test class with @GlassBoxFor"));
+
+    assertTrue(
+        myFixture.getFile().getText(),
+        myFixture
+            .getFile()
+            .getText()
+            .contains(
+                "@GlassBoxFor(type = Outer.class, constructors = \"\\\\(java\\\\.lang\\\\.String\\\\[\\\\]\\\\)\", reason = \"\")"));
+    assertEquals(List.of(), accessErrors());
+  }
+
+  public void testAnInnerClassConstructorPatternLeavesOutTheEnclosingInstance() {
+    myFixture.addFileToProject(
+        "test/com/acme/InnerTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Outer;
+        class InnerTest {
+          Object create(Outer outer) { return outer.new Inner("a"); }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/InnerTest.java");
+    moveCaretTo("Inner(\"a\")");
+
+    myFixture.launchAction(intention("Open 'Inner.Inner()' for this test class with @GlassBoxFor"));
+
+    assertTrue(
+        myFixture.getFile().getText(),
+        myFixture
+            .getFile()
+            .getText()
+            .contains("constructors = \"\\\\(java\\\\.lang\\\\.String\\\\)\""));
+    assertEquals(List.of(), accessErrors());
+  }
+
   public void testMainCodeGetsNoFix() {
     myFixture.addFileToProject(
         "com/acme/Main.java",

@@ -25,6 +25,7 @@ import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiClassObjectAccessExpression;
 import com.intellij.psi.PsiClassType;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiEllipsisType;
 import com.intellij.psi.PsiEnumConstant;
 import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiField;
@@ -305,11 +306,7 @@ final class OpenedMembers {
       return all || matches(spec.fields(), field.getName());
     }
     if (target instanceof PsiMethod method && method.isConstructor()) {
-      String parameters =
-          Arrays.stream(method.getParameterList().getParameters())
-              .map(parameter -> erasure(parameter.getType()))
-              .collect(Collectors.joining(", ", "(", ")"));
-      return declaredHere && (all || matches(spec.constructors(), parameters));
+      return declaredHere && (all || matches(spec.constructors(), parameterList(method)));
     }
     if (target instanceof PsiMethod method) {
       return all || matches(spec.methods(), method.getName());
@@ -334,8 +331,20 @@ final class OpenedMembers {
             || DeclarationValidator.checkMemberAllowed(element, diagnostics));
   }
 
+  /**
+   * The parameter list a {@code constructors} pattern is matched against, as the build matches it:
+   * the source parameters only (no enclosing instance of an inner class), erased, fully qualified,
+   * a varargs parameter as an array, for example {@code (java.lang.String, int[])}.
+   */
+  static String parameterList(PsiMethod method) {
+    return Arrays.stream(method.getParameterList().getParameters())
+        .map(parameter -> erasure(parameter.getType()))
+        .collect(Collectors.joining(", ", "(", ")"));
+  }
+
   private static String erasure(PsiType type) {
-    return TypeConversionUtil.erasure(type).getCanonicalText();
+    PsiType declared = type instanceof PsiEllipsisType varargs ? varargs.toArrayType() : type;
+    return TypeConversionUtil.erasure(declared).getCanonicalText();
   }
 
   private static boolean matches(List<Pattern> patterns, @Nullable String name) {
