@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
 import javax.lang.model.util.Elements;
@@ -88,12 +89,15 @@ final class ClassLookup {
     return null;
   }
 
+  /** Lists the classes of an archive; like javac, it skips a file that is no archive. */
   private void list(Path jar) {
     try (ZipFile zip = new ZipFile(jar.toFile())) {
       zip.stream()
           .map(ZipEntry::getName)
           .filter(name -> name.endsWith(".class") && !name.startsWith("META-INF/"))
           .forEach(jarClasses::add);
+    } catch (ZipException e) {
+      // A native library or another resource on the classpath: no classes.
     } catch (IOException e) {
       throw new UncheckedIOException("GlassBox: cannot read " + jar, e);
     }

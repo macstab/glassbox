@@ -390,6 +390,32 @@ class DeclarationScannerTest {
         .containsExactly(tuple("com.acme.FutureTest", "com.acme.sdk.Client"));
   }
 
+  @Test
+  void aClasspathFileThatIsNoArchiveIsSkippedLikeJavacDoes() throws IOException {
+    Path nativeLibrary = Files.writeString(dir.resolve("libnative.so"), "not an archive");
+    Path root = dir.resolve("src");
+    Path file = root.resolve("com/acme/ClientTest.java");
+    Files.createDirectories(file.getParent());
+    Files.writeString(
+        file,
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class ClientTest {
+          @GlassBoxFor Client client;
+        }
+        """);
+
+    // javac compiles with this classpath: it skips a file on it that is no archive.
+    List<Declaration> found =
+        DeclarationScanner.scan(List.of(root), List.of(file), List.of(classes, nativeLibrary));
+
+    assertThat(found).extracting(Declaration::type).containsExactly("com.acme.sdk.Client");
+  }
+
   private List<Declaration> scan(String path, String source) throws IOException {
     Path root = dir.resolve("src");
     Path file = root.resolve(path);
