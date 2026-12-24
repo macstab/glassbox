@@ -1639,6 +1639,24 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertFalse(hasIntention(ACTION));
   }
 
+  public void testAPackagePrivateClassTheTestCanNameGetsNoGlassBox() {
+    myFixture.addClass("package com.acme; class Vault { private int code; }");
+    rewrite(
+        "ReflectionTestUtils.",
+        """
+        import org.springframework.test.util.ReflectionTestUtils;
+        class VaultTest {
+          Object test(Vault vault) {
+            return ReflectionTestUtils.getField(vault, "code");
+          }
+        }
+        """,
+        "VaultTest");
+    String vault = text("com/acme/Vault.java");
+    assertFalse(vault, vault.substring(0, vault.indexOf("class Vault")).contains("@GlassBox"));
+    assertContains(vault, "@GlassBox(\"\") private int code;");
+  }
+
   public void testABoxingCastTheNewAccessMakesRedundantIsDropped() {
     String result =
         rewrite(

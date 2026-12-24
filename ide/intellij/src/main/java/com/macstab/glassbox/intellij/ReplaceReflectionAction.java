@@ -11,10 +11,12 @@ import com.intellij.modcommand.ActionContext;
 import com.intellij.modcommand.ModPsiUpdater;
 import com.intellij.modcommand.Presentation;
 import com.intellij.modcommand.PsiUpdateModCommandAction;
+import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiJavaCodeReferenceElement;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethodCallExpression;
+import com.intellij.psi.PsiResolveHelper;
 import com.intellij.psi.util.PsiTreeUtil;
 
 /**
@@ -59,10 +61,15 @@ public final class ReplaceReflectionAction
     // Elements of other files must be requested before this file changes.
     Map<PsiMember, Openers.Way> ways = new LinkedHashMap<>();
     Map<PsiMember, PsiMember> writable = new LinkedHashMap<>();
+    PsiResolveHelper resolver = JavaPsiFacade.getInstance(call.getProject()).getResolveHelper();
     for (PsiMember target : rewrite.targets()) {
       Openers.Way way = Openers.way(target, call);
       ways.put(target, way);
-      if (way == Openers.Way.GLASSBOX && !target.hasAnnotation(Openers.GLASSBOX)) {
+      // A target the test can already use, such as a package-private class of its own package,
+      // needs no @GlassBox.
+      if (way == Openers.Way.GLASSBOX
+          && !target.hasAnnotation(Openers.GLASSBOX)
+          && !resolver.isAccessible(target, call, null)) {
         writable.put(target, updater.getWritable(target));
       }
     }
