@@ -395,6 +395,35 @@ class TestCodeCheckerTest {
   }
 
   @Test
+  void aTypeValueThatIsNoClassLiteralLeavesTheErrorToJavac() {
+    for (String value :
+        List.of("Client", "(Client.class)", "Client.class.getClass()", "Void.TYPE")) {
+      PluginCompiler.Result result =
+          PluginCompiler.compile(
+              dir.resolve("type" + value.length()),
+              17,
+              Map.of(
+                  "com/acme/ClientTest.java",
+                  "package com.acme;\n\n"
+                      + "import com.acme.sdk.Client;\n"
+                      + "import com.macstab.glassbox.api.GlassBoxFor;\n\n"
+                      + "@GlassBoxFor(type = "
+                      + value
+                      + ", reason = \"r\")\n"
+                      + "class ClientTest {}\n"),
+              List.of(library()),
+              true,
+              "scope=test");
+
+      assertThat(result.success()).isFalse();
+      assertThat(result.findings())
+          .extracting(PluginCompiler.Finding::code)
+          .doesNotContainNull()
+          .isNotEmpty();
+    }
+  }
+
+  @Test
   void aReasonThatIsNoLiteralIsOnlyReportedAsNotALiteral() {
     Map<String, String> sources = new HashMap<>();
     sources.put(

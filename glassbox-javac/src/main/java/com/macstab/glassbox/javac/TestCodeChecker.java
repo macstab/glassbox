@@ -317,8 +317,12 @@ final class TestCodeChecker {
       for (ExpressionTree argument : annotation.getArguments()) {
         AssignmentTree assignment = attribute(argument);
         if (assignment.getVariable().toString().equals("type")) {
-          // A Class value compiles only as a class literal, X.class.
-          MemberSelectTree select = (MemberSelectTree) assignment.getExpression();
+          // A Class value compiles only as a class literal, X.class; this check also runs after
+          // javac reported any other value, and leaves that error to javac.
+          if (!(assignment.getExpression() instanceof MemberSelectTree select)
+              || !select.getIdentifier().contentEquals("class")) {
+            return;
+          }
           TypeMirror type =
               trees.getTypeMirror(new TreePath(getCurrentPath(), select.getExpression()));
           if (type.getKind() == TypeKind.VOID) {
