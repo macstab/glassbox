@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -45,6 +46,7 @@ import com.intellij.psi.util.PsiUtil;
 import com.intellij.psi.util.TypeConversionUtil;
 import com.macstab.glassbox.rules.AccessDecider;
 import com.macstab.glassbox.rules.AccessKind;
+import com.macstab.glassbox.rules.DeclarationValidator;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.ElementKind;
@@ -99,12 +101,13 @@ final class OpenedMembers {
     }
     Set<AccessKind> kinds = accessKinds(place, target);
     // The build tests another module against its original classes: its @GlassBox opens nothing.
-    Map<String, Object> glassBox =
+    GlassBoxDeclaration glassBox =
         GlassBoxModules.opensTo(place, target) ? glassBoxDeclaration(target) : null;
     if (glassBox != null) {
       Diagnostics diagnostics = new Diagnostics(policy);
-      GlassBoxSpec spec = GlassBoxSpec.parse(glassBox, element, diagnostics);
-      if (!reachable(target, spec.visibility(), accessing)) {
+      GlassBoxSpec spec = GlassBoxSpec.parse(glassBox.values(), element, diagnostics);
+      if (!opens(glassBox, target, element, diagnostics)
+          || !reachable(target, spec.visibility(), accessing)) {
         return false;
       }
       for (AccessKind kind : kinds) {
@@ -114,7 +117,7 @@ final class OpenedMembers {
       }
       return true;
     }
-    if (!grantedByGlassBoxFor(target, accessing, kinds, policy)) {
+    if (!grantedByGlassBoxFor(target, element, accessing, kinds, policy)) {
       return false;
     }
     return AccessDecider.checkTestClass(testClass, element, new Diagnostics(policy));
@@ -127,11 +130,20 @@ final class OpenedMembers {
     return glassBoxDeclaration(target) != null;
   }
 
-  /** The {@code @GlassBox} that opens the element: its own, or a selection on its class. */
-  private static @Nullable Map<String, Object> glassBoxDeclaration(PsiMember target) {
+  /**
+   * A {@code @GlassBox} that applies to an element: its own, or a selection on its class.
+   *
+   * @param values the declaration's values
+   * @param selectingType the class whose declaration selects the element, {@code null} for its own
+   */
+  private record GlassBoxDeclaration(
+      Map<String, Object> values, @Nullable PsiClass selectingType) {}
+
+  /** The {@code @GlassBox} that applies to the element: its own, or a selection on its class. */
+  private static @Nullable GlassBoxDeclaration glassBoxDeclaration(PsiMember target) {
     Map<String, Object> own = values(annotation(target, GLASSBOX));
     if (own != null) {
-      return own;
+      return new GlassBoxDeclaration(own, null);
     }
     PsiClass owner = target.getContainingClass();
     Map<String, Object> onType = owner == null ? null : values(annotation(owner, GLASSBOX));
@@ -145,8 +157,35 @@ final class OpenedMembers {
                 ? (method.isConstructor() ? "constructors" : "methods")
                 : "types";
     return Boolean.TRUE.equals(onType.get("all")) || Boolean.TRUE.equals(onType.get(selector))
-        ? onType
+        ? new GlassBoxDeclaration(onType, owner)
         : null;
+  }
+
+  /**
+   * Mirrors the core's {@code Planner}: whether the build opens the element with the declaration.
+   * The policy may deny it, close it as expired or not let a type-level selection take it.
+   */
+  private static boolean opens(
+      GlassBoxDeclaration declaration,
+      PsiMember target,
+      ElementInfo element,
+      Diagnostics diagnostics) {
+    PsiClass selectingType = declaration.selectingType();
+    if (selectingType == null) {
+      return DeclarationValidator.validate(
+          element, GlassBoxSpec.parse(declaration.values(), element, diagnostics), diagnostics);
+    }
+    // The class of a member that has a binary name has one as well.
+    ElementInfo type = Objects.requireNonNull(describe(selectingType));
+    if (!DeclarationValidator.validate(
+        type, GlassBoxSpec.parse(declaration.values(), type, diagnostics), diagnostics)) {
+      return false;
+    }
+    // The members a selection never takes (synthetic ones, static initializers, enum
+    // constructors) are no access targets of test code.
+    return target instanceof PsiClass
+        ? DeclarationValidator.checkTargetAllowed(element, diagnostics)
+        : DeclarationValidator.checkMemberAllowed(element, diagnostics);
   }
 
   // ------------------------------------------------------------- @GlassBoxFor
@@ -156,13 +195,18 @@ final class OpenedMembers {
    * them grants the access, as in the javac plugin.
    */
   private static boolean grantedByGlassBoxFor(
-      PsiMember target, PsiClass accessing, Set<AccessKind> kinds, Policy policy) {
+      PsiMember target,
+      ElementInfo element,
+      PsiClass accessing,
+      Set<AccessKind> kinds,
+      Policy policy) {
     for (PsiClass current = accessing; current != null; current = enclosing(current)) {
       for (PsiClass declaring : withSuperclasses(current)) {
         for (Declaration declaration : declarations(declaring)) {
           GlassBoxForSpec spec =
               GlassBoxForSpec.parse(declaration.values(), "", new Diagnostics(policy));
           if (covers(declaration.type(), spec, target)
+              && policyAllows(declaration.type(), element, new Diagnostics(policy))
               && reachable(target, spec.visibility(), accessing)
               && kinds.stream().allMatch(kind -> allows(spec, kind))) {
             return true;
@@ -275,6 +319,20 @@ final class OpenedMembers {
       return declaredHere && (all || matches(spec.types(), nested.getName()));
     }
     return false;
+  }
+
+  /**
+   * Mirrors the policy checks of the core's {@code ForPlanner}: neither the declared type nor the
+   * class that owns the element is denied, nor is the member.
+   */
+  private static boolean policyAllows(
+      PsiClass declared, ElementInfo element, Diagnostics diagnostics) {
+    ElementInfo type = describe(declared);
+    return type != null
+        && DeclarationValidator.checkTargetAllowed(type, diagnostics)
+        && DeclarationValidator.checkTargetAllowed(element, diagnostics)
+        && (element.kind().isType()
+            || DeclarationValidator.checkMemberAllowed(element, diagnostics));
   }
 
   private static String erasure(PsiType type) {

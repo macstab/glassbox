@@ -25,7 +25,6 @@ import com.macstab.glassbox.rules.DeclarationValidator;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.GlassBoxSpec;
-import com.macstab.glassbox.rules.Policy;
 
 /**
  * A gutter icon on every element opened with {@code @GlassBox}: the reason, and navigation to the
@@ -90,8 +89,9 @@ public final class GlassBoxLineMarkers extends RelatedItemLineMarkerProvider {
   }
 
   /**
-   * Whether the build opens the element: main code, and a declaration that is valid. An invalid one
-   * gets its problem from the inspection, not a mark that says it is opened.
+   * Whether the build opens the element: main code, and a declaration that is valid under the
+   * project's policy. An invalid one gets its problem from the inspection, not a mark that says it
+   * is opened.
    */
   private static boolean opens(PsiMember member, PsiAnnotation annotation) {
     if (GlassBoxErrorFilter.isTestCode(member.getContainingFile())) {
@@ -99,11 +99,10 @@ public final class GlassBoxLineMarkers extends RelatedItemLineMarkerProvider {
     }
     ElementInfo element = OpenedMembers.describe(member);
     Map<String, Object> values = OpenedMembers.values(annotation);
+    Diagnostics diagnostics = new Diagnostics(OpenedMembers.policy(member));
     return element != null
         && values != null
         && DeclarationValidator.validate(
-            element,
-            GlassBoxSpec.parse(values, element, new Diagnostics(Policy.defaults())),
-            new Diagnostics(Policy.defaults()));
+            element, GlassBoxSpec.parse(values, element, diagnostics), diagnostics);
   }
 }
