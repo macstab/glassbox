@@ -175,6 +175,60 @@ class JavacAgentTest {
   }
 
   @Test
+  void aConstructorPatternNamesTheSourceParametersOfAnInnerClassAndAVarargsParameterAsArray()
+      throws Exception {
+    // The contract: no synthetic enclosing instance, a varargs parameter written as an array.
+    Path library = dir.resolve("library");
+    Files.createDirectories(library);
+    write(
+        "lib/com/acme/sdk/Outer.java",
+        """
+        package com.acme.sdk;
+        public class Outer {
+          public class Inner { private Inner(String name) {} }
+        }
+        """);
+    write(
+        "lib/com/acme/sdk/Many.java",
+        """
+        package com.acme.sdk;
+        public class Many { private Many(String... names) {} }
+        """);
+    assertThat(compileSources(false, List.of(dir.resolve("lib")), library, List.of())).isEmpty();
+    write(
+        "src/test/java/com/acme/SourceFormTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Many;
+        import com.acme.sdk.Outer;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(typeName = "com.acme.sdk.Outer$Inner", constructors = "\\\\(java\\\\.lang\\\\.String\\\\)")
+        @GlassBoxFor(type = Many.class, constructors = "\\\\(java\\\\.lang\\\\.String\\\\[\\\\]\\\\)")
+        class SourceFormTest {
+          Object inner(Outer outer) { return outer.new Inner("x"); }
+          Object many() { return new Many("a", "b"); }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/OtherFormTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Many;
+        import com.acme.sdk.Outer;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(typeName = "com.acme.sdk.Outer$Inner", constructors = "\\\\(com\\\\.acme\\\\.sdk\\\\.Outer, java\\\\.lang\\\\.String\\\\)")
+        @GlassBoxFor(type = Many.class, constructors = "\\\\(java\\\\.lang\\\\.String\\\\.\\\\.\\\\.\\\\)")
+        class OtherFormTest {
+          Object inner(Outer outer) { return outer.new Inner("x"); }
+          Object many() { return new Many("a", "b"); }
+        }
+        """);
+
+    assertThat(compile(true, List.of(library)))
+        .containsExactlyInAnyOrder("OtherFormTest.java:8", "OtherFormTest.java:9");
+  }
+
+  @Test
   void testCodeExtendsSealedTypesOpenedWithUnsealAndMainCodeDoesNot() throws Exception {
     write(
         "src/main/java/com/acme/Shape.java",

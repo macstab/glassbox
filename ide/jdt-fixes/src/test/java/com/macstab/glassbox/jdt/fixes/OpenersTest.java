@@ -4,14 +4,18 @@ package com.macstab.glassbox.jdt.fixes;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.jdt.core.dom.ASTVisitor;
+import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.macstab.glassbox.rules.GlassBoxForSource;
 import com.macstab.glassbox.rules.Policy;
 
 /** Declaring {@code @GlassBoxFor} for a library member at a place, as the entry points offer it. */
@@ -93,6 +97,63 @@ class OpenersTest {
                 second, secondCall, secondCall.resolveMethodBinding(), Policy.defaults()))
         .isFalse();
     assertThat(second.apply()).isEqualTo(declared);
+  }
+
+  @Test
+  void aConstructorPatternNamesTheSourceParametersOfAnInnerClassAndAVarargsParameterAsArray() {
+    // The contract: no synthetic enclosing instance, a varargs parameter written as an array; the
+    // binary types of a library and the source types of another project alike.
+    String nested =
+        """
+        package com.acme.%s;
+        public class Outer {
+          public class Inner { private Inner(String name) {} }
+        }
+        """;
+    String varargs =
+        """
+        package com.acme.%s;
+        public class Many { private Many(String... names) {} }
+        """;
+    Workspace workspace =
+        new Workspace(dir)
+            .library(
+                Map.of(
+                    "com/acme/sdk/Outer.java", nested.formatted("sdk"),
+                    "com/acme/sdk/Many.java", varargs.formatted("sdk")))
+            .main("com/acme/own/Outer.java", nested.formatted("own"))
+            .main("com/acme/own/Many.java", varargs.formatted("own"))
+            .test(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+                class ClientTest {
+                  Object[] use(com.acme.sdk.Outer binary, com.acme.own.Outer source) {
+                    return new Object[] {
+                      binary.new Inner("x"), new com.acme.sdk.Many("a", "b"),
+                      source.new Inner("x"), new com.acme.own.Many("a", "b")
+                    };
+                  }
+                }
+                """)
+            .parse();
+    List<String> patterns = new ArrayList<>();
+    workspace
+        .unit(TEST)
+        .accept(
+            new ASTVisitor() {
+              @Override
+              public boolean visit(ClassInstanceCreation node) {
+                patterns.add(Openers.patternFor(node.resolveConstructorBinding()));
+                return true;
+              }
+            });
+
+    String inner = GlassBoxForSource.constructor(List.of("java.lang.String"));
+    String many = GlassBoxForSource.constructor(List.of("java.lang.String[]"));
+    assertThat(inner).isEqualTo("\\(java\\.lang\\.String\\)");
+    assertThat(many).isEqualTo("\\(java\\.lang\\.String\\[\\]\\)");
+    assertThat(patterns).containsExactly(inner, many, inner, many);
   }
 
   private Workspace workspace() {
