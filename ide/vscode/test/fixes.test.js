@@ -236,3 +236,35 @@ test('a string left open at the end of its line ends there, not at a quote of a 
   assert.ok(inside('@GlassBox(value = "open\n    , accept = |'));
   assert.ok(!inside('@GlassBox(value = "open\n) int |'));
 });
+
+test('a comment in the header does not end it: the audit is still offered', () => {
+  const audit = (text) => fixes.auditRequest(text.replace('|', ''), text.indexOf('|'));
+  for (const text of [
+    '@GlassBox("why") // see {@link Calc#reset}\nprivate int |state;',
+    '@GlassBox("why") // legacy; remove in 3.0\nprivate int |state;',
+    '@GlassBox("why") /* {@code x} */ private int |state;',
+    // The cursor in a comment that is still open there.
+    '@GlassBox("why") // legacy; |',
+    '@GlassBox("why") // legacy; |\nprivate int state;',
+    '@GlassBox("why") /* legacy; |',
+    '@GlassBox("why") /* legacy; | */ private int state;',
+  ]) {
+    assert.deepStrictEqual(audit(text), { kind: 'audit', start: text.indexOf('|'), length: 0 }, text);
+  }
+});
+
+test('comments and char literals inside the arguments of a GlassBox annotation do not close them', () => {
+  const inside = (text) => fixes.inGlassBoxArguments(text.replace('|', ''), text.indexOf('|'));
+  assert.ok(inside('@GlassBox(value = "x" /* ) */, accept = |'));
+  assert.ok(inside('@GlassBox(value = "x" // )\n    , accept = |'));
+  assert.ok(inside("@GlassBox(value = \"x\", separator = ')', accept = |"));
+  assert.ok(inside("@GlassBox(value = '|"));
+  assert.ok(!inside('@GlassBox(value = "x" /* ) */) int |'));
+});
+
+test('a string or char literal still open at the cursor does not end the header', () => {
+  const audit = (text) => fixes.auditRequest(text.replace('|', ''), text.indexOf('|'));
+  for (const text of ['@GlassBox("why") @Tag("a; |', `@GlassBox("why") @Tag(';|`]) {
+    assert.deepStrictEqual(audit(text), { kind: 'audit', start: text.indexOf('|'), length: 0 }, text);
+  }
+});

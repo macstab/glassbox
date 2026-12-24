@@ -101,19 +101,19 @@ function auditRequest(text, offset) {
 }
 
 /**
- * Whether a brace or semicolon outside of parentheses and strings lies between two offsets: it
- * ends the header of the element that the text before it opens.
+ * Whether a brace or semicolon outside of parentheses, literals and comments lies between two
+ * offsets: it ends the header of the element that the text before it opens.
  */
 function endsHeader(text, start, end) {
   let depth = 0;
   for (let i = start; i < end; ) {
-    const c = text[i];
-    if (c === '"') {
-      const stop = endOfString(text, i, end);
-      if (stop < 0) break;
-      i = stop;
+    const skipped = skipLiteral(text, i, end);
+    if (skipped < 0) break;
+    if (skipped > i) {
+      i = skipped;
       continue;
     }
+    const c = text[i];
     if (c === '(') depth++;
     else if (c === ')') depth--;
     else if (depth === 0 && (c === '{' || c === '}' || c === ';')) return true;
@@ -123,21 +123,44 @@ function endsHeader(text, start, end) {
 }
 
 /**
- * The end of the string or text block whose opening quote is at {@code start}.
+ * The end of the string, text block, char literal or comment that starts at {@code start}: its
+ * braces, parentheses and semicolons are text, not code.
+ *
+ * @param text the text
+ * @param start the offset to look at
+ * @param limit the offset the text is read up to
+ * @returns the offset after it ({@code limit} for a comment still open there), {@code start} if
+ *     none starts there, or -1 for a literal still open at the limit
+ */
+function skipLiteral(text, start, limit) {
+  if (text.startsWith('//', start)) {
+    const end = text.indexOf('\n', start);
+    return end < 0 ? limit : Math.min(end, limit);
+  }
+  if (text.startsWith('/*', start)) {
+    const end = text.indexOf('*/', start + 2);
+    return end < 0 ? limit : Math.min(end + 2, limit);
+  }
+  return text[start] === '"' || text[start] === '\'' ? endOfLiteral(text, start, limit) : start;
+}
+
+/**
+ * The end of the string, text block or char literal whose opening quote is at {@code start}.
  *
  * @param text the text
  * @param start the offset of the opening quote
  * @param limit the offset the text is read up to
  * @returns the offset after the closing quote(s), or -1 if it is still open at the limit
  */
-function endOfString(text, start, limit) {
+function endOfLiteral(text, start, limit) {
+  const quote = text[start];
   const block = text.startsWith('"""', start);
   const quotes = block ? 3 : 1;
   for (let i = start + quotes; i < limit; i++) {
     const c = text[i];
     if (c === '\\') {
       i++;
-    } else if (c === '"' && (!block || text.startsWith('"""', i))) {
+    } else if (c === quote && (!block || text.startsWith('"""', i))) {
       return i + quotes;
     } else if (c === '\n' && !block) {
       return i;
@@ -264,11 +287,11 @@ function inGlassBoxArguments(text, offset) {
   if (open < 0) return false;
   let depth = 1;
   for (let i = open; i < before.length; i++) {
+    const skipped = skipLiteral(before, i, before.length);
+    if (skipped < 0) return true;
     const c = before[i];
-    if (c === '"') {
-      const end = endOfString(before, i, before.length);
-      if (end < 0) return true;
-      i = end - 1;
+    if (skipped > i) {
+      i = skipped - 1;
     } else if (c === '(') {
       depth++;
     } else if (c === ')' && --depth === 0) {
