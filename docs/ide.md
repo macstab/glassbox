@@ -72,6 +72,10 @@ module and, for a custom suite without one (such as `integrationTest`), of the m
 project, because the build tests every other module against its original classes. A test of another module keeps the
 access error, completion offers the member as not opened, and the fix is `@GlassBoxFor` in the test.
 
+IntelliJ skips some checks of a call whose target it finds inaccessible. For a call or creation whose access error
+GlassBox removes, the plugin runs them itself, with IntelliJ's messages: the arguments must fit the parameters, and a
+checked exception of an opened method must be caught or declared, as javac requires.
+
 A new declaration always starts with an empty reason to fill, never an invented one: `@GlassBox("")` (`reason = ""`
 on `@GlassBoxFor`), with the caret between the quotes (IntelliJ template, Eclipse linked mode, VS Code snippet,
 NetBeans caret). The build rejects a blank reason, and so does the editor: the rules' GB0112 shows as an error on a

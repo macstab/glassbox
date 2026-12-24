@@ -142,6 +142,8 @@ the opened classes the tests run against.</p>
 
   <extensions defaultExtensionNs="com.intellij">
     <java.errorFixProvider implementation="com.macstab.glassbox.intellij.GlassBoxFixProvider"/>
+    <annotator language="JAVA"
+        implementationClass="com.macstab.glassbox.intellij.OpenedCallChecks"/>
     <intentionAction>
       <language>JAVA</language>
       <className>com.macstab.glassbox.intellij.ReplaceReflectionAction</className>
