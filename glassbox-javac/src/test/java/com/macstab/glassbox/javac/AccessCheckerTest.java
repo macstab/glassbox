@@ -739,6 +739,71 @@ class AccessCheckerTest {
   }
 
   @Test
+  void extendingOrCreatingAGenericOpenedTypeIsAnExtendOrNewAccess() throws IOException {
+    Map<String, String> sources = new HashMap<>();
+    sources.put(
+        "com/acme/sdk/Client.java",
+        """
+        package com.acme.sdk;
+
+        public class Client {
+          public static class Handler<T> { public Handler() {} }
+        }
+        """);
+    sources.put(
+        "com/acme/ClientTest.java",
+        """
+        package com.acme;
+
+        import com.acme.sdk.Client;
+
+        class ClientTest extends Client.Handler<String> {
+          Object created = new Client.Handler<String>();
+          Object diamond = new Client.Handler<>();
+          Object annotated = new Client.@Marker Handler<String>();
+
+          static class Annotated extends Client.@Marker Handler<String> {}
+        }
+        """);
+    sources.put(
+        "com/acme/Marker.java",
+        """
+        package com.acme;
+
+        import java.lang.annotation.ElementType;
+        import java.lang.annotation.Target;
+
+        @Target(ElementType.TYPE_USE)
+        @interface Marker {}
+        """);
+    ElementInfo handler =
+        new ElementInfo(
+            ElementKind.CLASS,
+            "com.acme.sdk.Client$Handler",
+            "Handler",
+            "",
+            Visibility.PRIVATE,
+            ElementKind.CLASS,
+            Set.of(ElementInfo.Flag.STATIC));
+    OpenedElements opened =
+        OpenedElements.of(
+            List.of(
+                OpenedElement.glassBoxFor(
+                    handler,
+                    Visibility.PUBLIC,
+                    List.of(
+                        new OpenedElement.Grant(
+                            "com.acme.ClientTest",
+                            Set.of(AccessKind.EXTEND, AccessKind.NEW),
+                            Set.of())),
+                    Set.of())));
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox()).isEmpty();
+  }
+
+  @Test
   void withoutAccessFilesNothingIsChecked() {
     Map<String, String> sources =
         sources(

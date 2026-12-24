@@ -38,6 +38,7 @@ import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
 import com.macstab.glassbox.rules.Visibility;
+import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
@@ -50,6 +51,7 @@ import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.PackageTree;
+import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.util.JavacTask;
@@ -167,7 +169,7 @@ final class AccessChecker {
       Tree leaf = getCurrentPath().getLeaf();
       Tree parent = getCurrentPath().getParentPath().getLeaf();
       if (element instanceof TypeElement) {
-        check(element, List.of(typeAccess(leaf, parent)));
+        check(element, List.of(typeAccess(getCurrentPath())));
       } else if (element instanceof VariableElement field
           && (field.getKind() == ElementKind.FIELD
               || field.getKind() == ElementKind.ENUM_CONSTANT)) {
@@ -181,7 +183,22 @@ final class AccessChecker {
       }
     }
 
-    private AccessKind typeAccess(Tree leaf, Tree parent) {
+    /**
+     * The written type is the extended or created one also when it carries type arguments or type
+     * annotations: {@code extends Client.Handler<String>}, {@code new Client.@A Handler<>()}.
+     */
+    private AccessKind typeAccess(TreePath path) {
+      TreePath parentPath = path.getParentPath();
+      Tree leaf = path.getLeaf();
+      Tree parent = parentPath.getLeaf();
+      while (parent instanceof ParameterizedTypeTree parameterized
+              && parameterized.getType() == leaf
+          // A type below an annotated type is its underlying type; the annotations are no types.
+          || parent instanceof AnnotatedTypeTree) {
+        leaf = parent;
+        parentPath = parentPath.getParentPath();
+        parent = parentPath.getLeaf();
+      }
       if (parent instanceof NewClassTree creation && creation.getIdentifier() == leaf) {
         return AccessKind.NEW;
       }
