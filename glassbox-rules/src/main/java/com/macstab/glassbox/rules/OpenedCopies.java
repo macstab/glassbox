@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipFile;
 
@@ -193,8 +194,20 @@ public final class OpenedCopies {
               + (maven ? "Maven." : "Gradle."));
     }
     Libraries libraries = libraries(projectDir, opened.workDir(), maven);
-    String libraryWarning = libraryWarning(projectDir, opened, libraries, maven, classpath);
-    Map<Path, Path> copies = libraryWarning == null ? libraries.resolve(classpath) : Map.of();
+    Path recordFile = libraries.directory().resolve(LibraryFingerprint.FILE_NAME);
+    String recordText = Files.isRegularFile(recordFile) ? read(recordFile) : null;
+    LibraryFingerprint record = recordText == null ? null : LibraryFingerprint.read(recordText);
+    String libraryWarning =
+        libraryWarning(
+            projectDir, opened, libraries.exist() || recordText != null, record, maven, classpath);
+    // Without a warning, a record exists whenever there are copies: nothing to swap otherwise.
+    Map<Path, Path> copies = Map.of();
+    if (libraryWarning == null && record != null) {
+      copies = libraries.resolve(classpath, record.originals(projectDir));
+      if (maven) {
+        libraryWarning = unreceivedWarning(projectDir, libraries.unreceived(copies));
+      }
+    }
     List<Path> result = new ArrayList<>();
     result.add(opened.classes());
     for (Path entry : classpath) {
@@ -209,15 +222,20 @@ public final class OpenedCopies {
    * Why the library copies must not be used, as a message, {@code null} if they may be: nothing was
    * copied and nothing recorded, or the {@link LibraryFingerprint} the library step wrote matches
    * the test sources, the originals and the policy now.
+   *
+   * @param written whether there are copies or a record at all
+   * @param recorded the record, {@code null} if there is none or it is in an older format
    */
   private static @Nullable String libraryWarning(
-      Path projectDir, Opened opened, Libraries libraries, boolean maven, List<Path> classpath) {
-    Path file = libraries.directory().resolve(LibraryFingerprint.FILE_NAME);
-    String text = Files.isRegularFile(file) ? read(file) : null;
-    if (text == null && !libraries.exist()) {
+      Path projectDir,
+      Opened opened,
+      boolean written,
+      @Nullable LibraryFingerprint recorded,
+      boolean maven,
+      List<Path> classpath) {
+    if (!written) {
       return null;
     }
-    LibraryFingerprint recorded = text == null ? null : LibraryFingerprint.read(text);
     String prefix = "GlassBox: the library copies of " + projectDir;
     String rebuild =
         (maven ? "Maven (`mvn process-classes`)" : "Gradle (`./gradlew glassboxLibrariesTest`)")
@@ -241,7 +259,25 @@ public final class OpenedCopies {
         .orElse(null);
   }
 
-  private static @Nullable String read(Path file) {
+  /**
+   * The warning for Maven copies no classpath entry received, {@code null} if there are none: the
+   * test run must not start silently against an original whose copy the tests were compiled
+   * against.
+   */
+  private static @Nullable String unreceivedWarning(Path projectDir, List<Path> unreceived) {
+    if (unreceived.isEmpty()) {
+      return null;
+    }
+    return "GlassBox: the library copies of "
+        + projectDir
+        + " could not all be matched to the classpath of this run, so the original library is used"
+        + " in place of "
+        + unreceived.stream().map(Path::toString).sorted().collect(Collectors.joining(", "))
+        + " (its original's file name is not unique, or the original is not on the classpath)."
+        + " Run the tests through Maven.";
+  }
+
+  private static String read(Path file) {
     try {
       return Files.readString(file, StandardCharsets.UTF_8);
     } catch (IOException e) {
@@ -482,35 +518,64 @@ public final class OpenedCopies {
    *
    * @param directory the directory that holds them and their {@link LibraryFingerprint}
    * @param byPath the copy of each listed original (Gradle)
-   * @param byName the copy by the file name of its original
+   * @param byName the copies by the file name of their original
    */
-  private record Libraries(Path directory, Map<Path, Path> byPath, Map<Path, Path> byName) {
+  private record Libraries(Path directory, Map<Path, Path> byPath, Map<Path, List<Path>> byName) {
 
     boolean exist() {
       return !byName.isEmpty();
     }
 
     /**
-     * The copies by the classpath entry they replace. An entry is replaced if it is a listed
-     * original, or if a copy has its file name and no other entry does (the IDE may resolve the
-     * same library at another path).
+     * The copies by the classpath entry they replace. An entry is replaced if it is the original of
+     * a copy: listed with it (Gradle), or the one recorded original of the copy's file name (Maven,
+     * whose copies carry only that name). Otherwise an entry is replaced if exactly one copy has
+     * its file name and no other entry does (the IDE may resolve the same library at another path).
+     *
+     * @param classpath the classpath of the run
+     * @param originals the originals the {@link LibraryFingerprint} recorded, absolute
      */
-    Map<Path, Path> resolve(List<Path> classpath) {
+    Map<Path, Path> resolve(List<Path> classpath, List<Path> originals) {
+      Map<Path, Path> byOriginal = new HashMap<>(byPath);
+      Map<Path, List<Path>> originalsByName =
+          originals.stream().collect(Collectors.groupingBy(Path::getFileName));
+      originalsByName.forEach((name, sameName) -> {
+        Path copy = only(byName.get(name));
+        if (copy != null && sameName.size() == 1) {
+          byOriginal.putIfAbsent(sameName.get(0), copy);
+        }
+      });
       Map<Path, Integer> names = new HashMap<>();
       for (Path entry : classpath) {
         names.merge(entry.getFileName(), 1, Integer::sum);
       }
       Map<Path, Path> result = new HashMap<>();
       for (Path entry : classpath) {
-        Path copy = byPath.get(entry);
+        Path copy = byOriginal.get(entry.toAbsolutePath().normalize());
         if (copy == null && names.get(entry.getFileName()) == 1) {
-          copy = byName.get(entry.getFileName());
+          copy = only(byName.get(entry.getFileName()));
         }
         if (copy != null && Files.exists(copy)) {
           result.put(entry, copy);
         }
       }
       return result;
+    }
+
+    /**
+     * The copies no entry of {@code copies} received, sorted; for Maven, whose copies are listed
+     * from disk, so every one exists.
+     */
+    List<Path> unreceived(Map<Path, Path> copies) {
+      return byName.values().stream()
+          .flatMap(List::stream)
+          .filter(copy -> !copies.containsValue(copy))
+          .sorted()
+          .toList();
+    }
+
+    private static @Nullable Path only(@Nullable List<Path> copies) {
+      return copies != null && copies.size() == 1 ? copies.get(0) : null;
     }
   }
 
@@ -521,7 +586,7 @@ public final class OpenedCopies {
    */
   private static Libraries libraries(Path projectDir, Path workDir, boolean maven) {
     Map<Path, Path> byPath = new HashMap<>();
-    Map<Path, Path> byName = new HashMap<>();
+    Map<Path, List<Path>> byName = new HashMap<>();
     Path directory = workDir.resolve("libraries");
     try {
       if (maven) {
@@ -534,7 +599,7 @@ public final class OpenedCopies {
           try (Stream<Path> positions = Files.list(entries)) {
             for (Path position : positions.toList()) {
               try (Stream<Path> copies = Files.list(position)) {
-                copies.forEach(copy -> byName.put(copy.getFileName(), copy));
+                copies.forEach(copy -> add(byName, copy.getFileName(), copy));
               }
             }
           }
@@ -551,8 +616,8 @@ public final class OpenedCopies {
             if (tab > 0) {
               Path original = Path.of(line.substring(0, tab));
               Path copy = Path.of(line.substring(tab + 1));
-              byPath.put(original, copy);
-              byName.put(original.getFileName(), copy);
+              byPath.put(original.toAbsolutePath().normalize(), copy);
+              add(byName, original.getFileName(), copy);
             }
           }
         }
@@ -561,5 +626,9 @@ public final class OpenedCopies {
       throw new UncheckedIOException(e);
     }
     return new Libraries(directory, byPath, byName);
+  }
+
+  private static void add(Map<Path, List<Path>> byName, Path name, Path copy) {
+    byName.computeIfAbsent(name, key -> new ArrayList<>()).add(copy);
   }
 }

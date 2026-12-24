@@ -663,6 +663,86 @@ class OpenedCopiesTest {
   }
 
   @Test
+  void aMavenCopyReplacesItsRecordedOriginalAlsoBesideAnotherJarOfTheSameName() throws Exception {
+    Path project = mavenProject();
+    Path opened = build(project, "target/glassbox-classes");
+    Path copy = project.resolve("target/glassbox/libraries/entries/003/core-1.0.jar");
+    Files.createDirectories(copy.getParent());
+    Files.writeString(copy, "jar");
+    Path original = original("m2/com/a/core/1.0/core-1.0.jar");
+    Path unrelated = original("m2/com/b/core/1.0/core-1.0.jar");
+    recordLibraries(project, project.resolve("target/glassbox"), declaring(), original);
+
+    OpenedCopies.Result result =
+        OpenedCopies.testClasspath(project, classpath(original, unrelated));
+
+    assertThat(result.classpath()).containsExactly(opened, copy, unrelated, annotation());
+    assertThat(result.warning()).isNull();
+  }
+
+  @Test
+  void mavenCopiesOfTwoOriginalsOfTheSameNameAreNotSwappedSilently() throws Exception {
+    Path project = mavenProject();
+    Path opened = build(project, "target/glassbox-classes");
+    Path first = project.resolve("target/glassbox/libraries/entries/003/core-1.0.jar");
+    Path second = project.resolve("target/glassbox/libraries/entries/005/core-1.0.jar");
+    for (Path copy : List.of(first, second)) {
+      Files.createDirectories(copy.getParent());
+      Files.writeString(copy, "jar");
+    }
+    Path one = original("m2/com/a/core/1.0/core-1.0.jar");
+    Path two = original("m2/com/b/core/1.0/core-1.0.jar");
+    recordLibraries(project, project.resolve("target/glassbox"), declaring(), one, two);
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(one, two));
+
+    // Which copy belongs to which original the name cannot tell: a test compiled against the
+    // opened library member must not start silently against the original.
+    assertThat(result.classpath()).containsExactly(opened, one, two, annotation());
+    assertThat(result.warning())
+        .startsWith("GlassBox: the library copies of " + project)
+        .contains(first + ", " + second)
+        .contains("Run the tests through Maven.");
+  }
+
+  @Test
+  void theOneMavenCopyOfTwoRecordedOriginalsOfTheSameNameIsNotSwappedSilently() throws Exception {
+    Path project = mavenProject();
+    Path opened = build(project, "target/glassbox-classes");
+    Path copy = project.resolve("target/glassbox/libraries/entries/003/core-1.0.jar");
+    Files.createDirectories(copy.getParent());
+    Files.writeString(copy, "jar");
+    Path one = original("m2/com/a/core/1.0/core-1.0.jar");
+    Path two = original("m2/com/b/core/1.0/core-1.0.jar");
+    recordLibraries(project, project.resolve("target/glassbox"), declaring(), one, two);
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(one, two));
+
+    assertThat(result.classpath()).containsExactly(opened, one, two, annotation());
+    assertThat(result.warning()).contains(copy.toString());
+  }
+
+  @Test
+  void aMavenCopyWhoseOriginalIsNotOnTheClasspathIsNamed() throws Exception {
+    Path project = mavenProject();
+    Path opened = build(project, "target/glassbox-classes");
+    Path present = project.resolve("target/glassbox/libraries/entries/003/client-1.0.jar");
+    Path absent = project.resolve("target/glassbox/libraries/entries/004/other-1.0.jar");
+    for (Path copy : List.of(present, absent)) {
+      Files.createDirectories(copy.getParent());
+      Files.writeString(copy, "jar");
+    }
+    Path client = original("m2/client-1.0.jar");
+    Path other = original("m2/other-1.0.jar");
+    recordLibraries(project, project.resolve("target/glassbox"), declaring(), client, other);
+
+    OpenedCopies.Result result = OpenedCopies.testClasspath(project, classpath(client));
+
+    assertThat(result.classpath()).containsExactly(opened, present, annotation());
+    assertThat(result.warning()).contains(absent.toString()).doesNotContain(present.toString());
+  }
+
+  @Test
   void aLocationMarkerFindsTheOpenedClassesOfACustomGradleBuildDirectory() throws Exception {
     Path project = gradleProject();
     // Written relative to the project directory, as the build does, so the cache stays

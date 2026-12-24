@@ -198,6 +198,16 @@ public record LibraryFingerprint(
   }
 
   /**
+   * The originals the copies were made from.
+   *
+   * @param projectDir the project directory the recorded paths are relative to
+   * @return their absolute, normalized paths, in the recorded order
+   */
+  List<Path> originals(Path projectDir) {
+    return artifacts.stream().map(artifact -> resolve(projectDir, artifact.path())).toList();
+  }
+
+  /**
    * Why the library copies no longer match, naming the file responsible.
    *
    * @param projectDir the project directory

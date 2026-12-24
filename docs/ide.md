@@ -206,11 +206,15 @@ IDE's own classpath, unpatched, and a warning explains why a test that uses an o
 With a build delegated to Gradle or Maven (IntelliJ), the IDE's build before the run already rewrites the copy. In
 VS Code and Eclipse the IDE compiles itself, so run the Gradle or Maven command after changing main code. The run's
 project is the Gradle or Maven project of the run configuration's module (IntelliJ) or of the launch's project
-(VS Code); a run without a module is left alone. The library copies are matched by path
-(Gradle lists original and copy in `build/glassbox/libraries/test.replaced`; an entry that is a listed original is
-replaced), and, for Gradle and Maven alike, by file name if exactly one classpath entry has the name of a copy's
-original (Maven keeps only the copies, under the original's name; the IDE may also resolve the same library at
-another path than the build did). Only the `test` suite's copies are used.
+(VS Code); a run without a module is left alone. The library copies are matched by path: Gradle lists original and copy in
+`build/glassbox/libraries/test.replaced`; Maven keeps only the copies, under the original's file name, and a copy
+belongs to the original recorded in `libraries/test.fingerprint` (below) with that file name, if exactly one has it.
+An entry that is the original of a copy is replaced, even beside another jar of the same name. For Gradle and Maven
+alike, an entry is also replaced by file name if exactly one classpath entry and exactly one copy have that name (the
+IDE may resolve the same library at another path than the build did). A Maven copy that no classpath entry receives
+(two opened originals share a file name, or the original is not on the run's classpath) is not dropped silently: the
+run keeps the original and warns *GlassBox: the library copies of `<project>` could not all be matched to the
+classpath of this run, ...*, naming the copy. Only the `test` suite's copies are used.
 VS Code also patches the module path of a modular test launch the same way (opened classes in front, library copies in place of
 their originals) if it holds a test output folder. In the other IDEs the module path stays as the IDE computed it: neither is replaced there.
 
