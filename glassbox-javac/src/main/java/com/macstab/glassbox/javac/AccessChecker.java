@@ -342,7 +342,7 @@ final class AccessChecker {
           "is "
               + element.visibility().keyword()
               + "; "
-              + Names.sourceName(binaryName(accessing))
+              + Names.sourceName(binaryName(namedClass(accessing)))
               + " has no @GlassBoxFor for "
               + Names.sourceName(element.ownerName())
               + " (declared by "
@@ -364,6 +364,21 @@ final class AccessChecker {
       return false;
     }
     return AccessDecider.checkTestClass(topLevel, element, diagnostics);
+  }
+
+  /**
+   * The class that can carry a {@code @GlassBoxFor} for an access: the innermost class outside any
+   * local or anonymous class, the class the source scan takes as the declaring class.
+   */
+  private static TypeElement namedClass(TypeElement accessing) {
+    TypeElement named = accessing;
+    for (TypeElement current = accessing; current != null; current = enclosingType(current)) {
+      if (current.getNestingKind() == NestingKind.LOCAL
+          || current.getNestingKind() == NestingKind.ANONYMOUS) {
+        named = enclosingType(current);
+      }
+    }
+    return named;
   }
 
   /** The declaring test class, everything nested in it and all their subclasses are covered. */

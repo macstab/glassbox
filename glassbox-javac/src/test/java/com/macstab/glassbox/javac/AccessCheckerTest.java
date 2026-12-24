@@ -839,6 +839,35 @@ class AccessCheckerTest {
   }
 
   @Test
+  void theMissingDeclarationIsNamedForAClassThatCanCarryIt() throws IOException {
+    Map<String, String> sources =
+        sources(
+            "com/acme/OtherTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class OtherTest {
+              Object anonymous = new Object() { void run(Client client) { client.reset(); } };
+              void local() {
+                class Helper { void run(Client client) { client.reset(); } }
+              }
+            }
+            """);
+
+    PluginCompiler.Result result =
+        compile(sources, grantedTo("com.acme.ClientTest"), Policy.defaults());
+
+    // An anonymous or local class cannot carry @GlassBoxFor; OtherTest can.
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::message)
+        .allSatisfy(
+            message -> assertThat(message).contains("com.acme.OtherTest has no @GlassBoxFor"))
+        .hasSize(2);
+  }
+
+  @Test
   void withoutAccessFilesNothingIsChecked() {
     Map<String, String> sources =
         sources(
