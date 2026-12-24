@@ -406,8 +406,10 @@ Install from the NetBeans Plugin Portal once listed, or `com-macstab-glassbox-ne
 
 At startup `AgentCheck` looks for `com.macstab.glassbox.javac.hooks`. If absent, the notification *GlassBox: the
 javac agent is not active* offers to copy the agent to `~/.glassbox/agents/glassbox-javac-agent-<hash>.jar` and add
-it to `netbeans_default_options` in `etc/netbeans.conf` (the installation's if writable, else the user directory's
-copy); restart. The notification of an agent older than the module's offers the update, and the one for a missing
+it to `netbeans_default_options` in the `etc/netbeans.conf` the launcher reads last that has that line: the user
+directory's if it has one (its line replaces the installation's), else the installation's; restart. If that file
+cannot be written, the notification says to add the option yourself; the agent is not put into the other file, where
+it would never start. The notification of an agent older than the module's offers the update, and the one for a missing
 agent has *Don't Ask Again* (kept: to be asked again, delete the line `agentDeclined=true` from
 `<userdir>/config/Preferences/com/macstab/glassbox/netbeans.properties` with NetBeans closed, or add the agent by hand
 as below). A `netbeans.conf` without a `netbeans_default_options` line (the user directory's

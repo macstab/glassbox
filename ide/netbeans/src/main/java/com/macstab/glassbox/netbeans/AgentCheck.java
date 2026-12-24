@@ -161,11 +161,14 @@ public final class AgentCheck implements Runnable {
   record Notice(String title, String text) {}
 
   /**
-   * Puts the agent into the first conf that takes it, from a stable copy of the agent jar, and says
-   * what happened, or what the user has to do instead. The copy is made first, so the line to add
-   * by hand names the jar that outlives the module, never the one inside it. Whether a conf is
-   * writable is only known by writing it (an ACL or a locked directory is invisible to {@code
-   * File.canWrite}), so a failed write moves on to the next conf.
+   * Puts the agent, from a stable copy of the agent jar, into the conf the launcher reads last that
+   * has a {@code netbeans_default_options} line, and says what happened, or what the user has to do
+   * instead. The launcher reads the confs in turn and the last {@code netbeans_default_options}
+   * replaces every earlier one, so a failed write does not move on to an earlier conf: the agent
+   * there would never start. The copy is made first, so the line to add by hand names the jar that
+   * outlives the module, never the one inside it.
+   *
+   * @param confs the confs in the order the launcher reads them, as {@link #confFiles()} lists them
    */
   static Notice applyAndDescribe(List<File> confs, File agentJar, File home) {
     File stable;
@@ -175,7 +178,7 @@ public final class AgentCheck implements Runnable {
       return new Notice("GlassBox: could not update netbeans.conf", e.getMessage());
     }
     String reason = "";
-    for (File conf : confs) {
+    for (File conf : confs.reversed()) {
       try {
         if (addToConf(conf, stable)) {
           return new Notice(
@@ -184,6 +187,7 @@ public final class AgentCheck implements Runnable {
         }
       } catch (IOException e) {
         reason = " (" + e.getMessage() + ")";
+        break;
       }
     }
     return new Notice(
@@ -294,8 +298,8 @@ public final class AgentCheck implements Runnable {
   }
 
   /**
-   * The {@code netbeans.conf} files to try, in order: the installation's own, then the user
-   * directory's copy.
+   * The {@code netbeans.conf} files in the order the launcher reads them: the installation's own,
+   * then the user directory's copy.
    */
   static List<File> confFiles() {
     List<File> files = new ArrayList<>();

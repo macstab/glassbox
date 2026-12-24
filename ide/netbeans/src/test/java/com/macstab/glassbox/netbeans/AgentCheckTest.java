@@ -24,7 +24,7 @@ class AgentCheckTest {
   @TempDir Path dir;
 
   @Test
-  void triesTheInstallationConfBeforeTheUserConf() throws IOException {
+  void listsTheConfsInTheOrderTheLauncherReadsThem() throws IOException {
     Path install = Files.createDirectories(dir.resolve("install/etc"));
     Files.writeString(install.resolve("netbeans.conf"), "netbeans_default_options=\"\"");
     Path userDir = Files.createDirectories(dir.resolve("user/etc"));
@@ -234,20 +234,68 @@ class AgentCheckTest {
             "-J-javaagent:" + AgentCheck.stableAgentJar(agent, home.toFile()).getAbsolutePath());
   }
 
+  /**
+   * The launcher reads the installation's conf and then the user directory's: an options line there
+   * replaces the installation's, so the agent belongs in the user directory's.
+   */
   @Test
-  void aConfThatCannotBeReplacedFallsBackToTheNextOne() throws IOException {
-    Path install = confInReadOnlyDirectory("locked");
-    Path user = Files.createDirectory(dir.resolve("user"));
-    Path userConf =
-        Files.writeString(user.resolve("netbeans.conf"), "netbeans_default_options=\"\"\n");
+  void theAgentGoesIntoTheConfTheLauncherReadsLast() throws IOException {
+    Path installConf = Files.createDirectories(dir.resolve("install/etc")).resolve("netbeans.conf");
+    Files.writeString(installConf, "netbeans_default_options=\"-J-Xss2m\"\n");
+    Path userConf = Files.createDirectories(dir.resolve("user/etc")).resolve("netbeans.conf");
+    Files.writeString(userConf, "netbeans_default_options=\"-J-Xss2m -J-Xmx4g\"\n");
     Path home = Files.createDirectory(dir.resolve("home"));
 
     AgentCheck.Notice notice =
         AgentCheck.applyAndDescribe(
-            List.of(install.toFile(), userConf.toFile()), agent("agent").toFile(), home.toFile());
+            List.of(installConf.toFile(), userConf.toFile()),
+            agent("agent").toFile(),
+            home.toFile());
 
     assertThat(notice.title()).isEqualTo("GlassBox: restart to activate the javac agent");
+    assertThat(notice.text()).startsWith(userConf.toFile().getAbsolutePath());
     assertThat(Files.readString(userConf)).contains("-J-javaagent:");
+    assertThat(Files.readString(installConf)).isEqualTo("netbeans_default_options=\"-J-Xss2m\"\n");
+  }
+
+  @Test
+  void aUserConfWithoutAnOptionsLineLeavesTheAgentToTheInstallationsConf() throws IOException {
+    Path installConf = Files.createDirectories(dir.resolve("install/etc")).resolve("netbeans.conf");
+    Files.writeString(installConf, "netbeans_default_options=\"-J-Xss2m\"\n");
+    Path userConf = Files.createDirectories(dir.resolve("user/etc")).resolve("netbeans.conf");
+    Files.writeString(userConf, "netbeans_jdkhome=\"/jdk\"\n");
+    Path home = Files.createDirectory(dir.resolve("home"));
+
+    AgentCheck.Notice notice =
+        AgentCheck.applyAndDescribe(
+            List.of(installConf.toFile(), userConf.toFile()),
+            agent("agent").toFile(),
+            home.toFile());
+
+    assertThat(notice.text()).startsWith(installConf.toFile().getAbsolutePath());
+    assertThat(Files.readString(installConf)).contains("-J-javaagent:");
+    assertThat(Files.readString(userConf)).isEqualTo("netbeans_jdkhome=\"/jdk\"\n");
+  }
+
+  /**
+   * The installation's line is replaced by the user directory's, so the agent there never starts.
+   */
+  @Test
+  void aUserConfThatCannotBeReplacedDoesNotFallBackToTheInstallationsConf() throws IOException {
+    Path userConf = confInReadOnlyDirectory("locked");
+    Path installConf = Files.createDirectories(dir.resolve("install/etc")).resolve("netbeans.conf");
+    Files.writeString(installConf, "netbeans_default_options=\"\"\n");
+    Path home = Files.createDirectory(dir.resolve("home"));
+
+    AgentCheck.Notice notice =
+        AgentCheck.applyAndDescribe(
+            List.of(installConf.toFile(), userConf.toFile()),
+            agent("agent").toFile(),
+            home.toFile());
+
+    assertThat(notice.title()).isEqualTo("GlassBox: could not update netbeans.conf");
+    assertThat(notice.text()).contains("netbeans_default_options yourself (");
+    assertThat(Files.readString(installConf)).isEqualTo("netbeans_default_options=\"\"\n");
   }
 
   @AfterEach
