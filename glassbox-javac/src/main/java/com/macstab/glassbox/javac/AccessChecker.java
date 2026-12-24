@@ -52,6 +52,7 @@ import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.PackageTree;
 import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.util.JavacTask;
@@ -173,7 +174,7 @@ final class AccessChecker {
       } else if (element instanceof VariableElement field
           && (field.getKind() == ElementKind.FIELD
               || field.getKind() == ElementKind.ENUM_CONSTANT)) {
-        check(field, fieldAccess(leaf, parent));
+        check(field, fieldAccess(getCurrentPath()));
       } else if (element instanceof ExecutableElement executable
           && parent instanceof MethodInvocationTree invocation
           && invocation.getMethodSelect() == leaf) {
@@ -210,7 +211,15 @@ final class AccessChecker {
       return AccessKind.REFERENCE;
     }
 
-    private List<AccessKind> fieldAccess(Tree leaf, Tree parent) {
+    /** Parentheses do not change the access: {@code (client.retries) = 3} writes the field. */
+    private List<AccessKind> fieldAccess(TreePath path) {
+      TreePath parentPath = path.getParentPath();
+      Tree leaf = path.getLeaf();
+      while (parentPath.getLeaf() instanceof ParenthesizedTree) {
+        leaf = parentPath.getLeaf();
+        parentPath = parentPath.getParentPath();
+      }
+      Tree parent = parentPath.getLeaf();
       if (parent instanceof AssignmentTree assignment && assignment.getVariable() == leaf) {
         return List.of(AccessKind.WRITE);
       }

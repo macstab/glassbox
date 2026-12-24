@@ -804,6 +804,41 @@ class AccessCheckerTest {
   }
 
   @Test
+  void aParenthesizedFieldIsWrittenAsWell() throws IOException {
+    OpenedElements opened =
+        OpenedElements.of(
+            List.of(
+                OpenedElement.glassBoxFor(
+                    RETRIES,
+                    Visibility.PUBLIC,
+                    List.of(
+                        new OpenedElement.Grant(
+                            "com.acme.ClientTest", Set.of(AccessKind.READ), Set.of())),
+                    Set.of())));
+    Map<String, String> sources =
+        sources(
+            "com/acme/ClientTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class ClientTest {
+              void use(Client client) {
+                (client.retries) = 3;
+                (client.retries)++;
+              }
+            }
+            """);
+
+    PluginCompiler.Result result = compile(sources, opened, Policy.defaults());
+
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(tuple(7L, "[GB0206]"), tuple(8L, "[GB0206]"));
+  }
+
+  @Test
   void withoutAccessFilesNothingIsChecked() {
     Map<String, String> sources =
         sources(
