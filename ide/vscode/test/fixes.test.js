@@ -268,3 +268,44 @@ test('a string or char literal still open at the cursor does not end the header'
     assert.deepStrictEqual(audit(text), { kind: 'audit', start: text.indexOf('|'), length: 0 }, text);
   }
 });
+
+test('the audit is offered in the whole header of an element with a multi-line or stacked @GlassBox', () => {
+  const audit = (text) => fixes.auditRequest(text.replace('|', ''), text.indexOf('|'));
+  for (const text of [
+    [
+      '  int before;',
+      '  @GlassBox(',
+      '      value = "discount rules are tested in isolation",',
+      '      accept = GlassBox.FRAMEWORK,',
+      '      until = "2.0.0")',
+      '  private BigDecimal |applyDiscount(BigDecimal price) {',
+    ].join('\n'),
+    [
+      '  }',
+      '  @GlassBox("why")',
+      '  @Deprecated',
+      '  @SuppressWarnings({"unchecked", "rawtypes"})',
+      '  @Override',
+      '  @Nullable',
+      '  public Object |apply(Object value) {',
+    ].join('\n'),
+  ]) {
+    assert.deepStrictEqual(audit(text), { kind: 'audit', start: text.indexOf('|'), length: 0 }, text);
+  }
+  // An audit anywhere in that header is the element's own.
+  const audited = '@GlassBox(\n  value = "why",\n  until = "2.0.0")\n@GlassBoxAudit(risk = 1)\n'
+    + '@Deprecated\n@Override\nint |state;';
+  assert.strictEqual(audit(audited), null);
+});
+
+test('the header is looked for a bounded number of characters back', () => {
+  const audit = (text) => fixes.auditRequest(text.replace('|', ''), text.indexOf('|'));
+  const filler = `/* ${'x'.repeat(4000)} */\n`;
+  assert.strictEqual(audit(`@GlassBox("why")\n${filler}int |state;`), null);
+  // A window that starts inside parentheses still sees the end of the header after them.
+  const call = `int old = compute(${'1 + '.repeat(1000)}1);\n`;
+  assert.strictEqual(audit(`${call}@GlassBox("a") int a;\nint |b;`), null);
+  assert.deepStrictEqual(
+    audit(`${call}@GlassBox("why") int |state;`),
+    { kind: 'audit', start: `${call}@GlassBox("why") int |state;`.indexOf('|'), length: 0 });
+});

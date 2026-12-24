@@ -25,6 +25,9 @@ const MISSING_ATTRIBUTES = /^\[GB01(10|12|13)\]/;
 // optional @GlassBoxAudit.
 const OPENED_ELEMENT = /@(?:[\w$]+\s*\.\s*)*GlassBox\b/g;
 const AUDIT_START = /@(?:[\w$]+\s*\.\s*)*GlassBoxAudit\b/g;
+// How far back the header of an element is looked for: far more than the annotations of one
+// element take, and a bound on the work done on every cursor move.
+const HEADER_LIMIT = 4000;
 
 // The arguments of one of GlassBox's annotations, still open before the cursor.
 const GLASSBOX_ARGUMENTS = /@(?:[\w$]+\s*\.\s*)*GlassBox(?:For|Audit)?\s*\(/g;
@@ -83,28 +86,30 @@ function requests(diagnostics, offset, text) {
  * @returns the request, or null where the audit is not offered
  */
 function auditRequest(text, offset) {
-  const from = Math.max(0, lineStart(text, offset, 3));
-  const near = text.slice(from, offset + 'GlassBox'.length);
-  let opened = -1;
+  const bound = Math.max(0, offset - HEADER_LIMIT);
+  const end = headerEnd(text, bound, offset);
+  const from = end < 0 ? bound : end;
+  const header = text.slice(from, offset + 'GlassBox'.length);
   OPENED_ELEMENT.lastIndex = 0;
-  for (let m = OPENED_ELEMENT.exec(near); m; m = OPENED_ELEMENT.exec(near)) {
-    if (from + m.index <= offset) opened = from + m.index + m[0].length;
-  }
-  if (opened < 0 || endsHeader(text, opened, offset)) return null;
-  // An audit counts only if its element's header reaches the cursor: the one of a neighbour does not.
-  const window = text.slice(from, offset);
+  const opened = OPENED_ELEMENT.exec(header);
+  if (!opened || from + opened.index > offset) return null;
+  // An audit in the header is the element's own: the one of a neighbour ends before it.
   AUDIT_START.lastIndex = 0;
-  for (let m = AUDIT_START.exec(window); m; m = AUDIT_START.exec(window)) {
-    if (!endsHeader(text, from + m.index, offset)) return null;
-  }
+  if (AUDIT_START.test(text.slice(from, offset))) return null;
   return { kind: 'audit', start: offset, length: 0 };
 }
 
 /**
- * Whether a brace or semicolon outside of parentheses, literals and comments lies between two
- * offsets: it ends the header of the element that the text before it opens.
+ * The offset after the last brace or semicolon outside of parentheses, literals and comments
+ * between two offsets: the end of the header (or body) of the element before it.
+ *
+ * @param text the text
+ * @param start the offset to read from; a parenthesis closed after it, but opened before, is skipped
+ * @param end the offset to read up to
+ * @returns that offset, or -1 if there is none
  */
-function endsHeader(text, start, end) {
+function headerEnd(text, start, end) {
+  let last = -1;
   let depth = 0;
   for (let i = start; i < end; ) {
     const skipped = skipLiteral(text, i, end);
@@ -115,11 +120,11 @@ function endsHeader(text, start, end) {
     }
     const c = text[i];
     if (c === '(') depth++;
-    else if (c === ')') depth--;
-    else if (depth === 0 && (c === '{' || c === '}' || c === ';')) return true;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && (c === '{' || c === '}' || c === ';')) last = i + 1;
     i++;
   }
-  return false;
+  return last;
 }
 
 /**
@@ -167,15 +172,6 @@ function endOfLiteral(text, start, limit) {
     }
   }
   return -1;
-}
-
-/** The offset of the start of the line {@code lines} lines above the one with {@code offset}. */
-function lineStart(text, offset, lines) {
-  let start = text.lastIndexOf('\n', offset - 1) + 1;
-  for (let i = 0; i < lines && start > 0; i++) {
-    start = text.lastIndexOf('\n', start - 2) + 1;
-  }
-  return start;
 }
 
 /**
