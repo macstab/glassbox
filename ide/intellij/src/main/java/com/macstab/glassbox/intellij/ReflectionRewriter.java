@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.intellij.codeInsight.ExceptionUtil;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnonymousClass;
 import com.intellij.psi.PsiArrayType;
@@ -280,7 +281,9 @@ final class ReflectionRewriter {
       return replaceAllUses(variable, found);
     }
     Use use = useOf(call, found);
-    return use == null || leavesBrokenTry(List.of(call))
+    return use == null
+            || leavesBrokenTry(List.of(call))
+            || throwsUnhandled(use.target(), use.node(), List.of(call))
         ? null
         : new Rewrite(found.member(), call, () -> done(replace(use.node(), use.text())));
   }
@@ -379,7 +382,8 @@ final class ReflectionRewriter {
                 && statement.getDeclaredElements().length == 1
             ? statement
             : variable);
-    if (leavesBrokenTry(replaced)) {
+    if (leavesBrokenTry(replaced)
+        || uses.stream().anyMatch(use -> throwsUnhandled(use.target(), use.node(), replaced))) {
       return null;
     }
     return new Rewrite(
@@ -467,10 +471,13 @@ final class ReflectionRewriter {
 
   // ------------------------------------------------------------ builders
 
-  /** The rewrite of a one-call reflection use, unless it leaves a catch nothing throws into. */
+  /**
+   * The rewrite of a one-call reflection use, unless it leaves a catch nothing throws into or a
+   * checked exception nothing handles.
+   */
   private static @Nullable Rewrite oneCall(
       PsiMember member, PsiMethodCallExpression call, String text) {
-    return leavesBrokenTry(List.of(call))
+    return leavesBrokenTry(List.of(call)) || throwsUnhandled(member, call, List.of(call))
         ? null
         : new Rewrite(member, call, () -> done(replace(call, text)));
   }
@@ -1041,6 +1048,25 @@ final class ReflectionRewriter {
    */
   private static boolean leavesBrokenTry(Collection<? extends PsiElement> replaced) {
     return !canUnwrapAll(deadCatchTries(replaced, replaced), replaced);
+  }
+
+  /**
+   * Whether the direct call or creation of {@code target} that replaces {@code site} would throw a
+   * checked exception that nothing handles there: neither a {@code try} that stays nor the
+   * enclosing method or lambda. Reflection wraps the target's exceptions, so code that compiled may
+   * not handle them. A {@code try} the rewrite unwraps ({@link #deadCatchTries}; {@link
+   * #leavesBrokenTry} allows no nesting) handles nothing afterwards, so the check starts above it.
+   */
+  private static boolean throwsUnhandled(
+      PsiMember target, PsiElement site, Collection<? extends PsiElement> replaced) {
+    if (!(target instanceof PsiMethod method)) {
+      return false;
+    }
+    List<PsiTryStatement> unwrapped = deadCatchTries(List.of(site), replaced);
+    PsiElement place = unwrapped.isEmpty() ? site : unwrapped.get(0);
+    return Arrays.stream(method.getThrowsList().getReferencedTypes())
+        .anyMatch(thrown ->
+            !ExceptionUtil.isUncheckedException(thrown) && !ExceptionUtil.isHandled(thrown, place));
   }
 
   /**

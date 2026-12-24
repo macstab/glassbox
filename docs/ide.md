@@ -457,7 +457,7 @@ which tools copy as `String`s (NetBeans then fails to create its default Java pl
 | Eclipse or jdt.ls refuses to import a project | Workspace directory inside the project | Keep the workspace outside |
 | `IllegalAccessError` at test runtime | Tests ran on IDE compiler output | Run them with Gradle or Maven |
 | No quick fix | Not test code, or a JDK type | JDK classes are never opened |
-| No reflection rewrite | Member name not a literal, target type not named, or no `setAccessible(true)` on the same variable | Use a literal and a named type |
+| No reflection rewrite | Member name not a literal, target type not named, or no `setAccessible(true)` on the same variable; in IntelliJ also a checked exception of the target that the direct call would leave unhandled | Use a literal and a named type; catch the exception or declare it in `throws` |
 | Need each decision | | `-Dglassbox.debug=true` next to the agent (`-J-D...` in NetBeans) prints to standard error: Eclipse's terminal, the jdt.ls output channel, `var/log/messages.log` |
 
 Report problems at https://github.com/macstab/glassbox/issues with IDE and version, GlassBox version, the access

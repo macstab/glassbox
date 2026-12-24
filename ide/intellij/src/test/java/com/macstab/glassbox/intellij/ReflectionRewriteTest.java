@@ -1687,6 +1687,188 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertContains(result, "return ((Integer) calc.state).toString();");
   }
 
+  /** A class whose opened members declare checked exceptions, for the exception checks. */
+  private void addLoader() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        public class Loader {
+          private Loader(String path) throws java.io.IOException {}
+          public Loader() {}
+          private Object load() throws java.io.IOException { return null; }
+          private Object find() throws ClassNotFoundException { return null; }
+          private Object check() throws IllegalStateException { return null; }
+        }
+        """);
+  }
+
+  /** Opens {@code body} as a test class and tells whether the rewrite is offered at the caret. */
+  private boolean offered(String caretAt, String body) {
+    write("test/com/acme/LoaderTest.java", "package com.acme;\n" + body);
+    myFixture.configureFromTempProjectFile("test/com/acme/LoaderTest.java");
+    moveCaretTo(caretAt);
+    return hasIntention(ACTION);
+  }
+
+  public void testACallWhoseCheckedExceptionWouldBeUnhandledIsNotOffered() {
+    addLoader();
+    assertFalse(
+        offered(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class LoaderTest {
+              Object test(Loader loader) {
+                return ReflectionTestUtils.invokeMethod(loader, "load");
+              }
+            }
+            """));
+  }
+
+  public void testACallWhoseCheckedExceptionTheTestDeclaresIsRewritten() {
+    addLoader();
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class LoaderTest {
+              Object test(Loader loader) throws java.io.IOException {
+                return ReflectionTestUtils.invokeMethod(loader, "load");
+              }
+            }
+            """,
+            "LoaderTest");
+    assertContains(result, "return loader.load();");
+  }
+
+  public void testACallWhoseCheckedExceptionATryThatStaysCatchesIsRewritten() {
+    addLoader();
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class LoaderTest {
+              Object test(Loader loader) {
+                try {
+                  return ReflectionTestUtils.invokeMethod(loader, "load");
+                } catch (java.io.IOException e) {
+                  return null;
+                }
+              }
+            }
+            """,
+            "LoaderTest");
+    assertContains(result, "return loader.load();");
+    assertContains(result, "catch (java.io.IOException e)");
+  }
+
+  public void testACallWhoseCheckedExceptionTheLambdaDeclaresIsRewritten() {
+    addLoader();
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class LoaderTest {
+              java.util.concurrent.Callable<Object> test(Loader loader) {
+                return () -> ReflectionTestUtils.invokeMethod(loader, "load");
+              }
+            }
+            """,
+            "LoaderTest");
+    assertContains(result, "return () -> loader.load();");
+  }
+
+  public void testACallWithADeclaredUncheckedExceptionIsRewritten() {
+    addLoader();
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class LoaderTest {
+              Object test(Loader loader) {
+                return ReflectionTestUtils.invokeMethod(loader, "check");
+              }
+            }
+            """,
+            "LoaderTest");
+    assertContains(result, "return loader.check();");
+  }
+
+  public void testACreationWhoseCheckedExceptionWouldBeUnhandledIsNotOffered() {
+    addLoader();
+    assertFalse(
+        offered(
+            "ConstructorUtils.",
+            """
+            import org.apache.commons.lang3.reflect.ConstructorUtils;
+            class LoaderTest {
+              Object test() {
+                return ConstructorUtils.invokeConstructor(Loader.class, "p");
+              }
+            }
+            """));
+  }
+
+  public void testAChainedJdkCallWhoseCheckedExceptionWouldBeUnhandledIsNotOffered() {
+    addLoader();
+    assertFalse(
+        offered(
+            ".invoke(",
+            """
+            class LoaderTest {
+              Object test(Loader loader) throws ReflectiveOperationException {
+                return Loader.class.getDeclaredMethod("load").invoke(loader);
+              }
+            }
+            """));
+  }
+
+  public void testAJdkCallWhoseExceptionOnlyTheUnwrappedTryCaughtIsNotOffered() {
+    addLoader();
+    assertFalse(
+        offered(
+            "m.invoke",
+            """
+            class LoaderTest {
+              Object test(Loader loader) {
+                try {
+                  java.lang.reflect.Method m = Loader.class.getDeclaredMethod("find");
+                  m.setAccessible(true);
+                  return m.invoke(loader);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """));
+  }
+
+  public void testAJdkCallWhoseExceptionTheTestDeclaresAroundTheUnwrappedTryIsRewritten() {
+    addLoader();
+    String result =
+        rewrite(
+            "m.invoke",
+            """
+            class LoaderTest {
+              Object test(Loader loader) throws ClassNotFoundException {
+                try {
+                  java.lang.reflect.Method m = Loader.class.getDeclaredMethod("find");
+                  m.setAccessible(true);
+                  return m.invoke(loader);
+                } catch (ReflectiveOperationException e) {
+                  throw new AssertionError(e);
+                }
+              }
+            }
+            """,
+            "LoaderTest");
+    assertContains(result, "return loader.find();");
+  }
+
   private String rewrite(String caretAt, String body) {
     return rewrite(caretAt, body, "CalcTest");
   }
