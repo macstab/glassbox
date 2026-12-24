@@ -80,7 +80,7 @@ final class AnnotationChecks {
     if (openable
         && annotated instanceof ITypeBinding type
         && annotation.getParent() instanceof AbstractTypeDeclaration declaration
-        && !spec.selectsMembers()) {
+        && !spec.selects(ElementKind.CONSTRUCTOR)) {
       Visibility implicit = implicitConstructor(declaration, type);
       if (implicit != null && spec.visibility().isWiderThan(implicit)) {
         diagnostics.report(

@@ -35,6 +35,7 @@ import com.macstab.glassbox.rules.DeclarationValidator;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.GlassBoxAuditSpec;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
@@ -90,7 +91,7 @@ public final class DeclarationInspection extends LocalInspectionTool {
     }
     if (openable
         && member instanceof PsiClass type
-        && !spec.selectsMembers()
+        && !spec.selects(ElementKind.CONSTRUCTOR)
         && !type.isInterface()
         && !type.isEnum()
         && !type.isAnnotationType()

@@ -234,6 +234,34 @@ class GlassBoxPluginTest {
   }
 
   @Test
+  void hintsAtImplicitConstructorWhenTheSelectionLeavesConstructorsOut(@TempDir Path dir) {
+    // fields = true opens the type and its fields; only all or constructors open the constructor.
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir,
+            17,
+            Map.of(
+                "com/acme/Plain.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                @GlassBox(value = "exercised by the test", fields = true)
+                class Plain { private int x; }
+                """),
+            true);
+
+    assertThat(result.success()).isTrue();
+    assertThat(result.glassBox())
+        .singleElement()
+        .satisfies(f -> {
+          assertThat(f.kind()).isEqualTo(Kind.NOTE);
+          assertThat(f.message())
+              .startsWith("[GB0111]")
+              .contains("implicit constructor stays package-private");
+        });
+  }
+
+  @Test
   void appliesThePolicyFile(@TempDir Path dir) throws Exception {
     Policy policy =
         Policy.builder()

@@ -112,7 +112,9 @@ final class MainCodeChecker {
         DeclarationValidator.checkAudit(
             info, audit == null ? null : GlassBoxAuditSpec.parse(values(audit)), diagnostics);
       }
-      if (openable && element instanceof TypeElement type && !spec.selectsMembers()) {
+      if (openable
+          && element instanceof TypeElement type
+          && !spec.selects(com.macstab.glassbox.rules.ElementKind.CONSTRUCTOR)) {
         hintImplicitConstructor(type, spec, info, diagnostics);
       }
       Tree target = annotationTree(modifiers, element, annotation);
