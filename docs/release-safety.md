@@ -208,8 +208,9 @@ also required to actually run, not only to pass:
 
 Once running, both call `LeakVerifier`. Originals are the compiler output plus the `original/` library classes;
 opened classes are those in the opened trees whose bytes differ from the original. For every `.class` entry of
-every checked archive, at any nesting depth inside a `.jar`, `.war`, `.ear` or `.zip` entry (for example
-`app.jar!/BOOT-INF/lib/lib.jar!/com/acme/Foo.class`):
+every checked archive, also inside a `.jar`, `.war`, `.ear` or `.zip` entry nested in it up to 8 levels deep (for
+example `app.jar!/BOOT-INF/lib/lib.jar!/com/acme/Foo.class`; an archive nested deeper is not searched and is reported
+as not checked, `GB0603`, a warning):
 
 1. A class that carries the `GlassBoxOpened` marker, wherever it is found: leak. The transformer writes this
    invisible annotation into every class it opens (the main output and library copies alike). It is matched by
