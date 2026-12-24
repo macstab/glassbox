@@ -400,7 +400,7 @@ final class TestCodeChecker {
       if (trees.getPath(element) != null) {
         return Optional.of(TestCodeMessages.compiledWithTests(name));
       }
-      if (hasModuleImport() && !isImportedByName(element, written)) {
+      if (hasModuleImport() && !isImportedByName(written)) {
         return Optional.of(TestCodeMessages.viaModuleImport(name));
       }
       return Optional.empty();
@@ -417,25 +417,29 @@ final class TestCodeChecker {
     }
 
     /**
-     * Whether the scan can resolve the written name without a module import: it is qualified, or
-     * named by a single or static import, an import on demand or the package of the file. A class
-     * of {@code java.lang} never gets here: it is a JDK class.
+     * Whether the scan can resolve the written name without a module import: it is qualified by its
+     * package, or its outermost type ({@code Client} of {@code Client.Session}) is named by a
+     * single or static import, an import on demand or the package of the file. A class of {@code
+     * java.lang} never gets here: it is a JDK class.
      */
-    private boolean isImportedByName(TypeElement element, Tree written) {
+    private boolean isImportedByName(Tree written) {
       Tree name = written;
       while (true) {
         if (name instanceof ParameterizedTypeTree parameterized) {
           name = parameterized.getType();
         } else if (name instanceof AnnotatedTypeTree annotated) {
           name = annotated.getUnderlyingType();
+        } else if (name instanceof MemberSelectTree select) {
+          name = select.getExpression();
         } else {
           break;
         }
       }
-      if (!(name instanceof IdentifierTree)) {
+      if (!(trees.getElement(new TreePath(getCurrentPath(), name))
+          instanceof TypeElement outermost)) {
         return true;
       }
-      String qualified = element.getQualifiedName().toString();
+      String qualified = outermost.getQualifiedName().toString();
       String enclosing = qualified.substring(0, Math.max(qualified.lastIndexOf('.'), 0));
       String packageName = unit.getPackageName() == null ? "" : unit.getPackageName().toString();
       if (enclosing.equals(packageName)) {

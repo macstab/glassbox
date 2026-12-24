@@ -350,6 +350,51 @@ class TestCodeCheckerTest {
   }
 
   @Test
+  @EnabledForJreRange(min = JRE.JAVA_25)
+  void aMemberTypeQualifiedByATypeOnlyVisibleThroughAModuleImportIsReported() throws IOException {
+    Path modules =
+        PluginCompiler.compile(
+                dir.resolve("nested-module"),
+                25,
+                Map.of(
+                    "module-info.java",
+                    "module com.acme.sdk { exports com.acme.sdk; }",
+                    "com/acme/sdk/Client.java",
+                    "package com.acme.sdk; public class Client { public static class Session {} }"),
+                false)
+            .classes();
+    String source =
+        """
+        package com.acme;
+
+        import module com.acme.sdk;
+        import com.macstab.glassbox.api.GlassBoxFor;
+
+        class SessionTest {
+          @GlassBoxFor(reason = "r") Client.Session session;
+        }
+        """;
+    Path root = dir.resolve("scan");
+    Path file = Files.createDirectories(root.resolve("com/acme")).resolve("SessionTest.java");
+    Files.writeString(file, source);
+
+    // The scan cannot resolve Client without reading the module import ...
+    assertThat(DeclarationScanner.scan(List.of(root), List.of(file), List.of(modules))).isEmpty();
+    // ... so the javac plugin must name the cause, as it does for a plain Session.
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir.resolve("nested-test"),
+            25,
+            Map.of("com/acme/SessionTest.java", source),
+            List.of(),
+            List.of("--module-path", modules.toString(), "--add-modules", "com.acme.sdk"),
+            true);
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::line, f -> f.message().substring(0, 8))
+        .containsExactly(tuple(7L, "[GB0204]"));
+  }
+
+  @Test
   void aReasonThatIsNoLiteralIsOnlyReportedAsNotALiteral() {
     Map<String, String> sources = new HashMap<>();
     sources.put(
