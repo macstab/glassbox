@@ -288,6 +288,74 @@ class LibraryTransformerTest {
   }
 
   @Test
+  void constructorPatternsMatchTheSourceParameterListWithoutTheEnclosingInstance()
+      throws IOException {
+    Path jar = Fixtures.compile(dir.resolve("inner"), 17, Map.of("com/acme/sdk/Outer.java", OUTER));
+
+    // The form the docs give and the IDE fixes write: the source parameters, a varargs parameter
+    // as an array, never the enclosing instance javac adds to an inner class's descriptor.
+    LibraryReport report =
+        transform(
+            List.of(
+                constructors("com.acme.sdk.Outer$Inner", "\\(java\\.lang\\.String\\)"),
+                constructors("com.acme.sdk.Outer$Spread", "\\(int, java\\.lang\\.String\\[\\]\\)"),
+                constructors("com.acme.sdk.Outer$Nested", "\\(java\\.lang\\.String\\)")),
+            List.of(jar));
+
+    assertThat(report.diagnostics()).extracting(Diagnostic::rule).doesNotContain(RuleId.GB0203);
+    assertThat(report.opened().all())
+        .filteredOn(e -> e.element().name().equals("<init>"))
+        .extracting(e -> e.element().ownerName() + e.element().descriptor())
+        .containsExactlyInAnyOrder(
+            "com.acme.sdk.Outer$Inner(Lcom/acme/sdk/Outer;Ljava/lang/String;)V",
+            "com.acme.sdk.Outer$Spread(Lcom/acme/sdk/Outer;I[Ljava/lang/String;)V",
+            "com.acme.sdk.Outer$Nested(Ljava/lang/String;)V");
+  }
+
+  @Test
+  void aConstructorPatternThatNamesTheEnclosingInstanceMatchesNothing() throws IOException {
+    Path jar = Fixtures.compile(dir.resolve("inner"), 17, Map.of("com/acme/sdk/Outer.java", OUTER));
+
+    LibraryReport report =
+        transform(
+            List.of(
+                constructors(
+                    "com.acme.sdk.Outer$Inner",
+                    "\\(com\\.acme\\.sdk\\.Outer, java\\.lang\\.String\\)")),
+            List.of(jar));
+
+    assertThat(report.diagnostics()).extracting(Diagnostic::rule).contains(RuleId.GB0203);
+  }
+
+  private static final String OUTER =
+      """
+      package com.acme.sdk;
+
+      public class Outer {
+        public class Inner {
+          private Inner(String name) {}
+        }
+
+        public class Spread {
+          private Spread(int first, String... rest) {}
+        }
+
+        public static class Nested {
+          private Nested(String name) {}
+        }
+      }
+      """;
+
+  private static Declaration constructors(String typeName, String pattern) {
+    return new Declaration(
+        "com.acme.InnerTest",
+        typeName,
+        Map.of("reason", "exercised by the test", "constructors", List.of(pattern)),
+        "com/acme/InnerTest.java",
+        5);
+  }
+
+  @Test
   void mergedDeclarationsOfOneTestClassNeverAllowAKindNeitherAllows() throws IOException {
     Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
 

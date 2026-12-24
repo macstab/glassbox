@@ -40,9 +40,12 @@ public final class GlassBoxForSource {
   }
 
   /**
-   * A pattern for a constructor's parameter list, for example {@code \(java\.lang\.String, int\)}.
+   * A pattern for a constructor's parameter list, for example {@code \(java\.lang\.String, int\)}:
+   * the form the build matches, the source parameter list, so the enclosing instance of an inner
+   * member class's constructor is not part of it, and a varargs parameter is an array ({@code
+   * java.lang.String[]}).
    *
-   * @param parameterTypes the source names of the erased parameter types
+   * @param parameterTypes the source names of the erased source parameter types
    * @return the pattern
    */
   public static String constructor(List<String> parameterTypes) {

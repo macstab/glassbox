@@ -199,9 +199,7 @@ public final class ForPlanner {
           owner ->
               owner.methods().stream()
                   .filter(m -> m.name().equals("<init>"))
-                  .map(m ->
-                      methodCandidate(
-                          owner, m, "(" + Descriptors.toJavaParameters(m.descriptor()) + ")"))
+                  .map(m -> methodCandidate(owner, m, sourceParameters(owner, m)))
                   .toList(),
           grant,
           origin,
@@ -224,6 +222,18 @@ public final class ForPlanner {
           declaredIn,
           atDeclaration);
     }
+  }
+
+  /**
+   * The parameter list a constructor pattern is matched against: the source parameters, erased and
+   * fully qualified, comma and space separated, a varargs parameter as an array. The enclosing
+   * instance javac puts first into the descriptor of an inner member class's constructor is not one
+   * of them, so the pattern is the one the IDEs and {@code GlassBoxForSource} write.
+   */
+  private static String sourceParameters(ClassInfo owner, ClassInfo.MethodInfo constructor) {
+    List<String> types = Descriptors.parameterTypes(constructor.descriptor());
+    long synthetic = owner.isInnerMember() ? 1 : 0;
+    return "(" + String.join(", ", types.stream().skip(synthetic).toList()) + ")";
   }
 
   /** A member that may be selected, with the name its pattern is matched against. */

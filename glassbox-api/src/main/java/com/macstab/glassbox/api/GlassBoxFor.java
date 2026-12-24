@@ -90,7 +90,10 @@ public @interface GlassBoxFor {
 
   /**
    * Regular expressions on constructor parameter lists, for example {@code
-   * "\\(java\\.lang\\.String, int\\)"}.
+   * "\\(java\\.lang\\.String, int\\)"}. The list is the source one: erased, fully qualified source
+   * names separated by a comma and a space, a varargs parameter as an array ({@code
+   * java.lang.String[]}), and without the enclosing instance javac adds to the constructor of an
+   * inner (non-static) member class.
    *
    * @return constructor patterns
    */

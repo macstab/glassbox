@@ -146,6 +146,19 @@ public record ClassInfo(
   }
 
   /**
+   * Tells whether this is an inner member class: a member class that is not static, whose
+   * constructors javac gives the enclosing instance as a synthetic first parameter.
+   *
+   * @return {@code true} if its own {@code InnerClasses} entry has an outer class and no {@code
+   *     ACC_STATIC}
+   */
+  public boolean isInnerMember() {
+    return ownEntry()
+        .filter(entry -> entry.outerName() != null && (entry.access() & Opcodes.ACC_STATIC) == 0)
+        .isPresent();
+  }
+
+  /**
    * Tells whether the class or interface is sealed.
    *
    * @return {@code true} if it has a {@code PermittedSubclasses} attribute

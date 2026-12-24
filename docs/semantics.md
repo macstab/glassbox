@@ -224,8 +224,13 @@ class SessionTest { ... }
   `typeName`. Repeatable.
 - `methods`, `fields`, `types` (direct nested types) and `constructors` (parameter lists such as
   `"\\(java\\.lang\\.String\\)"`) are full-match regexes; none given opens all declared members and nested
-  types. No match is `GB0203`, superclass-only match `GB0207`; `inherited = true` adds superclasses from the
-  same classpath entry. The type and its enclosing types are opened as well.
+  types. A `constructors` pattern is matched against the source parameter list: erased, fully qualified source
+  names, separated by a comma and a space, in parentheses. The enclosing instance javac adds as the first
+  parameter of an inner (non-static) member class's constructor is not part of it, and a varargs parameter is
+  written as an array: `Client.Session(String id)` is `"\\(java\\.lang\\.String\\)"`, `Batch(int size,
+  String... items)` is `"\\(int, java\\.lang\\.String\\[\\]\\)"`. The build, the javac plugin and the IDEs
+  match and write this one form. No match is `GB0203`, superclass-only match `GB0207`; `inherited = true` adds
+  superclasses from the same classpath entry. The type and its enclosing types are opened as well.
 - `reason` is required, non-blank (`GB0112`). `visibility`, `allow`/`deny`, `accept` as for `@GlassBox`, as enums.
 - Not openable (`GB0204`): annotation types, local or anonymous classes, JDK classes, project or test classes,
   `var`, primitives, arrays.
