@@ -362,7 +362,7 @@ and `npm` on the `PATH` (or `-Pglassbox.code=`, `-Pglassbox.npm=`); answer the p
 
 Install from the VS Code Marketplace or Open VSX (`macstab.glassbox-java`) once listed, or `glassbox-X.Y.Z.vsix` via
 *Extensions > Install from VSIX*; build it with `./gradlew :glassbox-jdt:shadowJar :glassbox-jdtls:bundle` and
-`npm run package` in `ide/vscode`. Requires VS Code 1.90 and `redhat.java`.
+`npm run package` in `ide/vscode`. Requires VS Code 1.98 and `redhat.java`.
 
 On activation the extension copies its agent to `~/.glassbox/agents/glassbox-jdt-X.Y.Z.jar` and, unless
 `java.jdt.ls.vmargs` names it, asks *Add*, *Not Now* or *Don't Ask Again*; the agent always goes into the user settings, never into the

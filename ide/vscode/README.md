@@ -49,7 +49,7 @@ Only the build plugins produce the opened classes. Tests run with Gradle or Mave
 uses those of the last build (`./gradlew glassboxClasses` or `mvn process-classes`); when they are missing or older
 than your code it warns and starts on the IDE's own classpath, where a test that uses an opened member fails.
 
-Requires VS Code 1.90+, [Language Support for Java by Red Hat](https://marketplace.visualstudio.com/items?itemName=redhat.java),
+Requires VS Code 1.98+, [Language Support for Java by Red Hat](https://marketplace.visualstudio.com/items?itemName=redhat.java),
 and projects on Java 17+ built with Gradle 8.13+ or Maven 3.9+.
 
 ---
