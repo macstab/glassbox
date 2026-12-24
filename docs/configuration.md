@@ -125,13 +125,23 @@ run against the packaged jar; a `classesDirectory` left unset or blank, left as 
 equal to the original output directory is replaced, while any other directory the POM names is kept. After Surefire and Failsafe it translates the JaCoCo execution data of
 the run to the original classes ([semantics](semantics.md#coverage)). It adds `glassbox-javac` to every
 `maven-compiler-plugin` execution: to `annotationProcessorPaths` when configured, otherwise as a `provided`
-dependency, which stays out of the installed and deployed POM.
+dependency of the project's build model. The project's own `pom.xml`, which `install` and `deploy` publish, does not
+name it.
 
-That injected `provided` dependency is not used by any class of the project, so `maven-dependency-plugin`'s
-`analyze-only` reports it as an unused declared dependency, and a build with `failOnWarning=true` fails. Add
-`com.macstab.glassbox:glassbox-javac` to `ignoredUnusedDeclaredDependencies` of the analyze configuration, or
-configure `annotationProcessorPaths` on the compiler plugin, where GlassBox adds it to the processor paths
-instead and no dependency is injected.
+That injected `provided` dependency is part of the dependency list every plugin of the build reads, which has these
+known limits; none of them changes what consumers get at runtime, since a `provided` dependency is not transitive:
+
+- `maven-dependency-plugin`'s `analyze-only` reports it as an unused declared dependency, since no class of the project
+  uses it, and a build with `failOnWarning=true` fails. Add `com.macstab.glassbox:glassbox-javac` to
+  `ignoredUnusedDeclaredDependencies` of the analyze configuration.
+- `maven-shade-plugin` writes its dependency-reduced POM (`createDependencyReducedPom`, on by default) from that list
+  and installs and deploys it as the project's POM: the published POM of a shaded artifact names `glassbox-javac`
+  with scope `provided`.
+- An SBOM built from the project's dependencies lists `glassbox-javac` and its dependency `glassbox-rules` as
+  components, for example CycloneDX with `includeProvidedScope` (its default `true`).
+
+Configuring `annotationProcessorPaths` on the compiler plugin avoids all three: GlassBox then adds `glassbox-javac`
+to the processor paths and injects no dependency.
 
 The javac plugin runs only where `maven-compiler-plugin` compiles with javac, its default `compilerId`. Another
 compiler, such as `<compilerId>eclipse</compilerId>` (ECJ), ignores `-Xplugin:GlassBox`: the rules only the javac

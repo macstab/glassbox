@@ -25,7 +25,10 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  *       {@code transform} goal ran, so the main compilation does not check accesses,
  *   <li>{@code glassbox-javac} goes into {@code annotationProcessorPaths} if the project configures
  *       them, otherwise it is added as a {@code provided} dependency, so javac finds it on the
- *       classpath. Provided dependencies are not part of the installed or deployed POM.
+ *       classpath. The project's own {@code pom.xml} does not name it, but every plugin that reads
+ *       the project's dependencies sees it: {@code maven-shade-plugin}'s dependency-reduced POM,
+ *       which shade installs and deploys, and an SBOM that includes the provided scope list it
+ *       (docs/configuration.md); a provided dependency is not transitive, so no consumer gets it.
  * </ul>
  */
 final class JavacPluginInjector {
