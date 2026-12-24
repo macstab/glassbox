@@ -207,6 +207,33 @@ class GlassBoxPluginTest {
   }
 
   @Test
+  void anEnumGetsNoHintToOpenAConstructorThatCannotBeOpened(@TempDir Path dir) {
+    PluginCompiler.Result result =
+        PluginCompiler.compile(
+            dir,
+            17,
+            Map.of(
+                "com/acme/Color.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                @GlassBox("exercised by the test")
+                enum Color { RED }
+                """,
+                "com/acme/Shade.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                @GlassBox(value = "exercised by the test", constructors = true)
+                enum Shade { DARK }
+                """),
+            true);
+
+    // Enum constructors are never opened (GB0101), so constructors = true changes nothing.
+    assertThat(result.glassBox()).isEmpty();
+  }
+
+  @Test
   void appliesThePolicyFile(@TempDir Path dir) throws Exception {
     Policy policy =
         Policy.builder()

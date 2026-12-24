@@ -12,6 +12,7 @@ import java.util.Set;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 
@@ -120,6 +121,10 @@ final class MainCodeChecker {
 
     private void hintImplicitConstructor(
         TypeElement type, GlassBoxSpec spec, ElementInfo info, Diagnostics diagnostics) {
+      if (type.getKind() == ElementKind.ENUM) {
+        // Enum constructors are never opened, not even with constructors = true.
+        return;
+      }
       ExecutableElement constructor = model.implicitConstructor(type);
       if (constructor != null && spec.visibility().isWiderThan(model.visibility(constructor))) {
         diagnostics.report(
