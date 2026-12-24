@@ -24,7 +24,9 @@ The extension carries the GlassBox version; the full history is in the root
   completely, so the Java language server started without the agent and nothing said so. The extension now notices
   it and offers to *Move* the workspace arguments into the user settings (merged, without repeats, with the agent);
   declining warns that GlassBox is not active in the workspace, and *Don't Ask Again* is remembered per workspace.
-  The *Move* of an agent from older versions also ends with the agent in the effective value.
+  The *Move* of an agent from older versions also ends with the agent in the effective value. A workspace value
+  that holds an older agent counts as replacing the user value too: adding or updating the agent offers the *Move*
+  instead of a reload that would start the old agent.
 - The fixes no longer suggest `Risk.HIGH`: `@GlassBoxFor` has no risk attribute any more; the risk belongs to the
   optional `@GlassBoxAudit`.
 - Removing the agent clears a user value that only repeats the default arguments of the Java extension.

@@ -164,7 +164,7 @@ async function offerOverride(agent, context) {
 
 /** After the agent was put into the user value: reload, unless a workspace value replaces it. */
 async function offerReloadOrOverride(agent, context, message) {
-  if (!setup.overrides(settings())) {
+  if (!setup.overrides(settings(), agent)) {
     await offerReload(message);
   } else if (context.workspaceState.get(OVERRIDE_DECLINED, false)) {
     vscode.window.showWarningMessage(NOT_ACTIVE);

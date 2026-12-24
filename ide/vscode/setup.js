@@ -71,10 +71,13 @@ function overriding(settings) {
   return settings.workspaceFolder !== undefined ? settings.workspaceFolder : settings.workspace;
 }
 
-/** Whether a workspace value replaces the user value and so leaves the agent out. */
-function overrides(settings) {
+/**
+ * Whether a workspace value replaces the user value and so leaves the agent out: it holds no agent,
+ * or another one (an older version's, often with the path of another machine).
+ */
+function overrides(settings, agent) {
   const value = overriding(settings);
-  return value !== undefined && agentIn(value) === null;
+  return value !== undefined && agentIn(value) !== agent;
 }
 
 /**
@@ -102,7 +105,7 @@ function plan(settings, agent, declined, overrideDeclined = false) {
     if (found !== current && isOlder(found, current)) {
       return { action: 'ask', outdated: true };
     }
-    return overrides(settings) && !overrideDeclined ? { action: 'ask', override: true } : { action: 'none' };
+    return overrides(settings, agent) && !overrideDeclined ? { action: 'ask', override: true } : { action: 'none' };
   }
   return declined ? { action: 'none' } : { action: 'ask' };
 }

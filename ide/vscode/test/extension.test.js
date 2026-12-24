@@ -1485,3 +1485,55 @@ test(
     assert.strictEqual(refreshes.length, 0);
   }),
 );
+
+test(
+  'the enable command after "Not Now" on the move: the language server gets the new agent',
+  withHome(async (home) => {
+    const old = '-javaagent:/old/home/.glassbox/agents/glassbox-jdt-0.0.0-stale.jar';
+    const { api, state, handlers } = fakeVscode({
+      answers: ['Not Now', 'Add', 'Move', 'Reload Window'],
+      global: '-Xmx4G',
+      workspace: `-Xmx2G ${old}`,
+    });
+    await load(api).activate(context());
+    await delay(0);
+    await handlers['glassbox.enable']();
+
+    // The workspace value with the old agent replaces the user value: the move is offered, and after
+    // the reload jdt.ls starts with the current agent, not the one of another machine.
+    assert.strictEqual(state.messages[2].message, OVERRIDE_QUESTION);
+    assert.strictEqual(state.workspace, undefined);
+    assert.strictEqual(state.effective(), `-Xmx4G -Xmx2G -javaagent:${stablePath(home)}`);
+    assert.strictEqual(state.reloads, 1);
+  }),
+);
+
+test(
+  'the enable command with an old agent in the workspace settings: declining the move warns that GlassBox is not active',
+  withHome(async () => {
+    const workspace = '-javaagent:/old/home/.glassbox/agents/glassbox-jdt-0.0.0-stale.jar';
+    const { api, state, handlers } = fakeVscode({ answers: ['Not Now', 'Add', 'Not Now'], workspace });
+    await load(api).activate(context());
+    await delay(0);
+    await handlers['glassbox.enable']();
+
+    assert.strictEqual(state.workspace, workspace);
+    assert.strictEqual(state.reloads, 0);
+    assert.ok(state.warnings[0].startsWith('GlassBox is not active in this workspace'), state.warnings[0]);
+  }),
+);
+
+test(
+  'the enable command with the current agent in the workspace settings offers the reload only',
+  withHome(async (home) => {
+    const workspace = `-javaagent:${stablePath(home)}`;
+    const { api, state, handlers } = fakeVscode({ answers: ['Not Now', 'Add', 'Reload Window'], workspace });
+    await load(api).activate(context());
+    await delay(0);
+    await handlers['glassbox.enable']();
+
+    assert.ok(state.messages[2].message.includes('Reload the window'), state.messages[2].message);
+    assert.strictEqual(state.effective(), workspace);
+    assert.strictEqual(state.reloads, 1);
+  }),
+);
