@@ -199,7 +199,8 @@ public final class SuiteWiring {
   /**
    * The main output as a classpath sees it: the class directories and the main jar, which the
    * opened classes replace, and what the opened classes lack: the resources and the other output
-   * directories. The jar contains those, so they must stay when the jar goes.
+   * directories. The jar contains those, so they must stay when the jar goes. The resources
+   * directory is read lazily: the build script may still move it after the plugin was applied.
    */
   private record MainOutput(
       FileCollection classes, FileCollection jar, FileCollection resourcesAndDirs) {
@@ -210,7 +211,7 @@ public final class SuiteWiring {
       return new MainOutput(
           output.getClassesDirs(),
           project.files(mainJar),
-          project.files(output.getResourcesDir(), output.getDirs()));
+          project.files((Callable<File>) output::getResourcesDir, output.getDirs()));
     }
   }
 

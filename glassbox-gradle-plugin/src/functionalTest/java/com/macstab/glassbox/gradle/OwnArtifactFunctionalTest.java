@@ -109,6 +109,22 @@ class OwnArtifactFunctionalTest {
     assertThat(reused.task(":integrationTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
   }
 
+  @Test
+  void theMainResourcesOfACustomResourcesDirStayWhenTheOpenedClassesReplaceTheJar() {
+    FixtureProject project =
+        project(
+            """
+            sourceSets.main {
+                output.setResourcesDir(layout.buildDirectory.dir("custom-resources").get().asFile)
+            }
+            """,
+            "implementation(project())");
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "integrationTest").build();
+
+    assertThat(result.task(":integrationTest").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+  }
+
   private FixtureProject project(String script, String suiteDependency) {
     return FixtureProject.in(dir)
         .build(
