@@ -546,9 +546,34 @@ final class AccessChecker {
         && !owner.getModifiers().contains(Modifier.STATIC)) {
       // The class file of an inner class passes the enclosing instance as first parameter.
       String withOuter = "(L" + binaryName(outer).replace('.', '/') + ";" + descriptor.substring(1);
-      found = opened.method(ownerName, "<init>", withOuter);
+      found =
+          opened.method(ownerName, "<init>", withOuter).map(target -> named(target, descriptor));
     }
     return found;
+  }
+
+  /**
+   * The opened constructor as findings name it: by its source parameters, without the enclosing
+   * instance, as a constructor pattern names it.
+   */
+  private static OpenedElement named(OpenedElement target, String sourceDescriptor) {
+    ElementInfo element = target.element();
+    return new OpenedElement(
+        new ElementInfo(
+            element.kind(),
+            element.ownerName(),
+            element.name(),
+            sourceDescriptor,
+            element.visibility(),
+            element.ownerKind(),
+            element.flags()),
+        target.target(),
+        target.origin(),
+        target.access(),
+        target.allow(),
+        target.deny(),
+        target.grants(),
+        target.accept());
   }
 
   private @Nullable TypeElement accessingClass(TreePath path) {

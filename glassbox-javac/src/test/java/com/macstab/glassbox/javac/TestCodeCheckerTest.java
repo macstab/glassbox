@@ -922,6 +922,8 @@ class TestCodeCheckerTest {
               @GlassBoxFor(reason = "r", constructors = "\\\\(java\\\\.lang\\\\.String\\\\[\\\\]\\\\)") Mixed varargs;
               @GlassBoxFor(reason = "r", constructors = "\\\\(java\\\\.lang\\\\.String\\\\)") Mixed.Inner inner;
               @GlassBoxFor(reason = "r", constructors = "\\\\(\\\\)") Mixed publicConstructor;
+              @GlassBoxFor(reason = "r", constructors = "\\\\(java\\\\.lang\\\\.String\\\\.\\\\.\\\\.\\\\)") Mixed varargsAsWritten;
+              @GlassBoxFor(reason = "r", constructors = "\\\\(com\\\\.acme\\\\.sdk\\\\.Mixed, java\\\\.lang\\\\.String\\\\)") Mixed.Inner innerWithItsEnclosingInstance;
               @GlassBoxFor(reason = "r") Color enumConstructor;
               @GlassBoxFor(reason = "r", methods = "x") Point recordComponent;
               @GlassBoxFor(reason = REASON) Mixed notALiteral;

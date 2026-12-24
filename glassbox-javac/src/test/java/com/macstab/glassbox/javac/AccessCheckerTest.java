@@ -888,6 +888,33 @@ class AccessCheckerTest {
     assertThat(result.glassBox()).isEmpty();
   }
 
+  @Test
+  void aFindingNamesAnInnerClassConstructorByItsSourceParameters() throws IOException {
+    Map<String, String> sources =
+        sources(
+            "com/acme/OtherTest.java",
+            """
+            package com.acme;
+
+            import com.acme.sdk.Client;
+
+            class OtherTest {
+              void use(Client client) { client.new Call(); }
+            }
+            """);
+
+    PluginCompiler.Result result =
+        compile(sources, grantedTo("com.acme.ClientTest"), Policy.defaults());
+
+    // The access file holds the class-file descriptor, with the enclosing instance; the finding
+    // names the constructor as a constructor pattern does.
+    assertThat(result.glassBox())
+        .extracting(PluginCompiler.Finding::message)
+        .containsExactly(
+            "[GB0201] com.acme.sdk.Client.Call(): is private; com.acme.OtherTest has no"
+                + " @GlassBoxFor for com.acme.sdk.Client.Call (declared by com.acme.ClientTest)");
+  }
+
   private OpenedElements grantedTo(String testClass) {
     List<OpenedElement.Grant> grants =
         List.of(new OpenedElement.Grant(testClass, Set.of(), Set.of()));
