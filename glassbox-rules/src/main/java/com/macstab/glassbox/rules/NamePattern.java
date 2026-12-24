@@ -14,8 +14,10 @@ import java.util.regex.PatternSyntaxException;
  *
  * <p>Placeholders are {@code {package}}, {@code {class}}, {@code {outer}}, {@code {fqcn}}, {@code
  * {member}} and {@code {module}}. They are replaced with quoted literal values before the pattern
- * is compiled, so a value such as {@code com.acme} never acts as a wildcard. Anything else in
- * braces, for example the quantifier in {@code \d{2}}, is left to the regex engine.
+ * is compiled, so a value such as {@code com.acme} never acts as a wildcard. Each value is one
+ * group, so a quantifier after a placeholder repeats the whole value, and an empty value, such as
+ * the package of a class in the unnamed package, still compiles. Anything else in braces, for
+ * example the quantifier in {@code \d{2}}, is left to the regex engine.
  */
 public final class NamePattern {
 
@@ -111,7 +113,7 @@ public final class NamePattern {
     Matcher matcher = PLACEHOLDER.matcher(template);
     StringBuilder result = new StringBuilder();
     while (matcher.find()) {
-      String quoted = Pattern.quote(values.get(matcher.group(1)));
+      String quoted = "(?:" + Pattern.quote(values.get(matcher.group(1))) + ")";
       matcher.appendReplacement(result, Matcher.quoteReplacement(quoted));
     }
     matcher.appendTail(result);

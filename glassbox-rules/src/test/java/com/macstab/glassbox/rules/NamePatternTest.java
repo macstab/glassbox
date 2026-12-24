@@ -92,4 +92,22 @@ class NamePatternTest {
 
     assertThat(pattern.cachedExpressions()).isBetween(1, 256);
   }
+
+  @Test
+  void aPatternThatValidatesNeverThrowsWhenAPlaceholderIsEmpty() {
+    // {package} is empty for a class in the unnamed package, {module} without a module name.
+    NamePattern pattern = NamePattern.of("{package}+");
+    PlaceholderContext unnamedPackage = new PlaceholderContext("", "C", "C", "C", "m", "");
+
+    assertThat(NamePattern.validate("{package}+")).isEmpty();
+    assertThat(pattern.matches("x", unnamedPackage)).isFalse();
+  }
+
+  @Test
+  void aQuantifierAfterAPlaceholderRepeatsTheWholeValue() {
+    PlaceholderContext context = new PlaceholderContext("p", "Ab", "Ab", "p.Ab", "m", "mod");
+
+    assertThat(NamePattern.of("{class}+").matches("AbAb", context)).isTrue();
+    assertThat(NamePattern.of("{class}+").matches("Abb", context)).isFalse();
+  }
 }

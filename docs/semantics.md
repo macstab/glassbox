@@ -199,7 +199,8 @@ accesses that compile solely because of the opening are checked.
   match, deny wins, empty lists allow all. Element rules only narrow the project rules.
 - Placeholders, substituted as quoted literals: `{package}`, `{class}` (declaring type), `{outer}` (outermost
   type), `{fqcn}`, `{member}`, `{module}` (Gradle project name, Maven `artifactId`). `"{outer}Test"` allows only
-  the type's own test.
+  the type's own test. Each value is one group, so `{class}+` repeats the whole name and an empty value (the
+  unnamed package, no module name) still matches.
 
 Violations: `GB0201`, `GB0202`, `GB0206`. With `javacPlugin = false` nothing is checked and every test of the
 suite sees every opened element.
