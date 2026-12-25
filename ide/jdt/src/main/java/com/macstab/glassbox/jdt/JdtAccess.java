@@ -17,7 +17,6 @@ import com.macstab.glassbox.agent.Modules;
 import com.macstab.glassbox.rules.AccessDecider;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
-import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.PlaceholderContext;
@@ -184,12 +183,21 @@ final class JdtAccess {
       String testClass,
       Policy policy) {
     Map<String, Object> values = JdtBindings.values(JdtBindings.annotation(binding, GLASSBOX));
-    if (values == null && !JdtBindings.isType(binding)) {
-      Map<String, Object> onType = JdtBindings.values(JdtBindings.annotation(owner, GLASSBOX));
+    if (values == null) {
+      // A member is selected by its owner's annotation, a nested type by its enclosing type's.
+      Object declaring =
+          JdtBindings.isType(binding) ? JdtBindings.call(binding, "enclosingType") : owner;
+      Map<String, Object> onType =
+          declaring == null
+              ? null
+              : JdtBindings.values(JdtBindings.annotation(declaring, GLASSBOX));
       String selector =
-          element.kind() == ElementKind.FIELD
-              ? "fields"
-              : element.kind() == ElementKind.CONSTRUCTOR ? "constructors" : "methods";
+          switch (element.kind()) {
+            case FIELD -> "fields";
+            case CONSTRUCTOR -> "constructors";
+            case CLASS -> "types";
+            default -> "methods";
+          };
       if (onType != null
           && (Boolean.TRUE.equals(onType.get("all"))
               || Boolean.TRUE.equals(onType.get(selector)))) {

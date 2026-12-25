@@ -24,7 +24,6 @@ import com.macstab.glassbox.agent.Modules;
 import com.macstab.glassbox.rules.AccessDecider;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
-import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.PlaceholderContext;
@@ -151,18 +150,25 @@ final class JavacAccess {
       Policy policy) {
     AnnotationMirror annotation = JavacElements.annotation(element, GLASSBOX);
     Map<String, Object> values = JavacElements.values(annotation);
-    if (values == null && !(element instanceof TypeElement)) {
-      AnnotationMirror onOwner = JavacElements.annotation(owner, GLASSBOX);
-      Map<String, Object> onType = JavacElements.values(onOwner);
+    if (values == null) {
+      // A member is selected by its owner's annotation, a nested type by its enclosing type's.
+      TypeElement declaring =
+          element instanceof TypeElement type ? JavacElements.enclosingType(type) : owner;
+      AnnotationMirror onDeclaring =
+          declaring == null ? null : JavacElements.annotation(declaring, GLASSBOX);
+      Map<String, Object> onType = JavacElements.values(onDeclaring);
       String selector =
-          info.kind() == ElementKind.FIELD
-              ? "fields"
-              : info.kind() == ElementKind.CONSTRUCTOR ? "constructors" : "methods";
+          switch (info.kind()) {
+            case FIELD -> "fields";
+            case CONSTRUCTOR -> "constructors";
+            case CLASS -> "types";
+            default -> "methods";
+          };
       if (onType != null
           && (Boolean.TRUE.equals(onType.get("all"))
               || Boolean.TRUE.equals(onType.get(selector)))) {
         values = onType;
-        annotation = onOwner;
+        annotation = onDeclaring;
       }
     }
     if (values == null || !usesGlassBox(source, annotation)) {

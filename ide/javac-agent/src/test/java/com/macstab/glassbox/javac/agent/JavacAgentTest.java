@@ -279,6 +279,103 @@ class JavacAgentTest {
   }
 
   @Test
+  void aTypeNestedInAnOpenedTypeIsOpenedAsTheBuildDoesAndNoDeeper() throws Exception {
+    // @GlassBox(all = true) and types = true open the direct nested types of the class, and only
+    // for the tests of its own module.
+    write("checkout/build.gradle.kts", "");
+    write(
+        "checkout/src/main/java/com/acme/AllOuter.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        @GlassBox(all = true)
+        public class AllOuter {
+          private static class Hidden { private static class Deep {} }
+        }
+        """);
+    write(
+        "checkout/src/main/java/com/acme/TypesOuter.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        @GlassBox(types = true)
+        public class TypesOuter {
+          private static class Hidden {}
+        }
+        """);
+    write(
+        "checkout/src/main/java/com/acme/FieldsOuter.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        @GlassBox(fields = true)
+        public class FieldsOuter {
+          private static class Hidden {}
+        }
+        """);
+    write(
+        "checkout/src/main/java/com/acme/PackageOnly.java",
+        "package com.acme; class PackageOnly {}\n");
+    write(
+        "pricing/com/acme/Foreign.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        @GlassBox(all = true)
+        public class Foreign { private static class Hidden {} }
+        """);
+    Path main = Files.createDirectories(dir.resolve("checkout/build/classes/java/main"));
+    Path pricing = Files.createDirectories(dir.resolve("pricing-out"));
+    assertThat(compileSources(false, List.of(dir.resolve("checkout/src/main")), main, List.of()))
+        .isEmpty();
+    assertThat(compileSources(false, List.of(dir.resolve("pricing")), pricing, List.of()))
+        .isEmpty();
+    write(
+        "checkout/src/test/java/com/acme/other/OuterTest.java",
+        """
+        package com.acme.other;
+        import com.acme.AllOuter;
+        import com.acme.FieldsOuter;
+        import com.acme.Foreign;
+        import com.acme.TypesOuter;
+        class OuterTest {
+          void use() {
+            AllOuter.Hidden all = null;
+            AllOuter.Hidden.Deep deep = null;
+            TypesOuter.Hidden types = null;
+            FieldsOuter.Hidden fields = null;
+            Foreign.Hidden foreign = null;
+            com.acme.PackageOnly closed = null;
+          }
+        }
+        """);
+    // The outer classes are imported: javac attaches the annotations of a class file only after
+    // it is completed, so a nested type reached by the first mention of its outer class is not
+    // seen as opened.
+    Path tests = dir.resolve("checkout/src/test");
+
+    List<String> without =
+        compileSources(
+            false,
+            List.of(tests),
+            Files.createDirectories(dir.resolve("out-without")),
+            List.of(main, pricing));
+    List<String> with =
+        compileSources(
+            true,
+            List.of(tests),
+            Files.createDirectories(dir.resolve("out-with")),
+            List.of(main, pricing));
+
+    assertThat(without).hasSizeGreaterThanOrEqualTo(6);
+    // Deep is nested in a nested type and FieldsOuter selects no types; Foreign belongs to another
+    // module, and a top-level class that is not public stays closed.
+    assertThat(with)
+        .containsExactlyInAnyOrder(
+            "OuterTest.java:9", "OuterTest.java:11", "OuterTest.java:12", "OuterTest.java:13");
+  }
+
+  @Test
   void anOpenedTypeReachedWithoutItsNameStaysClosedForATestWithoutTheGrant() throws Exception {
     // The build checks Session also as the type a member is selected from: GB0201 in OtherTest.
     Path library = dir.resolve("library");
