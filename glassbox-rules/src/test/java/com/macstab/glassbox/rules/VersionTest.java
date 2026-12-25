@@ -153,6 +153,24 @@ class VersionTest {
         });
   }
 
+  @ParameterizedTest(name = "2.0.0-SNAPSHOT does not reach {0}")
+  @ValueSource(strings = {"2.0.0-RC2", "2.0.0-rc2", "2.0.0-Rc.2"})
+  void aSnapshotIsBelowAReleaseCandidateInAnyCase(String until) {
+    Version snapshot = Version.parseProject("2.0.0-SNAPSHOT").orElseThrow();
+
+    assertThat(snapshot.reaches(Version.parse(until).orElseThrow())).isFalse();
+    assertThat(snapshot).isLessThan(Version.parse(until).orElseThrow());
+    assertThat(Version.parse(until).orElseThrow()).isGreaterThan(snapshot);
+  }
+
+  @Test
+  void preReleaseIdentifiersAreEqualWithoutRegardToCase() {
+    Version upper = Version.parse("2.0.0-RC.Two").orElseThrow();
+    Version lower = Version.parse("2.0.0-rc.two").orElseThrow();
+
+    assertThat(upper).isEqualByComparingTo(lower).isEqualTo(lower).hasSameHashCodeAs(lower);
+  }
+
   @Test
   void markersOrderAlphaBetaMilestoneReleaseCandidate() {
     List<Version> ordered =
@@ -202,6 +220,7 @@ class VersionTest {
     "2.0.0-SNAPSHOT, 2.0.0-alpha",
     "2.0.0-SNAPSHOT, 2.0.0-pre",
     "2.0.0.BUILD-SNAPSHOT, 2.0.0-rc.1",
+    "6.4.0.SNAPSHOT, 6.4.0-RC3",
     "6.4.0.RC2, 6.4.0-RC3",
     "6.4.0.RC2, 6.4.0-rc.3",
     "6.4.0.RC9, 6.4.0-RC10",
@@ -227,7 +246,6 @@ class VersionTest {
     "6.4.0-RC10, 6.4.0-RC9",
     "6.4.0.Beta1, 6.4.0-alpha.7",
     "6.4.0.RC2, 6.4.0-beta",
-    "6.4.0.SNAPSHOT, 6.4.0-RC3",
     "6.4.0.RC2, 6.4.0-1",
     "6.4.0.RC2, 6.4.0-foo",
     "6.4.0-Final, 6.4.0-RC3",
@@ -256,7 +274,7 @@ class VersionTest {
 
     assertThat(a).isLessThan(b);
     assertThat(b.equals(c)).isEqualTo(b.compareTo(c) == 0);
-    assertThat(Integer.signum(a.compareTo(c))).isEqualTo(Integer.signum(a.compareTo(b)));
+    assertThat(c).isLessThan(a).isLessThan(b);
   }
 
   @Test

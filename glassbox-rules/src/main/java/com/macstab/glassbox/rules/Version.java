@@ -15,8 +15,9 @@ import java.util.regex.Pattern;
  * <p>Accepted form: numeric segments separated by dots, an optional pre-release after {@code -} and
  * optional build metadata after {@code +}, for example {@code 2.0}, {@code 2.0.0-SNAPSHOT} or
  * {@code 1.4.2-rc.1+build.7}. Missing segments count as zero, a pre-release is lower than the
- * release, build metadata is ignored. {@link #parse} accepts only this form; {@link #parseProject}
- * also reads the usual non-semantic project versions.
+ * release, build metadata is ignored. Pre-release identifiers are compared without regard to case.
+ * {@link #parse} accepts only this form; {@link #parseProject} also reads the usual non-semantic
+ * project versions.
  *
  * <p>{@link #compareTo}, {@link #equals} and {@link #hashCode} are one total order, plain semantic
  * versioning, for every instance however it was parsed. Whether a project version has reached an
@@ -290,7 +291,12 @@ public final class Version implements Comparable<Version> {
     if (aNumeric != bNumeric) {
       return aNumeric ? -1 : 1;
     }
-    return a.compareTo(b);
+    boolean aSnapshot = a.equalsIgnoreCase("SNAPSHOT");
+    boolean bSnapshot = b.equalsIgnoreCase("SNAPSHOT");
+    if (aSnapshot != bSnapshot) {
+      return aSnapshot ? -1 : 1;
+    }
+    return a.compareToIgnoreCase(b);
   }
 
   @Override
@@ -305,7 +311,7 @@ public final class Version implements Comparable<Version> {
       trimmed.remove(trimmed.size() - 1);
     }
     // Consistent with comparePreRelease: a numeric part hashes by its numeric value, so "01" and
-    // "1" collide like they compare equal.
+    // "1" collide like they compare equal, and a word by its lower case like it compares.
     int preReleaseHash = 1;
     for (String part : preRelease) {
       preReleaseHash = 31 * preReleaseHash + preReleasePartHashCode(part);
@@ -316,7 +322,7 @@ public final class Version implements Comparable<Version> {
   private static int preReleasePartHashCode(String part) {
     return part.chars().allMatch(Character::isDigit)
         ? new BigInteger(part).hashCode()
-        : part.hashCode();
+        : part.toLowerCase(Locale.ROOT).hashCode();
   }
 
   @Override
