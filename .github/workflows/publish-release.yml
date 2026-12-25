@@ -34,13 +34,6 @@ jobs:
       # 25 runs the build; 17, 21 and 27 are the toolchains of the tests (JDK 27: NetBeans). The
       # released version is already in gradle.properties: semantic-release.yml committed it before
       # tagging, and this checkout is that tagged commit.
-      # JDK 27 from Zulu: the Adoptium API refuses requests (HTTP 403) since 2026-12-25.
-      - name: Set up JDK 27
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: 'zulu'
-          java-version: 27
-
       - name: Set up the JDKs
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -48,6 +41,7 @@ jobs:
           java-version: |
             17
             21
+            27
             25
           cache: 'gradle'
 
@@ -80,13 +74,6 @@ jobs:
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      # JDK 27 from Zulu: the Adoptium API refuses requests (HTTP 403) since 2026-12-25.
-      - name: Set up JDK 27
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: 'zulu'
-          java-version: 27
-
       # server-id writes ~/.m2/settings.xml for the deploy of the Maven plugin to GitHub Packages.
       - name: Set up the JDKs
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -95,6 +82,7 @@ jobs:
           java-version: |
             17
             21
+            27
             25
           cache: 'gradle'
           server-id: github
