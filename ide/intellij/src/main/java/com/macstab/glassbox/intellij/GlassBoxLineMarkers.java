@@ -19,7 +19,6 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiIdentifier;
 import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiMember;
-import com.intellij.psi.search.GlobalSearchScopesCore;
 import com.intellij.psi.search.searches.ReferencesSearch;
 import com.macstab.glassbox.rules.DeclarationValidator;
 import com.macstab.glassbox.rules.Diagnostics;
@@ -71,8 +70,7 @@ public final class GlassBoxLineMarkers extends RelatedItemLineMarkerProvider {
     NotNullLazyValue<Collection<? extends PsiElement>> usages =
         NotNullLazyValue.lazy(() -> {
           List<PsiElement> found = new ArrayList<>();
-          ReferencesSearch.search(
-                  member, GlobalSearchScopesCore.projectTestScope(member.getProject()))
+          ReferencesSearch.search(member, OpenedUseScope.testScope(member))
               .forEach(reference -> {
                 found.add(reference.getElement());
                 return true;
