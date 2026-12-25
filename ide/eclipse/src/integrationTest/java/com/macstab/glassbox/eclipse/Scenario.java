@@ -927,23 +927,27 @@ public final class Scenario implements IApplication {
       AgentSetup.setUp(bundled, noIni.resolve("eclipse"), question);
       check(key.equals(preferences.get("manualNoticeFor", null)), "the notice is shown once");
 
-      // A preference store that cannot be written keeps the choice for this session.
-      Path store = preferenceStore();
-      check(store.toFile().setWritable(false) || !store.toFile().canWrite(), "a read-only store");
-      try {
-        System.setProperty(hooks, "true");
-        AgentSetup.setUp(bundled, noIni.resolve("eclipse"), question);
-        System.clearProperty(hooks);
-        String update = AgentSetup.noticeKey(AgentJars.Action.UPDATE, AgentJars.version(bundled));
-        check(
-            update.equals(preferences.get("manualNoticeFor", null)),
-            "a plugin update that turns the add into an update shows the notice again: "
-                + preferences.get("manualNoticeFor", null));
-        AgentSetup.decline();
-        check(AgentSetup.declined(), "the choice holds though it cannot be saved");
-      } finally {
-        store.toFile().setWritable(true);
-        preferences.remove("agentDeclined");
+      // A preference store that cannot be written keeps the choice for this session. Windows
+      // cannot make a folder read-only, so only Linux and macOS check it.
+      if (!org.eclipse.core.runtime.Platform.OS_WIN32.equals(
+          org.eclipse.core.runtime.Platform.getOS())) {
+        Path store = preferenceStore();
+        check(store.toFile().setWritable(false) || !store.toFile().canWrite(), "a read-only store");
+        try {
+          System.setProperty(hooks, "true");
+          AgentSetup.setUp(bundled, noIni.resolve("eclipse"), question);
+          System.clearProperty(hooks);
+          String update = AgentSetup.noticeKey(AgentJars.Action.UPDATE, AgentJars.version(bundled));
+          check(
+              update.equals(preferences.get("manualNoticeFor", null)),
+              "a plugin update that turns the add into an update shows the notice again: "
+                  + preferences.get("manualNoticeFor", null));
+          AgentSetup.decline();
+          check(AgentSetup.declined(), "the choice holds though it cannot be saved");
+        } finally {
+          store.toFile().setWritable(true);
+          preferences.remove("agentDeclined");
+        }
       }
 
       Path file = Files.writeString(tmp.resolve("home-is-a-file"), "");
