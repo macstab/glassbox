@@ -52,8 +52,7 @@ public final class GlassBoxErrorFilter implements JavaErrorFilter {
     Optional<JavaCompilationError<PsiElement, JavaResolveResult>> selected =
         error.forKind(JavaErrorKinds.ACCESS_GENERIC_PROBLEM);
     if (selected.isPresent()) {
-      PsiClass qualifying = qualifyingClass(selected.get().psi());
-      return qualifying != null && OpenedMembers.allows(selected.get().psi(), qualifying);
+      return opensQualifyingClass(selected.get().psi());
     }
     Optional<JavaCompilationError<PsiElement, PsiClass>> type =
         error.forKind(JavaErrorKinds.CLASS_NOT_ACCESSIBLE, JavaErrorKinds.TYPE_INACCESSIBLE);
@@ -61,6 +60,18 @@ public final class GlassBoxErrorFilter implements JavaErrorFilter {
       return OpenedMembers.allows(type.get().psi(), type.get().context());
     }
     return extendsUnsealedType(error);
+  }
+
+  /**
+   * Whether the build opens the class a member that is accessible by itself is selected from, which
+   * IntelliJ found inaccessible.
+   *
+   * @param place the reference to the member
+   * @return {@code true} if the access to that class is allowed
+   */
+  static boolean opensQualifyingClass(PsiElement place) {
+    PsiClass qualifying = qualifyingClass(place);
+    return qualifying != null && OpenedMembers.allows(place, qualifying);
   }
 
   /**

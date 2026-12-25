@@ -29,6 +29,18 @@ public class OpenedCallChecksTest extends GlassBoxTestCase {
           private void closed() throws java.io.IOException {}
         }
         """);
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox("why") static class Hidden {
+            public void close(int x) throws java.io.IOException {}
+            public static void stop(int x) {}
+          }
+          public static Hidden hidden() { return null; }
+        }
+        """);
   }
 
   /** The errors of a source as "highlighted text: description", in source order. */
@@ -103,6 +115,38 @@ public class OpenedCallChecksTest extends GlassBoxTestCase {
     assertEquals(errors.toString(), 2, errors.size());
     assertEquals("Loader: Unhandled exception: java.io.IOException", errors.get(0));
     assertTrue(errors.toString(), errors.get(1).startsWith("1: "));
+  }
+
+  public void testAMethodSelectedThroughAnOpenedClassKeepsItsChecks() {
+    List<String> errors =
+        testErrors(
+            """
+            void wrong() throws Exception { com.acme.Calc.hidden().close("x"); }
+            void unhandled() { com.acme.Calc.hidden().close(1); }
+            void handled() throws java.io.IOException { com.acme.Calc.hidden().close(1); }
+            void viaName() { com.acme.Calc.Hidden.stop("x"); }
+            """);
+
+    assertEquals(errors.toString(), 3, errors.size());
+    assertTrue(errors.toString(), errors.get(0).startsWith("\"x\": "));
+    assertEquals("close: Unhandled exception: java.io.IOException", errors.get(1));
+    assertTrue(errors.toString(), errors.get(2).startsWith("\"x\": "));
+  }
+
+  public void testAMethodSelectedThroughAClosedClassKeepsOnlyItsAccessError() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        public class Shut {
+          static class Hidden { public void close(int x) {} }
+          public static Hidden hidden() { return null; }
+        }
+        """);
+
+    List<String> errors = testErrors("void use() { com.acme.Shut.hidden().close(\"x\"); }");
+
+    assertEquals(errors.toString(), 1, errors.size());
+    assertTrue(errors.toString(), errors.get(0).contains("Cannot access"));
   }
 
   public void testAnUnresolvedCallKeepsOnlyItsOwnError() {

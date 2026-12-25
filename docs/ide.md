@@ -75,7 +75,7 @@ project, because the build tests every other module against its original classes
 access error, completion offers the member as not opened, and the fix is `@GlassBoxFor` in the test.
 
 IntelliJ skips some checks of a call whose target it finds inaccessible. For a call or creation whose access error
-GlassBox removes, the plugin runs them itself, with IntelliJ's messages: the arguments must fit the parameters, and a
+GlassBox removes (also a method selected from a class that `@GlassBox` opens), the plugin runs them itself, with IntelliJ's messages: the arguments must fit the parameters, and a
 checked exception of an opened method must be caught or declared, as javac requires.
 
 Eclipse, VS Code and NetBeans apply the same rule: a member that `@GlassBox` opens is accessible for the tests of the

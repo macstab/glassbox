@@ -15,15 +15,17 @@ import com.intellij.psi.PsiClassType;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiExpressionList;
+import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiMethodCallExpression;
 import com.intellij.psi.infos.MethodCandidateInfo;
 
 /**
  * Runs the checks IntelliJ skips for a call or creation whose target it finds inaccessible, when
- * {@link GlassBoxErrorFilter} hides that access error because GlassBox opens the target: the
- * arguments must fit the parameters, and a method's checked exceptions must be handled. Without
- * them the editor would show such a call as clean while javac rejects it. A creation keeps its
- * exception check in IntelliJ, so only its arguments are checked here.
+ * {@link GlassBoxErrorFilter} hides that access error because GlassBox opens the target or, for a
+ * method selected from an inaccessible class, that class: the arguments must fit the parameters,
+ * and a method's checked exceptions must be handled. Without them the editor would show such a call
+ * as clean while javac rejects it. A creation keeps its exception check in IntelliJ, so only its
+ * arguments are checked here.
  */
 public final class OpenedCallChecks implements Annotator {
 
@@ -40,7 +42,7 @@ public final class OpenedCallChecks implements Annotator {
         || !(call.resolveMethodGenerics() instanceof MethodCandidateInfo candidate)
         || candidate.isAccessible()
         || !GlassBoxErrorFilter.isTestCode(call.getContainingFile())
-        || !OpenedMembers.allows(call, candidate.getElement())) {
+        || !opened(call, candidate.getElement())) {
       return;
     }
     if (!candidate.isApplicable()) {
@@ -51,6 +53,16 @@ public final class OpenedCallChecks implements Annotator {
         report(JavaErrorKinds.EXCEPTION_UNHANDLED.create(call, unhandled), holder);
       }
     }
+  }
+
+  /**
+   * Whether GlassBox hides the access error: it opens the method itself, or the class it is
+   * selected from, as in {@code client.session().close()} with an opened {@code Session}.
+   */
+  private static boolean opened(PsiCallExpression call, PsiMethod method) {
+    return OpenedMembers.allows(call, method)
+        || call instanceof PsiMethodCallExpression methodCall
+            && GlassBoxErrorFilter.opensQualifyingClass(methodCall.getMethodExpression());
   }
 
   /** As IntelliJ does: on each mismatched argument, or on the whole list for a wrong count. */
