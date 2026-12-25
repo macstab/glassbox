@@ -165,6 +165,12 @@ testing {
 
 gradlePlugin.testSourceSets(sourceSets["functionalTest"])
 
+// Gradle's ProjectBuilder creates its objects through a JDK method that the newest early-access
+// JDK turns off; this property turns it on again until Gradle stops using it.
+tasks.matching { it.name == "testJdkEa" }.configureEach {
+    (this as Test).systemProperty("jdk.reflect.allowNonSerializableConstruction", "true")
+}
+
 tasks.named("check") {
     dependsOn(testing.suites.named("functionalTest"))
 }
