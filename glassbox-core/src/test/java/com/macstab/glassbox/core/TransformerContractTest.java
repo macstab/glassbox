@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -273,6 +274,78 @@ class TransformerContractTest {
     GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
 
     assertThat(Fixtures.files(dir.resolve("out"))).containsOnlyKeys("com/acme/Calc.class");
+  }
+
+  @Test
+  void aSecondTransformOfTheSameInputTouchesNoOutputFile(@TempDir Path dir) throws Exception {
+    Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
+    Files.writeString(classes.resolve("application.properties"), "a=1");
+    Path out = dir.resolve("out");
+    GlassBoxTransformer.transform(classes, out, Options.defaults());
+    FileTime old = FileTime.fromMillis(1_000_000_000_000L);
+    List<Path> written = outputFiles(out);
+    for (Path file : written) {
+      Files.setLastModifiedTime(file, old);
+    }
+
+    GlassBoxTransformer.transform(classes, out, Options.defaults());
+
+    assertThat(written).hasSize(2);
+    for (Path file : written) {
+      assertThat(Files.getLastModifiedTime(file)).as(file.toString()).isEqualTo(old);
+    }
+  }
+
+  @Test
+  void aSecondTransformRewritesOnlyWhatChangedAndDropsWhatIsGone(@TempDir Path dir)
+      throws Exception {
+    Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
+    Files.writeString(classes.resolve("application.properties"), "a=1");
+    Files.writeString(classes.resolve("gone.properties"), "x");
+    Path out = dir.resolve("out");
+    GlassBoxTransformer.transform(classes, out, Options.defaults());
+    FileTime old = FileTime.fromMillis(1_000_000_000_000L);
+    for (Path file : outputFiles(out)) {
+      Files.setLastModifiedTime(file, old);
+    }
+    Files.writeString(classes.resolve("application.properties"), "a=2");
+    Files.delete(classes.resolve("gone.properties"));
+    Files.createDirectories(out.resolve("stale/deep"));
+    Files.writeString(out.resolve("stale/deep/Old.class"), "stale");
+
+    GlassBoxTransformer.transform(classes, out, Options.defaults());
+
+    assertThat(Fixtures.files(out))
+        .containsOnlyKeys("com/acme/Calc.class", "application.properties");
+    assertThat(Files.readString(out.resolve("application.properties"))).isEqualTo("a=2");
+    assertThat(Files.getLastModifiedTime(out.resolve("com/acme/Calc.class"))).isEqualTo(old);
+    assertThat(out.resolve("stale")).doesNotExist();
+  }
+
+  @Test
+  void aFileTakesThePlaceOfADirectoryAndTheOtherWayRound(@TempDir Path dir) throws Exception {
+    Path classes = Files.createDirectories(dir.resolve("classes"));
+    Files.createDirectories(classes.resolve("a"));
+    Files.writeString(classes.resolve("a/x.properties"), "1");
+    Files.writeString(classes.resolve("b"), "2");
+    Path out = dir.resolve("out");
+    GlassBoxTransformer.transform(classes, out, Options.defaults());
+    Files.delete(classes.resolve("a/x.properties"));
+    Files.delete(classes.resolve("a"));
+    Files.writeString(classes.resolve("a"), "3");
+    Files.delete(classes.resolve("b"));
+    Files.createDirectories(classes.resolve("b"));
+    Files.writeString(classes.resolve("b/y.properties"), "4");
+
+    GlassBoxTransformer.transform(classes, out, Options.defaults());
+
+    assertThat(Fixtures.files(out)).containsOnlyKeys("a", "b/y.properties");
+  }
+
+  private static List<Path> outputFiles(Path out) throws IOException {
+    try (var stream = Files.walk(out)) {
+      return stream.filter(Files::isRegularFile).toList();
+    }
   }
 
   @Test

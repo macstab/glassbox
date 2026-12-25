@@ -4,13 +4,17 @@ package com.macstab.glassbox.core;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -58,7 +62,8 @@ public final class GlassBoxTransformer {
    * Transforms one directory.
    *
    * @param inputDir the compiled main classes
-   * @param outputDir the directory to write; it is emptied first and must not overlap the input
+   * @param outputDir the directory to write; what it holds beyond the result is removed, a file
+   *     whose content stays is left untouched; it must not overlap the input
    * @param options the options
    * @return the report; without output if it has errors
    * @throws UncheckedIOException if reading or writing fails
@@ -73,7 +78,8 @@ public final class GlassBoxTransformer {
    * one output directory.
    *
    * @param inputDirs the compiled main classes; missing directories are skipped
-   * @param outputDir the directory to write; it is emptied first and must not overlap any input
+   * @param outputDir the directory to write; what it holds beyond the result is removed, a file
+   *     whose content stays is left untouched; it must not overlap any input
    * @param options the options
    * @return the report; without output if it has errors
    * @throws UncheckedIOException if reading or writing fails
@@ -127,8 +133,8 @@ public final class GlassBoxTransformer {
     new FrameworkAnalyzer(index, plan, diagnostics).analyze();
     ClassIndex.reportUnreadable(index.unreadable(), diagnostics);
 
-    clean(output);
     if (diagnostics.hasErrors()) {
+      clean(output, Set.of());
       return new Report(
           List.of(),
           diagnostics.all(),
@@ -136,6 +142,9 @@ public final class GlassBoxTransformer {
           OpenedElements.EMPTY,
           System.nanoTime() - start);
     }
+    // What the input still holds stays where it is until it changes: a build tool that watches the
+    // output (the Maven compiler's change detection) then sees only the files that changed.
+    clean(output, files.keySet());
     Map<String, String> classByPath = new TreeMap<>();
     pathByClass.forEach((name, path) -> classByPath.put(path, name));
     List<Map.Entry<String, Path>> rewrite = new ArrayList<>();
@@ -250,20 +259,38 @@ public final class GlassBoxTransformer {
     return files;
   }
 
-  private static void clean(Path output) {
+  /**
+   * Creates {@code output} and removes from it every file whose relative path is not in {@code
+   * keep}, then every directory left empty.
+   */
+  private static void clean(Path output, Set<String> keep) {
     try {
       Files.createDirectories(output);
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot create " + output, e);
     }
     try (Stream<Path> stream = Files.walk(output)) {
+      // Deepest first, so a directory is looked at after what it held.
       for (Path path : stream.sorted(Comparator.reverseOrder()).toList()) {
-        if (!path.equals(output)) {
+        if (path.equals(output)) {
+          continue;
+        }
+        if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+          deleteIfEmpty(path);
+        } else if (!keep.contains(output.relativize(path).toString().replace('\\', '/'))) {
           Files.delete(path);
         }
       }
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot clean " + output, e);
+    }
+  }
+
+  private static void deleteIfEmpty(Path directory) throws IOException {
+    try (Stream<Path> children = Files.list(directory)) {
+      if (children.findAny().isEmpty()) {
+        Files.delete(directory);
+      }
     }
   }
 
@@ -277,6 +304,9 @@ public final class GlassBoxTransformer {
 
   private static void write(Path target, byte[] bytes) {
     try {
+      if (Files.isRegularFile(target) && Arrays.equals(Files.readAllBytes(target), bytes)) {
+        return;
+      }
       Files.createDirectories(target.getParent());
       Files.write(target, bytes);
     } catch (IOException e) {
@@ -286,8 +316,11 @@ public final class GlassBoxTransformer {
 
   private static void copy(Path source, Path target) {
     try {
+      if (Files.isRegularFile(target) && Files.mismatch(source, target) == -1) {
+        return;
+      }
       Files.createDirectories(target.getParent());
-      Files.copy(source, target);
+      Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot copy " + source + " to " + target, e);
     }
