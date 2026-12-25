@@ -14,6 +14,7 @@ import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.jvm.tasks.Jar;
 
+import com.macstab.glassbox.gradle.internal.ConfiguredSuites;
 import com.macstab.glassbox.gradle.internal.CoverageWiring;
 import com.macstab.glassbox.gradle.internal.ExtensionDefaults;
 import com.macstab.glassbox.gradle.internal.LibrariesWiring;
@@ -95,9 +96,10 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
         project.getExtensions().getByType(JavaPluginExtension.class).getSourceSets();
     SourceSet main = sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME);
     Provider<Directory> buildDir = project.getLayout().getBuildDirectory().dir("glassbox");
+    ConfiguredSuites suites = new ConfiguredSuites(project, sourceSets);
 
     MainTransformation.Result transformation =
-        MainTransformation.register(project, extension, sourceSets, main, buildDir);
+        MainTransformation.register(project, extension, sourceSets, suites, main, buildDir);
     Provider<RegularFile> policyFile = transformation.policyFile();
     Provider<Directory> opened = transformation.opened();
     Provider<RegularFile> mainAccess = transformation.mainAccess();
@@ -107,7 +109,7 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
     Provider<RegularFile> mainJar = jar.flatMap(Jar::getArchiveFile);
 
     VerificationWiring.register(
-        project, extension, sourceSets, main, buildDir, policyFile, opened, mainJar);
+        project, extension, suites, main, buildDir, policyFile, opened, mainJar);
 
     FileCollection mainOutputs = project.files(main.getOutput().getClassesDirs(), mainJar);
     FileCollection mainClasses = main.getOutput().getClassesDirs();

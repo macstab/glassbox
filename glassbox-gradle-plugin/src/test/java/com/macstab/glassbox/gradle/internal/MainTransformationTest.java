@@ -19,14 +19,10 @@ import com.macstab.glassbox.gradle.GlassBoxGradlePlugin;
 class MainTransformationTest {
 
   @Test
-  void aConfiguredSuiteWithoutASourceSetFailsWithAGlassBoxMessage() {
+  void aConfiguredSuiteWithoutASourceSetAddsNoTestSourceRoots() {
     GlassBoxPolicyTask policy = policyWithSuites("test", "noSuchSuite");
 
-    assertThatThrownBy(() -> policy.getTestSourceRoots().get())
-        .rootCause()
-        .isInstanceOf(GradleException.class)
-        .hasMessageContaining("GlassBox: suites")
-        .hasMessageContaining("\"noSuchSuite\" is not a source set");
+    assertThat(policy.getTestSourceRoots().get()).containsExactly("src/test/java");
   }
 
   @Test
@@ -36,8 +32,9 @@ class MainTransformationTest {
     assertThatThrownBy(() -> policy.getTestSourceRoots().get())
         .rootCause()
         .isInstanceOf(GradleException.class)
+        .hasMessageContaining("GlassBox: suites")
         .hasMessageContaining("\"main\" is the main source set")
-        .hasMessageContaining("\"other\" is not a source set");
+        .hasMessageNotContaining("other");
   }
 
   private static GlassBoxPolicyTask policyWithSuites(String... suites) {

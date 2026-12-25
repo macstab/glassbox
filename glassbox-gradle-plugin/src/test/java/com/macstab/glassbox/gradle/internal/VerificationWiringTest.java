@@ -32,7 +32,7 @@ class VerificationWiringTest {
   @TempDir Path dir;
 
   @Test
-  void theLibraryCopiesCheckedAreThoseOfTheConfiguredSuites() {
+  void theLibraryCopiesCheckedAreThoseOfTheConfiguredSuitesThatAreSourceSets() {
     project.getPluginManager().apply("java");
     project.getPluginManager().apply("com.macstab.glassbox");
     project.getExtensions().getByType(SourceSetContainer.class).create("integrationTest");
@@ -40,7 +40,7 @@ class VerificationWiringTest {
         .getExtensions()
         .getByType(GlassBoxExtension.class)
         .getSuites()
-        .set(List.of("test", "integrationTest"));
+        .set(List.of("test", "integrationTest", "noSuchSuite"));
     VerifyNoLeakTask verify =
         (VerifyNoLeakTask) project.getTasks().getByName(GlassBoxGradlePlugin.VERIFY_TASK);
 

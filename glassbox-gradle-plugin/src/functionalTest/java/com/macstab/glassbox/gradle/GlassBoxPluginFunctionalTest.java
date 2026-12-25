@@ -1837,6 +1837,25 @@ class GlassBoxPluginFunctionalTest {
         .contains("\"main\" is the main source set");
   }
 
+  @Test
+  void aSuiteThatIsNotASourceSetOfTheProjectIsIgnoredWithOneWarning() throws IOException {
+    // A multi-project build sets the same suites for every subproject, also for one without an
+    // integrationTest source set.
+    FixtureProject project =
+        FixtureProject.in(dir)
+            .build("glassbox { suites = listOf(\"test\", \"integrationTest\") }")
+            .write();
+
+    BuildResult result = project.runner(CURRENT_GRADLE, "check").build();
+
+    String warning = "GlassBox: suite \"integrationTest\" is not a source set of project ':'";
+    assertThat(result.getOutput().lines().filter(line -> line.contains(warning))).hasSize(1);
+    assertThat(result.task(":verifyGlassBoxNoLeak").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+    assertThat(Files.readString(dir.resolve("build/glassbox/policy.json")))
+        .contains("\"src/test/java\"")
+        .doesNotContain("integrationTest");
+  }
+
   private static final String GB0602_BANNER = "[GB0602] leak verification is disabled";
   private static final String GB0212_BANNER = "[GB0212] the check that GlassBox's test API";
 

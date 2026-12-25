@@ -29,7 +29,6 @@ import org.gradle.api.publish.maven.tasks.AbstractPublishToMaven;
 import org.gradle.api.specs.Spec;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SourceSet;
-import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.bundling.AbstractArchiveTask;
 import org.gradle.api.tasks.bundling.Jar;
@@ -64,7 +63,7 @@ public final class VerificationWiring {
   public static void register(
       Project project,
       GlassBoxExtension extension,
-      SourceSetContainer sourceSets,
+      ConfiguredSuites configuredSuites,
       SourceSet main,
       Provider<Directory> buildDir,
       Provider<RegularFile> policyFile,
@@ -136,8 +135,8 @@ public final class VerificationWiring {
                           project.files(
                               (Callable<List<Provider<Directory>>>)
                                   () ->
-                                      ConfiguredSuites.validated(
-                                              extension.getSuites().get(), sourceSets)
+                                      configuredSuites
+                                          .existing(extension.getSuites().get())
                                           .stream()
                                           .map(suite ->
                                               LibrariesWiring.librariesTask(project, suite)

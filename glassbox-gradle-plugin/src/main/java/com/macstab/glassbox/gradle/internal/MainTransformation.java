@@ -47,6 +47,7 @@ public final class MainTransformation {
       Project project,
       GlassBoxExtension extension,
       SourceSetContainer sourceSets,
+      ConfiguredSuites configuredSuites,
       SourceSet main,
       Provider<Directory> buildDir) {
     File projectDir = project.getProjectDir();
@@ -80,7 +81,9 @@ public final class MainTransformation {
                       .set(
                           extension
                               .getSuites()
-                              .map(suites -> testSourceRoots(projectDir, sourceSets, suites)));
+                              .map(suites ->
+                                  testSourceRoots(
+                                      projectDir, sourceSets, configuredSuites, suites)));
                   task.getPolicyFile().set(buildDir.map(dir -> dir.file("policy.json")));
                   task.getVersionFile()
                       .set(buildDir.map(dir -> dir.file(PolicyFiles.VERSION_FILE)));
@@ -189,12 +192,15 @@ public final class MainTransformation {
    * #languageSources}). Resolved when the property is queried, after the suites and every source
    * set are configured.
    *
-   * @throws org.gradle.api.GradleException if a suite is main or not a source set
+   * @throws org.gradle.api.GradleException if a suite is main
    */
   private static List<String> testSourceRoots(
-      File projectDir, SourceSetContainer sourceSets, List<String> suites) {
+      File projectDir,
+      SourceSetContainer sourceSets,
+      ConfiguredSuites configuredSuites,
+      List<String> suites) {
     Set<File> roots = new LinkedHashSet<>();
-    for (String suite : ConfiguredSuites.validated(suites, sourceSets)) {
+    for (String suite : configuredSuites.existing(suites)) {
       roots.addAll(sourceDirectories(sourceSets.getByName(suite)));
     }
     // Relative to the project, so the policy (an input of compilation) does not depend on where the
