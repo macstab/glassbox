@@ -113,7 +113,7 @@ final class TestUseCounter {
     }
     USES.prune();
     StandaloneProject main = new StandaloneProject(mainSources, compile);
-    CompilationUnit mainUnit = main.parse(text, StandaloneProject.unitName(file));
+    CompilationUnit mainUnit = main.parse(text, file);
     Map<DeclarationChecks.Opened, String> keys = new HashMap<>();
     Set<String> names = new LinkedHashSet<>();
     for (DeclarationChecks.Opened mark : opened) {
@@ -190,8 +190,7 @@ final class TestUseCounter {
     if (cached != null) {
       return cached;
     }
-    Map<String, Integer> counted =
-        Map.copyOf(TestUses.countAll(tests.parse(source, StandaloneProject.unitName(test))));
+    Map<String, Integer> counted = Map.copyOf(TestUses.countAll(tests.parse(source, test)));
     USES.put(test, stamp, counted);
     return counted;
   }

@@ -14,6 +14,7 @@ import java.util.function.Predicate;
 
 import javax.swing.text.StyledDocument;
 
+import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -112,6 +113,27 @@ class StandaloneProjectTest {
       package org.apache.commons.lang3.reflect;
       public class FieldUtils {
         public static void writeField(Object target, String name, Object value, boolean force) {}
+      }
+      """;
+
+  private static final String UNNAMED_VARIABLE_TEST =
+      """
+      package com.acme.other;
+      class CalcTest {
+        record P(int x, int y) {}
+        int use(com.acme.Calc calc, Object o) {
+          if (o instanceof P(int x, _)) { }
+          return calc.state;
+        }
+      }
+      """;
+
+  private static final String UNNAMED_PATTERN =
+      """
+      package com.acme.other;
+      class A {
+        record P(int x, int y) {}
+        boolean f(Object o) { return o instanceof P(_, _); }
       }
       """;
 
@@ -440,6 +462,47 @@ class StandaloneProjectTest {
     assertThat(result.get("main/com/acme/Calc.java"))
         .contains("@GlassBox(value = \"\", testClasses = \"CalcTest\") private int state;")
         .doesNotContain("@GlassBox(\"used directly by CalcTest\")");
+  }
+
+  @Test
+  void aTestThatUsesAnUnnamedVariableStillGetsTheOpenFixAtTheProjectsSourceLevel()
+      throws Exception {
+    Project project = project();
+    write("test/com/acme/other/CalcTest.java", UNNAMED_VARIABLE_TEST);
+    HintTest.create().sourceLevel("25");
+
+    Map<String, String> result = project.accessFix("test/com/acme/other/CalcTest.java", "state;");
+
+    assertThat(result.get("main/com/acme/Calc.java"))
+        .contains("@GlassBox(\"\") private int state;");
+  }
+
+  @Test
+  void aFileIsParsedAtItsProjectsSourceLevelNotAtANewerOne() throws Exception {
+    Project project = project();
+    FileObject file = unnamedPatternFile();
+    HintTest.create().sourceLevel("17");
+
+    assertThat(project.standalone.parse(UNNAMED_PATTERN, file).getProblems()).isNotEmpty();
+  }
+
+  @Test
+  void anUnknownSourceLevelFallsBackToTheNewestLevelTheCompilerSupports() {
+    assertThat(StandaloneProject.complianceOf(null))
+        .isEqualTo(JavaCore.latestSupportedJavaVersion());
+    assertThat(StandaloneProject.complianceOf("17")).isEqualTo("17");
+  }
+
+  @Test
+  void aSourceTextWithoutAFileIsParsedAtTheNewestLevelTheCompilerSupports() throws Exception {
+    Project project = project();
+
+    assertThat(project.standalone.parse(UNNAMED_PATTERN, "A.java").getProblems()).isEmpty();
+  }
+
+  private FileObject unnamedPatternFile() throws Exception {
+    write("test/com/acme/other/A.java", UNNAMED_PATTERN);
+    return toFileObject(src.resolve("test/com/acme/other/A.java"));
   }
 
   @Test

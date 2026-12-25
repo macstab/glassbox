@@ -157,7 +157,7 @@ final class ReflectionUsageSearch {
       visiting.accept(child);
       try {
         StandaloneProject project = projects.apply(child);
-        CompilationUnit unit = project.parse(source, StandaloneProject.unitName(child));
+        CompilationUnit unit = project.parse(source, child);
         for (ReflectionUsages.Usage usage : ReflectionUsages.in(unit, source, project)) {
           found.add(new Found(child, unit.getLineNumber(usage.offset()), usage.message()));
         }

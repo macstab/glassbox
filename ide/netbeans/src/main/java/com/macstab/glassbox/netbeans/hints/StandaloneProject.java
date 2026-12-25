@@ -30,6 +30,7 @@ import org.eclipse.jface.text.Document;
 import org.jspecify.annotations.Nullable;
 import org.netbeans.api.java.classpath.ClassPath;
 import org.netbeans.api.java.queries.SourceForBinaryQuery;
+import org.netbeans.api.java.queries.SourceLevelQuery;
 import org.netbeans.api.project.FileOwnerQuery;
 import org.netbeans.api.project.Project;
 import org.netbeans.api.queries.FileEncodingQuery;
@@ -220,16 +221,37 @@ final class StandaloneProject implements GlassBoxFixes.Project {
   /**
    * Parses source text standalone, with bindings resolved against this project's environment (the
    * running JVM supplies the boot classpath, as {@code Workspace} does for the tests of {@code
-   * glassbox-jdt-fixes}).
+   * glassbox-jdt-fixes}), at the newest Java level the compiler supports.
    *
    * @param source the source text
    * @param unitName a name ending in {@code .java}, for diagnostics
    * @return the parsed unit
    */
   CompilationUnit parse(String source, String unitName) {
+    return parse(source, unitName, complianceOf(null));
+  }
+
+  /**
+   * Parses a project file at the source level NetBeans knows for it, so that syntax newer than the
+   * project's level is not accepted and syntax up to it is (the newest level the compiler supports
+   * if NetBeans has no answer).
+   *
+   * @param source the file's text
+   * @param file the file
+   * @return the parsed unit
+   */
+  CompilationUnit parse(String source, FileObject file) {
+    return parse(source, unitName(file), complianceOf(SourceLevelQuery.getSourceLevel(file)));
+  }
+
+  static String complianceOf(@Nullable String sourceLevel) {
+    return sourceLevel != null ? sourceLevel : JavaCore.latestSupportedJavaVersion();
+  }
+
+  private CompilationUnit parse(String source, String unitName, String compliance) {
     ASTParser parser = ASTParser.newParser(AST.getJLSLatest());
     Map<String, String> options = JavaCore.getOptions();
-    JavaCore.setComplianceOptions("17", options);
+    JavaCore.setComplianceOptions(compliance, options);
     parser.setCompilerOptions(options);
     parser.setKind(ASTParser.K_COMPILATION_UNIT);
     parser.setResolveBindings(true);
@@ -262,7 +284,7 @@ final class StandaloneProject implements GlassBoxFixes.Project {
    * @return the parsed unit
    */
   CompilationUnit parseAnchor(FileObject file, String source) {
-    CompilationUnit unit = parse(source, unitName(file));
+    CompilationUnit unit = parse(source, file);
     unitFiles.put(unit, file);
     unitSources.put(unit, source);
     return unit;
@@ -370,7 +392,7 @@ final class StandaloneProject implements GlassBoxFixes.Project {
     if (cached != null && cached.text().equals(text)) {
       return cached.unit();
     }
-    CompilationUnit unit = parse(text, unitName(file));
+    CompilationUnit unit = parse(text, file);
     declaringFileParses++;
     declaringParses.put(file.getPath(), new DeclaringParse(text, unit));
     return unit;
