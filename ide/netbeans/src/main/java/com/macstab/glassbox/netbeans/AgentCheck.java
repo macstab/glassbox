@@ -206,7 +206,8 @@ public final class AgentCheck implements Runnable {
    * @param agentJar the agent jar to start
    * @return {@code false} if the file has no {@code netbeans_default_options} line to add it to, as
    *     a {@code netbeans.conf} of the user directory usually has none; it is left as it is
-   * @throws IOException if the file cannot be read or replaced
+   * @throws IOException if the file cannot be read or replaced, or its line is in a form that
+   *     cannot be rewritten safely
    */
   static boolean addToConf(File conf, File agentJar) throws IOException {
     String updated;
@@ -216,6 +217,9 @@ public final class AgentCheck implements Runnable {
               Files.readString(conf.toPath(), StandardCharsets.UTF_8), agentJar.getAbsolutePath());
     } catch (IllegalArgumentException e) {
       return false;
+    } catch (IllegalStateException e) {
+      // The launcher uses this assignment, so no earlier conf is an alternative: the user is told.
+      throw new IOException(e.getMessage(), e);
     }
     writeAtomically(conf.toPath(), updated);
     return true;

@@ -416,7 +416,10 @@ it would never start. The notification of an agent older than the module's offer
 agent has *Don't Ask Again* (kept: to be asked again, delete the line `agentDeclined=true` from
 `<userdir>/config/Preferences/com/macstab/glassbox/netbeans.properties` with NetBeans closed, or add the agent by hand
 as below). A `netbeans.conf` without a `netbeans_default_options` line (the user directory's
-usually has none) is left alone, and the notification says to add the option yourself. By hand:
+usually has none) is left alone, and the notification says to add the option yourself. So does a line the plugin
+cannot rewrite safely (a value built from other variables, say): it is the line the launcher uses, so the agent is not
+put into the other file. Double-quoted, single-quoted and plain values, with or without `export`, are edited, and
+only the spaces next to the agent option change. By hand:
 
 ```
 netbeans_default_options="... -J-javaagent:/path/to/glassbox-javac-agent-X.Y.Z.jar"

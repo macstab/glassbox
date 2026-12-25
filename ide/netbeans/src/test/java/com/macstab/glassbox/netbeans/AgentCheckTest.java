@@ -263,6 +263,49 @@ class AgentCheckTest {
   }
 
   @Test
+  void aUserConfWithASingleQuotedOptionsLineGetsTheAgent() throws IOException {
+    Path installConf = Files.createDirectories(dir.resolve("install/etc")).resolve("netbeans.conf");
+    Files.writeString(installConf, "netbeans_default_options=\"-J-Xss2m\"\n");
+    Path userConf = Files.createDirectories(dir.resolve("user/etc")).resolve("netbeans.conf");
+    Files.writeString(userConf, "netbeans_default_options='-J-Xmx4g'\n");
+    Path home = Files.createDirectory(dir.resolve("home"));
+
+    AgentCheck.Notice notice =
+        AgentCheck.applyAndDescribe(
+            List.of(installConf.toFile(), userConf.toFile()),
+            agent("agent").toFile(),
+            home.toFile());
+
+    assertThat(notice.text()).startsWith(userConf.toFile().getAbsolutePath());
+    assertThat(Files.readString(userConf))
+        .startsWith("netbeans_default_options='-J-Xmx4g -J-javaagent:");
+    assertThat(Files.readString(installConf)).isEqualTo("netbeans_default_options=\"-J-Xss2m\"\n");
+  }
+
+  @Test
+  void aUserConfLineThatCannotBeEditedSafelyIsNotSkippedForTheInstallationsConf()
+      throws IOException {
+    Path installConf = Files.createDirectories(dir.resolve("install/etc")).resolve("netbeans.conf");
+    Files.writeString(installConf, "netbeans_default_options=\"-J-Xss2m\"\n");
+    Path userConf = Files.createDirectories(dir.resolve("user/etc")).resolve("netbeans.conf");
+    Files.writeString(userConf, "netbeans_default_options=$OTHER_OPTIONS\n");
+    Path home = Files.createDirectory(dir.resolve("home"));
+    File agent = agent("agent").toFile();
+
+    AgentCheck.Notice notice =
+        AgentCheck.applyAndDescribe(
+            List.of(installConf.toFile(), userConf.toFile()), agent, home.toFile());
+
+    assertThat(notice.title()).isEqualTo("GlassBox: could not update netbeans.conf");
+    assertThat(notice.text())
+        .contains(
+            "-J-javaagent:" + AgentCheck.stableAgentJar(agent, home.toFile()).getAbsolutePath())
+        .contains("netbeans_default_options yourself");
+    assertThat(Files.readString(installConf)).isEqualTo("netbeans_default_options=\"-J-Xss2m\"\n");
+    assertThat(Files.readString(userConf)).isEqualTo("netbeans_default_options=$OTHER_OPTIONS\n");
+  }
+
+  @Test
   void aUserConfWithoutAnOptionsLineLeavesTheAgentToTheInstallationsConf() throws IOException {
     Path installConf = Files.createDirectories(dir.resolve("install/etc")).resolve("netbeans.conf");
     Files.writeString(installConf, "netbeans_default_options=\"-J-Xss2m\"\n");
