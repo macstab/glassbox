@@ -305,7 +305,8 @@ Install from the JetBrains Marketplace once listed, or `glassbox-intellij-X.Y.Z.
 and 2026.2.1. Active when *Settings > Plugins* lists it enabled; uninstall there, nothing else to remove.
 
 Beyond the matrix: reads `@GlassBoxFor` on parameters and local variables, applies `allow`/`deny`, and *Find
-Usages* / *Rename* reach the tests.
+Usages* / *Rename* reach the tests that use a member opened by `@GlassBox` or by a `@GlassBoxFor` in the test, in the
+test sources the policy names.
 
 Builds: Gradle projects *Build Tools > Gradle*, *Build and run using:* **Gradle** (the default); Maven projects
 *Build Tools > Maven > Runner*, **Delegate IDE build/run actions to Maven**. IntelliJ IDEA's own build (*Build and run

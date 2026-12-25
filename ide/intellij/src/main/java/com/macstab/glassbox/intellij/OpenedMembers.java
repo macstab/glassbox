@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaPsiFacade;
@@ -42,7 +43,12 @@ import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.PsiReferenceList;
 import com.intellij.psi.PsiType;
 import com.intellij.psi.PsiVariable;
+import com.intellij.psi.impl.java.stubs.index.JavaAnnotationIndex;
+import com.intellij.psi.search.GlobalSearchScope;
+import com.intellij.psi.util.CachedValueProvider;
+import com.intellij.psi.util.CachedValuesManager;
 import com.intellij.psi.util.ClassUtil;
+import com.intellij.psi.util.PsiModificationTracker;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.PsiUtil;
 import com.intellij.psi.util.TypeConversionUtil;
@@ -226,6 +232,52 @@ final class OpenedMembers {
       }
     }
     return false;
+  }
+
+  /**
+   * Whether a {@code @GlassBoxFor} in the project's test code names the element, wherever the test
+   * is: the use scope of a member of a sibling module reaches those tests.
+   */
+  static boolean openedByGlassBoxFor(PsiMember target) {
+    Project project = target.getProject();
+    if (DumbService.isDumb(project)) {
+      return false;
+    }
+    Policy policy = policy(target);
+    return declarationsInProject(project).entrySet().stream()
+        .anyMatch(entry ->
+            entry.getValue().stream()
+                    .anyMatch(declaration ->
+                        covers(
+                            declaration.type(),
+                            GlassBoxForSpec.parse(
+                                declaration.values(), "", new Diagnostics(policy)),
+                            target))
+                && GlassBoxErrorFilter.isTestCode(entry.getKey().getContainingFile()));
+  }
+
+  /**
+   * The {@code @GlassBoxFor} declarations of the project's classes by declaring class, found
+   * through the annotation index. Kept until the next change, as every use scope asks for them.
+   */
+  private static Map<PsiClass, List<Declaration>> declarationsInProject(Project project) {
+    return CachedValuesManager.getManager(project)
+        .getCachedValue(
+            project,
+            () -> {
+              Map<PsiClass, List<Declaration>> result = new LinkedHashMap<>();
+              for (PsiAnnotation annotation :
+                  JavaAnnotationIndex.getInstance()
+                      .getAnnotations(
+                          "GlassBoxFor", project, GlobalSearchScope.projectScope(project))) {
+                PsiClass declaring = PsiTreeUtil.getParentOfType(annotation, PsiClass.class);
+                if (declaring != null) {
+                  result.computeIfAbsent(declaring, OpenedMembers::declarations);
+                }
+              }
+              return CachedValueProvider.Result.create(
+                  result, PsiModificationTracker.MODIFICATION_COUNT);
+            });
   }
 
   private record Declaration(PsiClass type, Map<String, Object> values) {}

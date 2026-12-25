@@ -6,11 +6,13 @@ import java.util.List;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiMember;
+import com.intellij.testFramework.DumbModeTestUtils;
 import com.intellij.testFramework.PsiTestUtil;
 
 /**
- * Find Usages, rename and the gutter icon reach the tests that use a member {@code @GlassBox}
- * opens, wherever the build's test code is.
+ * Find Usages, rename and the gutter icon reach the tests that use a member the build opens for
+ * them, by {@code @GlassBox} or by a {@code @GlassBoxFor} in the test, wherever the build's test
+ * code is.
  */
 public class OpenedUseScopeTest extends GlassBoxTestCase {
 
@@ -38,6 +40,107 @@ public class OpenedUseScopeTest extends GlassBoxTestCase {
     return myFixture.findUsages(target).stream()
         .map(usage -> usage.getVirtualFile().getName())
         .toList();
+  }
+
+  public void testAMemberThatAGlassBoxForInTestCodeOpensIsUsedByTheTests() {
+    myFixture.addFileToProject(
+        "test/com/acme/other/SecretTest.java",
+        """
+        package com.acme.other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = com.acme.Calc.class, methods = "secret", reason = "why")
+        class SecretTest {
+          int use(com.acme.Calc calc) { return calc.secret(); }
+        }
+        """);
+
+    assertEquals(List.of("SecretTest.java"), usagesOf("secret"));
+  }
+
+  public void testAGlassBoxForInAListAndOnAFieldOpensTheMembersAsWell() {
+    myFixture.addFileToProject(
+        "test/com/acme/other/ListTest.java",
+        """
+        package com.acme.other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor.List({@GlassBoxFor(type = com.acme.Calc.class, methods = "secret", reason = "why")})
+        class ListTest {
+          int use(com.acme.Calc calc) { return calc.secret(); }
+        }
+        """);
+    myFixture.addFileToProject(
+        "test/com/acme/other/FieldTest.java",
+        """
+        package com.acme.other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class FieldTest {
+          @GlassBoxFor(fields = "hidden", reason = "why") com.acme.Calc calc;
+          int use() { return calc.hidden; }
+        }
+        """);
+
+    assertEquals(List.of("ListTest.java"), usagesOf("secret"));
+    assertEquals(List.of("FieldTest.java"), usagesOf("hidden"));
+  }
+
+  public void testAMemberThatNoGlassBoxForNamesKeepsIntelliJsUseScope() {
+    myFixture.addFileToProject(
+        "test/com/acme/other/OtherTest.java",
+        """
+        package com.acme.other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = com.acme.Calc.class, methods = "other", reason = "why")
+        class OtherTest {
+          int use(com.acme.Calc calc) { return calc.hidden; }
+        }
+        """);
+    myFixture.addFileToProject(
+        "test/com/acme/other/BrokenTest.java",
+        """
+        package com.acme.other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = com.acme.Missing.class, methods = "secret", reason = "why")
+        class BrokenTest {}
+        """);
+
+    myFixture.addFileToProject(
+        "test/com/acme/other/package-info.java",
+        """
+        @com.macstab.glassbox.api.GlassBoxFor(type = com.acme.Calc.class, methods = "secret")
+        package com.acme.other;
+        """);
+
+    assertEquals(List.of(), usagesOf("secret"));
+    assertEquals(List.of(), usagesOf("hidden"));
+  }
+
+  public void testAGlassBoxForInMainCodeOpensNothing() {
+    myFixture.addFileToProject(
+        "com/acme/other/MainDeclaration.java",
+        """
+        package com.acme.other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = com.acme.Calc.class, methods = "secret", reason = "why")
+        class MainDeclaration {}
+        """);
+
+    assertEquals(List.of(), usagesOf("secret"));
+  }
+
+  public void testNoMemberIsWidenedWhileTheIndicesAreBuilding() {
+    myFixture.addFileToProject(
+        "test/com/acme/other/SecretTest.java",
+        """
+        package com.acme.other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = com.acme.Calc.class, methods = "secret", reason = "why")
+        class SecretTest {}
+        """);
+    PsiMember secret = myFixture.findClass("com.acme.Calc").findMethodsByName("secret", false)[0];
+
+    assertNotNull(new OpenedUseScope().getAdditionalUseScope(secret));
+    DumbModeTestUtils.runInDumbModeSynchronously(
+        getProject(), () -> assertNull(new OpenedUseScope().getAdditionalUseScope(secret)));
   }
 
   public void testTheTestSourcesOfThePolicyAreSearchedThoughTheIdeKnowsThemAsMainCode()

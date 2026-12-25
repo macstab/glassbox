@@ -16,10 +16,10 @@ import com.intellij.psi.search.SearchScope;
 import com.intellij.psi.search.UseScopeEnlarger;
 
 /**
- * Tests use the members {@code @GlassBox} opens: IntelliJ limits the use scope of a private member
- * to its file and of a package-private one to its package, so Find Usages, the gutter icon and
- * rename would miss the tests. Their use scope also covers the project's test code ({@link
- * #testScope}).
+ * Tests use the members {@code @GlassBox} or a {@code @GlassBoxFor} in the test opens: IntelliJ
+ * limits the use scope of a private member to its file and of a package-private one to its package,
+ * so Find Usages, the gutter icon and rename would miss the tests. Their use scope also covers the
+ * project's test code ({@link #testScope}).
  */
 public final class OpenedUseScope extends UseScopeEnlarger {
 
@@ -28,7 +28,8 @@ public final class OpenedUseScope extends UseScopeEnlarger {
 
   @Override
   public @Nullable SearchScope getAdditionalUseScope(PsiElement element) {
-    return element instanceof PsiMember member && OpenedMembers.openedByGlassBox(member)
+    return element instanceof PsiMember member
+            && (OpenedMembers.openedByGlassBox(member) || OpenedMembers.openedByGlassBoxFor(member))
         ? testScope(member)
         : null;
   }
