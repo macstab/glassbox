@@ -66,8 +66,8 @@ Verify a download: `gpg --verify glassbox-rules-X.Y.Z.jar.asc glassbox-rules-X.Y
 
 | Artifact | Target | How |
 |---|---|---|
-| `glassbox-annotation`, `-api`, `-rules`, `-core`, `-javac`, `glassbox-gradle-plugin` + marker, `glassbox-maven-plugin` | GitHub Packages | `publish-release.yml` |
-| same, and `glassbox-netbeans` (packaging `nbm`) | Maven Central | by hand, [Maven Central](#maven-central) |
+| `glassbox-annotation`, `-api`, `-rules`, `-core`, `-javac`, `glassbox-gradle-plugin` + marker, `glassbox-maven-plugin`, `glassbox-netbeans` (packaging `nbm`) | GitHub Packages | `publish-release.yml` |
+| same | Maven Central | by hand, [Maven Central](#maven-central) |
 | `glassbox-gradle-plugin` | Gradle Plugin Portal | not set up, [Gradle Plugin Portal](#gradle-plugin-portal) |
 | IntelliJ zip, VS Code vsix, Eclipse bundle and update site, NetBeans nbm, JDT agent, javac agent | GitHub release, with `.asc` and `SHA256SUMS` | `publish-release.yml` |
 | Eclipse update site | `https://macstab.github.io/glassbox/updates/` (gh-pages: `updates/X.Y.Z/` plus a p2 composite over all versions) | `publish-release.yml`, `.github/scripts/eclipse-update-site.sh` |

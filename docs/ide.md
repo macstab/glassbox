@@ -67,7 +67,7 @@ test runs, and the test classpath is left as the IDE computed it.
 The fixes read *Open 'Calc.state' for tests with @GlassBox*, *Open 'Calc.state' only for CalcTest with @GlassBox*
 (adds `testClasses`) and *Open 'Client.reset()' for this test class with @GlassBoxFor*. An existing `@GlassBoxFor` is extended. JDK types
 get no fix: in IntelliJ the classes of the `java.*` and `jdk.*` modules, as in the build, so a library in a `javax`
-package can be opened; Eclipse and NetBeans still go by the `java.*`, `javax.*` and `jdk.*` packages.
+package can be opened; Eclipse, NetBeans and VS Code still go by the `java.*`, `javax.*` and `jdk.*` packages.
 
 IntelliJ counts a member that `@GlassBox` opens as accessible only for the tests of its own module, of its production
 module and, for a custom suite without one (such as `integrationTest`), of the main source set of the same Gradle
@@ -331,8 +331,9 @@ project. `-Pglassbox.eclipseRelease=` overrides the release (default `2026-09`):
 
 Install from the update site `https://macstab.github.io/glassbox/updates/` (*Help > Install New Software > Add*),
 from `glassbox-eclipse-update-site-X.Y.Z.zip` (`:glassbox-eclipse:updateSiteZip`) via *Add > Archive*, or drop `com.macstab.glassbox.eclipse-X.Y.Z.jar` (`:glassbox-eclipse:bundle`) into
-`dropins`. The bundle declares no version ranges; it needs Java 21 (`Bundle-RequiredExecutionEnvironment`) and is
-built against JDT Core 3.47.
+`dropins`. The bundle declares lower bounds only, no upper ones (JDT Core 3.47, JDT UI 3.39, Core Runtime 3.35, JFace 3.40,
+Workbench 3.140 and so on, the versions the integration test runs on); it needs Java 21
+(`Bundle-RequiredExecutionEnvironment`) and is built against JDT Core 3.47.
 
 At startup `AgentSetup` looks for the system property `com.macstab.glassbox.jdt.hooks`. If absent, it copies the
 agent to `~/.glassbox/agents/glassbox-jdt-agent-<version>.jar` and offers to add it to `eclipse.ini`, if that file and its folder are writable, and
