@@ -293,6 +293,7 @@ class JdtAccessProjectTest {
     assertThat(JdtBindings.resolves(scope, "a.B")).isFalse();
     assertThat(JdtBindings.resolves(scope, "a.B")).isFalse();
     assertThat(JdtBindings.resolves(new Scope(null), "a.B")).isFalse();
+    assertThat(JdtBindings.type(new Scope(null), "a.B")).isNull();
   }
 
   @Test

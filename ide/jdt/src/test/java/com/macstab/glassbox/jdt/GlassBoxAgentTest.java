@@ -264,6 +264,141 @@ class GlassBoxAgentTest {
   }
 
   @Test
+  void inheritedOpensTheSuperclassesInTheLibraryOfTheDeclaredTypeOnly() throws Exception {
+    // The build opens the declared type and its superclasses in the same library; a class that is
+    // not one of them, or a superclass in another library, stays closed.
+    Path library = dir.resolve("library");
+    Path parentLibrary = dir.resolve("parent-library");
+    Files.createDirectories(library);
+    Files.createDirectories(parentLibrary);
+    write(
+        "parent/com/acme/parent/Parent.java",
+        "package com.acme.parent; public class Parent { protected int hidden; }\n");
+    assertThat(compileSources(false, List.of(dir.resolve("parent")), parentLibrary, List.of()))
+        .isEmpty();
+    write(
+        "lib/com/acme/sdk/Base.java",
+        "package com.acme.sdk; public class Base { protected void reset() {} protected int secret; }\n");
+    write(
+        "lib/com/acme/sdk/Client.java",
+        "package com.acme.sdk; public class Client extends Base { private int retries; }\n");
+    write(
+        "lib/com/acme/sdk/Child.java",
+        """
+        package com.acme.sdk;
+        public class Child extends com.acme.parent.Parent { private int own; }
+        """);
+    write(
+        "lib/com/acme/sdk/Holder.java",
+        "package com.acme.sdk; public class Holder { public static class Inner extends Base {} }\n");
+    write(
+        "lib/com/acme/sdk/Other.java",
+        "package com.acme.sdk; public class Other { protected void reset() {} protected int secret; }\n");
+    assertThat(compileSources(false, List.of(dir.resolve("lib")), library, List.of(parentLibrary)))
+        .isEmpty();
+    write(
+        "src/test/java/com/acme/ClientTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.acme.sdk.Other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = Client.class, inherited = true)
+        class ClientTest {
+          void use(Client client, Other other) {
+            client.reset();
+            int a = client.secret + client.retries;
+            other.reset();
+            int b = other.secret;
+          }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/NamedTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.acme.sdk.Other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(typeName = "com.acme.sdk.Client", inherited = true)
+        class NamedTest {
+          void use(Client client, Other other) {
+            client.reset();
+            other.reset();
+          }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/FieldTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.acme.sdk.Other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class FieldTest {
+          @GlassBoxFor(inherited = true) Client declared;
+          void use(Client client, Other other) {
+            client.reset();
+            other.reset();
+          }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/NestedTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Holder;
+        import com.acme.sdk.Other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(typeName = "com.acme.sdk.Holder$Inner", inherited = true)
+        class NestedTest {
+          void use(Holder.Inner inner, Other other) {
+            inner.reset();
+            other.reset();
+          }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/MissingTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(typeName = "com.acme.sdk.Missing", inherited = true)
+        @GlassBoxFor(typeName = "com.acme.sdk.Missing$Inner", inherited = true)
+        @GlassBoxFor(typeName = "com.acme.sdk.Holder$Missing", inherited = true)
+        class MissingTest {
+          void use(Client client) { client.reset(); }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/ChildTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Child;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = Child.class, inherited = true)
+        class ChildTest {
+          int use(Child child) { return child.own + child.hidden; }
+        }
+        """);
+
+    List<String> without = compile(false, List.of(library, parentLibrary));
+    List<String> with = compile(true, List.of(library, parentLibrary));
+
+    assertThat(without).hasSizeGreaterThanOrEqualTo(11);
+    assertThat(with)
+        .containsExactlyInAnyOrder(
+            "ClientTest.java:10",
+            "ClientTest.java:11",
+            "NamedTest.java:9",
+            "FieldTest.java:9",
+            "NestedTest.java:9",
+            "MissingTest.java:8",
+            "ChildTest.java:6");
+  }
+
+  @Test
   void anOpenedTypeReachedWithoutItsNameStaysClosedForATestWithoutTheGrant() throws Exception {
     // The build checks Session also as the type a member is selected from: GB0201 in OtherTest.
     Path library = dir.resolve("library");

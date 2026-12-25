@@ -189,19 +189,55 @@ final class JdtBindings {
    */
   static boolean resolves(@Nullable Object scope, String name) {
     Object environment = call(scope, "environment");
+    return environment != null && topLevel(environment, name.split("\\.")) != null;
+  }
+
+  /**
+   * The type a qualified name denotes in the {@code LookupEnvironment} behind a scope, nested types
+   * separated by dots: the environment finds top-level types only, the member types are looked up
+   * in the type found.
+   *
+   * @return the binding, {@code null} if the name does not resolve
+   */
+  static @Nullable Object type(@Nullable Object scope, String name) {
+    Object environment = call(scope, "environment");
     if (environment == null) {
-      return false;
+      return null;
     }
-    char[][] compoundName =
-        Arrays.stream(name.split("\\.")).map(String::toCharArray).toArray(char[][]::new);
+    String[] parts = name.split("\\.");
+    for (int length = parts.length; length > 0; length--) {
+      Object type = topLevel(environment, Arrays.copyOf(parts, length));
+      for (int i = length; type != null && i < parts.length; i++) {
+        type = memberType(type, parts[i]);
+      }
+      if (type != null) {
+        return type;
+      }
+    }
+    return null;
+  }
+
+  private static @Nullable Object memberType(Object type, String simpleName) {
+    for (Object member : (Object[]) call(type, "memberTypes")) {
+      if (simpleName.equals(string(call(member, "sourceName")))) {
+        return member;
+      }
+    }
+    return null;
+  }
+
+  private static @Nullable Object topLevel(Object environment, String[] names) {
+    char[][] compoundName = Arrays.stream(names).map(String::toCharArray).toArray(char[][]::new);
     Method method = GET_TYPE.get(environment.getClass()).orElse(null);
     try {
       Object type = method == null ? null : method.invoke(environment, (Object) compoundName);
       return type != null
-          && Boolean.TRUE.equals(call(type, "isValidBinding"))
-          && !Boolean.TRUE.equals(call(type, "isMissingType"));
+              && Boolean.TRUE.equals(call(type, "isValidBinding"))
+              && !Boolean.TRUE.equals(call(type, "isMissingType"))
+          ? type
+          : null;
     } catch (ReflectiveOperationException | RuntimeException e) {
-      return false;
+      return null;
     }
   }
 

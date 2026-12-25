@@ -3,6 +3,7 @@ package com.macstab.glassbox.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -59,6 +60,77 @@ class AccessShapeTest {
             AccessShape.isSubclass(
                 nested, ROOT, t -> t == nested ? CHILD : null, Type::superclass, Type::name))
         .isTrue();
+  }
+
+  private static Path libraryOf(Type type) {
+    return Path.of(type == OTHER_LIBRARY_PARENT ? "other.jar" : "lib.jar");
+  }
+
+  private static final Type OTHER_LIBRARY_PARENT = new Type("Foreign", null);
+  private static final Type FOREIGN_CHILD = new Type("ForeignChild", OTHER_LIBRARY_PARENT);
+  private static final Type LIBRARY_CHILD = new Type("LibraryChild", FOREIGN_CHILD);
+
+  @Test
+  void aSuperclassInTheLibraryOfTheDeclaredTypeIsOpenedWithIt() {
+    assertThat(
+            AccessShape.isSuperclassInLibrary(
+                CHILD, ROOT, Type::superclass, Type::name, AccessShapeTest::libraryOf))
+        .isTrue();
+  }
+
+  @Test
+  void theDeclaredTypeAnUnrelatedTypeAndAMissingNameAreNotSuperclasses() {
+    assertThat(
+            AccessShape.isSuperclassInLibrary(
+                CHILD, CHILD, Type::superclass, Type::name, AccessShapeTest::libraryOf))
+        .isFalse();
+    assertThat(
+            AccessShape.isSuperclassInLibrary(
+                CHILD, OTHER, Type::superclass, Type::name, AccessShapeTest::libraryOf))
+        .isFalse();
+    assertThat(
+            AccessShape.isSuperclassInLibrary(
+                CHILD, ROOT, Type::superclass, t -> null, AccessShapeTest::libraryOf))
+        .isFalse();
+  }
+
+  @Test
+  void theSuperclassesEndAtTheFirstOneInAnotherLibrary() {
+    assertThat(
+            AccessShape.isSuperclassInLibrary(
+                LIBRARY_CHILD,
+                FOREIGN_CHILD,
+                Type::superclass,
+                Type::name,
+                AccessShapeTest::libraryOf))
+        .isTrue();
+    assertThat(
+            AccessShape.isSuperclassInLibrary(
+                LIBRARY_CHILD,
+                OTHER_LIBRARY_PARENT,
+                Type::superclass,
+                Type::name,
+                AccessShapeTest::libraryOf))
+        .isFalse();
+  }
+
+  @Test
+  void aDeclaredTypeWithoutAKnownLibraryHasNoSuperclassesInIt() {
+    assertThat(
+            AccessShape.isSuperclassInLibrary(CHILD, ROOT, Type::superclass, Type::name, t -> null))
+        .isFalse();
+  }
+
+  @Test
+  void theLibraryOfAClassFileIsTheDirectoryAboveItsPackageAndOfAJarTheJar() {
+    assertThat(AccessShape.library(Path.of("/out/com/acme/Calc.class"), "com.acme.Calc"))
+        .isEqualTo(Path.of("/out"));
+    assertThat(AccessShape.library(Path.of("/src/Calc.java"), "Calc")).isEqualTo(Path.of("/src"));
+    assertThat(AccessShape.library(Path.of("/libs/sdk.jar"), "com.acme.Calc"))
+        .isEqualTo(Path.of("/libs/sdk.jar"));
+    assertThat(AccessShape.library(Path.of("Calc.class"), "Calc")).isNull();
+    assertThat(AccessShape.library(Path.of("/Calc.class"), "com.acme.Calc")).isNull();
+    assertThat(AccessShape.library(null, "Calc")).isNull();
   }
 
   @Test

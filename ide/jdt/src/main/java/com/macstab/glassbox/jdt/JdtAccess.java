@@ -81,7 +81,7 @@ final class JdtAccess {
     boolean allowed =
         (glassBox(binding, owner, element, accessing, testClass, policy)
                 && declaredInModule(owner, name, file))
-            || glassBoxFor(binding, owner, accessing, testClass, element, policy);
+            || glassBoxFor(binding, owner, accessing, testClass, element, policy, name, file);
     if (allowed && !JdtBindings.isType(binding)) {
       ALLOWED_PAIRS
           .computeIfAbsent(accessing, k -> ConcurrentHashMap.newKeySet())
@@ -225,7 +225,9 @@ final class JdtAccess {
       Object accessing,
       String testClass,
       ElementInfo element,
-      Policy policy) {
+      Policy policy,
+      String accessingName,
+      Path accessingFile) {
     for (Object current = accessing;
         current != null;
         current = JdtBindings.call(current, "enclosingType")) {
@@ -235,7 +237,8 @@ final class JdtAccess {
         for (Declaration declaration : declarations(declaring)) {
           GlassBoxForSpec spec =
               GlassBoxForSpec.parse(declaration.values(), "", new Diagnostics(policy));
-          if (covers(declaration.type(), spec, binding, owner)
+          if (covers(
+                  declaration.type(), spec, binding, owner, accessing, accessingName, accessingFile)
               && reachable(spec.visibility(), binding, owner, accessing)) {
             return AccessDecider.checkTestClass(testClass, element, new Diagnostics(policy));
           }
@@ -305,7 +308,13 @@ final class JdtAccess {
 
   /** Mirrors the selection of the build: the type, its members, nested types, superclasses. */
   private static boolean covers(
-      String declared, GlassBoxForSpec spec, Object binding, Object owner) {
+      String declared,
+      GlassBoxForSpec spec,
+      Object binding,
+      Object owner,
+      Object accessing,
+      String accessingName,
+      Path accessingFile) {
     String ownerName = JdtBindings.erasedName(owner);
     if (JdtBindings.isType(binding)) {
       String name = JdtBindings.erasedName(binding);
@@ -319,7 +328,9 @@ final class JdtAccess {
               || AccessShape.matches(
                   spec.types(), JdtBindings.string(JdtBindings.call(binding, "sourceName"))));
     }
-    if (!declared.equals(ownerName) && !spec.inherited()) {
+    if (!declared.equals(ownerName)
+        && !(spec.inherited()
+            && isInherited(declared, owner, accessing, accessingName, accessingFile))) {
       return false;
     }
     boolean all = spec.selectsAll();
@@ -338,6 +349,26 @@ final class JdtAccess {
     return all
         || AccessShape.matches(
             spec.methods(), JdtBindings.string(JdtBindings.field(binding, "selector")));
+  }
+
+  /** The build opens the superclasses of the declared type that lie in its library. */
+  private static boolean isInherited(
+      String declared, Object owner, Object accessing, String accessingName, Path accessingFile) {
+    Object type = JdtBindings.type(JdtBindings.field(accessing, "scope"), declared);
+    return type != null
+        && AccessShape.isSuperclassInLibrary(
+            type,
+            owner,
+            t -> JdtBindings.call(t, "superclass"),
+            JdtBindings::erasedName,
+            t -> library(t, accessingName, accessingFile));
+  }
+
+  private static @Nullable Path library(Object type, String accessingName, Path accessingFile) {
+    Object outermost = outermost(type);
+    return AccessShape.library(
+        JdtBindings.location(outermost, accessingName, accessingFile),
+        JdtBindings.binaryName(outermost));
   }
 
   // ------------------------------------------------------------------ shared

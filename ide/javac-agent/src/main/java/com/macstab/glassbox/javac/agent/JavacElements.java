@@ -104,6 +104,51 @@ final class JavacElements {
     return null;
   }
 
+  /**
+   * The type a qualified name denotes, looked up in the packages of the module of a known type that
+   * the compilation has entered: javac's symbol table is not reachable from the symbols, their
+   * module is.
+   *
+   * @param known a type of the same compilation
+   * @param name the qualified name, nested types separated by dots
+   * @return the type, {@code null} if none of the entered packages has it
+   */
+  static @Nullable TypeElement typeNamed(TypeElement known, String name) {
+    for (Element pkg : packageOf(known).getEnclosingElement().getEnclosedElements()) {
+      String prefix = ((PackageElement) pkg).getQualifiedName() + ".";
+      if (name.startsWith(prefix)) {
+        Element current = pkg;
+        for (String simple : name.substring(prefix.length()).split("\\.")) {
+          current = member(current, simple);
+        }
+        if (current instanceof TypeElement type) {
+          return type;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Element packageOf(Element element) {
+    Element current = element;
+    while (!(current instanceof PackageElement)) {
+      current = current.getEnclosingElement();
+    }
+    return current;
+  }
+
+  private static @Nullable Element member(@Nullable Element container, String simpleName) {
+    if (container == null) {
+      return null;
+    }
+    for (Element member : container.getEnclosedElements()) {
+      if (member.getSimpleName().contentEquals(simpleName)) {
+        return member;
+      }
+    }
+    return null;
+  }
+
   static @Nullable TypeElement superclass(TypeElement type) {
     TypeMirror superclass = type.getSuperclass();
     return superclass instanceof DeclaredType declared

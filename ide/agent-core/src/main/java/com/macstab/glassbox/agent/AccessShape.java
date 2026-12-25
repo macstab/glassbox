@@ -1,8 +1,11 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.agent;
 
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
@@ -68,6 +71,64 @@ public final class AccessShape {
       }
     }
     return false;
+  }
+
+  /**
+   * Tells whether the owner of a member is a superclass of the declared type in the declared type's
+   * library, as {@code @GlassBoxFor(inherited = true)} opens in the build: the chain of
+   * superclasses ends at the first one that lies in another library.
+   *
+   * @param <T> the compiler's binding or symbol type
+   * @param declared the type {@code @GlassBoxFor} names
+   * @param owner the type that declares the member
+   * @param superclass the direct superclass, {@code null} if there is none
+   * @param qualifiedName a name that identifies a type uniquely, for comparison
+   * @param library the library a type comes from, {@code null} if it is not known
+   * @return {@code true} if {@code owner} is a superclass of {@code declared} and every superclass
+   *     up to it lies in the library of {@code declared}
+   */
+  public static <T> boolean isSuperclassInLibrary(
+      T declared,
+      T owner,
+      UnaryOperator<T> superclass,
+      Function<T, @Nullable String> qualifiedName,
+      Function<T, @Nullable Path> library) {
+    Path home = library.apply(declared);
+    String target = qualifiedName.apply(owner);
+    if (home == null || target == null) {
+      return false;
+    }
+    for (T current = superclass.apply(declared);
+        current != null && home.equals(library.apply(current));
+        current = superclass.apply(current)) {
+      if (target.equals(qualifiedName.apply(current))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns the library a top-level type comes from: the jar, or the directory of class files or
+   * sources the type's file lies in.
+   *
+   * @param location the type's source file, class file or jar, {@code null} if unknown
+   * @param topLevel the binary name of the type's top-level type
+   * @return the library, {@code null} if the location is unknown
+   */
+  public static @Nullable Path library(@Nullable Path location, String topLevel) {
+    if (location == null) {
+      return null;
+    }
+    String file = Objects.toString(location.getFileName());
+    if (!file.endsWith(".class") && !file.endsWith(".java")) {
+      return location;
+    }
+    Path root = location.getParent();
+    for (int i = topLevel.indexOf('.'); root != null && i >= 0; i = topLevel.indexOf('.', i + 1)) {
+      root = root.getParent();
+    }
+    return root;
   }
 
   /**

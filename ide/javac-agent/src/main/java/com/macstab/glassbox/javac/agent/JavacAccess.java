@@ -17,6 +17,8 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 import javax.tools.JavaFileObject;
 
+import org.jspecify.annotations.Nullable;
+
 import com.macstab.glassbox.agent.AccessShape;
 import com.macstab.glassbox.agent.Modules;
 import com.macstab.glassbox.rules.AccessDecider;
@@ -298,7 +300,7 @@ final class JavacAccess {
           && (spec.selectsAll()
               || AccessShape.matches(spec.types(), type.getSimpleName().toString()));
     }
-    if (!declared.equals(ownerName) && !spec.inherited()) {
+    if (!declared.equals(ownerName) && !(spec.inherited() && isInherited(declared, owner))) {
       return false;
     }
     boolean all = spec.selectsAll();
@@ -314,6 +316,28 @@ final class JavacAccess {
       case METHOD -> all || AccessShape.matches(spec.methods(), name);
       default -> false;
     };
+  }
+
+  /** The build opens the superclasses of the declared type that lie in its library. */
+  private static boolean isInherited(String declared, TypeElement owner) {
+    TypeElement type = JavacElements.typeNamed(owner, declared);
+    return type != null
+        && AccessShape.isSuperclassInLibrary(
+            type,
+            owner,
+            JavacElements::superclass,
+            JavacAccess::qualifiedName,
+            JavacAccess::library);
+  }
+
+  private static String qualifiedName(TypeElement type) {
+    return type.getQualifiedName().toString();
+  }
+
+  private static @Nullable Path library(TypeElement type) {
+    TypeElement outermost = outermost(type);
+    return AccessShape.library(
+        JavacElements.location(outermost), JavacElements.binaryName(outermost));
   }
 
   // ------------------------------------------------------------------ shared
