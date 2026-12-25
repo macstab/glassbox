@@ -314,6 +314,46 @@ public class EditorSupportTest extends GlassBoxTestCase {
             "[GB0204] com.acme.TypoTest.inferred: @GlassBoxFor needs the declared type; write the type instead of var"));
   }
 
+  public void testAConstructorsPatternThatMatchesNoOwnConstructorIsReported() {
+    myFixture.enableInspections(new DeclarationInspection());
+    myFixture.addClass("package com.acme; public class Plain { private int state; }");
+    myFixture.addClass("package com.acme; public record Point(int x, String name) {}");
+    myFixture.addClass("package com.acme; public interface Shape {}");
+    myFixture.addClass("package com.acme; public enum Mode { FAST; }");
+    myFixture.addClass(
+        "package com.acme; public class Special extends com.acme.sdk.Client { Special(long id) {} }");
+    myFixture.addFileToProject(
+        "test/com/acme/CtorTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class CtorTest {
+          @GlassBoxFor(constructors = {"[(]int[)]", "[(]java.lang.String[)]", "[(][)]"}) Client client;
+          @GlassBoxFor(constructors = "[(][)]") Plain plain;
+          @GlassBoxFor(constructors = "[(]int[)]") Plain wrong;
+          @GlassBoxFor(constructors = "[(]int, java.lang.String[)]") Point point;
+          @GlassBoxFor(constructors = "[(][)]") Shape shape;
+          @GlassBoxFor(constructors = "[(][)]") Mode mode;
+          @GlassBoxFor(constructors = "[(][)]", inherited = true) Special special;
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CtorTest.java");
+
+    List<String> problems =
+        messages(myFixture.doHighlighting(HighlightSeverity.ERROR)).stream()
+            .filter(message -> !message.startsWith("[GB0112]"))
+            .toList();
+
+    assertEquals(
+        List.of(
+            "[GB0203] com.acme.CtorTest.client: constructors pattern \"[(]int[)]\" matches nothing in Client",
+            "[GB0203] com.acme.CtorTest.wrong: constructors pattern \"[(]int[)]\" matches nothing in Plain",
+            "[GB0203] com.acme.CtorTest.shape: constructors pattern \"[(][)]\" matches nothing in Shape",
+            "[GB0203] com.acme.CtorTest.special: constructors pattern \"[(][)]\" matches nothing in Special"),
+        problems);
+  }
+
   public void testTheTestApiIsAnErrorInMainCode() {
     myFixture.enableInspections(new TestApiInMainInspection());
     myFixture.addFileToProject(

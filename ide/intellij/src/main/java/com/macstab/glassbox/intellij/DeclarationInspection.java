@@ -2,6 +2,7 @@
 package com.macstab.glassbox.intellij;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -213,6 +214,17 @@ public final class DeclarationInspection extends LocalInspectionTool {
         spec.methods(),
         methodNames(target, false),
         methodNames(target, true));
+    // Constructors are not inherited: a pattern that matches only a superclass's constructor is
+    // GB0203, not GB0207.
+    check(
+        annotation,
+        holder,
+        spec,
+        target,
+        "constructors",
+        spec.constructors(),
+        constructorSignatures(target),
+        List.of());
     check(annotation, holder, spec, target, "types", spec.types(), typeNames(target), List.of());
   }
 
@@ -428,6 +440,20 @@ public final class DeclarationInspection extends LocalInspectionTool {
       }
     }
     return names;
+  }
+
+  /**
+   * The parameter lists the build matches a {@code constructors} pattern against; a class without a
+   * constructor of its own has the default one, an interface none.
+   */
+  private static List<String> constructorSignatures(PsiClass type) {
+    if (type.isInterface()) {
+      return List.of();
+    }
+    PsiMethod[] constructors = type.getConstructors();
+    return constructors.length == 0
+        ? List.of("()")
+        : Arrays.stream(constructors).map(OpenedMembers::parameterList).toList();
   }
 
   private static List<String> typeNames(PsiClass type) {
