@@ -55,6 +55,8 @@ import com.macstab.glassbox.rules.Policy;
  */
 public final class SuiteWiring {
 
+  private static final int MINIMUM_COMPILER_JDK = 17;
+
   private SuiteWiring() {}
 
   /** Rewires the compile and test tasks of the configured suites. */
@@ -464,7 +466,9 @@ public final class SuiteWiring {
   /**
    * The path is read when the task is configured, so a later {@code options.annotationProcessorPath
    * = ...} assignment replaces it and drops the plugin; javac then only reports "plug-in not
-   * found". Checked in {@code doFirst}, a class for the configuration cache.
+   * found". A compiler below JDK 17 cannot load the plugin at all (javac fails with an {@code
+   * UnsupportedClassVersionError}), so that is reported first. Checked in {@code doFirst}, a class
+   * for the configuration cache.
    */
   static final class RequireJavacPlugin implements Action<Task> {
 
@@ -478,7 +482,11 @@ public final class SuiteWiring {
 
     @Override
     public void execute(Task task) {
-      FileCollection path = ((JavaCompile) task).getOptions().getAnnotationProcessorPath();
+      JavaCompile compile = (JavaCompile) task;
+      if (enabled.get()) {
+        requireCompilerFromJdk17(compile);
+      }
+      FileCollection path = compile.getOptions().getAnnotationProcessorPath();
       if (enabled.get() && (path == null || !path.getFiles().containsAll(required.getFiles()))) {
         throw new GradleException(
             "GlassBox: the annotation processor path of "
@@ -488,6 +496,23 @@ public final class SuiteWiring {
                 + " the annotationProcessor configuration, or add to the path with += instead of"
                 + " assigning it.");
       }
+    }
+  }
+
+  private static void requireCompilerFromJdk17(JavaCompile task) {
+    int feature = task.getJavaCompiler().get().getMetadata().getLanguageVersion().asInt();
+    if (feature < MINIMUM_COMPILER_JDK) {
+      throw new GradleException(
+          "GlassBox: "
+              + task.getName()
+              + " compiles with JDK "
+              + feature
+              + ", but the GlassBox javac plugin needs a compiler from JDK "
+              + MINIMUM_COMPILER_JDK
+              + " or newer. Use a JDK "
+              + MINIMUM_COMPILER_JDK
+              + "+ toolchain and set options.release for the target version, or switch the plugin"
+              + " off with glassbox { javacPlugin = false }.");
     }
   }
 

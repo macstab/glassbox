@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.lang.reflect.Proxy;
 import java.util.List;
 
 import org.gradle.api.GradleException;
@@ -14,6 +15,9 @@ import org.gradle.api.file.FileCollection;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.compile.GroovyCompile;
 import org.gradle.api.tasks.compile.JavaCompile;
+import org.gradle.jvm.toolchain.JavaCompiler;
+import org.gradle.jvm.toolchain.JavaInstallationMetadata;
+import org.gradle.jvm.toolchain.JavaLanguageVersion;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -98,6 +102,57 @@ class SuiteWiringTaskTest {
     assertThatCode(() ->
             new SuiteWiring.RequireJavacPlugin(plugin, project.provider(() -> true)).execute(task))
         .doesNotThrowAnyException();
+  }
+
+  @Test
+  void aCompileTaskOnAToolchainBelowJdk17FailsWithAGlassBoxMessageNamingTheTask() {
+    JavaCompile task = (JavaCompile) project.getTasks().getByName("compileTestJava");
+    FileCollection plugin = project.files(SuiteWiring.location(GlassBoxPlugin.class));
+    task.getJavaCompiler().set(project.provider(() -> compilerOf(16)));
+
+    assertThatThrownBy(() ->
+            new SuiteWiring.RequireJavacPlugin(plugin, project.provider(() -> true)).execute(task))
+        .isInstanceOf(GradleException.class)
+        .hasMessageStartingWith("GlassBox: compileTestJava compiles with JDK 16")
+        .hasMessageContaining("JDK 17")
+        .hasMessageContaining("options.release")
+        .hasMessageContaining("javacPlugin = false");
+  }
+
+  @Test
+  void aCompileTaskOnAToolchainBelowJdk17NeedsNoJdk17WithTheJavacPluginDisabled() {
+    JavaCompile task = (JavaCompile) project.getTasks().getByName("compileTestJava");
+    FileCollection plugin = project.files(SuiteWiring.location(GlassBoxPlugin.class));
+    task.getJavaCompiler().set(project.provider(() -> compilerOf(11)));
+
+    assertThatCode(() ->
+            new SuiteWiring.RequireJavacPlugin(plugin, project.provider(() -> false)).execute(task))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void aCompileTaskOnAJdk17ToolchainPasses() {
+    JavaCompile task = (JavaCompile) project.getTasks().getByName("compileTestJava");
+    FileCollection plugin = project.files(SuiteWiring.location(GlassBoxPlugin.class));
+    task.getJavaCompiler().set(project.provider(() -> compilerOf(17)));
+
+    assertThatCode(() ->
+            new SuiteWiring.RequireJavacPlugin(plugin, project.provider(() -> true)).execute(task))
+        .doesNotThrowAnyException();
+  }
+
+  private static JavaCompiler compilerOf(int feature) {
+    JavaInstallationMetadata metadata =
+        (JavaInstallationMetadata)
+            Proxy.newProxyInstance(
+                JavaInstallationMetadata.class.getClassLoader(),
+                new Class<?>[] {JavaInstallationMetadata.class},
+                (proxy, method, arguments) -> JavaLanguageVersion.of(feature));
+    return (JavaCompiler)
+        Proxy.newProxyInstance(
+            JavaCompiler.class.getClassLoader(),
+            new Class<?>[] {JavaCompiler.class},
+            (proxy, method, arguments) -> metadata);
   }
 
   @Test
