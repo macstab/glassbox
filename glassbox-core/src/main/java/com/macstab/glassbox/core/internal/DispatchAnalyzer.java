@@ -208,7 +208,36 @@ public final class DispatchAnalyzer {
       return false;
     }
     boolean samePackage = owner.packageName().equals(subclass.packageName());
-    return Overriding.createdByOpening(change.element().visibility(), change.target(), samePackage);
+    return Overriding.createdByOpening(change.element().visibility(), change.target(), samePackage)
+        && !overridesThroughOwnersPackage(owner, subclass, method, change);
+  }
+
+  /**
+   * Tells whether a package-private method is already overridden before the opening through a class
+   * between owner and subclass (JVMS §5.4.5): a public or protected method of such a class in the
+   * owner's package overrides it, and the subclass method overrides that one in turn.
+   */
+  private boolean overridesThroughOwnersPackage(
+      ClassInfo owner, ClassInfo subclass, ClassInfo.MethodInfo method, Plan.Change change) {
+    if (change.element().visibility() != Visibility.PACKAGE) {
+      return false;
+    }
+    for (ClassInfo between = superclassOf(subclass);
+        !between.name().equals(owner.name());
+        between = superclassOf(between)) {
+      Optional<ClassInfo.MethodInfo> declared = between.method(method.name(), method.descriptor());
+      if (declared.isPresent()
+          && between.packageName().equals(owner.packageName())
+          && Visibility.ofAccess(declared.get().access()).compareTo(Visibility.PROTECTED) >= 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** The superclass of a class between an owner and its subclass; it is in the output. */
+  private ClassInfo superclassOf(ClassInfo type) {
+    return index.resolve(type.superName()).orElseThrow();
   }
 
   private Visibility visibilityAfterOpening(ClassInfo owner, ClassInfo.MethodInfo method) {

@@ -859,6 +859,89 @@ class DispatchAnalysisTest {
     assertThat(report.diagnostics()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0301);
   }
 
+  @Test
+  void aSubclassThatAlreadyOverridesThroughAPublicMethodInTheOwnersPackageIsNotReported(
+      @TempDir Path dir) {
+    Path classes = compileChain(dir, "public String m()", "public String m()");
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(report.diagnostics()).isEmpty();
+    assertThat(Fixtures.call("com.other.Q", "runQ", classes)).isEqualTo("Q");
+    assertThat(Fixtures.call("com.other.Q", "runQ", dir.resolve("out"))).isEqualTo("Q");
+  }
+
+  @Test
+  void aSubclassIsStillReportedWhenTheIntermediateMethodDoesNotOverrideBeforeOpening(
+      @TempDir Path dir) {
+    Path classes = compileChain(dir, "String m()", "public String m()");
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(report.diagnostics()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0301);
+  }
+
+  @Test
+  void aSubclassIsStillReportedWhenTheIntermediateClassDeclaresNoMethod(@TempDir Path dir) {
+    Path classes = compileChain(dir, null, "public String m()");
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(report.diagnostics()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0301);
+  }
+
+  @Test
+  void aSubclassIsStillReportedWhenTheIntermediateClassLiesOutsideTheOwnersPackage(
+      @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/P.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public class P {
+                  @GlassBox("exercised by the test") String m() { return "P"; }
+                  public String call() { return m(); }
+                }
+                """,
+                "com/mid/Mid.java",
+                "package com.mid; public class Mid extends com.acme.P { public String m() { return \"Mid\"; } }",
+                "com/other/Q.java",
+                "package com.other; public class Q extends com.mid.Mid { public String m() { return \"Q\"; } }"));
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), Options.defaults());
+
+    assertThat(report.diagnostics()).extracting(Diagnostic::rule).containsOnly(RuleId.GB0301);
+  }
+
+  /** P (opened, com.acme) <- Mid (com.acme) <- Q (com.other); {@code null} omits Mid's method. */
+  private static Path compileChain(Path dir, String midMethod, String subMethod) {
+    String mid = midMethod == null ? "" : midMethod + " { return \"Mid\"; }";
+    return Fixtures.compile(
+        dir.resolve("main"),
+        17,
+        Map.of(
+            "com/acme/P.java",
+            """
+            package com.acme;
+            import com.macstab.glassbox.GlassBox;
+            public class P {
+              @GlassBox("exercised by the test") String m() { return "P"; }
+              public String call() { return m(); }
+              public static String run(P p) { return p.call(); }
+            }
+            """,
+            "com/acme/Mid.java",
+            "package com.acme; public class Mid extends P { " + mid + " }",
+            "com/other/Q.java",
+            "package com.other; public class Q extends com.acme.Mid { "
+                + subMethod
+                + " { return \"Q\"; } public static String runQ() { return com.acme.P.run(new Q()); } }"));
+  }
+
   private static void assertFinalOverrideReported(Report report, String subclass) {
     assertThat(report.hasErrors()).isTrue();
     assertThat(report.diagnostics())
