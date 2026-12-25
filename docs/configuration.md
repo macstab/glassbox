@@ -137,6 +137,12 @@ the run to the original classes ([semantics](semantics.md#coverage)). It adds `g
 dependency of the project's build model. The project's own `pom.xml`, which `install` and `deploy` publish, does not
 name it.
 
+`maven-compiler-plugin` 4.x (Maven 4 only) resolves the test classpath itself, through Maven 4's dependency resolver, so
+it cannot be shown the `@GlassBoxFor` copies. A project with such copies that compiles its tests with 4.x fails at
+`testCompile` with a GlassBox message that asks for `maven-compiler-plugin` 3.x (3.16.0 is tested; it also runs on
+Maven 4). A project without `@GlassBoxFor` declarations is not affected: 4.x compiles against the opened classes of the
+project itself.
+
 That injected `provided` dependency is part of the dependency list every plugin of the build reads, which has these
 known limits; none of them changes what consumers get at runtime, since a `provided` dependency is not transitive:
 

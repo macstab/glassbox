@@ -124,6 +124,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
       return;
     }
     if (execution.getGoal().equals("testCompile")) {
+      requireCompilerThree(project, execution);
       markTestScope(execution);
       refreshOpenedClasses(project);
       refreshTestRoots(project);
@@ -152,6 +153,31 @@ final class OutputDirectorySwitch implements ExecutionListener {
     }
     synchronized (originals) {
       originals.put(execution, switched);
+    }
+  }
+
+  /**
+   * Fails test compilation by maven-compiler-plugin 4.x of a project with opened
+   * {@code @GlassBoxFor} copies. The copies reach a compilation through the files of {@code
+   * project.getArtifacts()}, which version 3.x reads; 4.x resolves its test classpath itself,
+   * through Maven 4's dependency resolver and the repository and reactor, and compiles against the
+   * original libraries: every access to an opened member would then be reported as private. Better
+   * a clear message here, before anything is switched, than that. Like {@link #requireTransformed},
+   * it can only raise an internal error.
+   */
+  private static void requireCompilerThree(MavenProject project, MojoExecution execution) {
+    if (GlassBoxExtension.isMaven4(execution.getVersion())
+        && project.getContextValue(ContextKeys.REPLACED_ENTRIES) instanceof Map<?, ?> replaced
+        && !replaced.isEmpty()) {
+      throw new IllegalStateException(
+          "GlassBox: maven-compiler-plugin "
+              + execution.getVersion()
+              + " compiles the tests of "
+              + project.getArtifactId()
+              + " against the original libraries, not against the opened copies of the "
+              + "@GlassBoxFor libraries, so access to their opened members would still be an error."
+              + " Use maven-compiler-plugin 3.x (3.16.0 is tested) for this project; it also works"
+              + " on Maven 4.");
     }
   }
 

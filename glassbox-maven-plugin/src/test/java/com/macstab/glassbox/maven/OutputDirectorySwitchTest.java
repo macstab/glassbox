@@ -328,6 +328,54 @@ class OutputDirectorySwitchTest {
   }
 
   @Test
+  void compilerFourCannotCompileTheTestsAgainstTheCopiesSoItFailsEarlyAndTouchesNothing() {
+    Artifact dependency = replacedDependency();
+    MojoExecution execution = testCompile("4.0.0-beta-4");
+
+    IllegalStateException e =
+        assertThrows(IllegalStateException.class, () -> listener.mojoStarted(event(execution)));
+
+    assertTrue(e.getMessage().contains("maven-compiler-plugin 4.0.0-beta-4"), e.getMessage());
+    assertTrue(e.getMessage().contains("@GlassBoxFor"), e.getMessage());
+    assertTrue(e.getMessage().contains("maven-compiler-plugin 3.x"), e.getMessage());
+    assertEquals(original, project.getBuild().getOutputDirectory());
+    assertEquals(directory.resolve("lib.jar").toFile(), dependency.getFile());
+  }
+
+  @Test
+  void compilerFourWithoutCopiesCompilesAgainstTheOpenedClasses() {
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    MojoExecution execution = testCompile("4.0.0-beta-4");
+
+    listener.mojoStarted(event(execution));
+
+    assertEquals(opened.toString(), project.getBuild().getOutputDirectory());
+  }
+
+  @Test
+  void compilerThreeShowsTheCopiesToTheTestCompilation() {
+    Artifact dependency = replacedDependency();
+
+    listener.mojoStarted(event(testCompile("3.16.0")));
+
+    assertEquals(directory.resolve("lib-opened.jar").toFile(), dependency.getFile());
+  }
+
+  private Artifact replacedDependency() {
+    Artifact dependency =
+        new DefaultArtifact(
+            "org.acme", "lib", "1.0", "compile", "jar", null, new DefaultArtifactHandler("jar"));
+    File originalFile = directory.resolve("lib.jar").toFile();
+    dependency.setFile(originalFile);
+    project.setArtifacts(Set.of(dependency));
+    project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
+    project.setContextValue(
+        ContextKeys.REPLACED_ENTRIES,
+        Map.of(originalFile.getAbsolutePath(), directory.resolve("lib-opened.jar").toString()));
+    return dependency;
+  }
+
+  @Test
   void runningATestGoalWithoutTransformFailsWithAClearMessage() {
     project.setContextValue(ContextKeys.ACTIVE, Boolean.TRUE);
 
@@ -529,6 +577,12 @@ class OutputDirectorySwitchTest {
 
   static MojoExecution testCompile() {
     return execution("maven-compiler-plugin", "testCompile");
+  }
+
+  static MojoExecution testCompile(String version) {
+    MojoExecution execution = testCompile();
+    execution.getMojoDescriptor().getPluginDescriptor().setVersion(version);
+    return execution;
   }
 
   private static MojoExecution execution(String artifactId, String goal) {
