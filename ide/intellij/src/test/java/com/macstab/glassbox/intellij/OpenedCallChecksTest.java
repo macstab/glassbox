@@ -149,6 +149,72 @@ public class OpenedCallChecksTest extends GlassBoxTestCase {
     assertTrue(errors.toString(), errors.get(0).contains("Cannot access"));
   }
 
+  public void testAnUnhandledExceptionOfAnOpenedMethodReferenceIsReported() {
+    assertEquals(
+        List.of("load: Unhandled exception: java.io.IOException"),
+        testErrors("void method(Loader loader) { Runnable r = loader::load; }"));
+  }
+
+  public void testAnExceptionOfAnOpenedMethodReferenceThatTheTargetDeclaresIsClean() {
+    assertEquals(
+        List.of(),
+        testErrors(
+            """
+            interface Task { void run() throws java.io.IOException; }
+            void method(Loader loader) { Task task = loader::load; }
+            void open(Loader loader) { Runnable r = loader::twice; }
+            """
+                .replace(
+                    "Runnable r = loader::twice;",
+                    "java.util.function.IntUnaryOperator r = loader::twice;")));
+  }
+
+  public void testAnUnhandledExceptionOfAMethodReferenceSelectedThroughAnOpenedClassIsReported() {
+    assertEquals(
+        List.of("close: Unhandled exception: java.io.IOException"),
+        testErrors(
+            "void use() { java.util.function.IntConsumer c = com.acme.Calc.hidden()::close; }"));
+  }
+
+  public void testAMethodReferenceToAClosedMethodKeepsOnlyItsAccessError() {
+    List<String> errors = testErrors("void use(Loader loader) { Runnable r = loader::closed; }");
+
+    assertEquals(errors.toString(), 1, errors.size());
+    assertTrue(errors.toString(), errors.get(0).contains("private access"));
+  }
+
+  public void testAMethodReferenceToAnAccessibleMethodIsCheckedByIntelliJOnly() {
+    assertEquals(
+        List.of("open: Unhandled exception: java.io.IOException"),
+        testErrors("void use(Loader loader) { Runnable r = loader::open; }"));
+  }
+
+  public void testACreationWithAClosedConstructorKeepsOnlyItsAccessError() {
+    myFixture.addClass("package com.acme; public class Closed { private Closed(String path) {} }");
+
+    List<String> errors = testErrors("Object use() { return new com.acme.Closed(1); }");
+
+    assertEquals(errors.toString(), 1, errors.size());
+    assertTrue(errors.toString(), errors.get(0).contains("private access"));
+  }
+
+  public void testAnUnresolvedMethodReferenceKeepsOnlyItsOwnError() {
+    List<String> errors = testErrors("void use(Loader loader) { Runnable r = loader::missing; }");
+
+    assertEquals(errors.toString(), 1, errors.size());
+    assertTrue(errors.toString(), errors.get(0).startsWith("missing: Cannot resolve method"));
+  }
+
+  public void testMainCodeKeepsOnlyTheAccessErrorOfAMethodReference() {
+    List<String> errors =
+        errors(
+            "com/acme/other/Main.java",
+            "package com.acme.other;\nclass Main { Runnable use(com.acme.Loader loader) { return loader::load; } }");
+
+    assertEquals(errors.toString(), 1, errors.size());
+    assertTrue(errors.toString(), errors.get(0).contains("private access"));
+  }
+
   public void testAnUnresolvedCallKeepsOnlyItsOwnError() {
     List<String> errors = testErrors("void use(Loader loader) { loader.missing(); }");
 

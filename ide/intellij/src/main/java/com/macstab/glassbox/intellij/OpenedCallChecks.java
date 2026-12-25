@@ -10,6 +10,7 @@ import com.intellij.java.codeserver.highlighting.errors.JavaMismatchedCallContex
 import com.intellij.lang.annotation.AnnotationHolder;
 import com.intellij.lang.annotation.Annotator;
 import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.psi.JavaResolveResult;
 import com.intellij.psi.PsiCallExpression;
 import com.intellij.psi.PsiClassType;
 import com.intellij.psi.PsiElement;
@@ -17,6 +18,8 @@ import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiExpressionList;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiMethodCallExpression;
+import com.intellij.psi.PsiMethodReferenceExpression;
+import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.infos.MethodCandidateInfo;
 
 /**
@@ -34,9 +37,14 @@ public final class OpenedCallChecks implements Annotator {
 
   @Override
   public void annotate(PsiElement element, AnnotationHolder holder) {
-    if (!(element instanceof PsiCallExpression call)) {
-      return;
+    if (element instanceof PsiMethodReferenceExpression reference) {
+      annotate(reference, holder);
+    } else if (element instanceof PsiCallExpression call) {
+      annotate(call, holder);
     }
+  }
+
+  private static void annotate(PsiCallExpression call, AnnotationHolder holder) {
     PsiExpressionList arguments = call.getArgumentList();
     if (arguments == null
         || !(call.resolveMethodGenerics() instanceof MethodCandidateInfo candidate)
@@ -55,14 +63,32 @@ public final class OpenedCallChecks implements Annotator {
     }
   }
 
+  /** A method reference has no arguments to check, only exceptions the target must declare. */
+  private static void annotate(PsiMethodReferenceExpression reference, AnnotationHolder holder) {
+    JavaResolveResult resolved = reference.advancedResolve(false);
+    if (!(resolved.getElement() instanceof PsiMethod method)
+        || resolved.isAccessible()
+        || !GlassBoxErrorFilter.isTestCode(reference.getContainingFile())
+        || !opened(reference, method)) {
+      return;
+    }
+    List<PsiClassType> unhandled = ExceptionUtil.getOwnUnhandledExceptions(reference);
+    if (!unhandled.isEmpty()) {
+      report(JavaErrorKinds.EXCEPTION_UNHANDLED.create(reference, unhandled), holder);
+    }
+  }
+
   /**
    * Whether GlassBox hides the access error: it opens the method itself, or the class it is
    * selected from, as in {@code client.session().close()} with an opened {@code Session}.
    */
-  private static boolean opened(PsiCallExpression call, PsiMethod method) {
-    return OpenedMembers.allows(call, method)
-        || call instanceof PsiMethodCallExpression methodCall
-            && GlassBoxErrorFilter.opensQualifyingClass(methodCall.getMethodExpression());
+  private static boolean opened(PsiElement place, PsiMethod method) {
+    PsiReferenceExpression selection =
+        place instanceof PsiMethodCallExpression call
+            ? call.getMethodExpression()
+            : place instanceof PsiReferenceExpression reference ? reference : null;
+    return OpenedMembers.allows(place, method)
+        || selection != null && GlassBoxErrorFilter.opensQualifyingClass(selection);
   }
 
   /** As IntelliJ does: on each mismatched argument, or on the whole list for a wrong count. */
