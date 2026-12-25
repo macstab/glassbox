@@ -183,6 +183,8 @@ releases](https://github.com/macstab/glassbox/releases), setup and limits in [do
   `GB0301` fails the build unless accepted with `accept`.
 - Compile-time constants are inlined by javac (JLS §13.1); opening them lets tests name them, nothing more.
 - Kotlin tests are not supported: kotlinc reads visibility from Kotlin metadata, not from access flags.
+- Scala tests are not supported: Scala test code cannot use opened members, and a `@GlassBoxFor` in a Java file
+  under a Scala source directory is ignored. The Gradle plugin warns once per project that applies the `scala` plugin.
 - Groovy tests work in Gradle, also with `@CompileStatic`: the suite's Groovy compile task sees the opened classes.
   `@GlassBox` and `@GlassBoxFor` are read from Java sources only; a Groovy source cannot declare them. A Groovy test that mentions `@GlassBoxFor` makes
   `glassboxScan<Suite>` warn with the file name, because the declaration is ignored. A Java test in the Groovy source

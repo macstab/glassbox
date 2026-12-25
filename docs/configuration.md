@@ -9,6 +9,10 @@ the [placeholders](semantics.md#test-access); `{module}` is the Gradle project n
 The Gradle plugin needs Gradle 8.13 or newer and builds the tests with a JDK 17 or newer toolchain; the Maven
 plugin needs Maven 3.9 or newer.
 
+The tests are Java tests. Groovy tests work in Gradle with limits, Kotlin and Scala tests are not supported
+(see [Limitations](../README.md#limitations)); the Gradle plugin warns once per project that applies the `scala`
+plugin.
+
 ## Options
 
 | Gradle `glassbox { }` | Maven `<configuration>` | Default | Effect |

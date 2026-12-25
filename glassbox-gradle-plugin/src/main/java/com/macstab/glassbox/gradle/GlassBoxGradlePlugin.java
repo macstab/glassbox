@@ -122,6 +122,18 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
 
     SuiteWiring.wire(
         project, extension, sourceSets, policyFile, opened, mainAccess, mainJar, transformed);
+    // Scala is not supported (README, Limitations); say so once per project.
+    project
+        .getPluginManager()
+        .withPlugin(
+            "scala",
+            plugin ->
+                project
+                    .getLogger()
+                    .warn(
+                        "GlassBox: Scala is not supported: Scala test code cannot use opened"
+                            + " members, and @GlassBoxFor in a Java file under a Scala source"
+                            + " directory is ignored."));
     project
         .getPluginManager()
         .withPlugin(
