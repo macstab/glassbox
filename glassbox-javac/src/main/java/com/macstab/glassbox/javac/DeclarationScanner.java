@@ -379,6 +379,10 @@ public final class DeclarationScanner {
     }
 
     private void add(String type, Map<String, Object> attributes, AnnotationTree annotation) {
+      if (lookup.isSourceType(type)) {
+        // A test type is no class to open, however it was named, imported or written.
+        return;
+      }
       LineMap lines = unit.getLineMap();
       long line = lines.getLineNumber(positions.getStartPosition(unit, annotation));
       result.add(new Declaration(classes.peek().binaryName(), type, attributes, source, line));

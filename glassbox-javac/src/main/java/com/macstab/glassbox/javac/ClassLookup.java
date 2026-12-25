@@ -13,6 +13,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
 
 import org.jspecify.annotations.Nullable;
@@ -63,7 +64,9 @@ final class ClassLookup {
         return true;
       }
     }
-    return elements.getTypeElement(binaryName.replace('$', '.')) != null;
+    TypeElement type = elements.getTypeElement(binaryName.replace('$', '.'));
+    // The canonical name of a member type also finds it; only its binary name is its class.
+    return type != null && elements.getBinaryName(type).contentEquals(binaryName);
   }
 
   /**

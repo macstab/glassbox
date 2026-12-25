@@ -591,6 +591,57 @@ class DeclarationScannerTest {
         .isEmpty();
   }
 
+  @Test
+  void importedTypesOfTheTestSourcesOpenNothingAndJdkMemberTypesUseTheirBinaryName()
+      throws IOException {
+    List<Declaration> found =
+        scan(
+            List.of(classes),
+            "com/acme/fixtures/Helper.java",
+            "package com.acme.fixtures; public class Helper { public static class Inner {} }",
+            "com/acme/ImportTest.java",
+            """
+            package com.acme;
+
+            import com.acme.fixtures.*;
+            import com.acme.fixtures.Helper.Inner;
+            import static com.acme.fixtures.Helper.*;
+            import java.util.Map.Entry;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class ImportTest {
+              @GlassBoxFor Helper onDemand;
+              @GlassBoxFor Inner single;
+              @GlassBoxFor Entry jdkNested;
+              @GlassBoxFor com.acme.fixtures.Helper.Inner qualified;
+            }
+            """,
+            "com/acme/StaticImportTest.java",
+            """
+            package com.acme;
+
+            import static com.acme.fixtures.Helper.Inner;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class StaticImportTest {
+              @GlassBoxFor Inner single;
+            }
+            """,
+            "com/acme/StaticDemandImportTest.java",
+            """
+            package com.acme;
+
+            import static com.acme.fixtures.Helper.*;
+            import com.macstab.glassbox.api.GlassBoxFor;
+
+            class StaticDemandImportTest {
+              @GlassBoxFor Inner demand;
+            }
+            """);
+
+    assertThat(found).extracting(Declaration::type).containsExactly("java.util.Map$Entry");
+  }
+
   private List<Declaration> scan(List<Path> classpath, String... pathsAndSources)
       throws IOException {
     Path root = dir.resolve("src");
