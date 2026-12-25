@@ -452,6 +452,12 @@ the build opens it for; write the type's name at the use instead (`Client.Sessio
 without the type's name (`client.session().close()`, `client.session()::close`) is decided for the class around it,
 as in the build.
 
+javac reads the annotations of a class file only once it has completed the class, so in NetBeans three cases stay
+errors that the build accepts: a nested type opened by its outer class's `@GlassBox(all = true)` or `types = true`
+when the file names the outer class first by its qualified name (import the outer class instead); with
+`@GlassBoxFor(inherited = true)`, a private member of a superclass (protected and package-private members are
+opened); and a `typeName` in a package the compilation has not read yet (use `type = X.class`).
+
 ECJ replaces the sealed supertype of an anonymous class with `Object` after reporting it, so an anonymous subclass
 of an `unseal = true` type stays an error; use a named nested or local class. `ScopeGuardWeaver` guards
 `SourceTypeBinding.setSuperClass` / `setSuperInterfaces` against
