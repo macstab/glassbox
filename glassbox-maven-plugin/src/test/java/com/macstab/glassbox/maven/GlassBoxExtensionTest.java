@@ -7,8 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.apache.maven.MavenExecutionException;
 import org.apache.maven.execution.DefaultMavenExecutionRequest;
@@ -204,6 +207,158 @@ class GlassBoxExtensionTest {
             .findFirst()
             .orElseThrow();
     assertEquals("false", ((Xpp3Dom) added.getConfiguration()).getChild("javacPlugin").getValue());
+  }
+
+  @Test
+  void theAddedExecutionsCarryTheSettingsOfTheProjectsGlassBoxExecution() throws Exception {
+    PluginExecution own = execution("transform", null);
+    own.setConfiguration(configuration("requiredAudit", "ticket"));
+    Plugin plugin = plugin(own, execution("verify", null));
+    MavenProject project = project(plugin);
+
+    maven("3.9.16").afterProjectsRead(session(project, "compile"));
+
+    for (String goal : List.of("policy", "fingerprint")) {
+      Xpp3Dom added = addedConfiguration(plugin, goal);
+      assertEquals("ticket", added.getChild("requiredAudit").getValue());
+      // The plugin-level settings stay.
+      assertEquals("false", added.getChild("javacPlugin").getValue());
+    }
+  }
+
+  @Test
+  void theAddedExecutionsReplaceAPluginLevelSettingTheExecutionOverrides() throws Exception {
+    PluginExecution own = execution("transform", null);
+    own.setConfiguration(configuration("severities", "execution"));
+    Plugin plugin = plugin(own);
+    Xpp3Dom pluginLevel = configuration("severities", "plugin");
+    pluginLevel.addChild(((Xpp3Dom) plugin.getConfiguration()).getChild("javacPlugin"));
+    plugin.setConfiguration(pluginLevel);
+    MavenProject project = project(plugin);
+
+    maven("3.9.16").afterProjectsRead(session(project, "compile"));
+
+    Xpp3Dom added = addedConfiguration(plugin, "policy");
+    assertEquals(1, added.getChildren("severities").length);
+    assertEquals("execution", added.getChild("severities").getValue());
+  }
+
+  @Test
+  void theAddedExecutionsRunWhereAnExecutionKeepsGlassBoxOnDespiteTheCommandLine()
+      throws Exception {
+    PluginExecution own = execution("transform", null);
+    own.setConfiguration(configuration("skip", "false"));
+    Plugin plugin = plugin(own, execution("verify", null));
+    plugin.setConfiguration(configuration("skip", "true"));
+    MavenProject project = project(plugin);
+    MavenSession session = session(project, "compile");
+    session.getUserProperties().setProperty("glassbox.skip", "true");
+
+    maven("3.9.16").afterProjectsRead(session);
+
+    for (String goal : List.of("policy", "fingerprint")) {
+      assertEquals("false", addedConfiguration(plugin, goal).getChild("skip").getValue());
+    }
+  }
+
+  @Test
+  void aPluginWithoutAnyConfigurationStillGetsTheExecutionsSettings() throws Exception {
+    PluginExecution own = execution("transform", null);
+    own.setConfiguration(configuration("requiredAudit", "ticket"));
+    Plugin plugin = plugin(own);
+    plugin.setConfiguration(null);
+    MavenProject project = project(plugin);
+
+    maven("3.9.16").afterProjectsRead(session(project, "compile"));
+
+    assertEquals(
+        "ticket", addedConfiguration(plugin, "policy").getChild("requiredAudit").getValue());
+  }
+
+  @Test
+  void aSkipOfOneExecutionIsNoConflictAndDoesNotReachTheAddedOnes() throws Exception {
+    PluginExecution verify = execution("verify", null);
+    verify.setConfiguration(configuration("skip", "true"));
+    Plugin plugin = plugin(execution("transform", null), verify);
+    MavenProject project = project(plugin);
+
+    maven("3.9.16").afterProjectsRead(session(project, "compile"));
+
+    assertEquals("false", addedConfiguration(plugin, "policy").getChild("skip").getValue());
+  }
+
+  @Test
+  void anExecutionThatKeepsThePluginLevelSettingsDoesNotBlockAnotherOnesSettings()
+      throws Exception {
+    PluginExecution own = execution("transform", null);
+    own.setConfiguration(configuration("testClasses", "{class}Test"));
+    PluginExecution verify = execution("verify", null);
+    verify.setConfiguration(configuration("failOnLeak", "true"));
+    Plugin plugin = plugin(own, verify);
+    MavenProject project = project(plugin);
+
+    maven("3.9.16").afterProjectsRead(session(project, "compile"));
+
+    assertEquals(
+        "{class}Test", addedConfiguration(plugin, "policy").getChild("testClasses").getValue());
+  }
+
+  @Test
+  void executionsThatAgreeOnTheSettingsNeedNoChoice() throws Exception {
+    PluginExecution transform = execution("transform", null);
+    transform.setConfiguration(configuration("testClasses", "{class}Test"));
+    PluginExecution verify = execution("verify", null);
+    verify.setConfiguration(configuration("testClasses", "{class}Test"));
+    Plugin plugin = plugin(transform, verify);
+    MavenProject project = project(plugin);
+
+    maven("3.9.16").afterProjectsRead(session(project, "compile"));
+
+    assertEquals(
+        "{class}Test", addedConfiguration(plugin, "policy").getChild("testClasses").getValue());
+  }
+
+  @Test
+  void executionsThatConfigureThePolicyDifferentlyFailTheBuild() {
+    PluginExecution transform = execution("transform", null);
+    transform.setConfiguration(configuration("requiredAudit", "ticket"));
+    PluginExecution verify = execution("verify", null);
+    verify.setConfiguration(configuration("requiredAudit", "risk"));
+    MavenProject project = project(plugin(transform, verify));
+
+    MavenExecutionException e =
+        assertThrows(
+            MavenExecutionException.class,
+            () -> maven("3.9.16").afterProjectsRead(session(project, "compile")));
+
+    assertTrue(e.getMessage().contains("transform-null"), e.getMessage());
+    assertTrue(e.getMessage().contains("verify-null"), e.getMessage());
+    assertTrue(e.getMessage().contains("shop"), e.getMessage());
+    assertTrue(e.getMessage().contains("plugin-level <configuration>"), e.getMessage());
+  }
+
+  @Test
+  void everyMojoParameterIsEitherPassedToTheAddedExecutionsOrKnownNotToBeAPolicySetting() {
+    Set<String> notPolicy =
+        Set.of("project", "openedClasses", "workDirectory", "skip", "javacPlugin");
+    Set<String> declared = new TreeSet<>();
+    for (Field field : AbstractGlassBoxMojo.class.getDeclaredFields()) {
+      // Every field of the class is a mojo parameter.
+      if (!notPolicy.contains(field.getName())) {
+        declared.add(field.getName());
+      }
+    }
+
+    assertEquals(declared, new TreeSet<>(BindingGuard.POLICY_PARAMETERS));
+  }
+
+  private static Xpp3Dom addedConfiguration(Plugin plugin, String goal) {
+    return (Xpp3Dom)
+        plugin.getExecutions().stream()
+            .filter(e -> e.getId().equals("glassbox-" + goal))
+            .findFirst()
+            .orElseThrow()
+            .getConfiguration();
   }
 
   private static String boundPhase(Plugin plugin, String goal) {

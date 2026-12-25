@@ -168,6 +168,12 @@ as in Maven, so `<skip>${undefined}</skip>` counts as `false`. Should a goal sti
 project the extension left alone, `glassbox:transform` and `glassbox:verify` fail and name the conflicting `skip`
 settings.
 
+The `glassbox:policy` and `glassbox:fingerprint` executions the extension adds for a POM that does not bind them take
+the plugin-level `<configuration>` and the policy settings of the POM's own executions (`requiredAudit`, `severities`,
+`testClasses`, ...), and run with `skip = false`: the project is active, so `-Dglassbox.skip=true` does not turn off the
+policy the compiler reads. All goals share one policy file: if two executions configure the policy differently, the
+build fails and names them. Set the policy settings once at plugin level, or alike in every execution.
+
 Maven 4's concurrent builder (`-b concurrent`, 4.0.0-rc-7) does not reliably order a module's `clean` before its
 first default-lifecycle step in a multi-module build with an aggregator parent. A plugin that writes to `target`
 in `initialize`, `glassbox:policy` included, can then fail with a missing file. Run `clean` separately

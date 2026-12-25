@@ -37,6 +37,30 @@ final class BindingGuard {
   private static final Set<String> FAILSAFE_CONCURRENT_PHASES =
       Set.of("after:test", "after:unit-test");
 
+  /** Name of the plugin in messages. */
+  private static final String PLUGIN_ARTIFACT = "glassbox-maven-plugin";
+
+  /**
+   * The parameters of {@link AbstractGlassBoxMojo} that shape the policy file, the ones the
+   * auto-added {@code policy} and {@code fingerprint} executions take from the POM's own execution.
+   */
+  static final List<String> POLICY_PARAMETERS =
+      List.of(
+          "allowGlassBoxInMain",
+          "denyTargets",
+          "denyMemberNames",
+          "denyMemberTypes",
+          "testPackages",
+          "testClasses",
+          "denyTestPackages",
+          "denyTestClasses",
+          "frameworkPackages",
+          "severities",
+          "allowAccept",
+          "closeExpired",
+          "requiredAttributes",
+          "requiredAudit");
+
   private BindingGuard() {}
 
   /**
@@ -304,9 +328,16 @@ final class BindingGuard {
    *
    * <p>Carries over the plugin-level {@code <configuration>}, the way Maven's model builder already
    * merges it into every execution declared in the POM itself, before this hook ever runs: an
-   * execution added here afterwards would otherwise read only its own, empty configuration.
+   * execution added here afterwards would otherwise read only its own, empty configuration. The
+   * policy settings of the POM's own executions ({@link #POLICY_PARAMETERS}) carry over too, and
+   * {@code skip} is {@code false}: the project is active, so some execution of the plugin runs, and
+   * {@code -Dglassbox.skip} must not turn off the policy it needs.
+   *
+   * @throws MavenExecutionException if the POM's executions configure the policy differently, so
+   *     that no single configuration applies to the policy file they share
    */
-  static void addExecutionIfUnbound(Plugin plugin, String goal, String phase) {
+  static void addExecutionIfUnbound(MavenProject project, Plugin plugin, String goal, String phase)
+      throws MavenExecutionException {
     for (PluginExecution execution : plugin.getExecutions()) {
       if (execution.getGoals().contains(goal)) {
         return;
@@ -316,9 +347,80 @@ final class BindingGuard {
     execution.setId("glassbox-" + goal);
     execution.setPhase(phase);
     execution.setGoals(new ArrayList<>(List.of(goal)));
-    if (plugin.getConfiguration() instanceof Xpp3Dom configuration) {
-      execution.setConfiguration(new Xpp3Dom(configuration));
+    Xpp3Dom configuration =
+        plugin.getConfiguration() instanceof Xpp3Dom dom
+            ? new Xpp3Dom(dom)
+            : new Xpp3Dom("configuration");
+    Xpp3Dom own = ownPolicyConfiguration(project, plugin);
+    for (Xpp3Dom setting : own.getChildren()) {
+      putChild(configuration, setting);
     }
+    Xpp3Dom skip = new Xpp3Dom("skip");
+    skip.setValue("false");
+    putChild(configuration, skip);
+    execution.setConfiguration(configuration);
     plugin.addExecution(execution);
+  }
+
+  /**
+   * The policy settings the POM's executions of {@code plugin} set beyond the plugin level: those
+   * of the one execution that deviates from it, or of several that agree.
+   *
+   * @throws MavenExecutionException if executions deviate in different ways
+   */
+  private static Xpp3Dom ownPolicyConfiguration(MavenProject project, Plugin plugin)
+      throws MavenExecutionException {
+    Xpp3Dom pluginLevel = policySettings(plugin.getConfiguration());
+    Xpp3Dom own = pluginLevel;
+    PluginExecution first = null;
+    for (PluginExecution execution : plugin.getExecutions()) {
+      Xpp3Dom settings = policySettings(execution.getConfiguration());
+      if (settings.equals(pluginLevel)) {
+        continue;
+      }
+      if (first != null && !settings.equals(own)) {
+        throw new MavenExecutionException(
+            "GlassBox: the executions "
+                + first.getId()
+                + " and "
+                + execution.getId()
+                + " of "
+                + PLUGIN_ARTIFACT
+                + " configure the policy of "
+                + project.getArtifactId()
+                + " differently, but all goals share one policy file. Set "
+                + POLICY_PARAMETERS
+                + " once, in the plugin-level <configuration>, or alike in every execution.",
+            project.getFile());
+      }
+      first = execution;
+      own = settings;
+    }
+    return own;
+  }
+
+  /** The children of {@code configuration} that are policy settings, in the order of the list. */
+  private static Xpp3Dom policySettings(Object configuration) {
+    Xpp3Dom settings = new Xpp3Dom("configuration");
+    if (configuration instanceof Xpp3Dom dom) {
+      for (String name : POLICY_PARAMETERS) {
+        Xpp3Dom child = dom.getChild(name);
+        if (child != null) {
+          settings.addChild(new Xpp3Dom(child));
+        }
+      }
+    }
+    return settings;
+  }
+
+  /** Sets {@code child} in {@code configuration}, replacing a child of the same name. */
+  private static void putChild(Xpp3Dom configuration, Xpp3Dom child) {
+    for (int i = 0; i < configuration.getChildCount(); i++) {
+      if (child.getName().equals(configuration.getChild(i).getName())) {
+        configuration.removeChild(i);
+        break;
+      }
+    }
+    configuration.addChild(new Xpp3Dom(child));
   }
 }

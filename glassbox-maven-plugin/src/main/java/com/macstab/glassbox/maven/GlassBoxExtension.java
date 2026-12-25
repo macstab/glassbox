@@ -117,8 +117,8 @@ public class GlassBoxExtension extends AbstractMavenLifecycleParticipant {
       if (concurrent) {
         project.setContextValue(ContextKeys.CONCURRENT_SESSION, Boolean.TRUE);
       }
-      BindingGuard.addExecutionIfUnbound(plugin, "policy", "initialize");
-      BindingGuard.addExecutionIfUnbound(plugin, "fingerprint", "process-sources");
+      BindingGuard.addExecutionIfUnbound(project, plugin, "policy", "initialize");
+      BindingGuard.addExecutionIfUnbound(project, plugin, "fingerprint", "process-sources");
       if (concurrent) {
         rebound |= BindingGuard.bindVerifyAfterPackage(session, project, plugin, verifyMustBeBound);
       }
