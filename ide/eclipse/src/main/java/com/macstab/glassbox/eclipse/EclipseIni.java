@@ -45,8 +45,10 @@ final class EclipseIni {
     return result;
   }
 
+  /** Also a line written by hand on Windows, with backslashes or trailing blanks, counts. */
   static boolean hasAgent(List<String> lines, String agentPath) {
-    return lines.contains(agentLine(agentPath));
+    String wanted = agentLine(agentPath);
+    return lines.stream().anyMatch(line -> line.trim().replace('\\', '/').equals(wanted));
   }
 
   /** The agent line, with forward slashes on every platform, as it is written and recognised. */

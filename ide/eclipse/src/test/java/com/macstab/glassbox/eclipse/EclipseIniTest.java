@@ -59,6 +59,14 @@ class EclipseIniTest {
   }
 
   @Test
+  void anAgentLineWithBackslashesOrTrailingBlanksNamesTheAgent() {
+    List<String> ini = List.of("-vmargs", "-javaagent:C:\\a\\glassbox-jdt-agent.jar  ");
+    assertThat(EclipseIni.hasAgent(ini, "C:\\a\\glassbox-jdt-agent.jar")).isTrue();
+    assertThat(EclipseIni.hasAgent(ini, "C:/a/glassbox-jdt-agent.jar")).isTrue();
+    assertThat(EclipseIni.hasAgent(ini, "C:/b/glassbox-jdt-agent.jar")).isFalse();
+  }
+
+  @Test
   void trailingWhitespaceOnVmargsStillCounts() {
     assertThat(
             EclipseIni.withAgent(
