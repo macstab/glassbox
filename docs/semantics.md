@@ -18,7 +18,7 @@ Only test compilation and test execution see the copy.
 | Top-level type (class, interface, enum, record, annotation type) | `ACC_PUBLIC`; JVMS §4.1 allows nothing else, so `PROTECTED` is `GB0103` |
 | Nested type | own flags and every `InnerClasses` entry, see [nested types](#nested-types) |
 | Field, method, constructor | visibility bits only; `final`, `static`, `ConstantValue` stay |
-| Record component | the private backing field; the accessor is public already |
+| Record component | the private backing field; the accessor is public already, and the copy of `@GlassBox` javac puts on the implicit accessor is ignored, so a finding is reported once, on the field |
 | Private interface method | always `ACC_PUBLIC` (JVMS §4.6: interface methods are `public` or `private`); an instance method becomes a `default` method |
 | Sealed type with `unseal = true` | `PermittedSubclasses` dropped |
 | `module-info.class` | see [modules](#modules) |

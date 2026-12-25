@@ -19,6 +19,7 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 
 import com.macstab.glassbox.core.internal.ClassFiles;
+import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Json;
 import com.macstab.glassbox.rules.PatternList;
 import com.macstab.glassbox.rules.Policy;
@@ -132,6 +133,57 @@ class TransformerContractTest {
     assertThat(report.widenings())
         .extracting(Widening::element)
         .containsExactly("com.acme.Impl.handle(java.lang.String)");
+  }
+
+  @Test
+  void aRecordComponentAnnotationIsReportedOnceNotAgainOnItsImplicitAccessor(@TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/R.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public record R(@GlassBox(value = "exercised by the test", until = "1.0.0") String token) {}
+                """));
+
+    Report report =
+        GlassBoxTransformer.transform(
+            classes,
+            dir.resolve("out"),
+            Options.defaults().withPolicy(Policy.builder().projectVersion("1.0.0").build()));
+
+    assertThat(report.diagnostics())
+        .singleElement()
+        .satisfies(d -> assertThat(d.element()).isEqualTo("com.acme.R.token"));
+  }
+
+  @Test
+  void anAnnotatedExplicitRecordAccessorIsStillReported(@TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/R.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public record R(int count, String token) {
+                  @GlassBox(value = "exercised by the test", until = "1.0.0")
+                  public String token() { return token; }
+                }
+                """));
+
+    Report report =
+        GlassBoxTransformer.transform(
+            classes,
+            dir.resolve("out"),
+            Options.defaults().withPolicy(Policy.builder().projectVersion("1.0.0").build()));
+
+    assertThat(report.diagnostics()).extracting(Diagnostic::element).contains("com.acme.R.token()");
   }
 
   @Test

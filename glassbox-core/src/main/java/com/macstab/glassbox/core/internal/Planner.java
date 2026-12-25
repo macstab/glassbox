@@ -54,12 +54,21 @@ public final class Planner {
       for (ClassInfo.MethodInfo method : info.methods()) {
         Map<String, Object> raw = method.glassBox();
         // javac copies the annotation onto the bridge; the bridged method is planned on its own.
-        if (raw != null && !method.isBridge()) {
+        // A record component's annotation is copied onto its implicit accessor too; it is planned
+        // once, on the component's field.
+        if (raw != null && !method.isBridge() && !copiedToAccessor(info, method)) {
           planMember(elements.method(info, method), raw, plan, key(info, method));
         }
       }
     }
     return plan;
+  }
+
+  /** Whether the method is a record accessor of a component whose field carries the annotation. */
+  private boolean copiedToAccessor(ClassInfo info, ClassInfo.MethodInfo method) {
+    return elements.method(info, method).has(ElementInfo.Flag.RECORD_ACCESSOR)
+        && info.fields().stream()
+            .anyMatch(field -> field.name().equals(method.name()) && field.glassBox() != null);
   }
 
   private void planType(ClassInfo info, Plan plan) {
