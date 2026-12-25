@@ -4,6 +4,8 @@ package com.macstab.glassbox.intellij;
 import java.util.List;
 import java.util.Optional;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.intellij.java.codeserver.highlighting.JavaErrorFilter;
 import com.intellij.java.codeserver.highlighting.errors.JavaCompilationError;
 import com.intellij.java.codeserver.highlighting.errors.JavaErrorKinds;
@@ -13,10 +15,13 @@ import com.intellij.psi.JavaResolveResult;
 import com.intellij.psi.PsiAnonymousClass;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiJavaCodeReferenceElement;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiModifier;
+import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.psi.util.PsiUtil;
 import com.macstab.glassbox.rules.TestSources;
 
 /**
@@ -44,12 +49,37 @@ public final class GlassBoxErrorFilter implements JavaErrorFilter {
       PsiElement target = access.get().context().getElement();
       return target instanceof PsiMember member && OpenedMembers.allows(access.get().psi(), member);
     }
+    Optional<JavaCompilationError<PsiElement, JavaResolveResult>> selected =
+        error.forKind(JavaErrorKinds.ACCESS_GENERIC_PROBLEM);
+    if (selected.isPresent()) {
+      PsiClass qualifying = qualifyingClass(selected.get().psi());
+      return qualifying != null && OpenedMembers.allows(selected.get().psi(), qualifying);
+    }
     Optional<JavaCompilationError<PsiElement, PsiClass>> type =
         error.forKind(JavaErrorKinds.CLASS_NOT_ACCESSIBLE, JavaErrorKinds.TYPE_INACCESSIBLE);
     if (type.isPresent()) {
       return OpenedMembers.allows(type.get().psi(), type.get().context());
     }
     return extendsUnsealedType(error);
+  }
+
+  /**
+   * The class a member that is accessible by itself is selected from, which IntelliJ found
+   * inaccessible, as javac checks it (JLS 6.6.1): the class a qualifier names, else the type of the
+   * qualifier, for example {@code Session} in {@code client.session().close()}, {@code
+   * client.session()::close} or {@code client.sessions().length}.
+   */
+  private static @Nullable PsiClass qualifyingClass(PsiElement place) {
+    PsiJavaCodeReferenceElement reference =
+        PsiTreeUtil.getNonStrictParentOfType(place, PsiJavaCodeReferenceElement.class);
+    PsiElement qualifier = reference == null ? null : reference.getQualifier();
+    if (qualifier instanceof PsiJavaCodeReferenceElement named
+        && named.resolve() instanceof PsiClass type) {
+      return type;
+    }
+    return qualifier instanceof PsiExpression expression
+        ? PsiUtil.resolveClassInType(expression.getType())
+        : null;
   }
 
   /** Extending a sealed type the build unseals for tests ({@code @GlassBox(unseal = true)}). */

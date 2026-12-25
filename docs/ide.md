@@ -13,7 +13,9 @@ The access decision belongs to the compiler the editor runs.
 
 - IntelliJ IDEA has an extension point for it: `GlassBoxErrorFilter` implements
   `com.intellij.java.codeserver.highlighting.JavaErrorFilter` (`com.intellij.lang.java.javaErrorFilter`) and drops
-  the `ACCESS_*`, inaccessible-type and `CLASS_EXTENDS_SEALED_*` errors the rules allow. Fixes come through
+  the `ACCESS_*`, inaccessible-type and `CLASS_EXTENDS_SEALED_*` errors the rules allow. A member that is accessible
+  by itself but selected from an opened type (`client.session().close()`, `client.session()::close`) is decided as a
+  `reference` to that type, like the javac plugin does; an import is decided for the classes of its file. Fixes come through
   `JavaErrorFixProvider`; completion, gutter icons and inspections through the regular plugin APIs. No agent.
 - Eclipse and VS Code (jdt.ls of *Language Support for Java by Red Hat*) compile with ECJ, NetBeans with nb-javac.
   Neither has such an extension point, and hiding a marker afterwards leaves completion and navigation broken. A
@@ -437,6 +439,13 @@ points at a version any more, delete its jar by hand.
 `JdtAccess` and `JavacAccess` apply the build's rules with two simplifications: `@GlassBoxFor` is read from fields
 and the test class (`type`, `typeName`, container), not from parameters or locals; access kinds (`allow`, `deny`)
 are left to the build, so the editor can show fewer errors than the build.
+
+Both compilers check an import outside of every class, javac before it has read the annotations of the file's
+classes, ECJ by the package alone, so an import of a member or nested type of a non-public opened type (`import
+static com.acme.sdk.Client.Session.create;`) stays an error in Eclipse, VS Code and NetBeans, also in the test class
+the build opens it for; write the type's name at the use instead (`Client.Session.create()`). A member reached
+without the type's name (`client.session().close()`, `client.session()::close`) is decided for the class around it,
+as in the build.
 
 ECJ replaces the sealed supertype of an anonymous class with `Object` after reporting it, so an anonymous subclass
 of an `unseal = true` type stays an error; use a named nested or local class. `ScopeGuardWeaver` guards

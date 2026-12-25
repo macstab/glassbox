@@ -29,6 +29,8 @@ import com.intellij.psi.PsiEllipsisType;
 import com.intellij.psi.PsiEnumConstant;
 import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiField;
+import com.intellij.psi.PsiImportStatementBase;
+import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiMethodReferenceExpression;
@@ -89,12 +91,21 @@ final class OpenedMembers {
    */
   static boolean allows(PsiElement place, PsiMember target) {
     PsiClass accessing = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
-    PsiClass topLevel = PsiUtil.getTopLevelClass(place);
-    if (accessing == null || topLevel == null || topLevel.getQualifiedName() == null) {
-      return false;
+    if (accessing != null) {
+      return allows(place, accessing, target);
     }
+    // The build checks no import, only each use of what it imports, in the class around the use:
+    // the import counts as made from the classes of its file.
+    PsiImportStatementBase imported =
+        PsiTreeUtil.getParentOfType(place, PsiImportStatementBase.class);
+    return imported != null
+        && Arrays.stream(((PsiJavaFile) imported.getContainingFile()).getClasses())
+            .anyMatch(topLevel -> allows(place, topLevel, target));
+  }
+
+  private static boolean allows(PsiElement place, PsiClass accessing, PsiMember target) {
     Policy policy = policy(place);
-    String testClass = ClassUtil.getJVMClassName(topLevel);
+    String testClass = ClassUtil.getJVMClassName(outermost(accessing));
     ElementInfo element = describe(target);
     if (element == null || testClass == null) {
       return false;
@@ -374,6 +385,15 @@ final class OpenedMembers {
   /** The class around a class: the enclosing class of member, local and anonymous classes. */
   private static @Nullable PsiClass enclosing(PsiClass type) {
     return PsiTreeUtil.getParentOfType(type, PsiClass.class, true);
+  }
+
+  /** The top-level class around a class: the rules match it, as in the javac plugin. */
+  private static PsiClass outermost(PsiClass type) {
+    PsiClass outermost = type;
+    for (PsiClass current = enclosing(type); current != null; current = enclosing(current)) {
+      outermost = current;
+    }
+    return outermost;
   }
 
   private static boolean isSubclassOf(PsiClass accessing, @Nullable PsiClass owner) {

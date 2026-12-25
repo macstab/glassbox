@@ -264,6 +264,74 @@ class GlassBoxAgentTest {
   }
 
   @Test
+  void anOpenedTypeReachedWithoutItsNameStaysClosedForATestWithoutTheGrant() throws Exception {
+    // The build checks Session also as the type a member is selected from: GB0201 in OtherTest.
+    Path library = dir.resolve("library");
+    Files.createDirectories(library);
+    write(
+        "lib/com/acme/sdk/Client.java",
+        """
+        package com.acme.sdk;
+        public class Client {
+          public Session session() { return new Session(); }
+          public static PublicSession publicSession() { return new PublicSession(); }
+          private static class Session {
+            public static Session create() { return new Session(); }
+            public void close() {}
+          }
+          public static class PublicSession extends Session {}
+        }
+        """);
+    assertThat(compileSources(false, List.of(dir.resolve("lib")), library, List.of())).isEmpty();
+    write(
+        "src/test/java/com/acme/ClientTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(typeName = "com.acme.sdk.Client$Session")
+        class ClientTest {
+          void use(Client client) {
+            client.session().close();
+            Runnable reference = client.session()::close;
+          }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/OtherTest.java",
+        """
+        package com.acme;
+        import static com.acme.sdk.Client.Session.create;
+        import com.acme.sdk.Client;
+        class OtherTest {
+          void use(Client client) {
+            create();
+            client.session().close();
+            Runnable reference = client.session()::close;
+          }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/PublicTest.java",
+        """
+        package com.acme;
+        import static com.acme.sdk.Client.PublicSession.create;
+        import com.acme.sdk.Client;
+        class PublicTest {
+          void use() {
+            create();
+            Client.publicSession().close();
+            Runnable reference = Client.publicSession()::close;
+          }
+        }
+        """);
+
+    assertThat(compile(true, List.of(library)))
+        .containsExactlyInAnyOrder(
+            "OtherTest.java:2", "OtherTest.java:6", "OtherTest.java:7", "OtherTest.java:8");
+  }
+
+  @Test
   void glassBoxForOpensTheNestedTypesItSelectsAndTheTypesOnTheWayToADeclaredNestedType()
       throws Exception {
     Path library = dir.resolve("library");
