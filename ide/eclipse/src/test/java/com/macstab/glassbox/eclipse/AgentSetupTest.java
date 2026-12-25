@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.macstab.glassbox.rules.AgentJars;
@@ -189,16 +191,15 @@ class AgentSetupTest {
   }
 
   @Test
+  @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows cannot make a folder read-only")
   void aWritableIniInAReadOnlyFolderGivesNone(@TempDir Path tmp) throws Exception {
     // install writes the new content next to the ini first: the folder must take a new file.
     Path folder = Files.createDirectories(tmp.resolve("eclipse"));
     Files.writeString(folder.resolve("eclipse.ini"), "-vmargs\n");
-    // Windows has no read-only folders: setWritable(false) refuses there and the test is skipped.
-    boolean readOnly = folder.toFile().setWritable(false);
+    assertThat(folder.toFile().setWritable(false)).isTrue();
     try {
-      assumeThat(readOnly && !Files.isWritable(folder))
-          .as("the folder is read-only for this user")
-          .isTrue();
+      // root writes into a read-only folder anyway.
+      assumeThat(Files.isWritable(folder)).as("the folder is read-only for this user").isFalse();
 
       assertThat(AgentSetup.writableIni(folder.resolve("eclipse"))).isNull();
     } finally {
