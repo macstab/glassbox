@@ -448,6 +448,30 @@ class LibraryTransformerTest {
   }
 
   @Test
+  void constructorsAndTypesOfASuperclassAreNeverAdvisedAsInherited() throws IOException {
+    Path jar =
+        Fixtures.compile(
+            dir.resolve("lib"),
+            17,
+            Map.of(
+                "com/acme/sdk/Client.java",
+                "package com.acme.sdk; public class Client extends Base { Client(String url) {} }",
+                "com/acme/sdk/Base.java",
+                "package com.acme.sdk; class Base { Base() {} static class Helper {} }"));
+
+    LibraryReport report =
+        transform(
+            List.of(
+                declaration("com.acme.ClientTest", Map.of("constructors", List.of("\\(\\)"))),
+                declaration("com.acme.ClientTest", Map.of("types", List.of("Helper")))),
+            List.of(jar));
+
+    assertThat(report.diagnostics())
+        .extracting(Diagnostic::rule)
+        .containsExactly(RuleId.GB0203, RuleId.GB0203);
+  }
+
+  @Test
   void anInvalidPatternIsReportedOnlyAsInvalid() throws IOException {
     Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
 

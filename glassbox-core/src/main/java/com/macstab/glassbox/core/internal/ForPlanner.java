@@ -158,6 +158,7 @@ public final class ForPlanner {
           spec.fields(),
           all,
           "fields",
+          true,
           owners,
           target,
           spec,
@@ -173,6 +174,7 @@ public final class ForPlanner {
           spec.methods(),
           all,
           "methods",
+          true,
           owners,
           target,
           spec,
@@ -193,6 +195,7 @@ public final class ForPlanner {
           spec.constructors(),
           all,
           "constructors",
+          false,
           List.of(target),
           target,
           spec,
@@ -212,6 +215,7 @@ public final class ForPlanner {
           spec.types(),
           all,
           "types",
+          false,
           List.of(target),
           target,
           spec,
@@ -243,6 +247,7 @@ public final class ForPlanner {
       List<Pattern> patterns,
       boolean all,
       String attribute,
+      boolean inheritable,
       List<ClassInfo> owners,
       ClassInfo target,
       GlassBoxForSpec spec,
@@ -277,7 +282,7 @@ public final class ForPlanner {
       }
       String targetName = type.ownerSimpleName();
       ClassInfo inheritedFrom =
-          spec.inherited() ? null : matchingSuperclass(target, candidates, pattern);
+          spec.inherited() || !inheritable ? null : matchingSuperclass(target, candidates, pattern);
       if (inheritedFrom != null) {
         atDeclaration.report(
             RuleId.GB0207,
