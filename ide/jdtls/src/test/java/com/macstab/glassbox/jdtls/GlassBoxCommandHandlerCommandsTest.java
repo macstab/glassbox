@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -51,9 +52,18 @@ import com.macstab.glassbox.rules.Severity;
  */
 class GlassBoxCommandHandlerCommandsTest {
 
-  private static final String TEST_URI = "file:///work/app/src/test/java/a/CalcTest.java";
-  private static final String MAIN_URI = "file:///work/app/src/main/java/a/Calc.java";
-  private static final String OTHER_URI = "file:///work/app/src/main/java/a/Other.java";
+  private static final String TEST_URI = uri("/work/app/src/test/java/a/CalcTest.java");
+  private static final String MAIN_URI = uri("/work/app/src/main/java/a/Calc.java");
+  private static final String OTHER_URI = uri("/work/app/src/main/java/a/Other.java");
+
+  /**
+   * A file URI as the client sends it on this platform: with the drive on Windows, which the
+   * handler adds to every document URI before it asks the workspace.
+   */
+  private static String uri(String path) {
+    return Path.of(path).toUri().toString();
+  }
+
   private static final String TEST_SOURCE = "class CalcTest { int x; }";
   private static final String MAIN_SOURCE = "class Calc { int x; }";
 
@@ -216,7 +226,7 @@ class GlassBoxCommandHandlerCommandsTest {
     unit(TEST_URI, TEST_SOURCE, true, false);
 
     assertThat(fixes(TEST_URI, 0, 0, "other")).isEqualTo(List.of());
-    assertThat(fixes("file:///work/elsewhere/X.java", 0, 0, GlassBoxCommandHandler.ACCESS))
+    assertThat(fixes(uri("/work/elsewhere/X.java"), 0, 0, GlassBoxCommandHandler.ACCESS))
         .isEqualTo(List.of());
     fixes.verifyNoInteractions();
   }
@@ -270,7 +280,7 @@ class GlassBoxCommandHandlerCommandsTest {
     unit(MAIN_URI, MAIN_SOURCE, false, true);
     unit(TEST_URI, TEST_SOURCE, true, false);
 
-    for (String uri : List.of(MAIN_URI, TEST_URI, "file:///work/elsewhere/X.java")) {
+    for (String uri : List.of(MAIN_URI, TEST_URI, uri("/work/elsewhere/X.java"))) {
       assertThat(handler.executeCommand(GlassBoxCommandHandler.COMPLETIONS, List.of(uri, 0), null))
           .isEqualTo(List.of());
     }
@@ -304,7 +314,7 @@ class GlassBoxCommandHandlerCommandsTest {
     unit(MAIN_URI, MAIN_SOURCE, false, true);
     unit(TEST_URI, null, true, true);
 
-    for (String uri : List.of(MAIN_URI, TEST_URI, "file:///work/elsewhere/X.java")) {
+    for (String uri : List.of(MAIN_URI, TEST_URI, uri("/work/elsewhere/X.java"))) {
       assertThat(
               handler.executeCommand(
                   GlassBoxCommandHandler.ANNOTATION_COMPLETIONS, List.of(uri, 0), null))
@@ -352,7 +362,7 @@ class GlassBoxCommandHandlerCommandsTest {
     unit(TEST_URI, source, true, false);
     usages.put(source, List.of(new ReflectionUsages.Usage(0, 1, "found")));
 
-    for (String uri : List.of(MAIN_URI, TEST_URI, "file:///work/elsewhere/X.java")) {
+    for (String uri : List.of(MAIN_URI, TEST_URI, uri("/work/elsewhere/X.java"))) {
       assertThat(
               handler.executeCommand(GlassBoxCommandHandler.REFLECTION_USAGES, List.of(uri), null))
           .isEqualTo(List.of());
@@ -375,7 +385,7 @@ class GlassBoxCommandHandlerCommandsTest {
     IJavaProject glassBox = found.getJavaProject();
     IJavaProject without = mock(IJavaProject.class);
     testUnits.put(glassBox, List.of(noSource, noFile, noLocation, plain, found));
-    testUnits.put(without, List.of(unit("file:///work/b/T.java", reflective, true, false)));
+    testUnits.put(without, List.of(unit(uri("/work/b/T.java"), reflective, true, false)));
     IJavaModel javaModel = mock(IJavaModel.class);
     when(javaModel.getJavaProjects()).thenReturn(new IJavaProject[] {without, glassBox});
     javaCore.when(() -> JavaCore.create(root)).thenReturn(javaModel);

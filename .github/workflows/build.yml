@@ -86,7 +86,7 @@ jobs:
       - name: Formatting, compilation, unit tests, static checks
         run: >-
           ./gradlew spotlessCheck unitTests :glassbox-gradle-plugin:validatePlugins
-          :glassbox-eclipse:updateSiteVerification :glassbox-netbeans:nbm --stacktrace
+          :glassbox-eclipse:updateSiteVerification :glassbox-netbeans:nbm --continue --stacktrace
 
       - name: Upload test reports
         if: failure()
