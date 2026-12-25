@@ -249,7 +249,7 @@ class TestApiVerifierTest {
 
     assertThatThrownBy(() -> TestApiVerifier.verify(List.of(), List.of(broken), Policy.defaults()))
         .isInstanceOf(UncheckedIOException.class)
-        .hasMessage("Cannot read " + broken)
+        .hasMessageStartingWith("Cannot read " + broken + ": ")
         .hasCauseInstanceOf(ZipException.class);
   }
 

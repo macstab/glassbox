@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
 
 import org.assertj.core.groups.Tuple;
@@ -568,6 +569,22 @@ class LeakVerifierTest {
     assertThat(LeakVerifier.isArchive(corrupt)).isTrue();
     assertThatThrownBy(() -> verify(List.of(corrupt), null))
         .isInstanceOf(UncheckedIOException.class);
+  }
+
+  @Test
+  void aTruncatedArchiveFailsTheBuildNamingTheCause() throws IOException {
+    byte[] data = Files.readAllBytes(classes.resolve("com/acme/Plain.class"));
+    byte[] whole = Files.readAllBytes(jar("app.jar", Map.of("com/acme/Plain.class", data)));
+    Path truncated = dir.resolve("truncated.jar");
+    Files.write(truncated, Arrays.copyOf(whole, whole.length / 2));
+
+    assertThatThrownBy(() -> verify(List.of(truncated), null))
+        .isInstanceOf(UncheckedIOException.class)
+        .satisfies(e ->
+            assertThat(e)
+                .hasMessage(
+                    "Cannot read the artifact " + truncated + ": " + e.getCause().getMessage())
+                .hasCauseInstanceOf(ZipException.class));
   }
 
   @Test

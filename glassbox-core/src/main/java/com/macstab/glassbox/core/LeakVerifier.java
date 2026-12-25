@@ -348,7 +348,8 @@ public final class LeakVerifier {
     try (ZipFile zip = new ZipFile(artifact.toFile())) {
       scanEntries(zip, artifact.getFileName().toString(), main, catalog, diagnostics);
     } catch (IOException e) {
-      throw new UncheckedIOException("Cannot read the artifact " + artifact, e);
+      throw new UncheckedIOException(
+          "Cannot read the artifact " + artifact + ": " + e.getMessage(), e);
     }
   }
 
@@ -415,7 +416,8 @@ public final class LeakVerifier {
     try (ZipFile opened = zip) {
       scanEntries(opened, artifact.getFileName().toString(), main, catalog, diagnostics);
     } catch (IOException e) {
-      throw new UncheckedIOException("Cannot read the artifact " + artifact, e);
+      throw new UncheckedIOException(
+          "Cannot read the artifact " + artifact + ": " + e.getMessage(), e);
     }
   }
 

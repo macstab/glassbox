@@ -128,7 +128,7 @@ public final class TestApiVerifier {
       }
       return LIBRARIES.stream().filter(found::contains).toList();
     } catch (IOException e) {
-      throw new UncheckedIOException("Cannot read " + entry, e);
+      throw new UncheckedIOException("Cannot read " + entry + ": " + e.getMessage(), e);
     }
   }
 
