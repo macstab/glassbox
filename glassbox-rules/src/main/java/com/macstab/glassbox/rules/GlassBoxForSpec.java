@@ -43,6 +43,17 @@ public record GlassBoxForSpec(
   /** Stands for an invalid pattern: it matches no name, so the list stays a restriction. */
   private static final Pattern MATCHES_NOTHING = Pattern.compile("(?!)");
 
+  /**
+   * Tells whether a pattern of a parsed spec stands for an invalid one, which GB0105 already
+   * reported.
+   *
+   * @param pattern a pattern of a spec returned by {@link #parse}
+   * @return {@code true} if the pattern is the placeholder for an invalid regular expression
+   */
+  public static boolean isInvalid(Pattern pattern) {
+    return pattern == MATCHES_NOTHING;
+  }
+
   /** Binary name of the annotation type. */
   public static final String ANNOTATION_TYPE = "com.macstab.glassbox.api.GlassBoxFor";
 

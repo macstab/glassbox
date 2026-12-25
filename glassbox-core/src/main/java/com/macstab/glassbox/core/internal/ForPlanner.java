@@ -272,7 +272,7 @@ public final class ForPlanner {
     ElementInfo type = elements.type(target);
     for (Pattern pattern : patterns) {
       boolean matched = available.stream().anyMatch(c -> pattern.matcher(c.matchName()).matches());
-      if (matched) {
+      if (matched || GlassBoxForSpec.isInvalid(pattern)) {
         continue;
       }
       String targetName = type.ownerSimpleName();

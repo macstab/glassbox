@@ -76,6 +76,15 @@ class GlassBoxForSpecTest {
         .containsExactlyInAnyOrder(RuleId.GB0103, RuleId.GB0103, RuleId.GB0105, RuleId.GB0110);
   }
 
+  @Test
+  void aPatternThatStandsForAnInvalidOneIsRecognized() {
+    GlassBoxForSpec spec =
+        GlassBoxForSpec.parse(
+            Map.of("methods", List.of("(unclosed", "reset"), "reason", "why"), "decl", diagnostics);
+
+    assertThat(spec.methods()).extracting(GlassBoxForSpec::isInvalid).containsExactly(true, false);
+  }
+
   private static Diagnostics lowered() {
     return new Diagnostics(
         Policy.builder()

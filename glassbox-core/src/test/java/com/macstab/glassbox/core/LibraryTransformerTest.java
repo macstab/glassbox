@@ -448,6 +448,18 @@ class LibraryTransformerTest {
   }
 
   @Test
+  void anInvalidPatternIsReportedOnlyAsInvalid() throws IOException {
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
+
+    LibraryReport report =
+        transform(
+            List.of(declaration("com.acme.ClientTest", Map.of("methods", List.of("reset(")))),
+            List.of(jar));
+
+    assertThat(report.diagnostics()).extracting(Diagnostic::rule).containsExactly(RuleId.GB0105);
+  }
+
+  @Test
   void superclassMembersNeedInherited() throws IOException {
     Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
 
