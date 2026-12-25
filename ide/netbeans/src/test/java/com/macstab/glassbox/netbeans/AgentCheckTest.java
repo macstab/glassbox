@@ -17,6 +17,8 @@ import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class AgentCheckTest {
@@ -215,11 +217,13 @@ class AgentCheckTest {
     Path etc = Files.createDirectory(dir.resolve(name));
     Path conf = Files.writeString(etc.resolve("netbeans.conf"), "netbeans_default_options=\"\"\n");
     assertThat(etc.toFile().setWritable(false)).isTrue();
+    // root writes into a read-only folder anyway.
     assumeThat(Files.isWritable(etc)).as("the directory is read-only for this user").isFalse();
     return conf;
   }
 
   @Test
+  @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows cannot make a folder read-only")
   void aConfThatCannotBeReplacedStillTellsTheUserWhichLineToAdd() throws IOException {
     Path conf = confInReadOnlyDirectory("locked");
     Path home = Files.createDirectory(dir.resolve("home"));
@@ -281,6 +285,7 @@ class AgentCheckTest {
    * The installation's line is replaced by the user directory's, so the agent there never starts.
    */
   @Test
+  @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows cannot make a folder read-only")
   void aUserConfThatCannotBeReplacedDoesNotFallBackToTheInstallationsConf() throws IOException {
     Path userConf = confInReadOnlyDirectory("locked");
     Path installConf = Files.createDirectories(dir.resolve("install/etc")).resolve("netbeans.conf");

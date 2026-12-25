@@ -65,8 +65,11 @@ class JavacElementsTest {
 
   @Test
   void aTypeComesFromItsSourceFileElseFromItsClassFileOrItsJar() {
-    Path source = Path.of("/work/checkout/src/main/java/com/acme/Calc.java");
-    Path classes = Path.of("/work/checkout/build/classes/java/main/com/acme/Calc.class");
+    // Absolute in the form of the platform: on Windows a file URI carries the drive.
+    Path source = Path.of("/work/checkout/src/main/java/com/acme/Calc.java").toAbsolutePath();
+    Path classes =
+        Path.of("/work/checkout/build/classes/java/main/com/acme/Calc.class").toAbsolutePath();
+    Path jar = Path.of("/work/lib/calc.jar").toAbsolutePath();
     // javac names the source of a class file by its name only.
     JavaFileObject named = file("Calc.java");
 
@@ -76,8 +79,8 @@ class JavacElementsTest {
         .isEqualTo(classes);
     assertThat(
             JavacElements.location(
-                new Symbol(null, file("jar:file:/work/lib/calc.jar!/com/acme/Calc.class"))))
-        .isEqualTo(Path.of("/work/lib/calc.jar"));
+                new Symbol(null, file("jar:" + jar.toUri() + "!/com/acme/Calc.class"))))
+        .isEqualTo(jar);
   }
 
   @Test
