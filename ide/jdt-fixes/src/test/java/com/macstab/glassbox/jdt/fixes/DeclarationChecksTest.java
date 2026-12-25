@@ -176,6 +176,36 @@ class DeclarationChecksTest {
   }
 
   @Test
+  void aConstructorsPatternThatMatchesNoConstructorOfTheTargetIsReported() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(
+                Map.of(
+                    "com/acme/sdk/Base.java",
+                    "package com.acme.sdk; public class Base { protected Base(long id) {} }",
+                    "com/acme/sdk/Client.java",
+                    "package com.acme.sdk; public class Client extends Base {"
+                        + " private Client(int retries, String... names) { super(1L); } }"))
+            .test(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+                import com.acme.sdk.Client;
+                import com.macstab.glassbox.api.GlassBoxFor;
+                class ClientTest {
+                  @GlassBoxFor(reason = "why", constructors = "\\\\(int, java\\\\.lang\\\\.String\\\\[\\\\]\\\\)") Client fine;
+                  @GlassBoxFor(reason = "why", constructors = "\\\\(long\\\\)") Client inherited;
+                }
+                """)
+            .parse("com.acme.sdk.Client", "com.acme.sdk.Base");
+
+    assertThat(messages(workspace, "test/com/acme/ClientTest.java", true))
+        .containsExactly(
+            "ERROR [GB0203] com.acme.ClientTest.inherited: constructors pattern \"\\(long\\)\" matches"
+                + " nothing in Client");
+  }
+
+  @Test
   void glassBoxInTestCodeAndGlassBoxForInTestCodeAreNotMainCodeProblems() {
     Workspace workspace =
         new Workspace(dir)

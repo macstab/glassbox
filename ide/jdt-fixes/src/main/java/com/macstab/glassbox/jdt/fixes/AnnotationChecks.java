@@ -200,6 +200,16 @@ final class AnnotationChecks {
         methods(target, false),
         methods(target, true),
         problems);
+    // Constructors are not inherited.
+    patterns(
+        annotation,
+        spec,
+        target,
+        "constructors",
+        spec.constructors(),
+        constructors(target),
+        Set.of(),
+        problems);
     patterns(
         annotation, spec, target, "types", spec.types(), nestedTypes(target), Set.of(), problems);
   }
@@ -441,6 +451,21 @@ final class AnnotationChecks {
       }
     }
     return names;
+  }
+
+  /** The parameter lists a constructors pattern is matched against, as the build writes them. */
+  private static Set<String> constructors(ITypeBinding type) {
+    Set<String> lists = new LinkedHashSet<>();
+    for (IMethodBinding method : type.getDeclaredMethods()) {
+      if (method.isConstructor()) {
+        List<String> types = new ArrayList<>();
+        for (ITypeBinding parameter : method.getParameterTypes()) {
+          types.add(parameter.getErasure().getQualifiedName());
+        }
+        lists.add("(" + String.join(", ", types) + ")");
+      }
+    }
+    return lists;
   }
 
   private static Set<String> nestedTypes(ITypeBinding type) {
