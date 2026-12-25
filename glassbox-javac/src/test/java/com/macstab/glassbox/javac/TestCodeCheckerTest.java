@@ -554,7 +554,7 @@ class TestCodeCheckerTest {
 
           static class Fake extends Client {
             public void reset() {}
-            public void reset(int times) {}
+            public void other() {} public void reset(int times) {}
           }
         }
         """);
@@ -608,6 +608,123 @@ class TestCodeCheckerTest {
         compile(Map.of("com/acme/ClientTest.java", source), reset, Visibility.PACKAGE, Set.of());
 
     assertThat(opened.glassBox()).isEmpty();
+  }
+
+  @Test
+  void aTestMethodThatAlreadyOverridesThroughTheOwnersPackageIsNotReported() throws IOException {
+    ElementInfo reset =
+        new ElementInfo(
+            ElementKind.METHOD,
+            "com.acme.sdk.Client",
+            "reset",
+            "()V",
+            Visibility.PACKAGE,
+            ElementKind.CLASS,
+            Set.of());
+    String client =
+        """
+        package com.acme.sdk;
+        public class Client {
+          void reset() {}
+          public void run() { reset(); }
+        }
+        """;
+    String test =
+        """
+        package com.acme;
+
+        class ClientTest {
+          interface Marker {}
+          static class Fake extends com.acme.sdk.Mid implements Marker {
+            public void reset() {}
+          }
+        }
+        """;
+
+    for (Map.Entry<String, String> mid :
+        Map.of(
+                "public",
+                "package com.acme.sdk; public class Mid extends Client { public void reset() {} }",
+                "protected",
+                "package com.acme.sdk; public class Mid extends Client { protected void reset() {} }")
+            .entrySet()) {
+      Path work = Files.createDirectories(dir.resolve(mid.getKey()));
+      PluginCompiler.Result result =
+          compile(
+              work,
+              Map.of("com/acme/ClientTest.java", test),
+              Map.of("com/acme/sdk/Client.java", client, "com/acme/sdk/Mid.java", mid.getValue()),
+              reset);
+
+      assertThat(result.glassBox()).as(mid.getKey()).isEmpty();
+    }
+  }
+
+  @Test
+  void aTestMethodIsStillReportedWhenNoClassInTheOwnersPackageOverridesBefore() throws IOException {
+    ElementInfo reset =
+        new ElementInfo(
+            ElementKind.METHOD,
+            "com.acme.sdk.Client",
+            "reset",
+            "()V",
+            Visibility.PACKAGE,
+            ElementKind.CLASS,
+            Set.of());
+    String client =
+        """
+        package com.acme.sdk;
+        public class Client {
+          void reset() {}
+          public void run() { reset(); }
+        }
+        """;
+    String test =
+        """
+        package com.acme;
+
+        class ClientTest {
+          interface Marker {}
+          static class Fake extends %s.Mid implements Marker {
+            public void reset() {}
+          }
+        }
+        """;
+    Map<String, Map<String, String>> libraries =
+        Map.of(
+            "package-private",
+            Map.of(
+                "com/acme/sdk/Client.java",
+                client,
+                "com/acme/sdk/Mid.java",
+                "package com.acme.sdk; public class Mid extends Client { void reset() {} }"),
+            "only an overload",
+            Map.of(
+                "com/acme/sdk/Client.java",
+                client,
+                "com/acme/sdk/Mid.java",
+                "package com.acme.sdk; public class Mid extends Client { public void other() {} public void reset(int times) {} }"),
+            "other package",
+            Map.of(
+                "com/acme/sdk/Client.java",
+                client,
+                "com/acme/mid/Mid.java",
+                "package com.acme.mid; public class Mid extends com.acme.sdk.Client {"
+                    + " public void reset() {} }"));
+
+    int index = 0;
+    for (Map.Entry<String, Map<String, String>> library : libraries.entrySet()) {
+      Path work = Files.createDirectories(dir.resolve("still" + index++));
+      String mid = library.getKey().equals("other package") ? "com.acme.mid" : "com.acme.sdk";
+      PluginCompiler.Result result =
+          compile(
+              work,
+              Map.of("com/acme/ClientTest.java", test.formatted(mid)),
+              library.getValue(),
+              reset);
+
+      assertThat(result.glassBox()).as(library.getKey()).hasSize(1);
+    }
   }
 
   @Test
@@ -855,6 +972,27 @@ class TestCodeCheckerTest {
     Path access = Files.writeString(work.resolve("access.json"), opened.toJson());
     return PluginCompiler.compile(
         work, 17, sources, List.of(library(librarySources)), true, "access=" + access.toUri());
+  }
+
+  private PluginCompiler.Result compile(
+      Path work,
+      Map<String, String> sources,
+      Map<String, String> librarySources,
+      ElementInfo method)
+      throws IOException {
+    OpenedElements opened =
+        OpenedElements.of(
+            List.of(
+                OpenedElement.glassBoxFor(
+                    method,
+                    Visibility.PUBLIC,
+                    List.of(new OpenedElement.Grant("com.acme.ClientTest", Set.of(), Set.of())),
+                    Set.of())));
+    Path access = Files.writeString(work.resolve("access.json"), opened.toJson());
+    Path classes = work.resolve("lib/classes");
+    PluginCompiler.compile(work.resolve("lib"), 17, librarySources, false);
+    return PluginCompiler.compile(
+        work.resolve("test"), 17, sources, List.of(classes), true, "access=" + access.toUri());
   }
 
   private Path library() {

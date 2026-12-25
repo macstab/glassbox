@@ -595,7 +595,9 @@ final class TestCodeChecker {
         return;
       }
       TypeElement owner = (TypeElement) method.getEnclosingElement();
-      for (TypeElement supertype : supertypes(owner)) {
+      List<TypeElement> supertypes = supertypes(owner);
+      for (int i = 0; i < supertypes.size(); i++) {
+        TypeElement supertype = supertypes.get(i);
         Optional<OpenedElement> target = openedOverridden(method, owner, supertype);
         if (target.isEmpty()) {
           continue;
@@ -603,6 +605,8 @@ final class TestCodeChecker {
         boolean samePackage = elements.getPackageOf(supertype).equals(elements.getPackageOf(owner));
         if (Overriding.createdByOpening(
                 target.get().element().visibility(), target.get().target(), samePackage)
+            && !overriddenThroughPackage(
+                method, owner, supertype, supertypes.subList(0, i), target.get())
             && !target.get().accept().contains(ConflictKind.OVERRIDE)) {
           report(
               RuleId.GB0301,
@@ -615,6 +619,40 @@ final class TestCodeChecker {
         }
         return;
       }
+    }
+
+    /**
+     * Tells whether a package-private method is overridden before the opening through a class
+     * between the owner and {@code supertype} (JVMS §5.4.5): a public or protected method of such a
+     * class in the package of {@code supertype} overrides it, and {@code method} overrides that one
+     * in turn.
+     */
+    private boolean overriddenThroughPackage(
+        ExecutableElement method,
+        TypeElement owner,
+        TypeElement supertype,
+        List<TypeElement> between,
+        OpenedElement target) {
+      if (target.element().visibility() != Visibility.PACKAGE) {
+        return false;
+      }
+      List<? extends TypeMirror> parameters =
+          ((ExecutableType) method.asType()).getParameterTypes();
+      for (TypeElement candidateClass : between) {
+        if (candidateClass.getKind().isClass()
+            && elements.getPackageOf(candidateClass).equals(elements.getPackageOf(supertype))) {
+          for (ExecutableElement candidate :
+              ElementFilter.methodsIn(candidateClass.getEnclosedElements())) {
+            if (candidate.getSimpleName().contentEquals(method.getSimpleName())
+                && (candidate.getModifiers().contains(Modifier.PUBLIC)
+                    || candidate.getModifiers().contains(Modifier.PROTECTED))
+                && sameErasedParameters(parameters, owner, candidate)) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
     }
 
     /**
