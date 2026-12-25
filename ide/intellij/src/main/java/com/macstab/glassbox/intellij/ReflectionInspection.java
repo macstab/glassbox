@@ -43,7 +43,7 @@ public final class ReflectionInspection extends LocalInspectionTool {
         if (use) {
           return;
         }
-        ReflectionRewriter.Rewrite rewrite = ReflectionRewriter.find(call);
+        ReflectionRewriter.Rewrite rewrite = ReplaceReflectionAction.offered(call);
         if (rewrite != null) {
           holder.registerProblem(
               call,

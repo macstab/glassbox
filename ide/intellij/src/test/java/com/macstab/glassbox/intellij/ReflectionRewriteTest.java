@@ -1109,6 +1109,99 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertEquals(2, warnings.size());
   }
 
+  public void testAJdkClassIsNotRewrittenAsGlassBoxCannotOpenIt() {
+    assertNotOffered(
+        """
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          Object test(java.util.ArrayList<String> list) {
+            return ReflectionTestUtils.getField(list, "size");
+          }
+        }
+        """,
+        "getField");
+  }
+
+  public void testAnInterfaceMemberIsNotRewrittenAsGlassBoxCannotOpenIt() {
+    myFixture.addClass(
+        "package com.acme; public interface Secret { private int secret() { return 1; } }");
+
+    assertNotOffered(
+        """
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          Object test(Secret secret) {
+            return ReflectionTestUtils.invokeMethod(secret, "secret");
+          }
+        }
+        """,
+        "invokeMethod");
+  }
+
+  public void testAMemberRestrictedToOtherTestClassesIsNotRewritten() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Guarded {
+          @GlassBox(value = "why", testClasses = "OtherTest") private int state;
+        }
+        """);
+
+    assertNotOffered(
+        """
+        import org.springframework.test.util.ReflectionTestUtils;
+        class CalcTest {
+          Object test(Guarded guarded) {
+            return ReflectionTestUtils.getField(guarded, "state");
+          }
+        }
+        """,
+        "getField");
+  }
+
+  public void testAMemberOpenedForThisTestClassIsRewrittenWithoutAnotherGlassBox() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Guarded {
+          @GlassBox(value = "why", testClasses = "CalcTest") private int state;
+        }
+        """);
+
+    String result =
+        rewrite(
+            "ReflectionTestUtils.",
+            """
+            import org.springframework.test.util.ReflectionTestUtils;
+            class CalcTest {
+              Object test(Guarded guarded) {
+                return ReflectionTestUtils.getField(guarded, "state");
+              }
+            }
+            """);
+
+    assertContains(result, "return guarded.state;");
+    assertEquals(1, text("com/acme/Guarded.java").split("@GlassBox\\(", -1).length - 1);
+  }
+
+  /** Neither the intention nor the inspection offers the rewrite at the call. */
+  private void assertNotOffered(String body, String caretAt) {
+    myFixture.enableInspections(new ReflectionInspection());
+    myFixture.addFileToProject("test/com/acme/CalcTest.java", "package com.acme;\n" + body);
+    myFixture.configureFromTempProjectFile("test/com/acme/CalcTest.java");
+
+    moveCaretTo(caretAt);
+    assertFalse(hasIntention(ACTION));
+    assertEquals(
+        List.of(),
+        myFixture.doHighlighting().stream()
+            .map(info -> String.valueOf(info.getDescription()))
+            .filter(description -> description.startsWith("Reflective access"))
+            .toList());
+  }
+
   public void testMainCodeIsNotRewritten() {
     myFixture.addFileToProject(
         "com/acme/Main.java",

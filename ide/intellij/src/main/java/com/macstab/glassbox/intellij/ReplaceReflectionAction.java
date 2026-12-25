@@ -42,13 +42,33 @@ public final class ReplaceReflectionAction
     if (!GlassBoxErrorFilter.isTestCode(call.getContainingFile()) || !GlassBoxModules.uses(call)) {
       return null;
     }
-    ReflectionRewriter.Rewrite rewrite = ReflectionRewriter.find(call);
+    ReflectionRewriter.Rewrite rewrite = offered(call);
     return rewrite == null
         ? null
         : Presentation.of(
             "Replace reflection with direct access to "
                 + OpenFix.describe(rewrite.targets().get(0))
                 + " (GlassBox)");
+  }
+
+  /**
+   * The rewrite at the call, if the test can use what it opens: every target can be opened, and a
+   * {@code @GlassBox} that already opens one allows this test class. Else the new code would not
+   * compile.
+   */
+  static ReflectionRewriter.@Nullable Rewrite offered(PsiMethodCallExpression call) {
+    ReflectionRewriter.Rewrite rewrite = ReflectionRewriter.find(call);
+    return rewrite != null && rewrite.targets().stream().allMatch(target -> opens(target, call))
+        ? rewrite
+        : null;
+  }
+
+  private static boolean opens(PsiMember target, PsiElement place) {
+    Openers.Way way = Openers.way(target, place);
+    return way != Openers.Way.NONE
+        && (way != Openers.Way.GLASSBOX
+            || !OpenedMembers.openedByGlassBox(target)
+            || OpenedMembers.allows(place, target));
   }
 
   @Override
