@@ -3,6 +3,7 @@ package com.macstab.glassbox.intellij;
 
 import java.util.List;
 
+import com.intellij.openapi.project.IndexNotReadyException;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiMember;
@@ -251,5 +252,25 @@ public class OpenedUseScopeTest extends GlassBoxTestCase {
     } finally {
       PsiTestUtil.removeSourceRoot(getModule(), it);
     }
+  }
+
+  public void testNoMemberIsWidenedWhenTheIndicesStopBeingReadyDuringTheQuery() {
+    myFixture.addFileToProject(
+        "test/com/acme/other/SecretTest.java",
+        """
+        package com.acme.other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = com.acme.Calc.class, methods = "secret", reason = "why")
+        class SecretTest {}
+        """);
+    PsiMember secret = myFixture.findClass("com.acme.Calc").findMethodsByName("secret", false)[0];
+
+    assertTrue(OpenedMembers.openedByGlassBoxFor(secret, OpenedMembers::openingsInProject));
+    assertFalse(
+        OpenedMembers.openedByGlassBoxFor(
+            secret,
+            project -> {
+              throw IndexNotReadyException.create();
+            }));
   }
 }

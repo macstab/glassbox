@@ -11,12 +11,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.jetbrains.annotations.Nullable;
 
 import com.intellij.openapi.project.DumbService;
+import com.intellij.openapi.project.IndexNotReadyException;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.vfs.VirtualFileManager;
@@ -269,12 +271,26 @@ final class OpenedMembers {
    * public class is open to every use already, so nothing is asked of the declarations for it.
    */
   static boolean openedByGlassBoxFor(PsiMember target) {
+    return openedByGlassBoxFor(target, OpenedMembers::openingsInProject);
+  }
+
+  /**
+   * As {@link #openedByGlassBoxFor(PsiMember)}, with the declarations taken from {@code openings}.
+   * Indexing may start between the check for it and the query, which then fails: that counts as
+   * indexing, with no member widened.
+   */
+  static boolean openedByGlassBoxFor(PsiMember target, Function<Project, List<Opening>> openings) {
     Project project = target.getProject();
     if (DumbService.isDumb(project) || isPublicApi(target)) {
       return false;
     }
-    return openingsInProject(project).stream()
-        .anyMatch(opening -> opening.testCode() && covers(opening.type(), opening.spec(), target));
+    try {
+      return openings.apply(project).stream()
+          .anyMatch(
+              opening -> opening.testCode() && covers(opening.type(), opening.spec(), target));
+    } catch (IndexNotReadyException e) {
+      return false;
+    }
   }
 
   /** Whether the member and every class around it are public: any code can use it. */
@@ -288,14 +304,14 @@ final class OpenedMembers {
   }
 
   /** A {@code @GlassBoxFor} of the project, parsed once, with what it selects and where it is. */
-  private record Opening(PsiClass type, GlassBoxForSpec spec, boolean testCode) {}
+  record Opening(PsiClass type, GlassBoxForSpec spec, boolean testCode) {}
 
   /**
    * The {@code @GlassBoxFor} declarations of the project's classes, found through the annotation
    * index. Kept, parsed and judged as test code, until the next change, as every use scope asks for
    * them: parsing a declaration compiles its patterns.
    */
-  private static List<Opening> openingsInProject(Project project) {
+  static List<Opening> openingsInProject(Project project) {
     return CachedValuesManager.getManager(project)
         .getCachedValue(
             project,
