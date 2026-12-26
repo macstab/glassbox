@@ -417,7 +417,9 @@ agents weave them at class load:
   `canBeSeenBy(...)` and `SourceTypeBinding.isNestmateOf`; `ProblemWeaver` drops sealed-supertype problems for
   `unseal = true`.
 - `ide/javac-agent` (`JavacAgent`; nb-javac in NetBeans): `ResolveWeaver` wraps `Resolve.isAccessible`;
-  `LogWeaver` wraps `Log.report(JCDiagnostic)` for the same sealed-type errors.
+  `LogWeaver` wraps `Log.report(JCDiagnostic)` for the same sealed-type errors;
+  `LowerWeaver` wraps `Lower.needsProtectedAccess`, so javac does not fail on an opened protected member when it
+  writes class files (it answers `false` only where no enclosing class could hold the accessor).
 
 The hooks (`JdtHook`, `JavacHook`) act only when the compiler denied an access, only for files under the
 policy's test source roots (`TestSources.isTest`), and keep the compiler's answer on any failure. Transport
