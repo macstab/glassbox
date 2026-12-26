@@ -187,7 +187,7 @@ in `initialize`, `glassbox:policy` included, can then fail with a missing file. 
 
 The same builder can also hand the compiler an empty dependency set when another goal of the same module, such as
 `resources:testResources`, starts at the same moment ([apache/maven#13590](https://github.com/apache/maven/issues/13590),
-fixed after 4.0.0-rc-7). The build then fails now and then with `plug-in not found: GlassBox` (or a missing package
+[#14081](https://github.com/apache/maven/issues/14081), both fixed after 4.0.0-rc-7). The build then fails now and then with `plug-in not found: GlassBox` (or a missing package
 without GlassBox); running it again passes. Maven 3 and Maven 4's default builder are not affected. The leak check under that
 builder and the one limit it brings for integration-test coverage are described in
 [release safety](release-safety.md).
