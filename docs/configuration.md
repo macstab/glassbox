@@ -10,8 +10,8 @@ The Gradle plugin needs Gradle 8.13 or newer and builds the tests with a JDK 17 
 plugin needs Maven 3.9 or newer.
 
 The tests are Java tests. Groovy tests work in Gradle with limits, Kotlin and Scala tests are not supported
-(see [Limitations](../README.md#limitations)); the Gradle plugin warns once per project that applies the `scala`
-plugin.
+(see [Limitations](../README.md#limitations)); the Gradle plugin warns once per project that applies the `scala` or
+`scala-base` plugin, when the build is configured: a build that reuses the configuration cache prints no warning.
 
 ## Options
 

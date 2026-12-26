@@ -28,6 +28,18 @@ class ScalaUnsupportedFunctionalTest {
   }
 
   @Test
+  void aProjectThatAppliesOnlyTheScalaBasePluginGetsOneWarning() {
+    BuildResult result =
+        FixtureProject.in(dir)
+            .plugins("`scala-base`")
+            .write()
+            .runner(CURRENT_GRADLE, "help")
+            .build();
+
+    assertThat(result.getOutput()).containsOnlyOnce(WARNING);
+  }
+
+  @Test
   void aProjectWithoutTheScalaPluginGetsNoWarning() {
     BuildResult result = FixtureProject.in(dir).write().runner(CURRENT_GRADLE, "help").build();
 

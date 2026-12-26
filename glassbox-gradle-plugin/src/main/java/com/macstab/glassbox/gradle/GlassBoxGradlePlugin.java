@@ -122,11 +122,12 @@ public final class GlassBoxGradlePlugin implements Plugin<Project> {
 
     SuiteWiring.wire(
         project, extension, sourceSets, policyFile, opened, mainAccess, mainJar, transformed);
-    // Scala is not supported (README, Limitations); say so once per project.
+    // Scala is not supported (README, Limitations); say so once per project. The scala plugin
+    // applies scala-base, which a build can also apply alone for its own Scala source sets.
     project
         .getPluginManager()
         .withPlugin(
-            "scala",
+            "scala-base",
             plugin ->
                 project
                     .getLogger()
