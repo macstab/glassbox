@@ -4,6 +4,7 @@ package com.macstab.glassbox.intellij;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -55,6 +56,7 @@ import com.intellij.psi.search.searches.ReferencesSearch;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.PsiUtil;
 import com.intellij.psi.util.TypeConversionUtil;
+import com.macstab.glassbox.rules.AccessKind;
 
 /**
  * Turns reflective access to private members into plain Java, the access GlassBox makes possible,
@@ -85,13 +87,23 @@ final class ReflectionRewriter {
    *
    * @param targets what the direct access needs opened: the member, and its class if a test cannot
    *     name it
+   * @param kinds how the new code accesses the first target: a field set is a {@code WRITE}, not
+   *     the {@code READ} the reflective call itself resembles
    * @param anchor where the access is
    * @param apply replaces the access and returns the new code; runs in a write action
    */
-  record Rewrite(List<PsiMember> targets, PsiElement anchor, Supplier<List<PsiElement>> apply) {
+  record Rewrite(
+      List<PsiMember> targets,
+      Set<AccessKind> kinds,
+      PsiElement anchor,
+      Supplier<List<PsiElement>> apply) {
 
-    Rewrite(PsiMember target, PsiElement anchor, Supplier<List<PsiElement>> apply) {
-      this(withClass(target), anchor, apply);
+    Rewrite(
+        PsiMember target,
+        Set<AccessKind> kinds,
+        PsiElement anchor,
+        Supplier<List<PsiElement>> apply) {
+      this(withClass(target), kinds, anchor, apply);
     }
 
     private static List<PsiMember> withClass(PsiMember target) {
@@ -285,7 +297,11 @@ final class ReflectionRewriter {
             || leavesBrokenTry(List.of(call))
             || throwsUnhandled(use.target(), use.node(), List.of(call))
         ? null
-        : new Rewrite(found.member(), call, () -> done(replace(use.node(), use.text())));
+        : new Rewrite(
+            found.member(),
+            EnumSet.of(use.kind()),
+            call,
+            () -> done(replace(use.node(), use.text())));
   }
 
   /**
@@ -345,7 +361,7 @@ final class ReflectionRewriter {
   }
 
   /** One use of a reflective handle and the plain Java that replaces it. */
-  private record Use(PsiExpression node, String text, PsiMember target) {}
+  private record Use(PsiExpression node, String text, PsiMember target, AccessKind kind) {}
 
   /** Replaces every use of a variable holding a reflective handle, then removes it. */
   private static @Nullable Rewrite replaceAllUses(PsiLocalVariable variable, Found found) {
@@ -388,6 +404,7 @@ final class ReflectionRewriter {
     }
     return new Rewrite(
         uses.get(0).target(),
+        EnumSet.copyOf(uses.stream().map(Use::kind).toList()),
         variable,
         () -> {
           List<PsiElement> touched = new ArrayList<>();
@@ -425,33 +442,40 @@ final class ReflectionRewriter {
         return null;
       }
       if (FIELD_READS.contains(name) && args.length == 1) {
-        return new Use(use, target(field, args[0]) + "." + field.getName(), field);
+        return new Use(use, target(field, args[0]) + "." + field.getName(), field, AccessKind.READ);
       }
       if (FIELD_WRITES.contains(name)
           && !field.hasModifierProperty(PsiModifier.FINAL)
           && args.length == 2
           && use.getParent() instanceof PsiExpressionStatement) {
         return new Use(
-            use, target(field, args[0]) + "." + field.getName() + " = " + args[1].getText(), field);
+            use,
+            target(field, args[0]) + "." + field.getName() + " = " + args[1].getText(),
+            field,
+            AccessKind.WRITE);
       }
       return null;
     }
     if (member instanceof PsiMethod method && method.isConstructor()) {
       String values = spread(args, 0);
       return name.equals("newInstance") && values != null
-          ? new Use(use, "new " + typeName(found.owner()) + "(" + values + ")", method)
+          ? new Use(
+              use, "new " + typeName(found.owner()) + "(" + values + ")", method, AccessKind.NEW)
           : null;
     }
     if (member instanceof PsiMethod method) {
       String values = args.length >= 1 ? spread(args, 1) : null;
       return name.equals("invoke") && values != null && !isVoidValue(method, use)
           ? new Use(
-              use, target(method, args[0]) + "." + method.getName() + "(" + values + ")", method)
+              use,
+              target(method, args[0]) + "." + method.getName() + "(" + values + ")",
+              method,
+              AccessKind.CALL)
           : null;
     }
     if (member instanceof PsiClass type) {
       if (name.equals("getEnumConstants") && args.length == 0 && type.isEnum()) {
-        return new Use(use, typeName(type) + ".values()", type);
+        return new Use(use, typeName(type) + ".values()", type, AccessKind.REFERENCE);
       }
       // c.getDeclaredConstructor(A.class).newInstance(a)
       if ((name.equals("getDeclaredConstructor") || name.equals("getConstructor"))
@@ -461,7 +485,8 @@ final class ReflectionRewriter {
         PsiMethod constructor = constructorByTypes(type, classes(args, 0));
         String values = spread(creation.getArgumentList().getExpressions(), 0);
         if (constructor != null && values != null) {
-          return new Use(creation, "new " + typeName(type) + "(" + values + ")", constructor);
+          return new Use(
+              creation, "new " + typeName(type) + "(" + values + ")", constructor, AccessKind.NEW);
         }
       }
       return null;
@@ -476,10 +501,10 @@ final class ReflectionRewriter {
    * checked exception nothing handles.
    */
   private static @Nullable Rewrite oneCall(
-      PsiMember member, PsiMethodCallExpression call, String text) {
+      PsiMember member, AccessKind kind, PsiMethodCallExpression call, String text) {
     return leavesBrokenTry(List.of(call)) || throwsUnhandled(member, call, List.of(call))
         ? null
-        : new Rewrite(member, call, () -> done(replace(call, text)));
+        : new Rewrite(member, EnumSet.of(kind), call, () -> done(replace(call, text)));
   }
 
   private static @Nullable Rewrite read(
@@ -490,7 +515,7 @@ final class ReflectionRewriter {
       return null;
     }
     String text = target(field, target) + "." + name;
-    return oneCall(field, call, text);
+    return oneCall(field, AccessKind.READ, call, text);
   }
 
   private static @Nullable Rewrite write(
@@ -506,7 +531,7 @@ final class ReflectionRewriter {
       return null;
     }
     String text = target(field, target) + "." + name + " = " + value.getText();
-    return oneCall(field, call, text);
+    return oneCall(field, AccessKind.WRITE, call, text);
   }
 
   private static @Nullable Rewrite invoke(
@@ -524,7 +549,7 @@ final class ReflectionRewriter {
       return null;
     }
     String text = target(method, target) + "." + name + "(" + texts(passed, 0) + ")";
-    return oneCall(method, call, text);
+    return oneCall(method, AccessKind.CALL, call, text);
   }
 
   private static @Nullable Rewrite construct(
@@ -537,7 +562,7 @@ final class ReflectionRewriter {
       return null;
     }
     String text = "new " + typeName(owner) + "(" + texts(passed, 0) + ")";
-    return oneCall(constructor, call, text);
+    return oneCall(constructor, AccessKind.NEW, call, text);
   }
 
   // ------------------------------------------------------------- helpers

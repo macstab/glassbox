@@ -2000,4 +2000,90 @@ public class ReflectionRewriteTest extends GlassBoxTestCase {
     assertTrue(
         "expected <" + expected + "> in\n" + text, text.replaceAll("\\s+", " ").contains(expected));
   }
+
+  /** A class whose members are opened for one kind of access each. */
+  private void addVault() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Vault {
+          @GlassBox(value = "why", allow = "READ") private int readOnly;
+          @GlassBox(value = "why", allow = "WRITE") private int writeOnly;
+          @GlassBox(value = "why", allow = "READ") private int twice() { return 2; }
+          @GlassBox(value = "why", allow = "CALL") private int once() { return 1; }
+          @GlassBox(value = "why", allow = "READ") private Vault(String name) {}
+          public Vault() {}
+        }
+        """);
+  }
+
+  public void testASetFieldIsOfferedOnlyWhereTheFieldMayBeWritten() {
+    addVault();
+    String test =
+        """
+        import org.springframework.test.util.ReflectionTestUtils;
+        class LoaderTest {
+          void write(Vault vault) { ReflectionTestUtils.setField(vault, "%s", 1); }
+          Object read(Vault vault) { return ReflectionTestUtils.getField(vault, "%s"); }
+        }
+        """;
+
+    assertFalse(offered("ReflectionTestUtils.setField", test.formatted("readOnly", "readOnly")));
+    assertTrue(offered("ReflectionTestUtils.setField", test.formatted("writeOnly", "writeOnly")));
+    assertTrue(offered("ReflectionTestUtils.getField", test.formatted("readOnly", "readOnly")));
+    assertFalse(offered("ReflectionTestUtils.getField", test.formatted("writeOnly", "writeOnly")));
+  }
+
+  public void testAFieldWriteThroughAHandleIsOfferedOnlyWhereTheFieldMayBeWritten() {
+    addVault();
+    String test =
+        """
+        class LoaderTest {
+          void test(Vault vault) throws ReflectiveOperationException {
+            java.lang.reflect.Field f = Vault.class.getDeclaredField("%s");
+            f.setAccessible(true);
+            f.set(vault, 1);
+          }
+        }
+        """;
+    String both =
+        """
+        class LoaderTest {
+          int test(Vault vault) throws ReflectiveOperationException {
+            java.lang.reflect.Field f = Vault.class.getDeclaredField("%s");
+            f.setAccessible(true);
+            f.set(vault, 1);
+            return f.getInt(vault);
+          }
+        }
+        """;
+
+    assertFalse(offered("f.set(", test.formatted("readOnly")));
+    assertTrue(offered("f.set(", test.formatted("writeOnly")));
+    assertFalse(offered("f.set(", both.formatted("readOnly")));
+    assertFalse(offered("f.set(", both.formatted("writeOnly")));
+  }
+
+  public void testAMethodAndAConstructorAreOfferedOnlyWhereTheyMayBeCalled() {
+    addVault();
+    String invoke =
+        """
+        import org.springframework.test.util.ReflectionTestUtils;
+        class LoaderTest {
+          Object test(Vault vault) { return ReflectionTestUtils.invokeMethod(vault, "%s"); }
+        }
+        """;
+    String create =
+        """
+        import org.apache.commons.lang3.reflect.ConstructorUtils;
+        class LoaderTest {
+          Object test() throws Exception { return ConstructorUtils.invokeConstructor(Vault.class, "p"); }
+        }
+        """;
+
+    assertFalse(offered("ReflectionTestUtils.", invoke.formatted("twice")));
+    assertTrue(offered("ReflectionTestUtils.", invoke.formatted("once")));
+    assertFalse(offered("ConstructorUtils.", create));
+  }
 }

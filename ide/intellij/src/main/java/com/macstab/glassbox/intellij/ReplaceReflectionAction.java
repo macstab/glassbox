@@ -4,6 +4,7 @@ package com.macstab.glassbox.intellij;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -18,6 +19,7 @@ import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethodCallExpression;
 import com.intellij.psi.PsiResolveHelper;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.macstab.glassbox.rules.AccessKind;
 
 /**
  * Replaces reflective access with plain Java and opens the target with {@code @GlassBox} or
@@ -58,17 +60,26 @@ public final class ReplaceReflectionAction
    */
   static ReflectionRewriter.@Nullable Rewrite offered(PsiMethodCallExpression call) {
     ReflectionRewriter.Rewrite rewrite = ReflectionRewriter.find(call);
-    return rewrite != null && rewrite.targets().stream().allMatch(target -> opens(target, call))
+    return rewrite != null
+            && rewrite.targets().stream()
+                .allMatch(target -> opens(target, call, kindsOf(rewrite, target)))
         ? rewrite
         : null;
   }
 
-  private static boolean opens(PsiMember target, PsiElement place) {
+  /** The access the new code makes to the member; to its classes it only refers. */
+  private static @Nullable Set<AccessKind> kindsOf(
+      ReflectionRewriter.Rewrite rewrite, PsiMember target) {
+    return target == rewrite.targets().get(0) ? rewrite.kinds() : null;
+  }
+
+  private static boolean opens(
+      PsiMember target, PsiElement place, @Nullable Set<AccessKind> kinds) {
     Openers.Way way = Openers.way(target, place);
     return way != Openers.Way.NONE
         && (way != Openers.Way.GLASSBOX
             || !OpenedMembers.openedByGlassBox(target)
-            || OpenedMembers.allows(place, target));
+            || OpenedMembers.allows(place, target, kinds));
   }
 
   @Override

@@ -96,9 +96,22 @@ final class OpenedMembers {
    * @return {@code true} if the GlassBox build allows the access
    */
   static boolean allows(PsiElement place, PsiMember target) {
+    return allows(place, target, null);
+  }
+
+  /**
+   * As {@link #allows(PsiElement, PsiMember)}, for code that does not exist yet: the access it will
+   * make, instead of the one {@code place} makes.
+   *
+   * @param place where the access is
+   * @param target the member or class to be accessed
+   * @param kinds how the new code accesses the target, {@code null} to read it from {@code place}
+   * @return {@code true} if the GlassBox build allows the access
+   */
+  static boolean allows(PsiElement place, PsiMember target, @Nullable Set<AccessKind> kinds) {
     PsiClass accessing = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
     if (accessing != null) {
-      return allows(place, accessing, target);
+      return allows(place, accessing, target, kinds);
     }
     // The build checks no import, only each use of what it imports, in the class around the use:
     // the import counts as made from the classes of its file.
@@ -106,17 +119,18 @@ final class OpenedMembers {
         PsiTreeUtil.getParentOfType(place, PsiImportStatementBase.class);
     return imported != null
         && Arrays.stream(((PsiJavaFile) imported.getContainingFile()).getClasses())
-            .anyMatch(topLevel -> allows(place, topLevel, target));
+            .anyMatch(topLevel -> allows(place, topLevel, target, kinds));
   }
 
-  private static boolean allows(PsiElement place, PsiClass accessing, PsiMember target) {
+  private static boolean allows(
+      PsiElement place, PsiClass accessing, PsiMember target, @Nullable Set<AccessKind> given) {
     Policy policy = policy(place);
     String testClass = ClassUtil.getJVMClassName(outermost(accessing));
     ElementInfo element = describe(target);
     if (element == null || testClass == null) {
       return false;
     }
-    Set<AccessKind> kinds = accessKinds(place, target);
+    Set<AccessKind> kinds = given == null ? accessKinds(place, target) : given;
     // The build tests another module against its original classes: its @GlassBox opens nothing.
     GlassBoxDeclaration glassBox =
         GlassBoxModules.opensTo(place, target) ? glassBoxDeclaration(target) : null;
