@@ -39,11 +39,12 @@ final class CompilerBridge {
   private static final MethodType DIAGNOSTIC = MethodType.methodType(boolean.class, Object.class);
 
   /**
-   * The copies, per class loader of a compiler, or an empty {@link Optional} if building one
-   * failed, so a broken compiler is not retried on every access check. A plain map, not a {@link
-   * java.util.WeakHashMap}: the copy's method handles are bound to the compiler's class loader
-   * anyway and keep it alive, so weak keys would never actually clear; a compiler is loaded once
-   * per IDE session, so the map does not grow without bound either.
+   * The copies, per class loader of a compiler, or an empty {@link Optional} if building one failed
+   * (it cannot be built, or linked against that compiler), so a broken compiler is not retried on
+   * every access check. A plain map, not a {@link java.util.WeakHashMap}: the copy's method handles
+   * are bound to the compiler's class loader anyway and keep it alive, so weak keys would never
+   * actually clear; a compiler is loaded once per IDE session, so the map does not grow without
+   * bound either.
    */
   private static final Map<ClassLoader, Optional<MethodHandle[]>> COPIES =
       new ConcurrentHashMap<>();
@@ -105,7 +106,8 @@ final class CompilerBridge {
             lookup.findStatic(access, "allows", DECISION),
             lookup.findStatic(access, "dropsDiagnostic", DIAGNOSTIC)
           });
-    } catch (ReflectiveOperationException e) {
+    } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+      // Whatever goes wrong with this compiler goes wrong the same way next time: remember it.
       return Optional.empty();
     }
   }

@@ -64,12 +64,31 @@ class ModuleJarTest {
       assertThat(layer)
           .contains("com-macstab-glassbox-netbeans-hints-OpenForTests.class")
           .contains("com-macstab-glassbox-netbeans-hints-ReflectionHint.class")
+          .contains("com-macstab-glassbox-netbeans-hints-AddAudit.class")
           .contains("org-netbeans-spi-java-hints-TriggerTreeKind.annotation");
       assertThat(jar.getEntry("com/macstab/glassbox/netbeans/hints/OpenForTests.class"))
           .isNotNull();
       assertThat(jar.getEntry("com/macstab/glassbox/netbeans/hints/ReflectionHint.class"))
           .isNotNull();
       assertThat(jar.getEntry("com/macstab/glassbox/netbeans/AgentCheck.class")).isNotNull();
+    }
+  }
+
+  @Test
+  void findReflectionUsagesIsAnActionOfTheSourceMenu() throws Exception {
+    try (JarFile jar = moduleJar()) {
+      String layer = text(jar, "META-INF/generated-layer.xml");
+
+      assertThat(layer)
+          .contains("com-macstab-glassbox-netbeans-hints-FindReflectionUsages.instance")
+          .contains("GlassBox: Find Reflection Usages")
+          .containsPattern(
+              "<folder name=\"Menu\">\\s*<folder name=\"Source\">\\s*"
+                  + "<file name=\"com-macstab-glassbox-netbeans-hints-FindReflectionUsages.shadow\">");
+      assertThat(
+              jar.getManifest().getMainAttributes().getValue("OpenIDE-Module-Module-Dependencies"))
+          .contains("org.openide.io")
+          .contains("org.netbeans.modules.projectuiapi.base/1");
     }
   }
 

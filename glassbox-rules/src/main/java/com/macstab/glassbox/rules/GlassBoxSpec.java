@@ -50,6 +50,40 @@ public record GlassBoxSpec(
   public static final String ANNOTATION_DESCRIPTOR = "Lcom/macstab/glassbox/GlassBox;";
 
   /**
+   * Creates the spec of an opening that was requested from outside the class, by
+   * {@code @GlassBoxFor}: it selects nothing itself and carries only what the dispatch and
+   * framework analyses read.
+   *
+   * @param reason the reason
+   * @param visibility the visibility the element is opened to
+   * @param allow the allowed access kinds
+   * @param deny the denied access kinds
+   * @param accept the accepted conflicts
+   * @return the spec
+   */
+  public static GlassBoxSpec forOpening(
+      String reason,
+      Visibility visibility,
+      Set<AccessKind> allow,
+      Set<AccessKind> deny,
+      Set<ConflictKind> accept) {
+    return new GlassBoxSpec(
+        reason,
+        visibility,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        AccessRules.UNRESTRICTED,
+        allow,
+        deny,
+        Optional.empty(),
+        accept);
+  }
+
+  /**
    * Creates a spec, copying the sets.
    *
    * @param reason the reason
@@ -115,7 +149,10 @@ public record GlassBoxSpec(
    * Parses raw attribute values.
    *
    * <p>Values are {@code String}, {@code Boolean} or {@code List<String>}. Invalid values are
-   * reported to {@code diagnostics} and replaced by the default.
+   * reported to {@code diagnostics}. An invalid value never widens what is opened or allowed, even
+   * if the user lowered its rule: an invalid allow pattern matches no test class, an invalid deny
+   * pattern matches every one, an invalid {@code visibility} is {@code PACKAGE}, the narrowest, and
+   * an invalid access kind in {@code allow} or {@code deny} denies all kinds.
    *
    * @param raw the attribute values by attribute name
    * @param element the annotated element, for diagnostics
@@ -139,7 +176,7 @@ public record GlassBoxSpec(
                         + "\" is invalid; use GlassBox.PACKAGE, GlassBox.PROTECTED or"
                         + " GlassBox.PUBLIC");
               }
-              return parsed.orElse(Visibility.PUBLIC);
+              return parsed.orElse(Visibility.PACKAGE);
             })
             .orElse(Visibility.PUBLIC);
     Optional<Version> until =
@@ -158,10 +195,20 @@ public record GlassBoxSpec(
             });
     AccessRules access =
         new AccessRules(
-            reader.patterns("testPackages"),
-            reader.patterns("testClasses"),
-            reader.patterns("denyTestPackages"),
-            reader.patterns("denyTestClasses"));
+            reader.patterns("testPackages", NO_TEST_CLASS),
+            reader.patterns("testClasses", NO_TEST_CLASS),
+            reader.patterns("denyTestPackages", EVERY_TEST_CLASS),
+            reader.patterns("denyTestClasses", EVERY_TEST_CLASS));
+    Set<ConflictKind> accept = reader.conflicts("accept");
+    if (!accept.isEmpty() && !diagnostics.policy().allowAccept()) {
+      // Dropped as GlassBoxForSpec does: a forbidden accept must suppress nothing, even if the
+      // user lowered GB0104.
+      diagnostics.report(
+          RuleId.GB0104, element, "accept is not allowed by the project's GlassBox policy");
+      accept = Set.of();
+    }
+    KindList allow = reader.accessKinds("allow");
+    KindList deny = reader.accessKinds("deny");
     return new GlassBoxSpec(
         reader.text("value").orElse(""),
         visibility,
@@ -172,11 +219,17 @@ public record GlassBoxSpec(
         reader.flag("types"),
         reader.flag("unseal"),
         access,
-        reader.accessKinds("allow"),
-        reader.accessKinds("deny"),
+        allow.kinds(),
+        KindList.denied(allow, deny),
         until,
-        reader.conflicts("accept"));
+        accept);
   }
+
+  /** Stands for an invalid allow pattern: it matches no test class, so the list stays a limit. */
+  private static final NamePattern NO_TEST_CLASS = NamePattern.of("(?!)");
+
+  /** Stands for an invalid deny pattern: it matches every test class, so nothing is let through. */
+  private static final NamePattern EVERY_TEST_CLASS = NamePattern.of("(?s).*");
 
   private static final class Reader {
     private final Map<String, ?> raw;
@@ -213,7 +266,7 @@ public record GlassBoxSpec(
       return List.of();
     }
 
-    PatternList patterns(String name) {
+    PatternList patterns(String name, NamePattern onInvalid) {
       List<NamePattern> patterns = new ArrayList<>();
       for (String template : list(name)) {
         Optional<String> error = NamePattern.validate(template);
@@ -226,6 +279,7 @@ public record GlassBoxSpec(
                   + template
                   + "\" is not a valid regular expression: "
                   + error.get());
+          patterns.add(onInvalid);
         } else {
           patterns.add(NamePattern.of(template));
         }
@@ -233,23 +287,17 @@ public record GlassBoxSpec(
       return new PatternList(patterns);
     }
 
-    Set<AccessKind> accessKinds(String name) {
-      Set<AccessKind> kinds = EnumSet.noneOf(AccessKind.class);
-      for (String value : list(name)) {
-        Optional<AccessKind> kind = AccessKind.parse(value);
-        if (kind.isPresent()) {
-          kinds.add(kind.get());
-        } else {
-          diagnostics.report(
-              RuleId.GB0103,
-              element,
-              name
-                  + " value \""
-                  + value
-                  + "\" is invalid; use read, write, call, reference, new or extend");
-        }
-      }
-      return kinds;
+    KindList accessKinds(String name) {
+      return KindList.read(
+          list(name),
+          value ->
+              diagnostics.report(
+                  RuleId.GB0103,
+                  element,
+                  name
+                      + " value \""
+                      + value
+                      + "\" is invalid; use read, write, call, reference, new or extend"));
     }
 
     Set<ConflictKind> conflicts(String name) {

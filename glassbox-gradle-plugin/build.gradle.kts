@@ -10,6 +10,8 @@ description = "Gradle plugin: opens @GlassBox elements for test compilation and 
 dependencies {
     implementation(project(":glassbox-core"))
     implementation(project(":glassbox-javac"))
+    // The plain unit tests of the helpers touch Gradle types (tasks, loggers).
+    testImplementation(gradleApi())
 }
 
 gradlePlugin {
@@ -63,6 +65,11 @@ publishing {
         }
     }
 }
+// The internal package is not API: its javadoc is neither published nor linted.
+tasks.javadoc {
+    exclude("com/macstab/glassbox/gradle/internal/**")
+}
+
 tasks.withType<GenerateModuleMetadata>().configureEach {
     enabled = false
 }
@@ -88,6 +95,8 @@ testing {
             dependencies {
                 implementation(gradleTestKit())
                 implementation(libs.assertj)
+                // OpenedCopies, to check an opened copy the way an IDE would, straight after a build.
+                implementation(project(":glassbox-rules"))
             }
             targets.all {
                 testTask.configure {
@@ -155,6 +164,12 @@ testing {
 }
 
 gradlePlugin.testSourceSets(sourceSets["functionalTest"])
+
+// Gradle's ProjectBuilder creates its objects through a JDK method that the newest early-access
+// JDK turns off; this property turns it on again until Gradle stops using it.
+tasks.matching { it.name == "testJdkEa" }.configureEach {
+    (this as Test).systemProperty("jdk.reflect.allowNonSerializableConstruction", "true")
+}
 
 tasks.named("check") {
     dependsOn(testing.suites.named("functionalTest"))

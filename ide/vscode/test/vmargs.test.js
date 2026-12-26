@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { withAgent, withoutAgent } = require('../vmargs');
+const { withAgent, withoutAgent, merge } = require('../vmargs');
 
 test('adds the agent after the existing arguments', () => {
   assert.strictEqual(
@@ -39,4 +39,20 @@ test('removes only the GlassBox agent', () => {
     withoutAgent('-javaagent:/lombok.jar -javaagent:/x/glassbox-jdt.jar -Xmx1G'),
     '-javaagent:/lombok.jar -Xmx1G');
   assert.strictEqual(withoutAgent(''), '');
+});
+
+test('appends the arguments of another value in their order, so that they still win', () => {
+  assert.strictEqual(
+    merge('-Xmx4G -Dp="a b"', '-Xmx2G -Xmx4G -Dp="a b"'),
+    '-Xmx4G -Dp="a b" -Xmx2G -Xmx4G -Dp="a b"');
+  assert.strictEqual(merge(undefined, '-Xmx2G'), '-Xmx2G');
+  assert.strictEqual(merge('-Xmx4G', ''), '-Xmx4G');
+});
+
+test('a collector of the other value replaces every collector of the base', () => {
+  assert.strictEqual(
+    merge('-XX:+UseParallelGC -Xmx2G -XX:+UseSerialGC', '-XX:+UseG1GC -Xmx4G'),
+    '-Xmx2G -XX:+UseG1GC -Xmx4G');
+  assert.strictEqual(merge('-XX:+UseParallelGC -Xmx2G', '-Xmx4G'), '-XX:+UseParallelGC -Xmx2G -Xmx4G');
+  assert.strictEqual(merge('-XX:-UseParallelGC', '-XX:+UseZGC'), '-XX:-UseParallelGC -XX:+UseZGC');
 });

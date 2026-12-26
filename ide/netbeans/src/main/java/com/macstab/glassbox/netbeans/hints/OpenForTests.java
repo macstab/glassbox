@@ -14,6 +14,7 @@ import org.netbeans.spi.java.hints.TriggerTreeKind;
 import org.openide.filesystems.FileObject;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.jdt.fixes.Openers;
 import com.macstab.glassbox.rules.OpeningSuggestions;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
@@ -110,13 +111,17 @@ public final class OpenForTests {
    * GlassBoxFixes.describe}); {@code null} if there is no fix.
    */
   static String label(CompilationInfo info, TreePath path) {
-    if (!TestCode.isTestFile(info) || isInsideNewClassType(path)) {
+    if (isInsideNewClassType(path)) {
       return null;
     }
     var positions = info.getTrees().getSourcePositions();
     long start = positions.getStartPosition(info.getCompilationUnit(), path.getLeaf());
     long end = positions.getEndPosition(info.getCompilationUnit(), path.getLeaf());
-    if (start < 0 || end < 0 || !AccessErrors.at(info, start, end)) {
+    // The access error first: the project check looks at class paths and policy files.
+    if (start < 0
+        || end < 0
+        || !AccessErrors.at(info, path, start, end)
+        || !GlassBoxProject.inTests(info)) {
       return null;
     }
     javax.lang.model.element.Element target = info.getTrees().getElement(path);
@@ -156,13 +161,15 @@ public final class OpenForTests {
     while (enclosingType(topLevel) != null) {
       topLevel = enclosingType(topLevel);
     }
-    FileObject declaring =
-        new StandaloneProject(info.getFileObject())
-            .declaringFile(topLevel.getQualifiedName().toString());
-    boolean main = declaring != null && !TestCode.isTestFile(declaring);
-    if (declaring != null && !main) {
+    StandaloneProject project = new StandaloneProject(info.getFileObject());
+    FileObject declaring = project.declaringFile(topLevel.getQualifiedName().toString());
+    Openers.Origin origin =
+        declaring == null ? Openers.Origin.LIBRARY : project.originOf(declaring);
+    if (origin == Openers.Origin.TEST_SOURCE) {
       return null; // test sources: nothing to open
     }
+    // A sibling module without GlassBox counts as a library: the fix writes @GlassBoxFor.
+    boolean main = origin == Openers.Origin.MAIN_SOURCE;
     // Same precondition as Openers.openWithGlassBox: already opened, directly or through its
     // type, nothing to offer (the fix engine would silently do nothing on this one).
     if (main && ((target != null && hasGlassBox(target)) || hasGlassBox(owner))) {
@@ -221,9 +228,6 @@ public final class OpenForTests {
    * #labels}.
    */
   static HintResult compute(CompilationInfo info, TreePath path, int index) {
-    if (!TestCode.isTestFile(info)) {
-      return null;
-    }
     Tree leaf = path.getLeaf();
     if (isInsideNewClassType(path)) {
       // The NEW_CLASS trigger on the enclosing "new X(...)" already covers this span.
@@ -233,7 +237,10 @@ public final class OpenForTests {
     var compilationUnit = info.getCompilationUnit();
     long start = positions.getStartPosition(compilationUnit, leaf);
     long end = positions.getEndPosition(compilationUnit, leaf);
-    if (start < 0 || end < 0 || !AccessErrors.at(info, start, end)) {
+    if (start < 0
+        || end < 0
+        || !AccessErrors.at(info, path, start, end)
+        || !GlassBoxProject.inTests(info)) {
       return null;
     }
     // GlassBoxFixes.forAccessError expects a point inside the member's (or type's) own name, not
@@ -259,7 +266,12 @@ public final class OpenForTests {
     }
     GlassBoxFixes.Fix fix = fixes.get(index);
     var newTexts = project.apply(fix);
-    return newTexts.isEmpty() ? null : new HintResult(fix.label(), newTexts);
+    // Not reached today: jdt-fixes always returns a text for the file its fix edits; kept so a
+    // change in that module makes the hint do nothing instead of throwing.
+    return newTexts.isEmpty()
+        ? null
+        : new HintResult(
+            fix.label(), newTexts, fix.placeholders().isEmpty() ? -1 : fix.placeholders().get(0));
   }
 
   /** Whether this node is the type name of a {@code new X(...)}, already handled by NEW_CLASS. */

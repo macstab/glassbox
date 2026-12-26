@@ -15,6 +15,7 @@ import org.eclipse.jdt.core.dom.IMethodBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jdt.core.dom.IVariableBinding;
 import org.eclipse.jdt.core.dom.MethodInvocation;
+import org.eclipse.jdt.core.dom.Modifier;
 import org.eclipse.jdt.core.dom.ParenthesizedExpression;
 import org.eclipse.jdt.core.dom.SimpleName;
 import org.eclipse.jdt.core.dom.Statement;
@@ -65,6 +66,33 @@ public final class ReflectionRewriter {
   static final String CONSTRUCTOR_UTILS = "org.apache.commons.lang3.reflect.ConstructorUtils";
   static final Set<String> WHITEBOX =
       Set.of("org.mockito.internal.util.reflection.Whitebox", "org.powermock.reflect.Whitebox");
+
+  /** The accessors of {@code java.lang.reflect.Field} that read the field. */
+  private static final Set<String> FIELD_READS =
+      Set.of(
+          "get",
+          "getBoolean",
+          "getByte",
+          "getChar",
+          "getShort",
+          "getInt",
+          "getLong",
+          "getFloat",
+          "getDouble");
+
+  /** The accessors of {@code java.lang.reflect.Field} that write the field. */
+  private static final Set<String> FIELD_WRITES =
+      Set.of(
+          "set",
+          "setBoolean",
+          "setByte",
+          "setChar",
+          "setShort",
+          "setInt",
+          "setLong",
+          "setFloat",
+          "setDouble");
+
   static final Set<String> HANDLES =
       Set.of(
           "java.lang.reflect.Field",
@@ -104,6 +132,9 @@ public final class ReflectionRewriter {
     String owner = method.getDeclaringClass().getErasure().getQualifiedName();
     List<Expression> args = arguments(call);
     String name = method.getName();
+    if (!HANDLES.contains(owner) && takesParameterTypes(method)) {
+      return null; // the arguments come as an array next to their types, not as the call's own
+    }
     if (owner.equals(SPRING)) {
       return switch (name) {
         case "setField" ->
@@ -163,6 +194,16 @@ public final class ReflectionRewriter {
       };
     }
     return HANDLES.contains(owner) ? jdk(call) : null;
+  }
+
+  private static boolean takesParameterTypes(IMethodBinding method) {
+    for (ITypeBinding parameter : method.getParameterTypes()) {
+      if (parameter.isArray()
+          && parameter.getElementType().getErasure().getQualifiedName().equals("java.lang.Class")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // ------------------------------------------------------------------ JDK
@@ -284,15 +325,32 @@ public final class ReflectionRewriter {
     return edits.rewrite(uses, all, variable);
   }
 
+  /** Whether a call resolves, where it can be resolved, to a method of {@code Field}. */
+  private static boolean isFieldAccessor(MethodInvocation use) {
+    IMethodBinding method = use.resolveMethodBinding();
+    return method == null
+        || method
+            .getDeclaringClass()
+            .getErasure()
+            .getQualifiedName()
+            .equals("java.lang.reflect.Field");
+  }
+
   private @Nullable Use useOf(MethodInvocation use, Found found) {
     String name = use.getName().getIdentifier();
     List<Expression> args = arguments(use);
     IBinding member = found.member();
     if (member instanceof IVariableBinding field) {
-      if (name.startsWith("get") && args.size() == 1) {
+      if (!isFieldAccessor(use)) {
+        return null;
+      }
+      if (FIELD_WRITES.contains(name) && Modifier.isFinal(field.getModifiers())) {
+        return null;
+      }
+      if (FIELD_READS.contains(name) && args.size() == 1) {
         return new Use(use, edits.target(field, args.get(0)) + "." + field.getName(), field);
       }
-      if (name.startsWith("set")
+      if (FIELD_WRITES.contains(name)
           && args.size() == 2
           && use.getParent() instanceof ExpressionStatement) {
         return new Use(
@@ -307,23 +365,20 @@ public final class ReflectionRewriter {
       return null;
     }
     if (member instanceof IMethodBinding method && method.isConstructor()) {
-      return name.equals("newInstance")
-          ? new Use(
-              use,
-              "new " + session.typeName(found.owner()) + "(" + edits.spread(method, args, 0) + ")",
-              method)
+      String values = edits.spread(args, 0);
+      return name.equals("newInstance") && values != null
+          ? new Use(use, "new " + session.typeName(found.owner()) + "(" + values + ")", method)
           : null;
     }
     if (member instanceof IMethodBinding method) {
-      return name.equals("invoke") && !args.isEmpty()
+      String values = edits.spread(args, 1);
+      return name.equals("invoke")
+              && !args.isEmpty()
+              && values != null
+              && !ReflectionEdits.isVoidValue(method, use)
           ? new Use(
               use,
-              edits.target(method, args.get(0))
-                  + "."
-                  + method.getName()
-                  + "("
-                  + edits.spread(method, args, 1)
-                  + ")",
+              edits.target(method, args.get(0)) + "." + method.getName() + "(" + values + ")",
               method)
           : null;
     }
@@ -336,11 +391,10 @@ public final class ReflectionRewriter {
           && creation.getExpression() == use
           && creation.getName().getIdentifier().equals("newInstance")) {
         IMethodBinding constructor = constructorByTypes(type, classes(args, 0));
-        if (constructor != null) {
+        String values = edits.spread(arguments(creation), 0);
+        if (constructor != null && values != null) {
           return new Use(
-              creation,
-              "new " + session.typeName(type) + "(" + edits.texts(arguments(creation)) + ")",
-              constructor);
+              creation, "new " + session.typeName(type) + "(" + values + ")", constructor);
         }
       }
     }

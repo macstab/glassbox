@@ -67,12 +67,17 @@ val testLibraryJar = tasks.register<Jar>("testLibraryJar") {
 tasks.named<JavaCompile>("compileTestLibraryJava") {
     options.release = 17
 }
+// The reader of the golden cases' expected.txt, shared with the jdt-fixes and NetBeans tests.
+sourceSets.test {
+    java.srcDir(rootDir.resolve("../golden/support"))
+}
 tasks.test {
     val jar = testLibraryJar.flatMap { it.archiveFile }
     inputs.file(jar).withPropertyName("testLibrary").withNormalizer(ClasspathNormalizer::class)
     systemProperty("glassbox.testLibrary", jar.get().asFile.absolutePath)
     systemProperty("glassbox.goldenDeclarations", rootDir.resolve("../golden/declarations").absolutePath)
     systemProperty("glassbox.goldenReflection", rootDir.resolve("../golden/reflection").absolutePath)
+    systemProperty("glassbox.goldenAttributes", rootDir.resolve("../golden/attributes").absolutePath)
 }
 
 intellijPlatform {

@@ -1,0 +1,19 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.acme.late-test-root</groupId><artifactId>itroot</artifactId><version>1.0.0</version>
+  <properties><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding><maven.compiler.release>17</maven.compiler.release></properties>
+  <dependencies>
+    <dependency><groupId>com.macstab.glassbox</groupId><artifactId>glassbox-annotation</artifactId><version>@project.version@</version><scope>provided</scope></dependency>
+    <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.4</version><scope>test</scope></dependency>
+  </dependencies>
+  <build><plugins>
+    <plugin><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin>
+    <plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version><configuration><includes><include>**/*IT.java</include><include>**/*Test.java</include></includes></configuration></plugin><plugin><groupId>org.codehaus.mojo</groupId><artifactId>build-helper-maven-plugin</artifactId><version>3.6.0</version><executions><execution><id>it-sources</id><goals><goal>add-test-source</goal></goals><configuration><sources><source>src/it/java</source></sources></configuration></execution></executions></plugin>
+    <plugin>
+      <groupId>com.macstab.glassbox</groupId><artifactId>glassbox-maven-plugin</artifactId><version>@project.version@</version>
+      <extensions>true</extensions>
+      <executions><execution><id>gb</id>
+        <goals><goal>policy</goal><goal>transform</goal><goal>verify</goal></goals></execution></executions>
+    </plugin>
+  </plugins></build>
+</project>

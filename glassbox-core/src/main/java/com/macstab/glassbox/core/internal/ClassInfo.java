@@ -15,7 +15,6 @@ import com.macstab.glassbox.rules.ElementKind;
  * What pass 1 knows about one class file.
  *
  * @param name internal name, for example {@code com/acme/Outer$Inner}
- * @param version class-file major version
  * @param access class access flags
  * @param superName internal name of the superclass, {@code null} for {@code java/lang/Object}
  * @param interfaces internal names of the directly implemented interfaces
@@ -31,7 +30,6 @@ import com.macstab.glassbox.rules.ElementKind;
  */
 public record ClassInfo(
     String name,
-    int version,
     int access,
     @Nullable String superName,
     List<String> interfaces,
@@ -87,6 +85,15 @@ public record ClassInfo(
     public boolean isInstanceMethod() {
       return (access & Opcodes.ACC_STATIC) == 0 && !name.startsWith("<");
     }
+
+    /**
+     * Tells whether this is a bridge method the compiler generated for an override.
+     *
+     * @return {@code true} if {@code ACC_BRIDGE} is set
+     */
+    public boolean isBridge() {
+      return (access & Opcodes.ACC_BRIDGE) != 0;
+    }
   }
 
   /**
@@ -114,12 +121,11 @@ public record ClassInfo(
   /**
    * A call site that dispatches virtually.
    *
-   * @param opcode {@code INVOKEVIRTUAL} or {@code INVOKEINTERFACE}
    * @param owner internal name of the referenced class
    * @param name the method name
    * @param descriptor the method descriptor
    */
-  public record CallSite(int opcode, String owner, String name, String descriptor) {}
+  public record CallSite(String owner, String name, String descriptor) {}
 
   /**
    * Returns the entry of the {@code InnerClasses} attribute that describes this class itself.
@@ -137,6 +143,19 @@ public record ClassInfo(
    */
   public boolean isLocalOrAnonymous() {
     return hasEnclosingMethod || ownEntry().map(InnerClassEntry::isLocalOrAnonymous).orElse(false);
+  }
+
+  /**
+   * Tells whether this is an inner member class: a member class that is not static, whose
+   * constructors javac gives the enclosing instance as a synthetic first parameter.
+   *
+   * @return {@code true} if its own {@code InnerClasses} entry has an outer class and no {@code
+   *     ACC_STATIC}
+   */
+  public boolean isInnerMember() {
+    return ownEntry()
+        .filter(entry -> entry.outerName() != null && (entry.access() & Opcodes.ACC_STATIC) == 0)
+        .isPresent();
   }
 
   /**

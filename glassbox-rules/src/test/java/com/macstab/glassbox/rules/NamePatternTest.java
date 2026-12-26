@@ -69,4 +69,45 @@ class NamePatternTest {
     assertThat(NamePattern.validate("(unclosed")).isPresent();
     assertThat(NamePattern.validate("{class}Test")).isEmpty();
   }
+
+  @Test
+  void compilesOncePerSubstitutedExpression() {
+    NamePattern pattern = NamePattern.of("{class}Test");
+
+    for (int i = 0; i < 100; i++) {
+      assertThat(pattern.matches("RateKeyTest", CONTEXT)).isTrue();
+    }
+
+    assertThat(pattern.cachedExpressions()).isEqualTo(1);
+  }
+
+  @Test
+  void keepsTheCacheBoundedWhenEveryCallHasAnotherContext() {
+    NamePattern pattern = NamePattern.of("{class}Test");
+
+    for (int i = 0; i < 1_000; i++) {
+      PlaceholderContext context = new PlaceholderContext("p", "C" + i, "O", "p.O.C", "m", "mod");
+      assertThat(pattern.matches("C" + i + "Test", context)).isTrue();
+    }
+
+    assertThat(pattern.cachedExpressions()).isBetween(1, 256);
+  }
+
+  @Test
+  void aPatternThatValidatesNeverThrowsWhenAPlaceholderIsEmpty() {
+    // {package} is empty for a class in the unnamed package, {module} without a module name.
+    NamePattern pattern = NamePattern.of("{package}+");
+    PlaceholderContext unnamedPackage = new PlaceholderContext("", "C", "C", "C", "m", "");
+
+    assertThat(NamePattern.validate("{package}+")).isEmpty();
+    assertThat(pattern.matches("x", unnamedPackage)).isFalse();
+  }
+
+  @Test
+  void aQuantifierAfterAPlaceholderRepeatsTheWholeValue() {
+    PlaceholderContext context = new PlaceholderContext("p", "Ab", "Ab", "p.Ab", "m", "mod");
+
+    assertThat(NamePattern.of("{class}+").matches("AbAb", context)).isTrue();
+    assertThat(NamePattern.of("{class}+").matches("Abb", context)).isFalse();
+  }
 }

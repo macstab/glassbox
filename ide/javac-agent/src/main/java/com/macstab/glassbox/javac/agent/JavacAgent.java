@@ -2,12 +2,17 @@
 package com.macstab.glassbox.javac.agent;
 
 import java.lang.instrument.Instrumentation;
+import java.net.URISyntaxException;
+import java.nio.file.Path;
+import java.security.ProtectionDomain;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
+
+import com.macstab.glassbox.rules.AgentJars;
 
 /**
  * The GlassBox agent for javac in the editor: NetBeans (nb-javac) and every tool that runs javac in
@@ -48,9 +53,29 @@ public final class JavacAgent {
    * them through method handles, so no class of the agent needs to be visible to it.
    */
   private static void install(Instrumentation instrumentation) {
+    // A second copy of the agent (another jar name, another setting that adds it) would weave
+    // javac's classes again, which javac cannot load; the first copy serves the whole JVM.
+    if (System.getProperty(JavacHook.KEY) != null) {
+      return;
+    }
     openCompiler(instrumentation, JavacAgent.class.getModule());
-    JavacHook.publish();
+    JavacHook.publish(version(JavacAgent.class.getProtectionDomain()));
     instrumentation.addTransformer(new JavacTransformer());
+  }
+
+  /**
+   * The version of the agent jar, or {@link AgentJars#UNKNOWN} if it cannot be told.
+   *
+   * @param domain the protection domain of the agent's classes, whose code source is the jar
+   */
+  static String version(ProtectionDomain domain) {
+    try {
+      Path jar = Path.of(domain.getCodeSource().getLocation().toURI());
+      String version = AgentJars.version(jar);
+      return version == null ? AgentJars.UNKNOWN : version;
+    } catch (URISyntaxException | RuntimeException e) {
+      return AgentJars.UNKNOWN;
+    }
   }
 
   /**

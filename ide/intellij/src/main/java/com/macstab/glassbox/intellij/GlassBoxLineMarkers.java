@@ -4,6 +4,7 @@ package com.macstab.glassbox.intellij;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 import javax.swing.Icon;
 
@@ -18,8 +19,11 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiIdentifier;
 import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiMember;
-import com.intellij.psi.search.GlobalSearchScopesCore;
 import com.intellij.psi.search.searches.ReferencesSearch;
+import com.macstab.glassbox.rules.DeclarationValidator;
+import com.macstab.glassbox.rules.Diagnostics;
+import com.macstab.glassbox.rules.ElementInfo;
+import com.macstab.glassbox.rules.GlassBoxSpec;
 
 /**
  * A gutter icon on every element opened with {@code @GlassBox}: the reason, and navigation to the
@@ -53,7 +57,7 @@ public final class GlassBoxLineMarkers extends RelatedItemLineMarkerProvider {
       return;
     }
     PsiAnnotation annotation = member.getModifierList().findAnnotation(Openers.GLASSBOX);
-    if (annotation == null) {
+    if (annotation == null || !opens(member, annotation)) {
       return;
     }
     PsiAnnotationMemberValue value = annotation.findDeclaredAttributeValue("value");
@@ -66,8 +70,7 @@ public final class GlassBoxLineMarkers extends RelatedItemLineMarkerProvider {
     NotNullLazyValue<Collection<? extends PsiElement>> usages =
         NotNullLazyValue.lazy(() -> {
           List<PsiElement> found = new ArrayList<>();
-          ReferencesSearch.search(
-                  member, GlobalSearchScopesCore.projectTestScope(member.getProject()))
+          ReferencesSearch.search(member, OpenedUseScope.testScope(member.getProject()))
               .forEach(reference -> {
                 found.add(reference.getElement());
                 return true;
@@ -81,5 +84,23 @@ public final class GlassBoxLineMarkers extends RelatedItemLineMarkerProvider {
             .setPopupTitle("Tests Using " + OpenFix.describe(member))
             .setEmptyPopupText("No test uses it yet")
             .createLineMarkerInfo(identifier));
+  }
+
+  /**
+   * Whether the build opens the element: main code, and a declaration that is valid under the
+   * project's policy. An invalid one gets its problem from the inspection, not a mark that says it
+   * is opened.
+   */
+  private static boolean opens(PsiMember member, PsiAnnotation annotation) {
+    if (GlassBoxErrorFilter.isTestCode(member.getContainingFile())) {
+      return false;
+    }
+    ElementInfo element = OpenedMembers.describe(member);
+    Map<String, Object> values = OpenedMembers.values(annotation);
+    Diagnostics diagnostics = new Diagnostics(OpenedMembers.policy(member));
+    return element != null
+        && values != null
+        && DeclarationValidator.validate(
+            element, GlassBoxSpec.parse(values, element, diagnostics), diagnostics);
   }
 }

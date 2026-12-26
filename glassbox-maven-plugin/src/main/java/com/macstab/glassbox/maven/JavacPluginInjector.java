@@ -2,6 +2,14 @@
 package com.macstab.glassbox.maven;
 
 import java.io.File;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
@@ -17,7 +25,10 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  *       {@code transform} goal ran, so the main compilation does not check accesses,
  *   <li>{@code glassbox-javac} goes into {@code annotationProcessorPaths} if the project configures
  *       them, otherwise it is added as a {@code provided} dependency, so javac finds it on the
- *       classpath. Provided dependencies are not part of the installed or deployed POM.
+ *       classpath. The project's own {@code pom.xml} does not name it, but every plugin that reads
+ *       the project's dependencies sees it: {@code maven-shade-plugin}'s dependency-reduced POM,
+ *       which shade installs and deploys, and an SBOM that includes the provided scope list it
+ *       (docs/configuration.md); a provided dependency is not transitive, so no consumer gets it.
  * </ul>
  */
 final class JavacPluginInjector {
@@ -26,9 +37,52 @@ final class JavacPluginInjector {
   private static final String GROUP = "com.macstab.glassbox";
   private static final String ARTIFACT = "glassbox-javac";
 
+  /** The compiler that runs javac plug-ins: {@code maven-compiler-plugin}'s default compilerId. */
+  private static final String JAVAC = "javac";
+
   private JavacPluginInjector() {}
 
-  static void inject(MavenProject project, String version, boolean allowMain) {
+  /**
+   * The compilers other than javac that the compiler plugin of a project uses ({@code compilerId}
+   * of an execution, else of the plugin, else {@code maven.compiler.compilerId}, read as Maven
+   * reads the parameter). They ignore {@code -Xplugin:GlassBox}, so the rules only the javac plugin
+   * checks are off for that compilation.
+   *
+   * @return the distinct compiler ids, in execution order; empty if every compilation uses javac
+   */
+  static List<String> otherCompilers(MavenSession session, MavenProject project) {
+    Plugin compiler = project.getPlugin(COMPILER);
+    if (compiler == null) {
+      return List.of();
+    }
+    String pluginLevel = Settings.configValue(compiler.getConfiguration(), "compilerId");
+    List<String> executionLevel =
+        compiler.getExecutions().isEmpty()
+            ? Collections.singletonList(null)
+            : compiler.getExecutions().stream()
+                .map(e -> Settings.configValue(e.getConfiguration(), "compilerId"))
+                .toList();
+    Set<String> others = new LinkedHashSet<>();
+    for (String execution : executionLevel) {
+      String id =
+          Settings.resolve(session, project, "maven.compiler.compilerId", execution, pluginLevel);
+      if (id != null && !JAVAC.equals(id)) {
+        others.add(id);
+      }
+    }
+    return List.copyOf(others);
+  }
+
+  /**
+   * Adds the GlassBox javac plugin to the compiler plugin of a project.
+   *
+   * @param project the project
+   * @param version the version of the GlassBox plugin
+   * @param allowMain whether GlassBox may reach the main code
+   * @param untilVersion the project version to check {@code until} against, or {@code null}: it is
+   *     passed only when the policy requires {@code until}, as in the Gradle plugin
+   */
+  static void inject(MavenProject project, String version, boolean allowMain, String untilVersion) {
     Plugin compiler = project.getPlugin(COMPILER);
     if (compiler == null) {
       return;
@@ -42,19 +96,27 @@ final class JavacPluginInjector {
             + " access="
             + new File(work, "access/opened-test.json").toURI()
             + (allowMain ? " allowMain=true" : "")
+            + (untilVersion == null
+                ? ""
+                : " version="
+                    // The plug-in decodes only %XX, so a blank must not become "+".
+                    + URLEncoder.encode(untilVersion, StandardCharsets.UTF_8).replace("+", "%20"))
             // The build extension switches it to scope=test for testCompile; it stays last.
             + " scope=main";
     // Maven has already merged the plugin-level configuration into every execution while building
     // the model, so the executions are changed; the plugin level only if there are none. Changing
     // both would pass the argument twice.
-    boolean processorPaths = false;
+    // javac reads only the processor paths of an execution that has them and the class path of one
+    // that has none, so each execution is decided on its own: the dependency is needed as soon as
+    // one execution lacks paths.
+    boolean classPathNeeded = false;
     if (compiler.getExecutions().isEmpty()) {
-      processorPaths = addTo(configuration(compiler), argument, version);
+      classPathNeeded = !addTo(configuration(compiler), argument, version);
     }
     for (PluginExecution execution : compiler.getExecutions()) {
-      processorPaths |= addTo(configuration(execution), argument, version);
+      classPathNeeded |= !addTo(configuration(execution), argument, version);
     }
-    if (!processorPaths) {
+    if (classPathNeeded) {
       Dependency dependency = new Dependency();
       dependency.setGroupId(GROUP);
       dependency.setArtifactId(ARTIFACT);

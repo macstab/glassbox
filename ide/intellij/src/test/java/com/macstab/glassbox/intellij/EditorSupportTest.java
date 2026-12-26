@@ -84,10 +84,7 @@ public class EditorSupportTest extends GlassBoxTestCase {
         myFixture.getEditor().getDocument().getText(),
         myFixture.getEditor().getDocument().getText().contains("calc.hidden;"));
     String calc = myFixture.findClass("com.acme.Calc").getContainingFile().getText();
-    assertTrue(
-        calc,
-        calc.matches(
-            "(?s).*@GlassBox\\(\"used directly by CalcTest\"\\)\\s+private int hidden;.*"));
+    assertTrue(calc, calc.matches("(?s).*@GlassBox\\(\"\"\\)\\s+private int hidden;.*"));
   }
 
   /** The tail text of every lookup element, by its lookup string. */
@@ -148,6 +145,24 @@ public class EditorSupportTest extends GlassBoxTestCase {
     assertTrue(tooltips.toString(), tooltips.contains("Opened for tests by @GlassBox"));
   }
 
+  public void testAnInvalidOrTestCodeDeclarationGetsNoGutterIcon() {
+    myFixture.addFileToProject(
+        "com/acme/Color.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        enum Color { RED; @GlassBox("why") private Color() {} }
+        """);
+    myFixture.configureFromTempProjectFile("com/acme/Color.java");
+
+    List<String> tooltips =
+        myFixture.findAllGutters().stream().map(GutterMark::getTooltipText).toList();
+
+    assertFalse(tooltips.toString(), tooltips.stream().anyMatch(t -> t.contains("Color")));
+    assertTrue(
+        tooltips.toString(), tooltips.stream().noneMatch(t -> t.startsWith("Opened for tests")));
+  }
+
   public void testTheGutterIconAndFindUsagesReachTheTestsThatUseAnOpenedMember() {
     myFixture.addFileToProject(
         "test/com/acme/other/StateTest.java",
@@ -188,6 +203,69 @@ public class EditorSupportTest extends GlassBoxTestCase {
         "StateTest.java", targets.iterator().next().getElement().getContainingFile().getName());
   }
 
+  public void testADeclarationThatCannotBeReadOrHasNoClassNameGetsNoGutterIcon() {
+    myFixture.addFileToProject(
+        "com/acme/Odd.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        class Odd {
+          static String why = "x";
+          @GlassBox(why) private int unread;
+          void local() {
+            class Local { @GlassBox("why") private int inLocal; }
+          }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("com/acme/Odd.java");
+
+    List<String> tooltips =
+        myFixture.findAllGutters().stream().map(GutterMark::getTooltipText).toList();
+
+    assertTrue(
+        tooltips.toString(), tooltips.stream().noneMatch(t -> t.startsWith("Opened for tests")));
+  }
+
+  public void testChoosingALibraryMemberThatIsNotDeclaredDeclaresIt() {
+    myFixture.addFileToProject(
+        "test/com/acme/ClientTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class ClientTest {
+          @GlassBoxFor(methods = "reset", reason = "r") Client client;
+          int use() { return client.retr; }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/ClientTest.java");
+    moveCaretTo("retr;");
+    myFixture
+        .getEditor()
+        .getCaretModel()
+        .moveToOffset(
+            myFixture.getEditor().getDocument().getText().indexOf("retr;") + "retr".length());
+
+    var items = myFixture.completeBasic();
+    if (items != null) {
+      myFixture
+          .getLookup()
+          .setCurrentItem(
+              java.util.Arrays.stream(items)
+                  .filter(i -> i.getLookupString().equals("retries"))
+                  .findFirst()
+                  .orElseThrow());
+      myFixture.finishLookup(com.intellij.codeInsight.lookup.Lookup.NORMAL_SELECT_CHAR);
+    }
+
+    String text = myFixture.getEditor().getDocument().getText().replaceAll("\\s+", " ");
+    assertTrue(text, text.contains("return client.retries;"));
+    assertTrue(
+        text,
+        text.contains(
+            "@GlassBoxFor(methods = \"reset\", fields = \"retries\", reason = \"r\") Client client;"));
+  }
+
   public void testDeclarationProblemsShowWithTheirRuleIds() {
     myFixture.enableInspections(new DeclarationInspection());
     myFixture.addFileToProject(
@@ -224,15 +302,57 @@ public class EditorSupportTest extends GlassBoxTestCase {
 
     assertTrue(
         problems.toString(),
-        problems.contains("[GB0203] methods pattern \"rest\" matches nothing in Client"));
+        problems.contains(
+            "[GB0203] com.acme.TypoTest.client: methods pattern \"rest\" matches nothing in Client"));
     assertTrue(
         problems.toString(),
         problems.contains(
-            "[GB0204] java.lang.String is a JDK class; JDK classes cannot be opened"));
+            "[GB0204] com.acme.TypoTest.text: java.lang.String is a JDK class; JDK classes cannot be opened"));
     assertTrue(
         problems.toString(),
         problems.contains(
-            "[GB0204] @GlassBoxFor needs the declared type; write the type instead of var"));
+            "[GB0204] com.acme.TypoTest.inferred: @GlassBoxFor needs the declared type; write the type instead of var"));
+  }
+
+  public void testAConstructorsPatternThatMatchesNoOwnConstructorIsReported() {
+    myFixture.enableInspections(new DeclarationInspection());
+    myFixture.addClass("package com.acme; public class Plain { private int state; }");
+    myFixture.addClass("package com.acme; public record Point(int x, String name) {}");
+    myFixture.addClass("package com.acme; public interface Shape {}");
+    myFixture.addClass("package com.acme; public enum Mode { FAST; }");
+    myFixture.addClass(
+        "package com.acme; public class Special extends com.acme.sdk.Client { Special(long id) {} }");
+    myFixture.addFileToProject(
+        "test/com/acme/CtorTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class CtorTest {
+          @GlassBoxFor(constructors = {"[(]int[)]", "[(]java.lang.String[)]", "[(][)]"}) Client client;
+          @GlassBoxFor(constructors = "[(][)]") Plain plain;
+          @GlassBoxFor(constructors = "[(]int[)]") Plain wrong;
+          @GlassBoxFor(constructors = "[(]int, java.lang.String[)]") Point point;
+          @GlassBoxFor(constructors = "[(][)]") Shape shape;
+          @GlassBoxFor(constructors = "[(][)]") Mode mode;
+          @GlassBoxFor(constructors = "[(][)]", inherited = true) Special special;
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/CtorTest.java");
+
+    List<String> problems =
+        messages(myFixture.doHighlighting(HighlightSeverity.ERROR)).stream()
+            .filter(message -> !message.startsWith("[GB0112]"))
+            .toList();
+
+    assertEquals(
+        List.of(
+            "[GB0203] com.acme.CtorTest.client: constructors pattern \"[(]int[)]\" matches nothing in Client",
+            "[GB0203] com.acme.CtorTest.wrong: constructors pattern \"[(]int[)]\" matches nothing in Plain",
+            "[GB0203] com.acme.CtorTest.shape: constructors pattern \"[(][)]\" matches nothing in Shape",
+            "[GB0203] com.acme.CtorTest.mode: constructors pattern \"[(][)]\" matches nothing in Mode",
+            "[GB0203] com.acme.CtorTest.special: constructors pattern \"[(][)]\" matches nothing in Special"),
+        problems);
   }
 
   public void testTheTestApiIsAnErrorInMainCode() {
@@ -251,8 +371,87 @@ public class EditorSupportTest extends GlassBoxTestCase {
     assertTrue(
         problems.toString(),
         problems.contains(
-            "[GB0212] GlassBoxFor is GlassBox's test API; it belongs in test code only"));
+            "[GB0212] com.macstab.glassbox.api.GlassBoxFor: is GlassBox's test API; use it in test"
+                + " code only, main code ships with the product"));
   }
+
+  public void testTheTestApiInMainCodeFollowsThePolicySeverity() {
+    myFixture.enableInspections(new TestApiInMainInspection());
+    policy("{\"severities\": {\"GB0212\": \"WARN\"}}");
+    myFixture.addFileToProject(
+        "com/acme/Shop.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class Shop { @GlassBoxFor Object misplaced; }
+        """);
+    myFixture.configureFromTempProjectFile("com/acme/Shop.java");
+
+    assertTrue(messages(myFixture.doHighlighting(HighlightSeverity.ERROR)).isEmpty());
+    assertTrue(
+        messages(myFixture.doHighlighting(HighlightSeverity.WARNING)).stream()
+            .anyMatch(message -> message.startsWith("[GB0212]")));
+  }
+
+  public void testTheTestApiInMainCodeIsSilentWhenThePolicySwitchesItOff() {
+    myFixture.enableInspections(new TestApiInMainInspection());
+    policy("{\"severities\": {\"GB0212\": \"NONE\"}}");
+    myFixture.addFileToProject(
+        "com/acme/Shop.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class Shop { @GlassBoxFor Object misplaced; }
+        """);
+    myFixture.configureFromTempProjectFile("com/acme/Shop.java");
+
+    assertTrue(
+        messages(myFixture.doHighlighting(HighlightSeverity.WARNING)).stream()
+            .noneMatch(message -> message.startsWith("[GB0212]")));
+  }
+
+  public void testANestedTypeOfTheTestApiCountsOnceAndAConstantCountsForItsType() {
+    myFixture.enableInspections(new TestApiInMainInspection());
+    myFixture.addFileToProject(
+        "com/acme/Shop.java",
+        """
+        package com.acme;
+        class Shop {
+          com.macstab.glassbox.api.GlassBoxFor.List nested;
+          Object read = com.macstab.glassbox.api.Access.READ;
+        }
+        """);
+    myFixture.configureFromTempProjectFile("com/acme/Shop.java");
+
+    List<String> problems = messages(myFixture.doHighlighting(HighlightSeverity.ERROR));
+
+    assertEquals(
+        problems.toString(),
+        java.util.Set.of(
+            "[GB0212] com.macstab.glassbox.api.GlassBoxFor.List: " + TEST_API,
+            "[GB0212] com.macstab.glassbox.api.Access: " + TEST_API),
+        java.util.Set.copyOf(problems.stream().filter(p -> p.startsWith("[GB0212]")).toList()));
+    assertEquals(
+        problems.toString(), 2, problems.stream().filter(p -> p.startsWith("[GB0212]")).count());
+  }
+
+  public void testTheTestApiInspectionSkipsCodeOutsideTheSources() {
+    var file =
+        com.intellij.psi.PsiFileFactory.getInstance(getProject())
+            .createFileFromText(
+                "Shop.java",
+                com.intellij.lang.java.JavaLanguage.INSTANCE,
+                "class Shop { com.macstab.glassbox.api.GlassBoxFor misplaced; }");
+    var holder =
+        new com.intellij.codeInspection.ProblemsHolder(
+            com.intellij.codeInspection.InspectionManager.getInstance(getProject()), file, false);
+
+    assertSame(
+        com.intellij.psi.PsiElementVisitor.EMPTY_VISITOR,
+        new TestApiInMainInspection().buildVisitor(holder, false));
+  }
+
+  private static final String TEST_API = com.macstab.glassbox.rules.TestApi.message();
 
   private static List<String> messages(List<HighlightInfo> infos) {
     return infos.stream().map(HighlightInfo::getDescription).filter(d -> d != null).toList();

@@ -10,22 +10,30 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
+
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
 
 import org.jspecify.annotations.Nullable;
 
 /**
- * Tells whether a class exists on a classpath, in the running JDK or in the scanned sources.
+ * Tells whether a class exists on a classpath, in the JDK or in the scanned sources.
  *
- * <p>Jar contents are listed once; directories are checked per lookup.
+ * <p>Jar contents are listed once; directories are checked per lookup. JDK classes are resolved by
+ * the javac of the scan ({@link Elements}), never through the class loaders of the build tool: its
+ * own classes are not on the classpath of the tests.
  */
 final class ClassLookup {
 
   private final List<Path> directories;
+  private final Elements elements;
   private final Set<String> jarClasses = new HashSet<>();
   private final Set<String> sourceTypes = new HashSet<>();
 
-  ClassLookup(List<Path> classpath) {
+  ClassLookup(List<Path> classpath, Elements elements) {
+    this.elements = elements;
     this.directories = classpath.stream().filter(Files::isDirectory).toList();
     for (Path entry : classpath) {
       if (Files.isRegularFile(entry)) {
@@ -56,8 +64,9 @@ final class ClassLookup {
         return true;
       }
     }
-    return ClassLoader.getPlatformClassLoader().getResource(resource) != null
-        || ClassLoader.getSystemClassLoader().getResource(resource) != null;
+    TypeElement type = elements.getTypeElement(binaryName.replace('$', '.'));
+    // The canonical name of a member type also finds it; only its binary name is its class.
+    return type != null && elements.getBinaryName(type).contentEquals(binaryName);
   }
 
   /**
@@ -83,12 +92,15 @@ final class ClassLookup {
     return null;
   }
 
+  /** Lists the classes of an archive; like javac, it skips a file that is no archive. */
   private void list(Path jar) {
     try (ZipFile zip = new ZipFile(jar.toFile())) {
       zip.stream()
           .map(ZipEntry::getName)
           .filter(name -> name.endsWith(".class") && !name.startsWith("META-INF/"))
           .forEach(jarClasses::add);
+    } catch (ZipException e) {
+      // A native library or another resource on the classpath: no classes.
     } catch (IOException e) {
       throw new UncheckedIOException("GlassBox: cannot read " + jar, e);
     }

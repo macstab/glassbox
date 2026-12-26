@@ -2,8 +2,10 @@
 The checks of the GlassBox build, in the editor, with their rule ids
 (<a href="https://github.com/macstab/glassbox/blob/main/docs/rules.md">rules</a>):
 <code>@GlassBox</code> in main code (unsupported targets, invalid values, denied targets and members,
-<code>accept</code> without a reason), and <code>@GlassBoxFor</code> in test code (patterns that match nothing,
-members only in a superclass, <code>var</code> and JDK types, non-literal values).
+<code>accept</code> without a reason, attributes the project's <code>requiredAttributes</code> call for), and
+<code>@GlassBoxFor</code> in test code (patterns that match nothing, members only in a superclass, <code>var</code>
+and JDK types, non-literal values). <i>Add missing GlassBox attributes</i> inserts what a declaration lacks as
+empty placeholders.
 <p>Example:</p>
 <pre><code>enum Color {
   RED;

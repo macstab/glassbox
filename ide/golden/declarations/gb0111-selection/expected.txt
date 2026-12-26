@@ -1,0 +1,1 @@
+GB0111@Main.java:5 [GB0111] acme.gb0111.selection.Main: the implicit constructor stays package-private; add constructors = true to open it as well

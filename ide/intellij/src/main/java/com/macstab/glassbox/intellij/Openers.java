@@ -2,6 +2,7 @@
 package com.macstab.glassbox.intellij;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -11,6 +12,7 @@ import java.util.stream.Collectors;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.intellij.codeInsight.daemon.impl.analysis.JavaModuleGraphUtil;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaPsiFacade;
@@ -25,6 +27,7 @@ import com.intellij.psi.PsiElementFactory;
 import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiJavaModule;
 import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
@@ -35,8 +38,9 @@ import com.intellij.psi.PsiVariable;
 import com.intellij.psi.codeStyle.JavaCodeStyleManager;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.PsiUtil;
-import com.intellij.psi.util.TypeConversionUtil;
+import com.macstab.glassbox.rules.ConflictKind;
 import com.macstab.glassbox.rules.OpeningSuggestions;
+import com.macstab.glassbox.rules.Policy;
 
 /**
  * Opens an element for test code, the way a developer would write it: {@code @GlassBox} on an
@@ -47,6 +51,7 @@ final class Openers {
 
   static final String GLASSBOX = "com.macstab.glassbox.GlassBox";
   static final String GLASSBOX_FOR = "com.macstab.glassbox.api.GlassBoxFor";
+  private static final String CONFLICT = "com.macstab.glassbox.api.Conflict";
 
   /** What has to be opened, and how. */
   enum Way {
@@ -66,11 +71,7 @@ final class Openers {
     if (owner == null || owner.isInterface() || owner.isAnnotationType()) {
       return Way.NONE;
     }
-    String name = owner.getQualifiedName();
-    if (name == null
-        || name.startsWith("java.")
-        || name.startsWith("javax.")
-        || name.startsWith("jdk.")) {
+    if (owner.getQualifiedName() == null || isJdkClass(owner)) {
       return Way.NONE;
     }
     if (target instanceof PsiMethod method && method.isConstructor() && owner.isEnum()) {
@@ -84,48 +85,112 @@ final class Openers {
     if (!ProjectFileIndex.getInstance(place.getProject()).isInSourceContent(file)) {
       return Way.GLASSBOX_FOR;
     }
-    return GlassBoxErrorFilter.isTestCode(targetFile) ? Way.NONE : Way.GLASSBOX;
-  }
-
-  /** Puts {@code @GlassBox} on an element of the main code, unless it has one. */
-  static void openWithGlassBox(PsiModifierListOwner target) {
-    PsiModifierList modifiers = target.getModifierList();
-    if (modifiers == null || modifiers.hasAnnotation(GLASSBOX)) {
-      return;
+    if (GlassBoxErrorFilter.isTestCode(targetFile)) {
+      return Way.NONE;
     }
-    PsiAnnotation annotation = modifiers.addAnnotation(GLASSBOX);
-    JavaCodeStyleManager.getInstance(target.getProject()).shortenClassReferences(annotation);
+    // @GlassBox opens a member only for the tests of its own module (or suites of its project).
+    return GlassBoxModules.opensTo(place, target) ? Way.GLASSBOX : Way.GLASSBOX_FOR;
   }
 
   /**
-   * Puts {@code @GlassBox} on an element of the main code for the test code at {@code place}, with
-   * a first reason (which test needs the access) and, if {@code onlyThisTestClass}, restricted to
-   * that test class with {@code testClasses}. The author refines the reason.
+   * Tells whether a class belongs to the JDK, as the build decides it: by its module ({@code
+   * java.*} or {@code jdk.*}), not by its package, so a library class in a {@code javax} package is
+   * no JDK class.
    */
-  static void openWithGlassBox(
-      PsiModifierListOwner target, PsiElement place, boolean onlyThisTestClass) {
-    PsiModifierList modifiers = target.getModifierList();
-    if (modifiers == null || modifiers.hasAnnotation(GLASSBOX)) {
-      return;
+  static boolean isJdkClass(PsiClass type) {
+    PsiJavaModule module = JavaModuleGraphUtil.findDescriptorByElement(type);
+    String name = module == null ? "" : module.getName();
+    return name.startsWith("java.") || name.startsWith("jdk.");
+  }
+
+  /** Whether the member has a {@code @GlassBox} or the one on its class selects it. */
+  static boolean hasGlassBox(PsiMember member) {
+    return member.hasAnnotation(GLASSBOX) || OpenedMembers.selectedByGlassBoxOnType(member);
+  }
+
+  /**
+   * Puts {@code @GlassBox} on an element of the main code, unless it has one or its class selects
+   * it: an empty reason placeholder always, an {@code until} placeholder where the policy requires
+   * one, and {@code accept = FRAMEWORK} for a framework annotation ({@link
+   * OpeningSuggestions#glassBox}). If {@code onlyThisTestClass}, it is restricted to the test class
+   * at {@code place} with {@code testClasses}.
+   *
+   * @param target the element, as it is in the project, for the policy and the conflicts
+   * @param writable where to write: {@code target} itself, or its copy in a modification command
+   * @param place the test code that needs the access, or {@code null} for no restriction
+   */
+  static @Nullable PsiAnnotation openWithGlassBox(
+      PsiMember target,
+      PsiModifierListOwner writable,
+      @Nullable PsiElement place,
+      boolean onlyThisTestClass) {
+    PsiModifierList modifiers = writable.getModifierList();
+    if (modifiers == null || hasGlassBox(target)) {
+      return null;
     }
-    String testClass = testClassName(place);
-    List<String> attributes = new ArrayList<>();
-    if (testClass != null) {
-      attributes.add("value = " + literal(OpeningSuggestions.usedDirectlyBy(testClass)));
-      if (onlyThisTestClass) {
-        attributes.add("testClasses = " + literal(regex(testClass)));
+    Policy policy = OpenedMembers.policy(target);
+    String testClass = place == null ? null : testClassName(place);
+    String text =
+        OpeningSuggestions.glassBox(
+            GLASSBOX,
+            onlyThisTestClass && testClass != null ? regex(testClass) : null,
+            policy,
+            conflicts(target, policy));
+    PsiAnnotation created =
+        JavaPsiFacade.getElementFactory(writable.getProject())
+            .createAnnotationFromText(text, writable);
+    PsiAnnotation added = (PsiAnnotation) modifiers.addBefore(created, modifiers.getFirstChild());
+    JavaCodeStyleManager.getInstance(writable.getProject()).shortenClassReferences(added);
+    return added;
+  }
+
+  /**
+   * The conflicts to accept right away: only {@link ConflictKind#FRAMEWORK} (GB0302), when the
+   * element or its class carries an annotation of the policy's framework packages, the one conflict
+   * the PSI tells cheaply and for certain. An overriding subclass (GB0301) is left to the build and
+   * to the author's deliberate {@code accept}: the IDE never adds it on its own.
+   */
+  static Set<ConflictKind> conflicts(PsiMember target, Policy policy) {
+    return hasFrameworkConflict(target, policy)
+        ? EnumSet.of(ConflictKind.FRAMEWORK)
+        : EnumSet.noneOf(ConflictKind.class);
+  }
+
+  /** GB0302: the element, or the class of a member, carries a framework annotation. */
+  private static boolean hasFrameworkConflict(PsiMember target, Policy policy) {
+    PsiClass owner = target instanceof PsiClass ? null : target.getContainingClass();
+    return hasFrameworkAnnotation(target, policy)
+        || owner != null && hasFrameworkAnnotation(owner, policy);
+  }
+
+  /** An {@code accept} value of {@code @GlassBoxFor} that also accepts the framework conflict. */
+  private static String withFramework(@Nullable String accept) {
+    String framework = CONFLICT + ".FRAMEWORK";
+    if (accept == null) {
+      return framework;
+    }
+    if (accept.matches("(?s).*\\bFRAMEWORK\\b.*")) {
+      return accept;
+    }
+    return accept.startsWith("{")
+        ? accept.substring(0, accept.lastIndexOf('}')) + ", " + framework + "}"
+        : "{" + accept + ", " + framework + "}";
+  }
+
+  private static boolean hasFrameworkAnnotation(PsiModifierListOwner element, Policy policy) {
+    PsiModifierList modifiers = element.getModifierList();
+    if (modifiers == null) {
+      return false;
+    }
+    for (PsiAnnotation annotation : modifiers.getAnnotations()) {
+      String name = annotation.getQualifiedName();
+      // Not reached today: an unresolved annotation does not get here; kept so it is skipped
+      // instead of throwing.
+      if (name != null && policy.isFrameworkAnnotation(name)) {
+        return true;
       }
     }
-    if (attributes.size() == 1) {
-      // Only the reason: the short form, as everywhere in the code.
-      attributes.set(0, attributes.get(0).substring("value = ".length()));
-    }
-    String text =
-        "@" + GLASSBOX + (attributes.isEmpty() ? "" : "(" + String.join(", ", attributes) + ")");
-    PsiAnnotation created =
-        JavaPsiFacade.getElementFactory(target.getProject()).createAnnotationFromText(text, target);
-    PsiAnnotation added = (PsiAnnotation) modifiers.addBefore(created, modifiers.getFirstChild());
-    JavaCodeStyleManager.getInstance(target.getProject()).shortenClassReferences(added);
+    return false;
   }
 
   /** The simple name of the top-level class of the code at {@code place}, the test class. */
@@ -143,32 +208,33 @@ final class Openers {
   }
 
   /**
-   * A suggested risk for opening a library member: {@code HIGH} for what looks like a secret (its
-   * name, or a {@code char[]} field), otherwise none, leaving it {@code UNRATED}.
+   * Whether {@link #openWithGlassBoxFor} would change something: not for a place outside a test
+   * class (an import) and not for a declaration without selection, which opens every member
+   * already.
    */
-  static @Nullable String riskFor(PsiMember target) {
-    boolean secret =
-        target.getName() != null && OpeningSuggestions.looksSecret(target.getName())
-            || target instanceof PsiField field
-                && "char[]".equals(field.getType().getCanonicalText());
-    return secret ? "com.macstab.glassbox.api.Risk.HIGH" : null;
+  static boolean canOpenWithGlassBoxFor(PsiMember target, PsiElement place) {
+    Declaration site = declarationSite(target, place);
+    return site != null && !site.opensEveryMember(target);
   }
 
-  /**
-   * Declares {@code @GlassBoxFor} for a member or class of a library, used at {@code place} in test
-   * code. The declaration goes on the field the member is reached through, if it belongs to the
-   * test class; otherwise on the test class, with {@code type = X.class}.
-   */
-  static void openWithGlassBoxFor(PsiMember target, PsiElement place) {
-    openWithGlassBoxFor(target, place, false);
+  /** Where {@code @GlassBoxFor} goes: the type it opens, its holder and the declaration there. */
+  private record Declaration(
+      PsiClass owner,
+      @Nullable PsiVariable through,
+      PsiModifierListOwner declaring,
+      @Nullable PsiAnnotation existing) {
+
+    boolean opensEveryMember(PsiMember target) {
+      if (existing == null || attributeFor(target) == null) {
+        return false;
+      }
+      Map<String, List<String>> lists = new LinkedHashMap<>();
+      read(existing, lists, new LinkedHashMap<>());
+      return lists.isEmpty();
+    }
   }
 
-  /**
-   * As {@link #openWithGlassBoxFor(PsiMember, PsiElement)}; with {@code suggest}, a new declaration
-   * also gets a first reason (which test needs the access) and, for what looks like a secret, the
-   * risk {@code HIGH}.
-   */
-  static void openWithGlassBoxFor(PsiMember target, PsiElement place, boolean suggest) {
+  private static @Nullable Declaration declarationSite(PsiMember target, PsiElement place) {
     PsiClass owner =
         target instanceof PsiClass type ? ownerForType(type) : target.getContainingClass();
     PsiClass testClass = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
@@ -176,33 +242,53 @@ final class Openers {
       testClass = PsiTreeUtil.getParentOfType(testClass, PsiClass.class, true);
     }
     if (owner == null || testClass == null) {
-      return;
+      return null;
     }
-    String attribute = attributeFor(target);
-    String pattern = attribute == null ? null : patternFor(target);
     PsiVariable through = qualifierVariable(place, owner, testClass);
     PsiModifierListOwner declaring = through != null ? through : testClass;
-    PsiAnnotation existing = declarationFor(declaring, owner, through == null);
+    return new Declaration(
+        owner, through, declaring, declarationFor(declaring, owner, through == null));
+  }
+
+  /**
+   * Declares {@code @GlassBoxFor} for a member or class of a library, used at {@code place} in test
+   * code. The declaration goes on the field the member is reached through, if it belongs to the
+   * test class; otherwise on the test class, with {@code type = X.class}.
+   */
+  static @Nullable PsiAnnotation openWithGlassBoxFor(PsiMember target, PsiElement place) {
+    Declaration site = declarationSite(target, place);
+    if (site == null || site.opensEveryMember(target)) {
+      return null;
+    }
+    PsiClass owner = site.owner();
+    String attribute = attributeFor(target);
+    String pattern = attribute == null ? null : patternFor(target);
+    PsiVariable through = site.through();
+    PsiModifierListOwner declaring = site.declaring();
+    PsiAnnotation existing = site.existing();
     Map<String, List<String>> lists = new LinkedHashMap<>();
     Map<String, String> others = new LinkedHashMap<>();
+    // A new declaration always gets an empty reason to fill; an existing one gets it only where the
+    // policy or an accepted framework conflict requires it.
+    Policy policy = OpenedMembers.policy(place);
+    boolean framework = hasFrameworkConflict(target, policy);
+    // The false case is not reached today: the rules always require the reason of @GlassBoxFor; it
+    // is kept for a future policy that does not require it.
+    boolean reasonRequired =
+        OpeningSuggestions.requiredAttributesForGlassBoxFor().contains("value");
     if (existing != null) {
       read(existing, lists, others);
-      if (lists.isEmpty() && pattern != null) {
-        // A declaration without selection opens every member already.
-        return;
+      if (reasonRequired) {
+        others.putIfAbsent("reason", "\"\"");
       }
     } else {
       if (through == null) {
         others.put("type", owner.getQualifiedName() + ".class");
       }
-      String reasonTest = suggest ? testClassName(place) : null;
-      if (reasonTest != null) {
-        others.put("reason", literal(OpeningSuggestions.usedDirectlyBy(reasonTest)));
-      }
-      String risk = suggest ? riskFor(target) : null;
-      if (risk != null) {
-        others.put("risk", risk);
-      }
+      others.put("reason", "\"\"");
+    }
+    if (framework) {
+      others.put("accept", withFramework(others.get("accept")));
     }
     if (pattern != null && !lists.getOrDefault(attribute, List.of()).contains(pattern)) {
       lists.computeIfAbsent(attribute, k -> new ArrayList<>()).add(pattern);
@@ -221,12 +307,15 @@ final class Openers {
       result = (PsiAnnotation) existing.replace(created);
     } else {
       PsiModifierList modifiers = declaring.getModifierList();
+      // Not reached today: a class and a field always have a modifier list; kept so a PSI change
+      // makes the fix do nothing instead of throwing.
       if (modifiers == null) {
-        return;
+        return null;
       }
       result = (PsiAnnotation) modifiers.addBefore(created, modifiers.getFirstChild());
     }
     JavaCodeStyleManager.getInstance(place.getProject()).shortenClassReferences(result);
+    return result;
   }
 
   /**
@@ -253,11 +342,7 @@ final class Openers {
    */
   static @Nullable String patternFor(PsiMember target) {
     if (target instanceof PsiMethod method && method.isConstructor()) {
-      String parameters =
-          java.util.Arrays.stream(method.getParameterList().getParameters())
-              .map(p -> TypeConversionUtil.erasure(p.getType()).getCanonicalText())
-              .collect(Collectors.joining(", "));
-      return regex("(" + parameters + ")");
+      return regex(OpenedMembers.parameterList(method));
     }
     String name = target.getName();
     return name == null ? null : regex(name);

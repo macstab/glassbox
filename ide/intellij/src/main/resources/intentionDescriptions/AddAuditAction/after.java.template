@@ -1,0 +1,3 @@
+class Calc {
+  <spot>@GlassBoxAudit(risk = GlassBoxAudit.LOW, ticket = "")</spot> @GlassBox("why") private int state;
+}

@@ -7,7 +7,8 @@ import java.util.Map;
 /** Stock levels; not exported from the module. */
 public final class Stock {
 
-  @GlassBox private final Map<String, Integer> levels = new HashMap<>();
+  @GlassBox("tests read the stock levels")
+  private final Map<String, Integer> levels = new HashMap<>();
 
   /** Creates an empty stock. */
   public Stock() {}

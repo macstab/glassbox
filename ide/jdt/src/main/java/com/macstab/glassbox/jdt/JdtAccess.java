@@ -13,10 +13,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.agent.AccessShape;
+import com.macstab.glassbox.agent.Modules;
 import com.macstab.glassbox.rules.AccessDecider;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
-import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.PlaceholderContext;
@@ -56,12 +56,14 @@ final class JdtAccess {
   static boolean allows(Object binding, Object scope) {
     Object unit =
         JdtBindings.field(JdtBindings.call(scope, "compilationUnitScope"), "referenceContext");
-    String file = JdtBindings.fileOf(unit);
-    if (file == null) {
+    String name = JdtBindings.fileOf(unit);
+    if (name == null) {
       return false;
     }
-    Policy policy = PolicyFiles.near(Path.of(file));
-    if (!TestSources.isTest(file, policy.testSourceRoots())) {
+    Path file = JdtBindings.diskPath(unit, name);
+    Policy policy = PolicyFiles.near(file);
+    if (!TestSources.isTest(file.toString(), policy.testSourceRoots())
+        || !usesGlassBox(scope, file)) {
       return false;
     }
     Object accessing = JdtBindings.call(scope, "enclosingSourceType");
@@ -76,8 +78,9 @@ final class JdtAccess {
     ElementInfo element = JdtBindings.describe(binding, owner);
     String testClass = JdtBindings.binaryName(outermost(accessing));
     boolean allowed =
-        glassBox(binding, owner, element, accessing, testClass, policy)
-            || glassBoxFor(binding, owner, accessing, testClass, element, policy);
+        (glassBox(binding, owner, element, accessing, testClass, policy)
+                && declaredInModule(owner, name, file))
+            || glassBoxFor(binding, owner, accessing, testClass, element, policy, name, file);
     if (allowed && !JdtBindings.isType(binding)) {
       ALLOWED_PAIRS
           .computeIfAbsent(accessing, k -> ConcurrentHashMap.newKeySet())
@@ -87,18 +90,33 @@ final class JdtAccess {
   }
 
   /**
+   * Tells whether the project of an accessing file uses GlassBox, as the build does: only a module
+   * with the plugin gets the test copy that opens members, and the plugin writes its {@code
+   * policy.json}. Before the first build there is none, so the annotation resolving in the
+   * accessing compilation decides.
+   */
+  static boolean usesGlassBox(Object scope, Path file) {
+    return PolicyFiles.exists(file)
+        || JdtBindings.resolves(scope, GLASSBOX)
+        || JdtBindings.resolves(scope, GLASSBOX_FOR);
+  }
+
+  /**
    * Tells whether a problem about extending a sealed type is dropped: in test code, for a type
-   * opened with {@code @GlassBox(unseal = true)}, which the build's test copy does not seal.
+   * opened with {@code @GlassBox(unseal = true)}, which the build's test copy does not seal, in a
+   * project that uses GlassBox.
    */
   static boolean dropsSealedProblem(Object sealed, Object reporter) {
-    Object result =
-        JdtBindings.call(JdtBindings.field(reporter, "referenceContext"), "compilationResult");
-    String file = JdtBindings.string(JdtBindings.call(result, "getFileName"));
-    if (file == null) {
+    Object context = JdtBindings.field(reporter, "referenceContext");
+    Object result = JdtBindings.call(context, "compilationResult");
+    String name = JdtBindings.string(JdtBindings.call(result, "getFileName"));
+    if (name == null) {
       return false;
     }
-    Policy policy = PolicyFiles.near(Path.of(file));
-    if (!TestSources.isTest(file, policy.testSourceRoots())) {
+    Path file = JdtBindings.diskPath(context, name);
+    Policy policy = PolicyFiles.near(file);
+    if (!TestSources.isTest(file.toString(), policy.testSourceRoots())
+        || !usesGlassBox(JdtBindings.field(context, "scope"), file)) {
       return false;
     }
     Map<String, Object> values =
@@ -118,7 +136,7 @@ final class JdtAccess {
     for (Object type : types) {
       Object actual = JdtBindings.call(type, "actualType");
       if (actual != null
-          && actual.getClass().getSimpleName().equals("SourceTypeBinding")
+          && isSourceType(actual)
           && Boolean.TRUE.equals(JdtBindings.call(actual, "isSealed"))
           && JdtBindings.field(actual, "scope") == null) {
         defect = true;
@@ -140,6 +158,16 @@ final class JdtAccess {
     return true;
   }
 
+  /** A top-level, member or local type of the sources: {@code SourceTypeBinding} or a subclass. */
+  private static boolean isSourceType(Object type) {
+    for (Class<?> c = type.getClass(); c != null; c = c.getSuperclass()) {
+      if (c.getSimpleName().equals("SourceTypeBinding")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   static boolean isAllowedPair(Object accessing, Object declaring) {
     Set<String> owners = ALLOWED_PAIRS.get(accessing);
     return owners != null && owners.contains(JdtBindings.binaryName(declaring));
@@ -155,12 +183,21 @@ final class JdtAccess {
       String testClass,
       Policy policy) {
     Map<String, Object> values = JdtBindings.values(JdtBindings.annotation(binding, GLASSBOX));
-    if (values == null && !JdtBindings.isType(binding)) {
-      Map<String, Object> onType = JdtBindings.values(JdtBindings.annotation(owner, GLASSBOX));
+    if (values == null) {
+      // A member is selected by its owner's annotation, a nested type by its enclosing type's.
+      Object declaring =
+          JdtBindings.isType(binding) ? JdtBindings.call(binding, "enclosingType") : owner;
+      Map<String, Object> onType =
+          declaring == null
+              ? null
+              : JdtBindings.values(JdtBindings.annotation(declaring, GLASSBOX));
       String selector =
-          element.kind() == ElementKind.FIELD
-              ? "fields"
-              : element.kind() == ElementKind.CONSTRUCTOR ? "constructors" : "methods";
+          switch (element.kind()) {
+            case FIELD -> "fields";
+            case CONSTRUCTOR -> "constructors";
+            case CLASS -> "types";
+            default -> "methods";
+          };
       if (onType != null
           && (Boolean.TRUE.equals(onType.get("all"))
               || Boolean.TRUE.equals(onType.get(selector)))) {
@@ -177,6 +214,17 @@ final class JdtAccess {
         && spec.access().allows(testClass, PlaceholderContext.of(element, policy.moduleName()));
   }
 
+  /**
+   * Tells whether the accessing file's module declares the owner: the build opens a member that
+   * GlassBox annotates only for the tests of that module; the tests of every other module need a
+   * declaration with GlassBoxFor.
+   */
+  private static boolean declaredInModule(Object owner, String name, Path file) {
+    Object type = outermost(owner);
+    return Modules.declares(
+        file, JdtBindings.location(type, name, file), JdtBindings.binaryName(type));
+  }
+
   // ------------------------------------------------------------- @GlassBoxFor
 
   private static boolean glassBoxFor(
@@ -185,7 +233,9 @@ final class JdtAccess {
       Object accessing,
       String testClass,
       ElementInfo element,
-      Policy policy) {
+      Policy policy,
+      String accessingName,
+      Path accessingFile) {
     for (Object current = accessing;
         current != null;
         current = JdtBindings.call(current, "enclosingType")) {
@@ -195,7 +245,8 @@ final class JdtAccess {
         for (Declaration declaration : declarations(declaring)) {
           GlassBoxForSpec spec =
               GlassBoxForSpec.parse(declaration.values(), "", new Diagnostics(policy));
-          if (covers(declaration.type(), spec, binding, owner)
+          if (covers(
+                  declaration.type(), spec, binding, owner, accessing, accessingName, accessingFile)
               && reachable(spec.visibility(), binding, owner, accessing)) {
             return AccessDecider.checkTestClass(testClass, element, new Diagnostics(policy));
           }
@@ -232,9 +283,7 @@ final class JdtAccess {
           Object fieldType = JdtBindings.field(field, "type");
           Object erased = fieldType == null ? null : JdtBindings.call(fieldType, "erasure");
           if (values != null && erased != null) {
-            result.add(
-                new Declaration(
-                    JdtBindings.string(JdtBindings.call(erased, "readableName")), values));
+            result.add(new Declaration(JdtBindings.erasedName(erased), values));
           }
         }
       }
@@ -267,21 +316,29 @@ final class JdtAccess {
 
   /** Mirrors the selection of the build: the type, its members, nested types, superclasses. */
   private static boolean covers(
-      String declared, GlassBoxForSpec spec, Object binding, Object owner) {
-    String ownerName = JdtBindings.string(JdtBindings.call(owner, "readableName"));
+      String declared,
+      GlassBoxForSpec spec,
+      Object binding,
+      Object owner,
+      Object accessing,
+      String accessingName,
+      Path accessingFile) {
+    String ownerName = JdtBindings.erasedName(owner);
     if (JdtBindings.isType(binding)) {
-      String name = JdtBindings.string(JdtBindings.call(binding, "readableName"));
+      String name = JdtBindings.erasedName(binding);
       if (declared.equals(name) || declared.startsWith(name + ".")) {
         return true;
       }
       Object enclosing = JdtBindings.call(binding, "enclosingType");
       return enclosing != null
-          && declared.equals(JdtBindings.string(JdtBindings.call(enclosing, "readableName")))
+          && declared.equals(JdtBindings.erasedName(enclosing))
           && (spec.selectsAll()
               || AccessShape.matches(
                   spec.types(), JdtBindings.string(JdtBindings.call(binding, "sourceName"))));
     }
-    if (!declared.equals(ownerName) && !spec.inherited()) {
+    if (!declared.equals(ownerName)
+        && !(spec.inherited()
+            && isInherited(declared, owner, accessing, accessingName, accessingFile))) {
       return false;
     }
     boolean all = spec.selectsAll();
@@ -294,11 +351,32 @@ final class JdtAccess {
       return declared.equals(ownerName)
           && (all
               || AccessShape.matches(
-                  spec.constructors(), "(" + JdtBindings.parameters(binding) + ")"));
+                  spec.constructors(),
+                  "(" + JdtBindings.parameters(genericDeclaration(binding)) + ")"));
     }
     return all
         || AccessShape.matches(
             spec.methods(), JdtBindings.string(JdtBindings.field(binding, "selector")));
+  }
+
+  /** The build opens the superclasses of the declared type that lie in its library. */
+  private static boolean isInherited(
+      String declared, Object owner, Object accessing, String accessingName, Path accessingFile) {
+    Object type = JdtBindings.type(JdtBindings.field(accessing, "scope"), declared);
+    return type != null
+        && AccessShape.isSuperclassInLibrary(
+            type,
+            owner,
+            t -> JdtBindings.call(t, "superclass"),
+            JdtBindings::erasedName,
+            t -> library(t, accessingName, accessingFile));
+  }
+
+  private static @Nullable Path library(Object type, String accessingName, Path accessingFile) {
+    Object outermost = outermost(type);
+    return AccessShape.library(
+        JdtBindings.location(outermost, accessingName, accessingFile),
+        JdtBindings.binaryName(outermost));
   }
 
   // ------------------------------------------------------------------ shared
@@ -320,7 +398,16 @@ final class JdtAccess {
         declaring,
         t -> JdtBindings.call(t, "enclosingType"),
         t -> JdtBindings.call(t, "superclass"),
-        t -> JdtBindings.string(JdtBindings.call(t, "readableName")));
+        JdtBindings::erasedName);
+  }
+
+  /**
+   * A method reached through a parameterized type, as declared: the build matches its erased
+   * descriptor.
+   */
+  static Object genericDeclaration(Object method) {
+    Object original = JdtBindings.call(method, "original");
+    return original == null ? method : original;
   }
 
   private static Object outermost(Object type) {

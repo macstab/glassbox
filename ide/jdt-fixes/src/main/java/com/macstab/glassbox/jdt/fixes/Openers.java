@@ -23,15 +23,13 @@ import org.eclipse.jdt.core.dom.IVariableBinding;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.QualifiedName;
 import org.eclipse.jdt.core.dom.SimpleName;
-import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
 import org.eclipse.jdt.core.dom.TypeDeclaration;
-import org.eclipse.jdt.core.dom.VariableDeclarationExpression;
 import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
-import org.eclipse.jdt.core.dom.VariableDeclarationStatement;
 import org.jspecify.annotations.Nullable;
 
 import com.macstab.glassbox.rules.GlassBoxForSource;
 import com.macstab.glassbox.rules.OpeningSuggestions;
+import com.macstab.glassbox.rules.Policy;
 
 /**
  * Opens an element for test code on the Eclipse DOM, as the IntelliJ plugin does on PSI:
@@ -43,8 +41,8 @@ public final class Openers {
   /** Qualified name of {@code @GlassBox}. */
   public static final String GLASSBOX = "com.macstab.glassbox.GlassBox";
 
-  /** Qualified name of the {@code Risk} of a {@code @GlassBoxFor} declaration. */
-  static final String RISK = "com.macstab.glassbox.api.Risk";
+  /** Qualified name of the {@code Conflict} a {@code @GlassBoxFor} declaration accepts. */
+  static final String CONFLICT = "com.macstab.glassbox.api.Conflict";
 
   /** Qualified name of {@code @GlassBoxFor}. */
   public static final String GLASSBOX_FOR = "com.macstab.glassbox.api.GlassBoxFor";
@@ -98,29 +96,38 @@ public final class Openers {
   }
 
   /**
-   * Puts {@code @GlassBox} on the declaration of an element in its own compilation unit.
+   * Puts {@code @GlassBox} on the declaration of an element in its own compilation unit, with what
+   * the project's policy and the opening's conflicts require.
    *
    * @param session the changes of the unit that declares the element
    * @param target the binding of the element
+   * @param project the project, for its policy and the conflicts
    * @return {@code false} if the declaration is not in the unit or is annotated already
    */
-  public static boolean openWithGlassBox(Session session, IBinding target) {
-    return openWithGlassBox(session, target, null, false);
+  public static boolean openWithGlassBox(
+      Session session, IBinding target, GlassBoxFixes.Project project) {
+    return openWithGlassBox(session, target, null, false, project);
   }
 
   /**
-   * Puts {@code @GlassBox} on the declaration of an element for the test class {@code testClass},
-   * with a first reason (which test needs the access) and, if {@code onlyThisTestClass}, restricted
-   * to that test class with {@code testClasses}. The author refines the reason.
+   * Puts {@code @GlassBox} on the declaration of an element, restricted to the test class {@code
+   * testClass} with {@code testClasses} if {@code onlyThisTestClass}. The reason is always an empty
+   * placeholder for the author to fill; the IDE never invents one (see {@link
+   * OpeningSuggestions#glassBox}).
    *
    * @param session the changes of the unit that declares the element
    * @param target the binding of the element
    * @param testClass the simple name of the test class that uses it, or {@code null} for none
    * @param onlyThisTestClass whether only that test class may use it
+   * @param project the project, for its policy and the conflicts
    * @return {@code false} if the declaration is not in the unit or is annotated already
    */
   public static boolean openWithGlassBox(
-      Session session, IBinding target, @Nullable String testClass, boolean onlyThisTestClass) {
+      Session session,
+      IBinding target,
+      @Nullable String testClass,
+      boolean onlyThisTestClass,
+      GlassBoxFixes.Project project) {
     ASTNode declaration = session.unit().findDeclaringNode(declarationBinding(target).getKey());
     if (declaration instanceof VariableDeclarationFragment fragment
         && fragment.getParent() instanceof FieldDeclaration field) {
@@ -134,20 +141,13 @@ public final class Openers {
         return false;
       }
     }
-    String name = session.typeName(GLASSBOX);
-    List<String> attributes = new ArrayList<>();
-    if (testClass != null) {
-      String reason = GlassBoxForSource.literal(OpeningSuggestions.usedDirectlyBy(testClass));
-      if (onlyThisTestClass) {
-        attributes.add("value = " + reason);
-        attributes.add("testClasses = " + GlassBoxForSource.literal(regex(testClass)));
-      } else {
-        // Only the reason: the short form, as everywhere in the code.
-        attributes.add(reason);
-      }
-    }
     session.annotate(
-        body, "@" + name + (attributes.isEmpty() ? "" : "(" + String.join(", ", attributes) + ")"));
+        body,
+        OpeningSuggestions.glassBox(
+            session.typeName(GLASSBOX),
+            testClass != null && onlyThisTestClass ? regex(testClass) : null,
+            project.policy(),
+            Conflicts.ofGlassBox(target, project.policy())));
     return true;
   }
 
@@ -168,18 +168,6 @@ public final class Openers {
     return top == null ? null : ((AbstractTypeDeclaration) top).getName().getIdentifier();
   }
 
-  /**
-   * Tells whether an element looks like a secret: its name, or a {@code char[]} field.
-   *
-   * @param target the binding of the element
-   * @return {@code true} for a suggested risk {@code HIGH}
-   */
-  static boolean looksSecret(IBinding target) {
-    return OpeningSuggestions.looksSecret(target.getName())
-        || target instanceof IVariableBinding field
-            && "char[]".equals(field.getType().getQualifiedName());
-  }
-
   /** {@code text} as a regular expression that matches exactly it. */
   static String regex(String text) {
     return OpeningSuggestions.regex(text);
@@ -191,25 +179,12 @@ public final class Openers {
    * @param session the changes of the test unit
    * @param place where the element is used
    * @param target the binding of the element
+   * @param policy the project's policy
    * @return {@code false} if nothing needs to change
    */
-  public static boolean openWithGlassBoxFor(Session session, ASTNode place, IBinding target) {
-    return openWithGlassBoxFor(session, place, target, null);
-  }
-
-  /**
-   * As {@link #openWithGlassBoxFor(Session, ASTNode, IBinding)}; a new declaration also gets a
-   * first reason (which test needs the access) and, for what looks like a secret, the risk {@code
-   * HIGH}. The author refines both.
-   *
-   * @param session the changes of the test unit
-   * @param place where the element is used
-   * @param target the binding of the element
-   * @return {@code false} if nothing needs to change
-   */
-  public static boolean openWithGlassBoxForSuggested(
-      Session session, ASTNode place, IBinding target) {
-    return openWithGlassBoxFor(session, place, List.of(target), null, true);
+  public static boolean openWithGlassBoxFor(
+      Session session, ASTNode place, IBinding target, Policy policy) {
+    return openWithGlassBoxFor(session, place, target, null, policy);
   }
 
   /**
@@ -220,29 +195,16 @@ public final class Openers {
    * @param place where the element is used
    * @param target the binding of the element
    * @param receiver the object the access goes through, if known
+   * @param policy the project's policy
    * @return {@code false} if nothing needs to change
    */
   public static boolean openWithGlassBoxFor(
-      Session session, ASTNode place, IBinding target, @Nullable Expression receiver) {
-    return openWithGlassBoxFor(session, place, List.of(target), receiver);
-  }
-
-  /**
-   * Declares {@code @GlassBoxFor} for one or more elements reached through {@code receiver}, for
-   * example the member a reflective call opens and the non-public classes around it. Targets that
-   * share the same declaring type are merged into one declaration, so opening several of them
-   * (reflection adds every non-public enclosing class) writes one annotation instead of several
-   * competing ones.
-   *
-   * @param session the changes of the test unit
-   * @param place where the elements are used
-   * @param targets the bindings of the elements, grouped internally by their declaring type
-   * @param receiver the object the access goes through, if known
-   * @return {@code false} if nothing needs to change
-   */
-  public static boolean openWithGlassBoxFor(
-      Session session, ASTNode place, List<IBinding> targets, @Nullable Expression receiver) {
-    return openWithGlassBoxFor(session, place, targets, receiver, false);
+      Session session,
+      ASTNode place,
+      IBinding target,
+      @Nullable Expression receiver,
+      Policy policy) {
+    return openWithGlassBoxFor(session, place, List.of(target), receiver, policy);
   }
 
   /**
@@ -313,12 +275,26 @@ public final class Openers {
     return false;
   }
 
-  private static boolean openWithGlassBoxFor(
+  /**
+   * Declares {@code @GlassBoxFor} for one or more elements reached through {@code receiver}, for
+   * example the member a reflective call opens and the non-public classes around it. Targets that
+   * share the same declaring type are merged into one declaration, so opening several of them
+   * (reflection adds every non-public enclosing class) writes one annotation instead of several
+   * competing ones.
+   *
+   * @param session the changes of the test unit
+   * @param place where the elements are used
+   * @param targets the bindings of the elements, grouped internally by their declaring type
+   * @param receiver the object the access goes through, if known
+   * @param policy the project's policy
+   * @return {@code false} if nothing needs to change
+   */
+  public static boolean openWithGlassBoxFor(
       Session session,
       ASTNode place,
       List<IBinding> targets,
       @Nullable Expression receiver,
-      boolean suggest) {
+      Policy policy) {
     Map<String, List<IBinding>> groups = new LinkedHashMap<>();
     for (IBinding target : targets) {
       ITypeBinding owner =
@@ -329,7 +305,7 @@ public final class Openers {
     }
     boolean changed = false;
     for (List<IBinding> group : groups.values()) {
-      changed |= openGroupWithGlassBoxFor(session, place, receiver, group, suggest);
+      changed |= openGroupWithGlassBoxFor(session, place, receiver, group, policy);
     }
     return changed;
   }
@@ -340,7 +316,7 @@ public final class Openers {
       ASTNode place,
       @Nullable Expression receiver,
       List<IBinding> group,
-      boolean suggest) {
+      Policy policy) {
     IBinding first = group.get(0);
     ITypeBinding owner = first instanceof ITypeBinding type ? declaringOrSelf(type) : owner(first);
     TypeDeclaration testClass = enclosingNamedClass(place);
@@ -353,6 +329,10 @@ public final class Openers {
       declaring = testClass;
     }
     Annotation existing = declarationFor(declaring, owner, onClass);
+    // A framework conflict is accepted right away, with a reason left for the author to fill.
+    boolean framework = group.stream().anyMatch(target -> Conflicts.framework(target, policy));
+    boolean reasonRequired =
+        OpeningSuggestions.requiredAttributesForGlassBoxFor().contains("value");
     GlassBoxForSource.Declaration declaration = new GlassBoxForSource.Declaration();
     if (existing != null) {
       read(existing, declaration, session);
@@ -360,13 +340,9 @@ public final class Openers {
       if (onClass) {
         declaration.attribute("type", session.typeName(owner) + ".class");
       }
-      String reasonTest = suggest ? testClassName(place) : null;
-      if (reasonTest != null) {
-        declaration.attribute(
-            "reason", GlassBoxForSource.literal(OpeningSuggestions.usedDirectlyBy(reasonTest)));
-      }
-      if (suggest && group.stream().anyMatch(Openers::looksSecret)) {
-        declaration.attribute("risk", session.typeName(RISK) + ".HIGH");
+      declaration.attribute("reason", "\"\"");
+      if (framework) {
+        declaration.attribute("accept", session.typeName(CONFLICT) + ".FRAMEWORK");
       }
     }
     // A pattern declared already changes nothing; then there is nothing to do.
@@ -386,6 +362,9 @@ public final class Openers {
     if (!changed) {
       return false;
     }
+    if (existing != null) {
+      extendRequirements(existing, declaration, session, framework, reasonRequired);
+    }
     String text = declaration.toSource(session.typeName(GLASSBOX_FOR));
     if (existing != null) {
       Annotation created =
@@ -395,6 +374,54 @@ public final class Openers {
       session.annotate(declaring, text);
     }
     return true;
+  }
+
+  /**
+   * What an extended declaration needs for its new members: the framework conflict among its
+   * accepted ones, and a reason to fill where it has none.
+   */
+  private static void extendRequirements(
+      Annotation existing,
+      GlassBoxForSource.Declaration declaration,
+      Session session,
+      boolean framework,
+      boolean reasonRequired) {
+    IAnnotationBinding binding = existing.resolveAnnotationBinding();
+    // Not reached today: an existing @GlassBoxFor always has a binding, even a mistyped one; kept
+    // so
+    // an IDE change leaves the declaration as it is instead of throwing.
+    if (binding == null) {
+      return;
+    }
+    List<String> accepted = new ArrayList<>();
+    boolean hasReason = false;
+    for (IMemberValuePairBinding pair : binding.getDeclaredMemberValuePairs()) {
+      if (pair.getName().equals("reason")) {
+        hasReason = true;
+      } else if (pair.getName().equals("accept")) {
+        Object value = pair.getValue();
+        // JDT returns an Object[] for an array value, also for a single constant; the other arm is
+        // not reached today and kept for a JDT change.
+        for (Object item : value instanceof Object[] array ? array : new Object[] {value}) {
+          if (item instanceof IVariableBinding constant) {
+            accepted.add(constant.getName());
+          }
+        }
+      }
+    }
+    // reasonRequired is always true today (the rules require the reason of @GlassBoxFor); kept for
+    // a
+    // future policy that does not.
+    if (reasonRequired && !hasReason) {
+      declaration.attribute("reason", "\"\"");
+    }
+    if (framework && !accepted.contains("FRAMEWORK")) {
+      accepted.add("FRAMEWORK");
+      String conflict = session.typeName(CONFLICT);
+      List<String> names = accepted.stream().map(name -> conflict + "." + name).toList();
+      declaration.attribute(
+          "accept", names.size() == 1 ? names.get(0) : "{" + String.join(", ", names) + "}");
+    }
   }
 
   /** The type whose members the binding belongs to; for a type, its enclosing type or itself. */
@@ -457,7 +484,7 @@ public final class Openers {
     return target instanceof ITypeBinding ? null : GlassBoxForSource.exactly(target.getName());
   }
 
-  /** The declaration of the field or variable the access goes through, if its type is the owner. */
+  /** The field the access goes through, if its type is the owner; locals fall back to the class. */
   private static @Nullable ASTNode qualifierDeclaration(
       ASTNode place, @Nullable Expression receiver, ITypeBinding owner, TypeDeclaration testClass) {
     Expression qualifier = receiver != null ? receiver : qualifierOf(place);
@@ -469,20 +496,12 @@ public final class Openers {
     }
     ASTNode declaration =
         place.getRoot() instanceof CompilationUnit unit ? unit.findDeclaringNode(variable) : null;
-    if (declaration instanceof VariableDeclarationFragment fragment) {
-      ASTNode holder = fragment.getParent();
-      if (holder instanceof FieldDeclaration field && field.getParent() == testClass) {
-        return field;
-      }
-      if (holder instanceof VariableDeclarationStatement
-          || holder instanceof VariableDeclarationExpression) {
-        return isInside(holder, testClass) ? holder : null;
-      }
+    if (declaration instanceof VariableDeclarationFragment fragment
+        && fragment.getParent() instanceof FieldDeclaration field
+        && field.getParent() == testClass) {
+      return field;
     }
-    if (declaration instanceof SingleVariableDeclaration parameter
-        && isInside(parameter, testClass)) {
-      return parameter;
-    }
+    // A local or a parameter cannot carry it: the agent reads fields and the test class only.
     return null;
   }
 
@@ -499,15 +518,6 @@ public final class Openers {
       return call.getExpression();
     }
     return null;
-  }
-
-  private static boolean isInside(ASTNode node, ASTNode ancestor) {
-    for (ASTNode current = node; current != null; current = current.getParent()) {
-      if (current == ancestor) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private static @Nullable Annotation declarationFor(
@@ -600,15 +610,6 @@ public final class Openers {
   private static List<?> modifiers(ASTNode declaring) {
     if (declaring instanceof BodyDeclaration body) {
       return body.modifiers();
-    }
-    if (declaring instanceof VariableDeclarationStatement statement) {
-      return statement.modifiers();
-    }
-    if (declaring instanceof VariableDeclarationExpression expression) {
-      return expression.modifiers();
-    }
-    if (declaring instanceof SingleVariableDeclaration parameter) {
-      return parameter.modifiers();
     }
     return List.of();
   }

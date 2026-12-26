@@ -6,6 +6,6 @@ class Test {
 
   static final String NAME = "reset";
 
-  @GlassBoxFor(methods = NAME)
+  @GlassBoxFor(reason = "exercised by the test", methods = NAME)
   Main m;
 }

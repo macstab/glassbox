@@ -24,6 +24,8 @@ dependencies {
     testImplementation(libs.jdt.core)
     testImplementation(jdtlsApi.output)
     testImplementation("org.eclipse.platform:org.eclipse.core.resources:3.24.100") { isTransitive = false }
+    // The Java model and the workspace need a running language server: the tests mock its entry points.
+    testImplementation(libs.mockito.core)
     bundled(project(":glassbox-jdt-fixes"))
     bundled(project(":glassbox-rules"))
 }
@@ -59,8 +61,8 @@ val bundle = tasks.register<Jar>("bundle") {
             "Bundle-ManifestVersion" to "2",
             "Bundle-SymbolicName" to "com.macstab.glassbox.jdtls;singleton:=true",
             "Bundle-Name" to "GlassBox for the Java language server",
-            "Bundle-Vendor" to "Macstab GmbH",
-            "Bundle-Version" to project.version.toString().replace("-SNAPSHOT", ".qualifier"),
+            "Bundle-Vendor" to "Macstab GmbH / Christian Schnapka",
+            "Bundle-Version" to OsgiVersion.of(project.version.toString()),
             "Bundle-RequiredExecutionEnvironment" to "JavaSE-21",
             "Bundle-ActivationPolicy" to "lazy",
             "Bundle-ClassPath" to ".,lib/glassbox-jdt-fixes.jar,lib/glassbox-rules.jar",
@@ -166,7 +168,11 @@ tasks.register("runVsCode") {
         // README's images stay inside the extension, so its page shows them before they are on GitHub.
         check(
             ProcessBuilder(npm.get(), "run", "package").directory(extension).inheritIO()
-                .apply { environment()["GLASSBOX_LOCAL"] = "1" }.start().waitFor() == 0,
+                .apply {
+                    environment()["GLASSBOX_LOCAL"] = "1"
+                    // This build's version, also with -Pversion: the vsix, agent and bundle all carry it.
+                    environment()["GLASSBOX_VERSION"] = version
+                }.start().waitFor() == 0,
         ) { "npm run package" }
         val vsix = File(extension, "glassbox-$version.vsix")
         val root = sandbox.asFile
@@ -174,6 +180,10 @@ tasks.register("runVsCode") {
         // language server, refuses to import a project (here the included GlassBox build of the examples) whose
         // directory contains the workspace, and @GlassBox would stay unresolved.
         val userData = File(System.getProperty("user.home"), ".glassbox/sandbox/vscode")
+        // The language server's workspaces start empty: from a cached one it imports only the opened
+        // example and drops the projects of the GlassBox build it includes (../..), with @GlassBox then
+        // unresolved; a fresh import takes them all.
+        File(userData, "User/workspaceStorage").deleteRecursively()
         val profile = listOf(
             "--user-data-dir", userData.absolutePath,
             "--extensions-dir", File(root, "extensions").absolutePath,
@@ -201,7 +211,7 @@ tasks.register("runVsCode") {
                 settings.writeText("{\n" + (if (body.isEmpty()) "" else "  $body,\n") + entries.joinToString(",\n") + "\n}\n")
             }
         }
-        logger.lifecycle("VS Code profile ${userData.absolutePath}, extensions ${root.absolutePath}; answer the agent prompt with 'For this workspace', then reload.")
+        logger.lifecycle("VS Code profile ${userData.absolutePath}, extensions ${root.absolutePath}; answer the agent prompt with 'Add', then reload.")
         run(code.get(), *profile.toTypedArray(), "--new-window", example.absolutePath)
     }
 }

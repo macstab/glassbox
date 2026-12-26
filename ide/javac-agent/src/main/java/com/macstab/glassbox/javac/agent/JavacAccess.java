@@ -17,11 +17,13 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 import javax.tools.JavaFileObject;
 
+import org.jspecify.annotations.Nullable;
+
 import com.macstab.glassbox.agent.AccessShape;
+import com.macstab.glassbox.agent.Modules;
 import com.macstab.glassbox.rules.AccessDecider;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
-import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.PlaceholderContext;
@@ -53,7 +55,8 @@ final class JavacAccess {
     if (file == null) {
       return false;
     }
-    Policy policy = PolicyFiles.near(Path.of(file));
+    Path source = Path.of(file);
+    Policy policy = PolicyFiles.near(source);
     if (!TestSources.isTest(file, policy.testSourceRoots())) {
       return false;
     }
@@ -71,7 +74,8 @@ final class JavacAccess {
       return false;
     }
     String testClass = JavacElements.binaryName(outermost(accessing));
-    return glassBox(element, owner, info, accessing, testClass, policy)
+    return (glassBox(element, owner, info, accessing, testClass, source, policy)
+            && declaredInModule(owner, source))
         || glassBoxFor(element, owner, accessing, testClass, info, policy);
   }
 
@@ -142,21 +146,32 @@ final class JavacAccess {
       ElementInfo info,
       TypeElement accessing,
       String testClass,
+      Path source,
       Policy policy) {
-    Map<String, Object> values = JavacElements.values(JavacElements.annotation(element, GLASSBOX));
-    if (values == null && !(element instanceof TypeElement)) {
-      Map<String, Object> onType = JavacElements.values(JavacElements.annotation(owner, GLASSBOX));
+    AnnotationMirror annotation = JavacElements.annotation(element, GLASSBOX);
+    Map<String, Object> values = JavacElements.values(annotation);
+    if (values == null) {
+      // A member is selected by its owner's annotation, a nested type by its enclosing type's.
+      TypeElement declaring =
+          element instanceof TypeElement type ? JavacElements.enclosingType(type) : owner;
+      AnnotationMirror onDeclaring =
+          declaring == null ? null : JavacElements.annotation(declaring, GLASSBOX);
+      Map<String, Object> onType = JavacElements.values(onDeclaring);
       String selector =
-          info.kind() == ElementKind.FIELD
-              ? "fields"
-              : info.kind() == ElementKind.CONSTRUCTOR ? "constructors" : "methods";
+          switch (info.kind()) {
+            case FIELD -> "fields";
+            case CONSTRUCTOR -> "constructors";
+            case CLASS -> "types";
+            default -> "methods";
+          };
       if (onType != null
           && (Boolean.TRUE.equals(onType.get("all"))
               || Boolean.TRUE.equals(onType.get(selector)))) {
         values = onType;
+        annotation = onDeclaring;
       }
     }
-    if (values == null) {
+    if (values == null || !usesGlassBox(source, annotation)) {
       return false;
     }
     Diagnostics diagnostics = new Diagnostics(policy);
@@ -164,6 +179,30 @@ final class JavacAccess {
     return reachable(spec.visibility(), element, owner, accessing)
         && AccessDecider.checkTestClass(testClass, info, diagnostics)
         && spec.access().allows(testClass, PlaceholderContext.of(info, policy.moduleName()));
+  }
+
+  /**
+   * Tells whether the project of the accessing file uses GlassBox, as the build does: only a module
+   * with the plugin gets the test copy that opens members, and the plugin writes its {@code
+   * policy.json}. Before the first build there is none, so the annotation resolving in the
+   * accessing compilation decides: a dependency built with GlassBox keeps {@code @GlassBox} in its
+   * class files, but a module without GlassBox does not have the annotation type. A
+   * {@code @GlassBoxFor} needs no such check: it is in the test's own source, where it is only read
+   * if it resolves.
+   */
+  private static boolean usesGlassBox(Path source, AnnotationMirror annotation) {
+    return PolicyFiles.exists(source) || JavacElements.resolves(annotation);
+  }
+
+  /**
+   * Tells whether the accessing file's module declares the owner: the build opens a member that
+   * GlassBox annotates only for the tests of that module; the tests of every other module need a
+   * declaration with GlassBoxFor.
+   */
+  private static boolean declaredInModule(TypeElement owner, Path source) {
+    TypeElement type = outermost(owner);
+    return Modules.declares(
+        source, JavacElements.location(type), type.getQualifiedName().toString());
   }
 
   // ------------------------------------------------------------- @GlassBoxFor
@@ -184,7 +223,7 @@ final class JavacAccess {
         for (Declaration declaration : declarations(declaring)) {
           GlassBoxForSpec spec =
               GlassBoxForSpec.parse(declaration.values(), "", new Diagnostics(policy));
-          if (covers(declaration.type(), spec, element, owner)
+          if (covers(declaration, spec, element, owner)
               && reachable(spec.visibility(), element, owner, accessing)) {
             return AccessDecider.checkTestClass(testClass, info, new Diagnostics(policy));
           }
@@ -194,7 +233,12 @@ final class JavacAccess {
     return false;
   }
 
-  private record Declaration(String type, Map<String, Object> values) {}
+  /**
+   * A declared type: its qualified name and, if the declaration holds the type itself rather than a
+   * name, its element. A name is looked up only where no element is at hand.
+   */
+  private record Declaration(
+      String type, @Nullable TypeElement element, Map<String, Object> values) {}
 
   private static List<Declaration> declarations(TypeElement type) {
     List<Declaration> result = new ArrayList<>();
@@ -204,13 +248,15 @@ final class JavacAccess {
         continue;
       }
       String target = null;
+      TypeElement element = null;
       if (values.get("typeName") instanceof String binary && !binary.isBlank()) {
         target = binary.replace('$', '.');
       } else if (values.get("type") instanceof String name && !name.equals("void")) {
         target = name;
+        element = JavacElements.typeElement(annotation, "type");
       }
       if (target != null) {
-        result.add(new Declaration(target, values));
+        result.add(new Declaration(target, element, values));
       }
     }
     for (Element member : type.getEnclosedElements()) {
@@ -221,7 +267,7 @@ final class JavacAccess {
         Map<String, Object> values = JavacElements.values(annotation);
         String fieldType = JavacElements.typeName(member.asType());
         if (values != null && fieldType != null) {
-          result.add(new Declaration(fieldType, values));
+          result.add(new Declaration(fieldType, JavacElements.declared(member.asType()), values));
         }
       }
     }
@@ -254,7 +300,8 @@ final class JavacAccess {
 
   /** Mirrors the selection of the build: the type, its members, nested types, superclasses. */
   private static boolean covers(
-      String declared, GlassBoxForSpec spec, Element element, TypeElement owner) {
+      Declaration declaration, GlassBoxForSpec spec, Element element, TypeElement owner) {
+    String declared = declaration.type();
     String ownerName = owner.getQualifiedName().toString();
     if (element instanceof TypeElement type) {
       String name = type.getQualifiedName().toString();
@@ -267,7 +314,7 @@ final class JavacAccess {
           && (spec.selectsAll()
               || AccessShape.matches(spec.types(), type.getSimpleName().toString()));
     }
-    if (!declared.equals(ownerName) && !spec.inherited()) {
+    if (!declared.equals(ownerName) && !(spec.inherited() && isInherited(declaration, owner))) {
       return false;
     }
     boolean all = spec.selectsAll();
@@ -283,6 +330,31 @@ final class JavacAccess {
       case METHOD -> all || AccessShape.matches(spec.methods(), name);
       default -> false;
     };
+  }
+
+  /** The build opens the superclasses of the declared type that lie in its library. */
+  private static boolean isInherited(Declaration declaration, TypeElement owner) {
+    TypeElement type =
+        declaration.element() != null
+            ? declaration.element()
+            : JavacElements.typeNamed(owner, declaration.type());
+    return type != null
+        && AccessShape.isSuperclassInLibrary(
+            type,
+            owner,
+            JavacElements::superclass,
+            JavacAccess::qualifiedName,
+            JavacAccess::library);
+  }
+
+  private static String qualifiedName(TypeElement type) {
+    return type.getQualifiedName().toString();
+  }
+
+  private static @Nullable Path library(TypeElement type) {
+    TypeElement outermost = outermost(type);
+    return AccessShape.library(
+        JavacElements.location(outermost), JavacElements.binaryName(outermost));
   }
 
   // ------------------------------------------------------------------ shared

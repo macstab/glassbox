@@ -5,11 +5,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Logger;
 
 import org.jspecify.annotations.Nullable;
 
@@ -22,10 +20,36 @@ public final class PolicyFiles {
 
   /** Where the Gradle and the Maven plugin write the policy, relative to the project directory. */
   public static final List<String> LOCATIONS =
-      List.of("build/glassbox/policy.json", "target/glassbox/policy.json");
+      GlassBoxWorkDir.DEFAULTS.stream().map(dir -> dir + "/policy.json").toList();
+
+  /**
+   * The file the build writes the project version to, beside {@code policy.json}: separate, so a
+   * version change does not touch the policy that every compilation takes as input. Its content is
+   * the version, nothing else. A project built before this file existed has the version in the
+   * policy's {@code projectVersion} instead, which is the fallback.
+   */
+  public static final String VERSION_FILE = "project.version";
+
+  /**
+   * The files that mark a directory as a project's own, the walk up to find its policy stops at:
+   * the nearest one, so a project without a policy does not keep walking into directories outside
+   * it, up to the home directory. A multi-module Gradle root often has only the {@code
+   * settings.gradle(.kts)}, not a {@code build.gradle(.kts)} of its own.
+   */
+  private static final List<String> BUILD_FILES =
+      List.of(
+          "build.gradle.kts", "build.gradle", "settings.gradle.kts", "settings.gradle", "pom.xml");
 
   /** How long a directory's lookup result is reused: compilers ask on every access check. */
   private static final long LOOKUP_MILLIS = 2_000;
+
+  /**
+   * How much older than the read a file's modification time must be for the cached policy to be
+   * trusted: the racy window {@link GlassBoxWorkDir} and {@link SourceFingerprint} use. On a file
+   * system with coarse timestamps a rewrite of the same size in the tick of the first read leaves
+   * time and size unchanged.
+   */
+  private static final long RACY_WINDOW_MILLIS = 2_000;
 
   /**
    * How many directories, respectively policy files, the caches below keep: an IDE session that
@@ -34,36 +58,72 @@ public final class PolicyFiles {
    */
   private static final int MAX_ENTRIES = 2_000;
 
-  private static final Map<Path, Cached> CACHE = bounded();
-  private static final Map<Path, Lookup> LOOKUPS = bounded();
+  private static final Map<Path, Cached> CACHE = LruMaps.bounded(MAX_ENTRIES);
 
-  private record Cached(FileTime modified, long size, Policy policy) {}
+  /** The version of each policy file the unknown-entry warning was given for. */
+  private static final Map<Path, Stamp> WARNED = LruMaps.bounded(MAX_ENTRIES);
+
+  private static final Map<Path, Lookup> LOOKUPS = LruMaps.bounded(MAX_ENTRIES);
+
+  /** The identity of a file's content for the cache: its time and size, or -1 if it is absent. */
+  private record Stamp(long modified, long size) {
+
+    static Stamp of(Path file) {
+      try {
+        return new Stamp(Files.getLastModifiedTime(file).toMillis(), Files.size(file));
+      } catch (IOException e) {
+        return new Stamp(-1, -1);
+      }
+    }
+
+    /** Whether a read at {@code readAt} saw the file clear of the racy window of its own save. */
+    boolean settledAt(long readAt) {
+      return modified < readAt - RACY_WINDOW_MILLIS;
+    }
+  }
+
+  private record Cached(Stamp policyStamp, Stamp versionStamp, long readAt, Policy policy) {
+    /** The stamps equal the current ones and neither file was saved within the racy window. */
+    boolean validFor(Stamp policyNow, Stamp versionNow) {
+      return policyStamp.equals(policyNow)
+          && versionStamp.equals(versionNow)
+          && policyStamp.settledAt(readAt)
+          && versionStamp.settledAt(readAt);
+    }
+  }
 
   private record Lookup(@Nullable Path file, Policy policy, long at) {}
 
   private PolicyFiles() {}
 
-  private static <V> Map<Path, V> bounded() {
-    return Collections.synchronizedMap(
-        new LinkedHashMap<>(16, 0.75f, true) {
-          @Override
-          protected boolean removeEldestEntry(Map.Entry<Path, V> eldest) {
-            return size() > MAX_ENTRIES;
-          }
-        });
-  }
-
   /**
-   * The policy of the project a file belongs to: the nearest {@link #LOCATIONS} entry in the file's
+   * The policy of the project a file belongs to: the nearest {@link GlassBoxWorkDir} in the file's
    * directory or above.
    *
    * @param file a source file or directory
    * @return the policy, or the defaults before the first build
    */
   public static Policy near(Path file) {
+    Lookup lookup = lookup(file);
+    return lookup == null ? Policy.defaults() : lookup.policy();
+  }
+
+  /**
+   * Tells whether the project a file belongs to has a policy yet: the build writes one for every
+   * project that uses GlassBox, so a project without one has not been built with it.
+   *
+   * @param file a source file or directory
+   * @return {@code true} if {@link #near} finds a policy file
+   */
+  public static boolean exists(Path file) {
+    Lookup lookup = lookup(file);
+    return lookup != null && lookup.file() != null;
+  }
+
+  private static @Nullable Lookup lookup(Path file) {
     Path start = file.toAbsolutePath().getParent();
     if (start == null) {
-      return Policy.defaults();
+      return null;
     }
     long now = System.currentTimeMillis();
     Lookup lookup = LOOKUPS.get(start);
@@ -76,19 +136,52 @@ public final class PolicyFiles {
       lookup = new Lookup(found, policy, now);
       LOOKUPS.put(start, lookup);
     }
-    return lookup.policy();
+    return lookup;
   }
 
   private static @Nullable Path locate(Path start) {
     for (Path dir = start; dir != null; dir = dir.getParent()) {
-      for (String candidate : LOCATIONS) {
-        Path policy = dir.resolve(candidate);
-        if (Files.isRegularFile(policy)) {
-          return policy;
+      // The newest policy wins, not the first candidate: after the build directory moves (say
+      // layout.buildDirectory to "out") the old build/ is still there with an outdated policy. On
+      // equal times the candidate order decides, so the defaults stay first.
+      Path newest = null;
+      long newestTime = Long.MIN_VALUE;
+      for (Path work : GlassBoxWorkDir.candidates(dir)) {
+        Path policy = work.resolve("policy.json");
+        if (Files.isRegularFile(policy) && modified(policy) > newestTime) {
+          newest = policy;
+          newestTime = modified(policy);
         }
+      }
+      if (newest != null) {
+        return newest;
+      }
+      if (isProjectDir(dir)) {
+        return null;
       }
     }
     return null;
+  }
+
+  /**
+   * The modification time; {@code Long.MIN_VALUE + 1} for a policy that vanished since it was
+   * found: above the start of the search, below any real time.
+   */
+  static long modified(Path file) {
+    try {
+      return Files.getLastModifiedTime(file).toMillis();
+    } catch (IOException e) {
+      return Long.MIN_VALUE + 1;
+    }
+  }
+
+  private static boolean isProjectDir(Path dir) {
+    for (String file : BUILD_FILES) {
+      if (Files.isRegularFile(dir.resolve(file))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -112,6 +205,16 @@ public final class PolicyFiles {
     return policy.withTestSourceRoots(roots);
   }
 
+  /** The policy with the version of the version file, if it holds one, else as it is. */
+  private static Policy withVersionOf(Policy policy, Path versionFile) {
+    try {
+      String version = Files.readString(versionFile, StandardCharsets.UTF_8).strip();
+      return version.isEmpty() ? policy : policy.withProjectVersion(version);
+    } catch (IOException e) {
+      return policy;
+    }
+  }
+
   /**
    * A policy file, parsed once per version (time and size). An unreadable or invalid file gives the
    * defaults and is not cached, so the next build's policy is picked up.
@@ -121,16 +224,30 @@ public final class PolicyFiles {
    */
   public static Policy read(Path file) {
     try {
-      FileTime modified = Files.getLastModifiedTime(file);
-      long size = Files.size(file);
+      Stamp policyStamp = Stamp.of(file);
+      Path versionFile = file.resolveSibling(VERSION_FILE);
+      Stamp versionStamp = Stamp.of(versionFile);
       Cached cached = CACHE.get(file);
-      if (cached != null && cached.modified().equals(modified) && cached.size() == size) {
+      if (cached != null && cached.validFor(policyStamp, versionStamp)) {
         return cached.policy();
       }
+      long readAt = System.currentTimeMillis();
+      // Inside the racy window the file is parsed again on every read, so the warning about
+      // unknown entries is kept apart: it comes once per version (time and size) of the file.
+      boolean warn = !policyStamp.equals(WARNED.put(file, policyStamp));
       Policy policy =
-          resolved(PolicyJson.read(Files.readString(file, StandardCharsets.UTF_8)), file);
-      CACHE.put(file, new Cached(modified, size, policy));
-      return policy;
+          resolved(
+              PolicyJson.read(
+                  Files.readString(file, StandardCharsets.UTF_8),
+                  warning -> {
+                    if (warn) {
+                      Logger.getLogger(PolicyJson.class.getName()).warning(file + ": " + warning);
+                    }
+                  }),
+              file);
+      Policy versioned = withVersionOf(policy, versionFile);
+      CACHE.put(file, new Cached(policyStamp, versionStamp, readAt, versioned));
+      return versioned;
     } catch (IOException | IllegalArgumentException e) {
       return Policy.defaults();
     }

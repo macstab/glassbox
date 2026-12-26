@@ -40,14 +40,25 @@ public record GlassBoxForSpec(
     String reason,
     Set<ConflictKind> accept) {
 
+  /** Stands for an invalid pattern: it matches no name, so the list stays a restriction. */
+  private static final Pattern MATCHES_NOTHING = Pattern.compile("(?!)");
+
+  /**
+   * Tells whether a pattern of a parsed spec stands for an invalid one, which GB0105 already
+   * reported.
+   *
+   * @param pattern a pattern of a spec returned by {@link #parse}
+   * @return {@code true} if the pattern is the placeholder for an invalid regular expression
+   */
+  public static boolean isInvalid(Pattern pattern) {
+    return pattern == MATCHES_NOTHING;
+  }
+
   /** Binary name of the annotation type. */
   public static final String ANNOTATION_TYPE = "com.macstab.glassbox.api.GlassBoxFor";
 
   /** Binary name of the container annotation for repeated declarations. */
   public static final String CONTAINER_TYPE = "com.macstab.glassbox.api.GlassBoxFor$List";
-
-  /** Attributes that are declared, but have no effect in this release. */
-  private static final List<String> NOT_SUPPORTED = List.of("mutable", "until");
 
   /**
    * Creates a spec, copying the collections.
@@ -83,30 +94,10 @@ public record GlassBoxForSpec(
   }
 
   /**
-   * Converts the declaration to a {@link GlassBoxSpec} for the shared analyses (dispatch and
-   * framework conflicts).
-   *
-   * @return the equivalent spec
-   */
-  public GlassBoxSpec asGlassBoxSpec() {
-    return new GlassBoxSpec(
-        reason,
-        visibility,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        AccessRules.UNRESTRICTED,
-        allow,
-        deny,
-        Optional.empty(),
-        accept);
-  }
-
-  /**
-   * Parses raw attribute values. Invalid values are reported and replaced by the default.
+   * Parses raw attribute values. Invalid values are reported. An invalid value never widens what is
+   * opened or allowed, even if the user lowered its rule: an invalid pattern matches nothing, an
+   * invalid {@code visibility} is {@code PACKAGE}, the narrowest, and an invalid access kind in
+   * {@code allow} or {@code deny} denies all kinds.
    *
    * @param raw the attribute values by name
    * @param element the display name of the declaration, for diagnostics
@@ -114,12 +105,6 @@ public record GlassBoxForSpec(
    * @return the parsed spec
    */
   public static GlassBoxForSpec parse(Map<String, ?> raw, String element, Diagnostics diagnostics) {
-    for (String name : NOT_SUPPORTED) {
-      if (!list(raw, name).isEmpty() && !list(raw, name).equals(List.of(""))) {
-        diagnostics.report(
-            RuleId.GB0103, element, name + " is not supported by @GlassBoxFor yet; remove it");
-      }
-    }
     Visibility visibility = Visibility.PUBLIC;
     if (raw.get("visibility") instanceof String value) {
       Optional<Visibility> parsed = Visibility.parseTarget(value);
@@ -129,7 +114,7 @@ public record GlassBoxForSpec(
             element,
             "visibility \"" + value + "\" is invalid; use PACKAGE, PROTECTED or PUBLIC");
       }
-      visibility = parsed.orElse(Visibility.PUBLIC);
+      visibility = parsed.orElse(Visibility.PACKAGE);
     }
     String reason = raw.get("reason") instanceof String text ? text : "";
     Set<ConflictKind> accept = EnumSet.noneOf(ConflictKind.class);
@@ -144,13 +129,18 @@ public record GlassBoxForSpec(
             "accept value \"" + value + "\" is invalid; use OVERRIDE or FRAMEWORK");
       }
     }
-    if (!accept.isEmpty() && reason.isBlank()) {
-      diagnostics.report(RuleId.GB0110, element, "accept requires a reason; add reason = \"...\"");
-    }
     if (!accept.isEmpty() && !diagnostics.policy().allowAccept()) {
       diagnostics.report(RuleId.GB0104, element, "the project does not allow accepting conflicts");
       accept.clear();
     }
+    if (!accept.isEmpty() && reason.isBlank()) {
+      diagnostics.report(RuleId.GB0110, element, "accept requires a reason; add reason = \"...\"");
+    } else if (reason.isBlank()) {
+      diagnostics.report(
+          RuleId.GB0112, element, "a reason is required: add reason = \"why the test needs this\"");
+    }
+    KindList allow = kinds(raw, "allow", element, diagnostics);
+    KindList deny = kinds(raw, "deny", element, diagnostics);
     return new GlassBoxForSpec(
         patterns(raw, "methods", element, diagnostics),
         patterns(raw, "fields", element, diagnostics),
@@ -158,8 +148,8 @@ public record GlassBoxForSpec(
         patterns(raw, "types", element, diagnostics),
         raw.get("inherited") instanceof Boolean inherited && inherited,
         visibility,
-        kinds(raw, "allow", element, diagnostics),
-        kinds(raw, "deny", element, diagnostics),
+        allow.kinds(),
+        KindList.denied(allow, deny),
         reason,
         accept);
   }
@@ -179,29 +169,24 @@ public record GlassBoxForSpec(
                 + regex
                 + "\" is not a valid regular expression: "
                 + e.getDescription());
+        result.add(MATCHES_NOTHING);
       }
     }
     return result;
   }
 
-  private static Set<AccessKind> kinds(
+  private static KindList kinds(
       Map<String, ?> raw, String name, String element, Diagnostics diagnostics) {
-    Set<AccessKind> kinds = EnumSet.noneOf(AccessKind.class);
-    for (String value : list(raw, name)) {
-      Optional<AccessKind> kind = AccessKind.parse(value);
-      if (kind.isPresent()) {
-        kinds.add(kind.get());
-      } else {
-        diagnostics.report(
-            RuleId.GB0103,
-            element,
-            name
-                + " value \""
-                + value
-                + "\" is invalid; use READ, WRITE, CALL, REFERENCE, NEW or EXTEND");
-      }
-    }
-    return kinds;
+    return KindList.read(
+        list(raw, name),
+        value ->
+            diagnostics.report(
+                RuleId.GB0103,
+                element,
+                name
+                    + " value \""
+                    + value
+                    + "\" is invalid; use READ, WRITE, CALL, REFERENCE, NEW or EXTEND"));
   }
 
   private static List<String> list(Map<String, ?> raw, String name) {

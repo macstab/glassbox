@@ -7,10 +7,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -27,6 +29,7 @@ import com.macstab.glassbox.core.internal.FrameworkAnalyzer;
 import com.macstab.glassbox.core.internal.ModuleExports;
 import com.macstab.glassbox.core.internal.Plan;
 import com.macstab.glassbox.core.internal.Planner;
+import com.macstab.glassbox.core.internal.SourceLocator;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.RuleId;
@@ -56,11 +59,12 @@ public final class GlassBoxTransformer {
    * Transforms one directory.
    *
    * @param inputDir the compiled main classes
-   * @param outputDir the directory to write; it is emptied first and must not overlap the input
+   * @param outputDir the directory to write; what it holds beyond the result is removed, a file
+   *     whose content stays is left untouched; it must not overlap the input
    * @param options the options
    * @return the report; without output if it has errors
    * @throws UncheckedIOException if reading or writing fails
-   * @throws IllegalArgumentException if the directories overlap or a file is not a valid class
+   * @throws IllegalArgumentException if the directories overlap
    */
   public static Report transform(Path inputDir, Path outputDir, Options options) {
     return transform(List.of(inputDir), outputDir, options);
@@ -71,12 +75,12 @@ public final class GlassBoxTransformer {
    * one output directory.
    *
    * @param inputDirs the compiled main classes; missing directories are skipped
-   * @param outputDir the directory to write; it is emptied first and must not overlap any input
+   * @param outputDir the directory to write; what it holds beyond the result is removed, a file
+   *     whose content stays is left untouched; it must not overlap any input
    * @param options the options
    * @return the report; without output if it has errors
    * @throws UncheckedIOException if reading or writing fails
-   * @throws IllegalArgumentException if the directories overlap, two inputs contain the same file
-   *     or a file is not a valid class
+   * @throws IllegalArgumentException if the directories overlap or two inputs contain the same file
    */
   public static Report transform(List<Path> inputDirs, Path outputDir, Options options) {
     long start = System.nanoTime();
@@ -89,15 +93,20 @@ public final class GlassBoxTransformer {
       }
     }
     Map<String, Path> files = collect(inputDirs);
-    Diagnostics diagnostics = new Diagnostics(options.policy());
     Map<String, byte[]> classBytes = new TreeMap<>();
     Map<String, ClassInfo> infos = new TreeMap<>();
     Map<String, String> pathByClass = new TreeMap<>();
+    Map<String, byte[]> bytesByClass = new HashMap<>();
+    // Locates only the elements with a finding, once the classes below are read.
+    SourceLocator sources = new SourceLocator(options.sourceRoots(), bytesByClass::get);
+    Diagnostics diagnostics =
+        new Diagnostics(options.policy(), sources::locate, sources::locateDeclaration);
     // Reading and scanning are independent per file and run in parallel; the results are merged in
     // path order, so diagnostics and output stay deterministic.
     List<Scanned> scanned =
         files.entrySet().parallelStream()
-            .filter(file -> isAnalyzedClass(file.getKey()))
+            .filter(file ->
+                isAnalyzedClass(file.getKey()) || ClassFiles.isVersionedClass(file.getKey()))
             .map(file -> Scanned.of(file.getKey(), read(file.getValue())))
             .sorted(Comparator.comparing(Scanned::path))
             .toList();
@@ -106,18 +115,23 @@ public final class GlassBoxTransformer {
         diagnostics.report(RuleId.GB0303, file.path(), file.unsupported());
         continue;
       }
-      ClassInfo info = Objects.requireNonNull(file.info());
+      ClassInfo info = file.info();
+      if (info == null) {
+        continue; // a versioned copy: only its version is checked here
+      }
       classBytes.put(file.path(), file.bytes());
       infos.put(info.name(), info);
       pathByClass.put(info.name(), file.path());
+      bytesByClass.put(info.name(), file.bytes());
     }
     ClassIndex index = new ClassIndex(infos, options.classpath());
     Plan plan = new Planner(index, diagnostics).plan();
     new DispatchAnalyzer(index, plan, diagnostics).analyze();
     new FrameworkAnalyzer(index, plan, diagnostics).analyze();
+    ClassIndex.reportUnreadable(index.unreadable(), diagnostics);
 
-    clean(output);
     if (diagnostics.hasErrors()) {
+      OutputFiles.clean(output, Set.of());
       return new Report(
           List.of(),
           diagnostics.all(),
@@ -125,6 +139,10 @@ public final class GlassBoxTransformer {
           OpenedElements.EMPTY,
           System.nanoTime() - start);
     }
+    // What the input still holds stays where it is until it changes, and every output file carries
+    // the modification time of its input file: a build tool that watches the output (the Maven
+    // compiler's change detection) then sees a change exactly when the input changed.
+    OutputFiles.clean(output, files.keySet());
     Map<String, String> classByPath = new TreeMap<>();
     pathByClass.forEach((name, path) -> classByPath.put(path, name));
     List<Map.Entry<String, Path>> rewrite = new ArrayList<>();
@@ -139,24 +157,31 @@ public final class GlassBoxTransformer {
     }
     rewrite.parallelStream()
         .forEach(file ->
-            write(
+            OutputFiles.write(
                 output.resolve(file.getKey()),
-                ClassRewriter.rewrite(
-                    classBytes.containsKey(file.getKey())
-                        ? classBytes.get(file.getKey())
-                        : read(file.getValue()),
-                    plan)));
+                out ->
+                    out.write(
+                        ClassRewriter.rewrite(
+                            classBytes.containsKey(file.getKey())
+                                ? classBytes.get(file.getKey())
+                                : read(file.getValue()),
+                            plan)),
+                file.getValue()));
     // Blackbox test modules read the module like any other: the opened packages are exported.
-    java.util.SortedSet<String> packages = plan.packages();
+    SortedSet<String> packages = plan.packages();
     List<Map.Entry<String, Path>> descriptors =
         packages.isEmpty()
             ? List.of()
             : copy.stream().filter(file -> ModuleExports.isDescriptor(file.getKey())).toList();
     copy.removeAll(descriptors);
     for (Map.Entry<String, Path> file : descriptors) {
-      write(output.resolve(file.getKey()), ModuleExports.export(read(file.getValue()), packages));
+      OutputFiles.write(
+          output.resolve(file.getKey()),
+          out -> out.write(ModuleExports.export(read(file.getValue()), packages)),
+          file.getValue());
     }
-    copy.parallelStream().forEach(file -> copy(file.getValue(), output.resolve(file.getKey())));
+    copy.parallelStream()
+        .forEach(file -> OutputFiles.copy(file.getValue(), output.resolve(file.getKey())));
     int rewritten = rewrite.size() + descriptors.size();
     int copied = copy.size();
     return new Report(
@@ -171,19 +196,30 @@ public final class GlassBoxTransformer {
   private record Scanned(
       String path, byte[] bytes, @Nullable ClassInfo info, @Nullable String unsupported) {
     static Scanned of(String path, byte[] bytes) {
-      Optional<String> unsupported = checkVersion(bytes, path);
+      Optional<String> unsupported;
+      try {
+        unsupported = ClassFiles.unsupportedVersion(bytes);
+      } catch (IllegalArgumentException e) {
+        // Fewer bytes than the header, or no class file at all, for example left empty by a crash.
+        return malformed(path, bytes, e);
+      }
       if (unsupported.isPresent()) {
         return new Scanned(path, bytes, null, unsupported.get());
       }
-      return new Scanned(path, bytes, ClassScanner.scan(bytes, true), null);
+      if (!isAnalyzedClass(path)) {
+        return new Scanned(path, bytes, null, null);
+      }
+      try {
+        return new Scanned(path, bytes, ClassScanner.scan(bytes, true), null);
+      } catch (RuntimeException e) {
+        // ASM reports a truncated or damaged class file with whatever exception it trips over.
+        return malformed(path, bytes, e);
+      }
     }
-  }
 
-  private static Optional<String> checkVersion(byte[] bytes, String path) {
-    try {
-      return ClassFiles.unsupportedVersion(bytes);
-    } catch (IllegalArgumentException e) {
-      throw new IllegalArgumentException(path + ": " + e.getMessage(), e);
+    private static Scanned malformed(String path, byte[] bytes, RuntimeException cause) {
+      return new Scanned(
+          path, bytes, null, "the class file is malformed (" + cause.getMessage() + ")");
     }
   }
 
@@ -228,46 +264,11 @@ public final class GlassBoxTransformer {
     return files;
   }
 
-  private static void clean(Path output) {
-    try {
-      Files.createDirectories(output);
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot create " + output, e);
-    }
-    try (Stream<Path> stream = Files.walk(output)) {
-      for (Path path : stream.sorted(Comparator.reverseOrder()).toList()) {
-        if (!path.equals(output)) {
-          Files.delete(path);
-        }
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot clean " + output, e);
-    }
-  }
-
   private static byte[] read(Path file) {
     try {
       return Files.readAllBytes(file);
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read " + file, e);
-    }
-  }
-
-  private static void write(Path target, byte[] bytes) {
-    try {
-      Files.createDirectories(target.getParent());
-      Files.write(target, bytes);
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot write " + target, e);
-    }
-  }
-
-  private static void copy(Path source, Path target) {
-    try {
-      Files.createDirectories(target.getParent());
-      Files.copy(source, target);
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot copy " + source + " to " + target, e);
     }
   }
 }

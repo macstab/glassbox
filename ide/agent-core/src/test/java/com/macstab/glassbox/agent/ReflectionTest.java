@@ -49,6 +49,22 @@ class ReflectionTest {
   }
 
   @Test
+  void aMemberThatCannotBeMadeAccessibleIsCachedAsMissingToo() throws Exception {
+    // String.value is private in java.base, which does not open java.lang to the agent.
+    assertThat(Reflection.field("text", "value")).isNull();
+
+    assertThat(cacheSize("FIELDS", String.class)).isEqualTo(1);
+  }
+
+  @Test
+  void aMethodThatCannotBeMadeAccessibleIsCachedAsMissingToo() throws Exception {
+    // String.coder() is package-private in java.base, which does not open java.lang to the agent.
+    assertThat(Reflection.call("text", "coder")).isNull();
+
+    assertThat(cacheSize("METHODS", String.class)).isEqualTo(1);
+  }
+
+  @Test
   void aFieldIsReadByName() {
     Probe probe = new Probe();
 
@@ -108,9 +124,13 @@ class ReflectionTest {
   }
 
   private static int cacheSize(String fieldName) throws Exception {
+    return cacheSize(fieldName, Probe.class);
+  }
+
+  private static int cacheSize(String fieldName, Class<?> type) throws Exception {
     Field field = Reflection.class.getDeclaredField(fieldName);
     field.setAccessible(true);
     ClassValue<?> classValue = (ClassValue<?>) field.get(null);
-    return ((Map<?, ?>) classValue.get(Probe.class)).size();
+    return ((Map<?, ?>) classValue.get(type)).size();
   }
 }

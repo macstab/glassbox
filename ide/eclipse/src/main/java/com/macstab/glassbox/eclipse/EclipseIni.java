@@ -14,7 +14,7 @@ final class EclipseIni {
 
   static List<String> withAgent(List<String> lines, String agentPath) {
     List<String> result = withoutAgent(lines);
-    String line = "-javaagent:" + agentPath.replace('\\', '/');
+    String line = agentLine(agentPath);
     int vmargs = indexOfVmargs(result);
     if (vmargs < 0) {
       result.add("-vmargs");
@@ -45,7 +45,14 @@ final class EclipseIni {
     return result;
   }
 
+  /** Also a line written by hand on Windows, with backslashes or trailing blanks, counts. */
   static boolean hasAgent(List<String> lines, String agentPath) {
-    return lines.contains("-javaagent:" + agentPath.replace('\\', '/'));
+    String wanted = agentLine(agentPath);
+    return lines.stream().anyMatch(line -> line.trim().replace('\\', '/').equals(wanted));
+  }
+
+  /** The agent line, with forward slashes on every platform, as it is written and recognised. */
+  static String agentLine(String agentPath) {
+    return "-javaagent:" + agentPath.replace('\\', '/');
   }
 }

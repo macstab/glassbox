@@ -2,6 +2,7 @@
 package com.macstab.glassbox.core.internal;
 
 import java.util.Map;
+import java.util.Objects;
 
 import com.macstab.glassbox.rules.DeclarationValidator;
 import com.macstab.glassbox.rules.Diagnostics;
@@ -53,12 +54,27 @@ public final class Planner {
       }
       for (ClassInfo.MethodInfo method : info.methods()) {
         Map<String, Object> raw = method.glassBox();
-        if (raw != null) {
+        // javac copies the annotation onto the bridge; the bridged method is planned on its own.
+        // A record component's annotation is copied onto its implicit accessor too; it is planned
+        // once, on the component's field.
+        if (raw != null && !method.isBridge() && !copiedToAccessor(info, method)) {
           planMember(elements.method(info, method), raw, plan, key(info, method));
         }
       }
     }
     return plan;
+  }
+
+  /**
+   * Whether the method is a record accessor carrying the very annotation of its component. An
+   * explicit accessor with an annotation of its own differs from the component's and is planned.
+   */
+  private boolean copiedToAccessor(ClassInfo info, ClassInfo.MethodInfo method) {
+    return elements.method(info, method).has(ElementInfo.Flag.RECORD_ACCESSOR)
+        && info.fields().stream()
+            .anyMatch(field ->
+                field.name().equals(method.name())
+                    && Objects.equals(field.glassBox(), method.glassBox()));
   }
 
   private void planType(ClassInfo info, Plan plan) {

@@ -14,6 +14,7 @@ import org.eclipse.jdt.ui.text.java.IProblemLocation;
 import org.eclipse.jdt.ui.text.java.IQuickFixProcessor;
 
 import com.macstab.glassbox.jdt.fixes.GlassBoxFixes;
+import com.macstab.glassbox.jdt.fixes.GlassBoxProjects;
 import com.macstab.glassbox.jdt.fixes.JavaModelProject;
 
 /**
@@ -37,14 +38,16 @@ public final class GlassBoxQuickFixProcessor implements IQuickFixProcessor {
 
   @Override
   public boolean hasCorrections(ICompilationUnit unit, int problemId) {
-    return NOT_VISIBLE.contains(problemId) && JavaModelProject.isTest(unit);
+    return NOT_VISIBLE.contains(problemId)
+        && JavaModelProject.isTest(unit)
+        && GlassBoxProjects.usesGlassBox(unit.getJavaProject());
   }
 
   @Override
   public IJavaCompletionProposal[] getCorrections(
       IInvocationContext context, IProblemLocation[] locations) {
     ICompilationUnit unit = context.getCompilationUnit();
-    if (!JavaModelProject.isTest(unit)) {
+    if (!JavaModelProject.isTest(unit) || !GlassBoxProjects.usesGlassBox(unit.getJavaProject())) {
       return new IJavaCompletionProposal[0];
     }
     try {

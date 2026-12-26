@@ -1,25 +1,27 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.intellij;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.jetbrains.annotations.Nullable;
 
-import com.intellij.openapi.module.Module;
-import com.intellij.openapi.module.ModuleUtilCore;
-import com.intellij.openapi.roots.ModuleRootManager;
+import com.intellij.openapi.project.DumbService;
+import com.intellij.openapi.project.IndexNotReadyException;
+import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.vfs.VirtualFileManager;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
@@ -28,33 +30,41 @@ import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiClassObjectAccessExpression;
 import com.intellij.psi.PsiClassType;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiEllipsisType;
 import com.intellij.psi.PsiEnumConstant;
 import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiField;
+import com.intellij.psi.PsiImportStatementBase;
+import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
-import com.intellij.psi.PsiMethodCallExpression;
 import com.intellij.psi.PsiMethodReferenceExpression;
 import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiModifierListOwner;
 import com.intellij.psi.PsiNewExpression;
+import com.intellij.psi.PsiRecordComponent;
 import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.PsiReferenceList;
 import com.intellij.psi.PsiType;
 import com.intellij.psi.PsiVariable;
+import com.intellij.psi.impl.java.stubs.index.JavaAnnotationIndex;
+import com.intellij.psi.search.GlobalSearchScope;
+import com.intellij.psi.util.CachedValueProvider;
+import com.intellij.psi.util.CachedValuesManager;
 import com.intellij.psi.util.ClassUtil;
+import com.intellij.psi.util.PsiModificationTracker;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.PsiUtil;
 import com.intellij.psi.util.TypeConversionUtil;
 import com.macstab.glassbox.rules.AccessDecider;
 import com.macstab.glassbox.rules.AccessKind;
+import com.macstab.glassbox.rules.DeclarationValidator;
 import com.macstab.glassbox.rules.Diagnostics;
 import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.ElementKind;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.GlassBoxSpec;
 import com.macstab.glassbox.rules.Policy;
-import com.macstab.glassbox.rules.PolicyFiles;
 import com.macstab.glassbox.rules.Visibility;
 
 /**
@@ -90,23 +100,49 @@ final class OpenedMembers {
    * @return {@code true} if the GlassBox build allows the access
    */
   static boolean allows(PsiElement place, PsiMember target) {
+    return allows(place, target, null);
+  }
+
+  /**
+   * As {@link #allows(PsiElement, PsiMember)}, for code that does not exist yet: the access it will
+   * make, instead of the one {@code place} makes.
+   *
+   * @param place where the access is
+   * @param target the member or class to be accessed
+   * @param kinds how the new code accesses the target, {@code null} to read it from {@code place}
+   * @return {@code true} if the GlassBox build allows the access
+   */
+  static boolean allows(PsiElement place, PsiMember target, @Nullable Set<AccessKind> kinds) {
     PsiClass accessing = PsiTreeUtil.getParentOfType(place, PsiClass.class, false);
-    PsiClass topLevel = PsiUtil.getTopLevelClass(place);
-    if (accessing == null || topLevel == null || topLevel.getQualifiedName() == null) {
-      return false;
+    if (accessing != null) {
+      return allows(place, accessing, target, kinds);
     }
+    // The build checks no import, only each use of what it imports, in the class around the use:
+    // the import counts as made from the classes of its file.
+    PsiImportStatementBase imported =
+        PsiTreeUtil.getParentOfType(place, PsiImportStatementBase.class);
+    return imported != null
+        && Arrays.stream(((PsiJavaFile) imported.getContainingFile()).getClasses())
+            .anyMatch(topLevel -> allows(place, topLevel, target, kinds));
+  }
+
+  private static boolean allows(
+      PsiElement place, PsiClass accessing, PsiMember target, @Nullable Set<AccessKind> given) {
     Policy policy = policy(place);
-    String testClass = ClassUtil.getJVMClassName(topLevel);
+    String testClass = ClassUtil.getJVMClassName(outermost(accessing));
     ElementInfo element = describe(target);
     if (element == null || testClass == null) {
       return false;
     }
-    Set<AccessKind> kinds = accessKinds(place, target);
-    Map<String, Object> glassBox = glassBoxDeclaration(target);
+    Set<AccessKind> kinds = given == null ? accessKinds(place, target) : given;
+    // The build tests another module against its original classes: its @GlassBox opens nothing.
+    GlassBoxDeclaration glassBox =
+        GlassBoxModules.opensTo(place, target) ? glassBoxDeclaration(target) : null;
     if (glassBox != null) {
       Diagnostics diagnostics = new Diagnostics(policy);
-      GlassBoxSpec spec = GlassBoxSpec.parse(glassBox, element, diagnostics);
-      if (!reachable(target, spec.visibility(), accessing)) {
+      GlassBoxSpec spec = GlassBoxSpec.parse(glassBox.values(), element, diagnostics);
+      if (!opens(glassBox, target, element, diagnostics)
+          || !reachable(target, spec.visibility(), accessing)) {
         return false;
       }
       for (AccessKind kind : kinds) {
@@ -116,7 +152,7 @@ final class OpenedMembers {
       }
       return true;
     }
-    if (!grantedByGlassBoxFor(target, accessing, kinds, policy)) {
+    if (!grantedByGlassBoxFor(target, element, accessing, kinds, policy)) {
       return false;
     }
     return AccessDecider.checkTestClass(testClass, element, new Diagnostics(policy));
@@ -124,16 +160,38 @@ final class OpenedMembers {
 
   // ---------------------------------------------------------------- @GlassBox
 
+  /**
+   * Whether the {@code @GlassBox} on the member's class selects it and the build takes it, as the
+   * core's {@code Planner} does: a member annotation of its own is not looked at.
+   */
+  static boolean selectedByGlassBoxOnType(PsiMember target) {
+    GlassBoxDeclaration declaration = glassBoxDeclaration(target);
+    ElementInfo element = describe(target);
+    return declaration != null
+        && declaration.selectingType() != null
+        && element != null
+        && opens(declaration, target, element, new Diagnostics(policy(target)));
+  }
+
   /** Whether {@code @GlassBox} opens the element, by its own annotation or one on its class. */
   static boolean openedByGlassBox(PsiMember target) {
     return glassBoxDeclaration(target) != null;
   }
 
-  /** The {@code @GlassBox} that opens the element: its own, or a selection on its class. */
-  private static @Nullable Map<String, Object> glassBoxDeclaration(PsiMember target) {
+  /**
+   * A {@code @GlassBox} that applies to an element: its own, or a selection on its class.
+   *
+   * @param values the declaration's values
+   * @param selectingType the class whose declaration selects the element, {@code null} for its own
+   */
+  private record GlassBoxDeclaration(
+      Map<String, Object> values, @Nullable PsiClass selectingType) {}
+
+  /** The {@code @GlassBox} that applies to the element: its own, or a selection on its class. */
+  private static @Nullable GlassBoxDeclaration glassBoxDeclaration(PsiMember target) {
     Map<String, Object> own = values(annotation(target, GLASSBOX));
     if (own != null) {
-      return own;
+      return new GlassBoxDeclaration(own, null);
     }
     PsiClass owner = target.getContainingClass();
     Map<String, Object> onType = owner == null ? null : values(annotation(owner, GLASSBOX));
@@ -147,8 +205,35 @@ final class OpenedMembers {
                 ? (method.isConstructor() ? "constructors" : "methods")
                 : "types";
     return Boolean.TRUE.equals(onType.get("all")) || Boolean.TRUE.equals(onType.get(selector))
-        ? onType
+        ? new GlassBoxDeclaration(onType, owner)
         : null;
+  }
+
+  /**
+   * Mirrors the core's {@code Planner}: whether the build opens the element with the declaration.
+   * The policy may deny it, close it as expired or not let a type-level selection take it.
+   */
+  private static boolean opens(
+      GlassBoxDeclaration declaration,
+      PsiMember target,
+      ElementInfo element,
+      Diagnostics diagnostics) {
+    PsiClass selectingType = declaration.selectingType();
+    if (selectingType == null) {
+      return DeclarationValidator.validate(
+          element, GlassBoxSpec.parse(declaration.values(), element, diagnostics), diagnostics);
+    }
+    // The class of a member that has a binary name has one as well.
+    ElementInfo type = Objects.requireNonNull(describe(selectingType));
+    if (!DeclarationValidator.validate(
+        type, GlassBoxSpec.parse(declaration.values(), type, diagnostics), diagnostics)) {
+      return false;
+    }
+    // The members a selection never takes (synthetic ones, static initializers, enum
+    // constructors) are no access targets of test code.
+    return target instanceof PsiClass
+        ? DeclarationValidator.checkTargetAllowed(element, diagnostics)
+        : DeclarationValidator.checkMemberAllowed(element, diagnostics);
   }
 
   // ------------------------------------------------------------- @GlassBoxFor
@@ -158,13 +243,18 @@ final class OpenedMembers {
    * them grants the access, as in the javac plugin.
    */
   private static boolean grantedByGlassBoxFor(
-      PsiMember target, PsiClass accessing, Set<AccessKind> kinds, Policy policy) {
+      PsiMember target,
+      ElementInfo element,
+      PsiClass accessing,
+      Set<AccessKind> kinds,
+      Policy policy) {
     for (PsiClass current = accessing; current != null; current = enclosing(current)) {
       for (PsiClass declaring : withSuperclasses(current)) {
         for (Declaration declaration : declarations(declaring)) {
           GlassBoxForSpec spec =
               GlassBoxForSpec.parse(declaration.values(), "", new Diagnostics(policy));
           if (covers(declaration.type(), spec, target)
+              && policyAllows(declaration.type(), element, new Diagnostics(policy))
               && reachable(target, spec.visibility(), accessing)
               && kinds.stream().allMatch(kind -> allows(spec, kind))) {
             return true;
@@ -173,6 +263,84 @@ final class OpenedMembers {
       }
     }
     return false;
+  }
+
+  /**
+   * Whether a {@code @GlassBoxFor} in the project's test code names the element, wherever the test
+   * is: the use scope of a member of a sibling module reaches those tests. A public member of a
+   * public class is open to every use already, so nothing is asked of the declarations for it.
+   */
+  static boolean openedByGlassBoxFor(PsiMember target) {
+    return openedByGlassBoxFor(target, OpenedMembers::openingsInProject);
+  }
+
+  /**
+   * As {@link #openedByGlassBoxFor(PsiMember)}, with the declarations taken from {@code openings}.
+   * Indexing may start between the check for it and the query, which then fails: that counts as
+   * indexing, with no member widened.
+   */
+  static boolean openedByGlassBoxFor(PsiMember target, Function<Project, List<Opening>> openings) {
+    Project project = target.getProject();
+    if (DumbService.isDumb(project) || isPublicApi(target)) {
+      return false;
+    }
+    try {
+      return openings.apply(project).stream()
+          .anyMatch(
+              opening -> opening.testCode() && covers(opening.type(), opening.spec(), target));
+    } catch (IndexNotReadyException e) {
+      return false;
+    }
+  }
+
+  /** Whether the member and every class around it are public: any code can use it. */
+  private static boolean isPublicApi(PsiMember member) {
+    for (PsiMember current = member; current != null; current = current.getContainingClass()) {
+      if (!current.hasModifierProperty(PsiModifier.PUBLIC)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** A {@code @GlassBoxFor} of the project, parsed once, with what it selects and where it is. */
+  record Opening(PsiClass type, GlassBoxForSpec spec, boolean testCode) {}
+
+  /**
+   * The {@code @GlassBoxFor} declarations of the project's classes, found through the annotation
+   * index. Kept, parsed and judged as test code, until the next change, as every use scope asks for
+   * them: parsing a declaration compiles its patterns.
+   */
+  static List<Opening> openingsInProject(Project project) {
+    return CachedValuesManager.getManager(project)
+        .getCachedValue(
+            project,
+            () -> {
+              // Selecting reads only the patterns, which the policy does not touch.
+              Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+              Set<PsiClass> seen = new HashSet<>();
+              List<Opening> result = new ArrayList<>();
+              for (PsiAnnotation annotation :
+                  JavaAnnotationIndex.getInstance()
+                      .getAnnotations(
+                          "GlassBoxFor", project, GlobalSearchScope.projectScope(project))) {
+                PsiClass declaring = PsiTreeUtil.getParentOfType(annotation, PsiClass.class);
+                if (declaring != null && seen.add(declaring)) {
+                  boolean testCode = GlassBoxErrorFilter.isTestCode(declaring.getContainingFile());
+                  for (Declaration declaration : declarations(declaring)) {
+                    result.add(
+                        new Opening(
+                            declaration.type(),
+                            GlassBoxForSpec.parse(declaration.values(), "", diagnostics),
+                            testCode));
+                  }
+                }
+              }
+              return CachedValueProvider.Result.create(
+                  result,
+                  PsiModificationTracker.MODIFICATION_COUNT,
+                  VirtualFileManager.getInstance());
+            });
   }
 
   private record Declaration(PsiClass type, Map<String, Object> values) {}
@@ -264,11 +432,7 @@ final class OpenedMembers {
       return all || matches(spec.fields(), field.getName());
     }
     if (target instanceof PsiMethod method && method.isConstructor()) {
-      String parameters =
-          Arrays.stream(method.getParameterList().getParameters())
-              .map(parameter -> erasure(parameter.getType()))
-              .collect(Collectors.joining(", ", "(", ")"));
-      return declaredHere && (all || matches(spec.constructors(), parameters));
+      return declaredHere && (all || matches(spec.constructors(), parameterList(method)));
     }
     if (target instanceof PsiMethod method) {
       return all || matches(spec.methods(), method.getName());
@@ -279,8 +443,34 @@ final class OpenedMembers {
     return false;
   }
 
+  /**
+   * Mirrors the policy checks of the core's {@code ForPlanner}: neither the declared type nor the
+   * class that owns the element is denied, nor is the member.
+   */
+  private static boolean policyAllows(
+      PsiClass declared, ElementInfo element, Diagnostics diagnostics) {
+    ElementInfo type = describe(declared);
+    return type != null
+        && DeclarationValidator.checkTargetAllowed(type, diagnostics)
+        && DeclarationValidator.checkTargetAllowed(element, diagnostics)
+        && (element.kind().isType()
+            || DeclarationValidator.checkMemberAllowed(element, diagnostics));
+  }
+
+  /**
+   * The parameter list a {@code constructors} pattern is matched against, as the build matches it:
+   * the source parameters only (no enclosing instance of an inner class), erased, fully qualified,
+   * a varargs parameter as an array, for example {@code (java.lang.String, int[])}.
+   */
+  static String parameterList(PsiMethod method) {
+    return Arrays.stream(method.getParameterList().getParameters())
+        .map(parameter -> erasure(parameter.getType()))
+        .collect(Collectors.joining(", ", "(", ")"));
+  }
+
   private static String erasure(PsiType type) {
-    return TypeConversionUtil.erasure(type).getCanonicalText();
+    PsiType declared = type instanceof PsiEllipsisType varargs ? varargs.toArrayType() : type;
+    return TypeConversionUtil.erasure(declared).getCanonicalText();
   }
 
   private static boolean matches(List<Pattern> patterns, @Nullable String name) {
@@ -310,6 +500,15 @@ final class OpenedMembers {
   /** The class around a class: the enclosing class of member, local and anonymous classes. */
   private static @Nullable PsiClass enclosing(PsiClass type) {
     return PsiTreeUtil.getParentOfType(type, PsiClass.class, true);
+  }
+
+  /** The top-level class around a class: the rules match it, as in the javac plugin. */
+  private static PsiClass outermost(PsiClass type) {
+    PsiClass outermost = type;
+    for (PsiClass current = enclosing(type); current != null; current = enclosing(current)) {
+      outermost = current;
+    }
+    return outermost;
   }
 
   private static boolean isSubclassOf(PsiClass accessing, @Nullable PsiClass owner) {
@@ -366,15 +565,31 @@ final class OpenedMembers {
       } else {
         kinds.add(AccessKind.CALL);
       }
-    } else if (PsiTreeUtil.getParentOfType(place, PsiNewExpression.class, false) != null
-        && !(parent instanceof PsiMethodCallExpression)) {
-      kinds.add(AccessKind.NEW);
-    } else if (PsiTreeUtil.getParentOfType(place, PsiReferenceList.class, false) != null) {
-      kinds.add(AccessKind.EXTEND);
     } else {
-      kinds.add(AccessKind.REFERENCE);
+      kinds.add(typeAccess(place));
     }
     return kinds;
+  }
+
+  /**
+   * Mirrors the javac plugin: {@code NEW} for the class a {@code new} creates, {@code EXTEND} for a
+   * class in an {@code extends} or {@code implements} clause, {@code REFERENCE} for any other use,
+   * such as a type argument or a {@code throws} clause.
+   *
+   * @param reference the reference to the type
+   */
+  private static AccessKind typeAccess(PsiElement reference) {
+    PsiNewExpression creation = PsiTreeUtil.getParentOfType(reference, PsiNewExpression.class);
+    if (creation != null && creation.getClassOrAnonymousClassReference() == reference) {
+      return AccessKind.NEW;
+    }
+    if (reference.getParent() instanceof PsiReferenceList list) {
+      return switch (list.getRole()) {
+        case EXTENDS_LIST, IMPLEMENTS_LIST -> AccessKind.EXTEND;
+        default -> AccessKind.REFERENCE;
+      };
+    }
+    return AccessKind.REFERENCE;
   }
 
   static @Nullable ElementInfo describe(PsiMember target) {
@@ -382,6 +597,17 @@ final class OpenedMembers {
     String ownerName = owner == null ? null : ClassUtil.getJVMClassName(owner);
     if (ownerName == null) {
       return null;
+    }
+    if (target instanceof PsiRecordComponent component) {
+      // The private final field the record keeps the component in, as the javac plugin sees it.
+      return new ElementInfo(
+          ElementKind.FIELD,
+          ownerName,
+          component.getName(),
+          ClassUtil.getBinaryPresentation(component.getType()),
+          Visibility.PRIVATE,
+          ElementKind.RECORD,
+          EnumSet.of(ElementInfo.Flag.FINAL));
     }
     ElementKind kind;
     String name;
@@ -450,7 +676,8 @@ final class OpenedMembers {
 
   /**
    * Reads annotation values as the rule engine expects them: strings, booleans, lists of strings;
-   * enum constants by name, {@code X.class} as the class. {@code null} if a value is not constant.
+   * enum constants by name, {@code X.class} as the class ({@code int.class} as the type). {@code
+   * null} if a value is not constant.
    */
   static @Nullable Map<String, Object> values(@Nullable PsiAnnotation annotation) {
     if (annotation == null) {
@@ -482,9 +709,9 @@ final class OpenedMembers {
       return items;
     }
     if (value instanceof PsiClassObjectAccessExpression classLiteral) {
-      return classLiteral.getOperand().getType() instanceof PsiClassType type
-          ? type.resolve()
-          : null;
+      // A primitive or array type stays a type: GB0204 names it, it is no class to open.
+      PsiType type = classLiteral.getOperand().getType();
+      return type instanceof PsiClassType classType ? classType.resolve() : type;
     }
     if (value instanceof PsiReferenceExpression reference
         && reference.resolve() instanceof PsiEnumConstant constant) {
@@ -495,25 +722,29 @@ final class OpenedMembers {
           JavaPsiFacade.getInstance(value.getProject())
               .getConstantEvaluationHelper()
               .computeConstantExpression(expression);
-      return constant instanceof String || constant instanceof Boolean ? constant : null;
+      return constant instanceof String
+              || constant instanceof Boolean
+              || constant instanceof Integer
+          ? constant
+          : null;
     }
     return null;
   }
 
-  /** The policy the build wrote, or the defaults before the first build. */
+  /**
+   * The policy the build wrote, or the defaults before the first build; see {@link PolicyLookup}.
+   */
   static Policy policy(PsiElement place) {
-    Module module = ModuleUtilCore.findModuleForPsiElement(place);
-    if (module == null) {
-      return Policy.defaults();
-    }
-    for (VirtualFile root : ModuleRootManager.getInstance(module).getContentRoots()) {
-      for (String candidate : PolicyFiles.LOCATIONS) {
-        Path file = Path.of(root.getPath(), candidate);
-        if (Files.isRegularFile(file)) {
-          return PolicyFiles.read(file);
-        }
-      }
-    }
-    return Policy.defaults();
+    return PolicyLookup.of(place);
+  }
+
+  /** The virtual-only policy lookups of a project's content roots. Visible for tests. */
+  static Map<VirtualFile, PolicyLookup.VirtualPolicy> virtualPolicies(Project project) {
+    return PolicyLookup.virtualPolicies(project);
+  }
+
+  /** The directories a content root's policy is looked for in. Visible for tests. */
+  static List<VirtualFile> ancestorsWithinProject(VirtualFile root, Project project) {
+    return PolicyLookup.ancestorsWithinProject(root, project);
   }
 }

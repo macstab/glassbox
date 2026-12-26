@@ -13,5 +13,7 @@ import org.openide.filesystems.FileObject;
  *
  * @param label the fix's (and the warning's) text
  * @param newTexts the new text by file
+ * @param caret the offset in the new text of the file the hint ran in where the caret goes (the
+ *     empty reason of a new declaration), or -1 for none
  */
-record HintResult(String label, Map<FileObject, String> newTexts) {}
+record HintResult(String label, Map<FileObject, String> newTexts, int caret) {}

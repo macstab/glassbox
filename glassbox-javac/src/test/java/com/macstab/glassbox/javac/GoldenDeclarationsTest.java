@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -37,7 +38,8 @@ class GoldenDeclarationsTest {
   void matchesTheGoldenCase(Path dir, @TempDir Path work) throws IOException {
     String id = dir.getFileName().toString();
     List<String> expected = GoldenCases.expected(dir.resolve("expected.txt"), "javac");
-    assertThat(run(id, dir, work)).as(id).containsExactlyInAnyOrderElementsOf(expected);
+    List<String> actual = run(id, dir, work);
+    assertThat(actual).as(id).containsExactlyInAnyOrderElementsOf(expected);
   }
 
   /**
@@ -49,7 +51,14 @@ class GoldenDeclarationsTest {
   private static List<String> run(String id, Path dir, Path work) throws IOException {
     String main = Files.readString(dir.resolve("Main.java"));
     Path testFile = dir.resolve("Test.java");
-    String[] args = id.equals("gb0212") ? new String[] {"scope=main"} : new String[0];
+    List<String> pluginArgs = new ArrayList<>();
+    if (id.startsWith("gb0212")) {
+      pluginArgs.add("scope=main");
+    }
+    if (Files.exists(dir.resolve("policy.json"))) {
+      pluginArgs.add("policy=" + dir.resolve("policy.json").toUri());
+    }
+    String[] args = pluginArgs.toArray(String[]::new);
     if (Files.exists(testFile)) {
       Path library =
           PluginCompiler.compile(work.resolve("main"), 17, Map.of("acme/Main.java", main), false)
@@ -69,7 +78,7 @@ class GoldenDeclarationsTest {
     return ruleIdsAtLines(result.glassBox(), "Main.java");
   }
 
-  /** Findings as {@code RULEID@file:line}, the shared golden-case notation. */
+  /** Findings as {@code RULEID@file:line <message>}, the shared golden-case notation. */
   private static List<String> ruleIdsAtLines(List<PluginCompiler.Finding> findings, String file) {
     return findings.stream()
         .map(finding -> {
@@ -77,7 +86,7 @@ class GoldenDeclarationsTest {
           if (!matcher.find()) {
             throw new AssertionError("no rule id in " + finding.message());
           }
-          return matcher.group(1) + "@" + file + ":" + finding.line();
+          return matcher.group(1) + "@" + file + ":" + finding.line() + " " + finding.message();
         })
         .toList();
   }

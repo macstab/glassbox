@@ -1,18 +1,15 @@
-// Packages the extension with the one version of GlassBox from the root gradle.properties.
+// Packages the extension with the one version of GlassBox (scripts/version.js).
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { glassBoxVersion } = require('./version');
 
 const repoRoot = path.join(__dirname, '..', '..', '..');
 const extension = path.join(__dirname, '..');
-const properties = fs.readFileSync(path.join(repoRoot, 'gradle.properties'), 'utf8');
-const match = properties.match(/^version\s*=\s*(\S+)\s*$/m);
-if (!match) {
-  throw new Error('No version in gradle.properties');
-}
-const version = match[1];
+const version = glassBoxVersion(
+  fs.readFileSync(path.join(repoRoot, 'gradle.properties'), 'utf8'), process.env);
 
 // The extension bundles agent/glassbox-jdt.jar (ASM, relocated, BSD-3-Clause): NOTICE and
 // THIRD-PARTY-NOTICES travel with the vsix too (RELEASE.md). LICENSE is already a tracked copy here.

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import javax.lang.model.element.AnnotationMirror;
@@ -17,9 +18,12 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.tools.JavaFileObject;
 
 import org.jspecify.annotations.Nullable;
@@ -58,6 +62,34 @@ final class JavacElements {
     return uri.getPath() != null ? uri.getPath() : source.getName();
   }
 
+  /**
+   * The file on the disk a type comes from: its source file, else its class file or the jar of
+   * that. javac names the source file a class file was compiled from by its name only.
+   *
+   * @param type a top-level type
+   * @return the file, {@code null} if javac names none on the disk
+   */
+  static @Nullable Path location(Object type) {
+    Path source = onDisk(field(type, "sourcefile"));
+    return source != null ? source : onDisk(field(type, "classfile"));
+  }
+
+  private static @Nullable Path onDisk(@Nullable Object file) {
+    if (!(file instanceof JavaFileObject object)) {
+      return null;
+    }
+    URI uri = object.toUri();
+    if ("file".equals(uri.getScheme())) {
+      return Path.of(uri);
+    }
+    // A class in a jar: jar:file:/lib.jar!/com/acme/Calc.class.
+    String part = uri.getRawSchemeSpecificPart();
+    int entry = part.indexOf("!/");
+    return "jar".equals(uri.getScheme()) && part.startsWith("file:") && entry > 0
+        ? Path.of(URI.create(part.substring(0, entry)))
+        : null;
+  }
+
   static @Nullable TypeElement enclosingType(Element element) {
     for (Element current = element.getEnclosingElement();
         current != null;
@@ -67,6 +99,53 @@ final class JavacElements {
       }
       if (current instanceof PackageElement) {
         return null;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The type a qualified name denotes, looked up in the packages the compilation has entered:
+   * javac's symbol table is not reachable from the symbols, their module is. A compilation below
+   * source 9 has no modules, but its packages still belong to the one module javac gives it, which
+   * {@link PackageElement#getEnclosingElement()} does not return for it.
+   *
+   * @param known a type of the same compilation
+   * @param name the qualified name, nested types separated by dots
+   * @return the type, {@code null} if none of the entered packages has it
+   */
+  static @Nullable TypeElement typeNamed(TypeElement known, String name) {
+    Element module = (Element) field(packageOf(known), "modle");
+    for (Element pkg : module.getEnclosedElements()) {
+      String prefix = ((PackageElement) pkg).getQualifiedName() + ".";
+      if (name.startsWith(prefix)) {
+        Element current = pkg;
+        for (String simple : name.substring(prefix.length()).split("\\.")) {
+          current = member(current, simple);
+        }
+        if (current instanceof TypeElement type) {
+          return type;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Element packageOf(Element element) {
+    Element current = element;
+    while (!(current instanceof PackageElement)) {
+      current = current.getEnclosingElement();
+    }
+    return current;
+  }
+
+  private static @Nullable Element member(@Nullable Element container, String simpleName) {
+    if (container == null) {
+      return null;
+    }
+    for (Element member : container.getEnclosedElements()) {
+      if (member.getSimpleName().contentEquals(simpleName)) {
+        return member;
       }
     }
     return null;
@@ -102,9 +181,25 @@ final class JavacElements {
     return "";
   }
 
+  /** The element of a class type, {@code null} for any other type. */
+  static @Nullable TypeElement declared(TypeMirror type) {
+    return type instanceof DeclaredType declared ? (TypeElement) declared.asElement() : null;
+  }
+
+  /** The element of the class a member of an annotation holds, {@code null} if it is not set. */
+  static @Nullable TypeElement typeElement(AnnotationMirror annotation, String member) {
+    for (Map.Entry<? extends ExecutableElement, ? extends AnnotationValue> entry :
+        annotation.getElementValues().entrySet()) {
+      if (entry.getKey().getSimpleName().contentEquals(member)) {
+        return declared((TypeMirror) entry.getValue().getValue());
+      }
+    }
+    return null;
+  }
+
   static @Nullable String typeName(TypeMirror type) {
-    if (type instanceof DeclaredType declared
-        && declared.asElement() instanceof TypeElement element) {
+    TypeElement element = declared(type);
+    if (element != null) {
       return element.getQualifiedName().toString();
     }
     if (type.getKind().isPrimitive() || type.getKind() == TypeKind.VOID) {
@@ -170,10 +265,23 @@ final class JavacElements {
   static String parameters(ExecutableElement method) {
     List<String> names = new ArrayList<>();
     for (VariableElement parameter : method.getParameters()) {
-      String name = typeName(parameter.asType());
-      names.add(name == null ? parameter.asType().toString() : name);
+      names.add(erasedName(parameter.asType()));
     }
     return String.join(", ", names);
+  }
+
+  /**
+   * The name of a type's erasure, as the build reads it from the descriptor: a type variable is its
+   * first bound, an array its erased component. The kind decides first: javac's intersection type
+   * is also a {@link javax.lang.model.type.DeclaredType}, of a synthetic class without a name.
+   */
+  private static String erasedName(TypeMirror type) {
+    return switch (type.getKind()) {
+      case ARRAY -> erasedName(((ArrayType) type).getComponentType()) + "[]";
+      case TYPEVAR -> erasedName(((TypeVariable) type).getUpperBound());
+      case INTERSECTION -> erasedName(((IntersectionType) type).getBounds().get(0));
+      default -> Objects.requireNonNullElseGet(typeName(type), type::toString);
+    };
   }
 
   // ------------------------------------------------------------- annotations
@@ -185,6 +293,15 @@ final class JavacElements {
       }
     }
     return null;
+  }
+
+  /**
+   * Tells whether the type of an annotation is on the class path of the compilation. Read from a
+   * class file of a library, an annotation whose type is missing is known by its name only: its
+   * type fails to complete, and javac gives it an error type from then on.
+   */
+  static boolean resolves(AnnotationMirror annotation) {
+    return annotation.getAnnotationType().asElement().asType().getKind() != TypeKind.ERROR;
   }
 
   static @Nullable String annotationName(AnnotationMirror annotation) {

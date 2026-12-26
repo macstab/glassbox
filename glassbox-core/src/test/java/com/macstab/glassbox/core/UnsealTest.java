@@ -26,7 +26,7 @@ class UnsealTest {
           """
           package com.acme;
           import com.macstab.glassbox.GlassBox;
-          @GlassBox(unseal = true)
+          @GlassBox(value = "exercised by the test", unseal = true)
           public abstract sealed class Shape permits Circle {}
           """,
           "com/acme/Circle.java",
@@ -38,7 +38,7 @@ class UnsealTest {
           """
           package com.acme;
           import com.macstab.glassbox.GlassBox;
-          @GlassBox(unseal = true)
+          @GlassBox(value = "exercised by the test", unseal = true)
           public sealed interface Event permits Created {}
           """,
           "com/acme/Created.java",
@@ -101,7 +101,7 @@ class UnsealTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox(unseal = true)
+                @GlassBox(value = "exercised by the test", unseal = true)
                 class Plain {}
                 """));
 
@@ -126,7 +126,7 @@ class UnsealTest {
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
                 class Box {
-                  @GlassBox(unseal = true)
+                  @GlassBox(value = "exercised by the test", unseal = true)
                   private void peek() {}
                 }
                 """));
@@ -151,7 +151,7 @@ class UnsealTest {
                 """
                 package com.acme;
                 import com.macstab.glassbox.GlassBox;
-                @GlassBox(unseal = true)
+                @GlassBox(value = "exercised by the test", unseal = true)
                 public abstract sealed class Shape permits Circle {}
                 """,
                 "com/acme/Circle.java",

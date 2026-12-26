@@ -70,7 +70,7 @@ class ModuleExportsTest {
                 """
                 package com.acme.internal;
                 import com.macstab.glassbox.GlassBox;
-                public class Calc { @GlassBox private int state; }
+                public class Calc { @GlassBox("exercised by the test") private int state; }
                 """));
     byte[] descriptor = descriptor("com.acme", Map.of());
     Files.write(classes.resolve("module-info.class"), descriptor);

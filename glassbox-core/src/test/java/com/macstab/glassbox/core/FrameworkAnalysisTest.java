@@ -14,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.Policy;
 import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
 
 /** Opened elements carrying framework annotations fail the build unless accepted. */
 class FrameworkAnalysisTest {
@@ -54,8 +55,8 @@ class FrameworkAnalysisTest {
             import org.springframework.transaction.annotation.Transactional;
             @Service
             public class Billing {
-              @GlassBox @Transactional private void pay() {}
-              @GlassBox private int retries;
+              @GlassBox("exercised by the test") @Transactional private void pay() {}
+              @GlassBox("exercised by the test") private int retries;
             }
             """);
 
@@ -96,6 +97,32 @@ class FrameworkAnalysisTest {
   }
 
   @Test
+  void aForbiddenAcceptStillReportsTheFrameworkConflictWhenItsRuleIsLowered(@TempDir Path dir) {
+    Path classes =
+        compile(
+            dir,
+            """
+            package com.acme;
+            import com.macstab.glassbox.GlassBox;
+            import com.fasterxml.jackson.annotation.JsonIgnore;
+            public class Dto {
+              @GlassBox(value = "not serialized in tests", accept = GlassBox.FRAMEWORK)
+              @JsonIgnore private String secretNote;
+            }
+            """);
+    Options lowered =
+        Options.defaults()
+            .withPolicy(
+                Policy.builder().allowAccept(false).severity(RuleId.GB0104, Severity.WARN).build());
+
+    Report report = GlassBoxTransformer.transform(classes, dir.resolve("out"), lowered);
+
+    assertThat(report.diagnostics())
+        .extracting(Diagnostic::rule)
+        .containsExactlyInAnyOrder(RuleId.GB0104, RuleId.GB0302);
+  }
+
+  @Test
   void frameworkPackagesAreConfigurable(@TempDir Path dir) {
     Path classes =
         compile(
@@ -104,7 +131,7 @@ class FrameworkAnalysisTest {
             package com.acme;
             import com.macstab.glassbox.GlassBox;
             @org.springframework.stereotype.Service
-            public class Billing { @GlassBox private void pay() {} }
+            public class Billing { @GlassBox("exercised by the test") private void pay() {} }
             """);
     Options none =
         Options.defaults().withPolicy(Policy.builder().frameworkPackages(List.of()).build());

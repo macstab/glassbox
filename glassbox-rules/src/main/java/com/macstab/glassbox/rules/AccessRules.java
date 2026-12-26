@@ -36,16 +36,4 @@ public record AccessRules(
     return (testPackages.isEmpty() || testPackages.matchesAny(packageName, context))
         && (testClasses.isEmpty() || testClasses.matchesAny(simpleName, context));
   }
-
-  /**
-   * Tells whether these rules restrict anything.
-   *
-   * @return {@code true} if all lists are empty
-   */
-  public boolean isUnrestricted() {
-    return testPackages.isEmpty()
-        && testClasses.isEmpty()
-        && denyTestPackages.isEmpty()
-        && denyTestClasses.isEmpty();
-  }
 }

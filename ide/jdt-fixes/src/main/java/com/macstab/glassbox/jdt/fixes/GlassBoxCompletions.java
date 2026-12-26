@@ -11,6 +11,7 @@ import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.IAnnotationBinding;
 import org.eclipse.jdt.core.dom.IBinding;
+import org.eclipse.jdt.core.dom.IMemberValuePairBinding;
 import org.eclipse.jdt.core.dom.IMethodBinding;
 import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jdt.core.dom.IVariableBinding;
@@ -114,7 +115,7 @@ public final class GlassBoxCompletions {
       return null;
     }
     Openers.Way way = Openers.way(member, project.originOf(owner.getErasure()));
-    if (way == Openers.Way.GLASSBOX && (hasGlassBox(member) || hasGlassBox(owner))) {
+    if (way == Openers.Way.GLASSBOX && (hasGlassBox(member) || selectedOnClass(owner, member))) {
       // Opened already: the compiler with the agent offers it, or its rules leave it closed.
       return null;
     }
@@ -179,6 +180,26 @@ public final class GlassBoxCompletions {
     for (IAnnotationBinding annotation : binding.getAnnotations()) {
       if (Openers.GLASSBOX.equals(annotation.getAnnotationType().getQualifiedName())) {
         return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Tells whether the {@code @GlassBox} of the member's class selects it, as the agents decide: a
+   * class-level {@code @GlassBox} opens only the members its {@code all}, {@code fields} or {@code
+   * methods} select.
+   */
+  private static boolean selectedOnClass(ITypeBinding owner, IBinding member) {
+    String selector = member instanceof IMethodBinding ? "methods" : "fields";
+    for (IAnnotationBinding annotation : owner.getAnnotations()) {
+      if (Openers.GLASSBOX.equals(annotation.getAnnotationType().getQualifiedName())) {
+        for (IMemberValuePairBinding pair : annotation.getDeclaredMemberValuePairs()) {
+          if ((pair.getName().equals("all") || pair.getName().equals(selector))
+              && Boolean.TRUE.equals(pair.getValue())) {
+            return true;
+          }
+        }
       }
     }
     return false;

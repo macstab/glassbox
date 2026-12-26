@@ -31,6 +31,7 @@ tasks.shadowJar {
     manifest {
         attributes(
             "Premain-Class" to "com.macstab.glassbox.javac.agent.JavacAgent",
+            "Implementation-Version" to project.version.toString(),
         )
     }
 }

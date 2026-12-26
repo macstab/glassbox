@@ -103,7 +103,8 @@ rejects.
 Decision: IntelliJ uses its extension points (`javaErrorFilter` with `GlassBoxErrorFilter`,
 `java.errorFixProvider`, `useScopeEnlarger`). Eclipse and the VS Code Java language server run the ECJ agent
 `glassbox-jdt`, which weaves `canBeSeenBy` and `SourceTypeBinding.isNestmateOf`. NetBeans and other in-process
-javac editors run `glassbox-javac-agent`, which weaves `Resolve.isAccessible` and `Log.report`. Quick fixes and
+javac editors run `glassbox-javac-agent`, which weaves `Resolve.isAccessible`, `Log.report` and
+`Lower.needsProtectedAccess`. Quick fixes and
 the reflection rewrite live once in `ide/jdt-fixes` on the JDT DOM, used by Eclipse, jdt.ls and NetBeans;
 `ide/agent-core` holds policy caching, reflective lookups, `AccessShape` and `HookLoader` for both agents.
 

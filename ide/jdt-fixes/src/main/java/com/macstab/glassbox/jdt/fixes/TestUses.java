@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IProgressMonitor;
@@ -124,6 +125,21 @@ public final class TestUses {
    * @return the number of uses per key, only keys that are used
    */
   public static Map<String, Integer> count(CompilationUnit unit, Set<String> keys) {
+    return count(unit, keys::contains);
+  }
+
+  /**
+   * How often a parsed unit uses each declaration, whichever: the answer for any set of keys, small
+   * enough to keep instead of the unit ({@link #count}).
+   *
+   * @param unit the unit, parsed with bindings
+   * @return the number of uses per binding key, only keys that are used
+   */
+  public static Map<String, Integer> countAll(CompilationUnit unit) {
+    return count(unit, key -> true);
+  }
+
+  private static Map<String, Integer> count(CompilationUnit unit, Predicate<String> wanted) {
     Map<String, Integer> result = new HashMap<>();
     unit.accept(
         new ASTVisitor() {
@@ -151,7 +167,7 @@ public final class TestUses {
           }
 
           private void add(@Nullable String key) {
-            if (key != null && keys.contains(key)) {
+            if (key != null && wanted.test(key)) {
               result.merge(key, 1, Integer::sum);
             }
           }

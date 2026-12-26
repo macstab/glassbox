@@ -6,17 +6,21 @@ import static com.macstab.glassbox.core.Bytecode.isPrivate;
 import static com.macstab.glassbox.core.Bytecode.isPublic;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.stream.IntStream;
 
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.util.CheckClassAdapter;
 
 import com.macstab.glassbox.rules.Diagnostic;
 import com.macstab.glassbox.rules.RuleId;
@@ -38,36 +42,36 @@ class TransformerSemanticsTest {
 
           @GlassBox("top-level class")
           class Calc {
-            @GlassBox private int counter;
-            @GlassBox private static final String CONSTANT = "c";
-            @GlassBox private final Map<String, List<Integer>> cache = new HashMap<>();
-            @GlassBox protected static long total;
+            @GlassBox("exercised by the test") private int counter;
+            @GlassBox("exercised by the test") private static final String CONSTANT = "c";
+            @GlassBox("exercised by the test") private final Map<String, List<Integer>> cache = new HashMap<>();
+            @GlassBox("exercised by the test") protected static long total;
             private int untouched;
 
-            @GlassBox private Calc(int start) { counter = start; }
+            @GlassBox("exercised by the test") private Calc(int start) { counter = start; }
             Calc() { this(0); }
 
-            @GlassBox private <T extends Comparable<T>> T max(List<T> values) {
+            @GlassBox("exercised by the test") private <T extends Comparable<T>> T max(List<T> values) {
               T best = values.get(0);
               for (T value : values) { if (value.compareTo(best) > 0) { best = value; } }
               return best;
             }
-            @GlassBox static int twice(int x) { return 2 * x; }
-            @GlassBox public int already() { return 1; }
+            @GlassBox("exercised by the test") static int twice(int x) { return 2 * x; }
+            @GlassBox("exercised by the test") public int already() { return 1; }
 
             int lambdaUser() { Supplier<Integer> s = () -> counter + untouched + 1; return s.get(); }
             Object anonymous() { return new Object() { @Override public String toString() { return "a"; } }; }
             Object local() { class Local {} return new Local(); }
 
-            @GlassBox private static class Level1 {
+            @GlassBox("exercised by the test") private static class Level1 {
               private static class Level2 {
-                @GlassBox private static class Level3 {
-                  @GlassBox private String deep() { return "deep"; }
+                @GlassBox("exercised by the test") private static class Level3 {
+                  @GlassBox("exercised by the test") private String deep() { return "deep"; }
                 }
               }
             }
 
-            @GlassBox private class Inner {}
+            @GlassBox("exercised by the test") private class Inner {}
 
             static class Sibling {
               Object ref() { return new Level1.Level2.Level3(); }
@@ -80,7 +84,7 @@ class TransformerSemanticsTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          record Rate(@GlassBox String code, int value) {}
+          record Rate(@GlassBox("exercised by the test") String code, int value) {}
           """,
           "com/acme/Color.java",
           """
@@ -88,7 +92,7 @@ class TransformerSemanticsTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          @GlassBox(all = true)
+          @GlassBox(value = "exercised by the test", all = true)
           enum Color {
             RED { @Override String label() { return "r"; } },
             GREEN;
@@ -108,7 +112,7 @@ class TransformerSemanticsTest {
 
           import com.macstab.glassbox.GlassBox;
 
-          @GlassBox
+          @GlassBox("exercised by the test")
           abstract sealed class Shape permits Circle, Square {}
 
           final class Circle extends Shape {}
@@ -171,8 +175,7 @@ class TransformerSemanticsTest {
 
     assertThat(report.diagnostics())
         .extracting(Diagnostic::rule, Diagnostic::element)
-        .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(RuleId.GB0102, "com.acme.Calc.already()"));
+        .containsExactly(Tuple.tuple(RuleId.GB0102, "com.acme.Calc.already()"));
   }
 
   @ParameterizedTest(name = "--release {0}")
@@ -302,9 +305,9 @@ class TransformerSemanticsTest {
     try (URLClassLoader loader =
         new URLClassLoader(new URL[] {first.toUri().toURL()}, getClass().getClassLoader())) {
       for (Map.Entry<String, byte[]> file : firstFiles.entrySet()) {
-        java.io.StringWriter problems = new java.io.StringWriter();
-        org.objectweb.asm.util.CheckClassAdapter.verify(
-            new ClassReader(file.getValue()), loader, false, new java.io.PrintWriter(problems));
+        StringWriter problems = new StringWriter();
+        CheckClassAdapter.verify(
+            new ClassReader(file.getValue()), loader, false, new PrintWriter(problems));
         assertThat(problems.toString()).as(file.getKey()).isEmpty();
         String className = file.getKey().replace('/', '.').replace(".class", "");
         assertThat(Class.forName(className, true, loader)).isNotNull();

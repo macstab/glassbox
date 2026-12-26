@@ -25,19 +25,19 @@ class InterfaceOpeningTest {
           """
           package com.acme;
           import com.macstab.glassbox.GlassBox;
-          @GlassBox
+          @GlassBox("exercised by the test")
           interface Port {
             default int send(int value) { return twice(value) + scale(value); }
-            @GlassBox private int twice(int value) { return 2 * value; }
-            @GlassBox private static int scale(int value) { return value; }
-            @GlassBox interface Listener { void on(); }
+            @GlassBox("exercised by the test") private int twice(int value) { return 2 * value; }
+            @GlassBox("exercised by the test") private static int scale(int value) { return value; }
+            @GlassBox("exercised by the test") interface Listener { void on(); }
           }
           """,
           "com/acme/Marker.java",
           """
           package com.acme;
           import com.macstab.glassbox.GlassBox;
-          @GlassBox
+          @GlassBox("exercised by the test")
           @interface Marker { String value() default ""; }
           """,
           "com/acme/Outer.java",
@@ -45,8 +45,8 @@ class InterfaceOpeningTest {
           package com.acme;
           import com.macstab.glassbox.GlassBox;
           public class Outer {
-            @GlassBox private interface Hidden { int id(); }
-            @GlassBox(visibility = GlassBox.PACKAGE) private @interface Tag {}
+            @GlassBox("exercised by the test") private interface Hidden { int id(); }
+            @GlassBox(value = "exercised by the test", visibility = GlassBox.PACKAGE) private @interface Tag {}
           }
           """,
           "com/acme/Adapter.java",
@@ -108,7 +108,7 @@ class InterfaceOpeningTest {
                 import com.macstab.glassbox.GlassBox;
                 interface Port {
                   default int send() { return id(); }
-                  @GlassBox private int id() { return 1; }
+                  @GlassBox("exercised by the test") private int id() { return 1; }
                 }
                 """,
                 "com/acme/Other.java",

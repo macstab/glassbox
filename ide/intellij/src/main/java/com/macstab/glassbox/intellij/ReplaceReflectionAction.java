@@ -4,6 +4,7 @@ package com.macstab.glassbox.intellij;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -11,11 +12,14 @@ import com.intellij.modcommand.ActionContext;
 import com.intellij.modcommand.ModPsiUpdater;
 import com.intellij.modcommand.Presentation;
 import com.intellij.modcommand.PsiUpdateModCommandAction;
+import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiJavaCodeReferenceElement;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethodCallExpression;
+import com.intellij.psi.PsiResolveHelper;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.macstab.glassbox.rules.AccessKind;
 
 /**
  * Replaces reflective access with plain Java and opens the target with {@code @GlassBox} or
@@ -37,16 +41,45 @@ public final class ReplaceReflectionAction
   @Override
   protected @Nullable Presentation getPresentation(
       ActionContext context, PsiMethodCallExpression call) {
-    if (!GlassBoxErrorFilter.isTestCode(call.getContainingFile())) {
+    if (!GlassBoxErrorFilter.isTestCode(call.getContainingFile()) || !GlassBoxModules.uses(call)) {
       return null;
     }
-    ReflectionRewriter.Rewrite rewrite = ReflectionRewriter.find(call);
+    ReflectionRewriter.Rewrite rewrite = offered(call);
     return rewrite == null
         ? null
         : Presentation.of(
             "Replace reflection with direct access to "
                 + OpenFix.describe(rewrite.targets().get(0))
                 + " (GlassBox)");
+  }
+
+  /**
+   * The rewrite at the call, if the test can use what it opens: every target can be opened, and a
+   * {@code @GlassBox} that already opens one allows this test class. Else the new code would not
+   * compile.
+   */
+  static ReflectionRewriter.@Nullable Rewrite offered(PsiMethodCallExpression call) {
+    ReflectionRewriter.Rewrite rewrite = ReflectionRewriter.find(call);
+    return rewrite != null
+            && rewrite.targets().stream()
+                .allMatch(target -> opens(target, call, kindsOf(rewrite, target)))
+        ? rewrite
+        : null;
+  }
+
+  /** The access the new code makes to the member; to its classes it only refers. */
+  private static @Nullable Set<AccessKind> kindsOf(
+      ReflectionRewriter.Rewrite rewrite, PsiMember target) {
+    return target == rewrite.targets().get(0) ? rewrite.kinds() : null;
+  }
+
+  private static boolean opens(
+      PsiMember target, PsiElement place, @Nullable Set<AccessKind> kinds) {
+    Openers.Way way = Openers.way(target, place);
+    return way != Openers.Way.NONE
+        && (way != Openers.Way.GLASSBOX
+            || !OpenedMembers.openedByGlassBox(target)
+            || OpenedMembers.allows(place, target, kinds));
   }
 
   @Override
@@ -59,10 +92,15 @@ public final class ReplaceReflectionAction
     // Elements of other files must be requested before this file changes.
     Map<PsiMember, Openers.Way> ways = new LinkedHashMap<>();
     Map<PsiMember, PsiMember> writable = new LinkedHashMap<>();
+    PsiResolveHelper resolver = JavaPsiFacade.getInstance(call.getProject()).getResolveHelper();
     for (PsiMember target : rewrite.targets()) {
       Openers.Way way = Openers.way(target, call);
       ways.put(target, way);
-      if (way == Openers.Way.GLASSBOX && !target.hasAnnotation(Openers.GLASSBOX)) {
+      // A target the test can already use, such as a package-private class of its own package,
+      // needs no @GlassBox.
+      if (way == Openers.Way.GLASSBOX
+          && !target.hasAnnotation(Openers.GLASSBOX)
+          && !resolver.isAccessible(target, call, null)) {
         writable.put(target, updater.getWritable(target));
       }
     }
@@ -76,7 +114,7 @@ public final class ReplaceReflectionAction
         case GLASSBOX -> {
           PsiMember copy = writable.get(target);
           if (copy != null) {
-            Openers.openWithGlassBox(copy);
+            Openers.openWithGlassBox(target, copy, null, false);
           }
         }
         case GLASSBOX_FOR -> {

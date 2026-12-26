@@ -1,6 +1,7 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.agent;
 
+import java.lang.reflect.AccessibleObject;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -90,8 +91,7 @@ public final class Reflection {
     for (Class<?> current = type; current != null; current = current.getSuperclass()) {
       for (Method method : current.getDeclaredMethods()) {
         if (method.getName().equals(name) && method.getParameterCount() == 0) {
-          method.setAccessible(true);
-          return Optional.of(method);
+          return makeAccessible(method) ? Optional.of(method) : Optional.empty();
         }
       }
     }
@@ -106,12 +106,25 @@ public final class Reflection {
     for (Class<?> current = type; current != null; current = current.getSuperclass()) {
       try {
         Field field = current.getDeclaredField(name);
-        field.setAccessible(true);
-        return Optional.of(field);
+        return makeAccessible(field) ? Optional.of(field) : Optional.empty();
       } catch (NoSuchFieldException e) {
         // Try the superclass.
       }
     }
     return Optional.empty();
+  }
+
+  /**
+   * Makes a member usable. A member of a module that does not open its package ({@code
+   * InaccessibleObjectException}) stays out of reach on every later try, so the lookup caches it as
+   * a miss instead of failing, uncached, each time.
+   */
+  private static boolean makeAccessible(AccessibleObject member) {
+    try {
+      member.setAccessible(true);
+      return true;
+    } catch (RuntimeException e) {
+      return false;
+    }
   }
 }

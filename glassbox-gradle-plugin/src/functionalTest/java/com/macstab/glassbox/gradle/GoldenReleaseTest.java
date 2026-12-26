@@ -87,8 +87,16 @@ class GoldenReleaseTest {
                       "mavenCentral()",
                       "mavenCentral()\n        maven { url = uri(\"" + localRepo + "\") }");
         }
-        if (!withGlassBox && relative.endsWith("build.gradle.kts")) {
-          content = content.replace("id(\"com.macstab.glassbox\")", "");
+        if (relative.endsWith("build.gradle.kts")) {
+          // The examples name the release; the build uses the libraries just published to
+          // localRepo.
+          content =
+              content.replaceAll(
+                  "(com\\.macstab\\.glassbox:glassbox-[a-z-]+:)[^\"]+\"",
+                  "$1" + System.getProperty("glassbox.version") + "\"");
+          if (!withGlassBox) {
+            content = content.replace("id(\"com.macstab.glassbox\")", "");
+          }
         }
         Files.writeString(destination, content);
       }

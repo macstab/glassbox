@@ -4,9 +4,15 @@ package com.macstab.glassbox.intellij;
 import java.util.List;
 
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
+import com.intellij.java.codeserver.highlighting.errors.JavaErrorKinds;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.JavaResolveResult;
+import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiJavaFile;
+import com.intellij.psi.PsiMethodCallExpression;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
 
@@ -165,6 +171,146 @@ public class GlassBoxErrorFilterTest extends LightJavaCodeInsightFixtureTestCase
     assertEquals("only the undeclared field stays an error", List.of("url"), declaring);
     assertEquals(List.of(), subclass);
     assertEquals(List.of("reset"), other);
+  }
+
+  /** Uses Session, an opened private type, where its name is not written in the class. */
+  private static final String SESSION_USES =
+      """
+        interface Action { void run(); }
+        void use(Store store) {
+          create();
+          store.session().close();
+          Action reference = store.session()::close;
+          store.sessions()[0].close();
+          int length = store.sessions().length;
+          Store.Session.create().close();
+          Store.Session.Kind kind = Store.Session.Kind.OPEN;
+          var session = store.session();
+          session.close();
+        }
+      """;
+
+  private void addStore() {
+    myFixture.addClass(
+        """
+        package com.acme.sdk;
+        public class Store {
+          public Session session() { return new Session(); }
+          public Session[] sessions() { return new Session[0]; }
+          public static PublicSession publicSession() { return new PublicSession(); }
+          private static class Session {
+            public static Session create() { return new Session(); }
+            public void close() {}
+            public enum Kind { OPEN }
+          }
+          public static class PublicSession extends Session {}
+        }
+        """);
+  }
+
+  private List<String> sessionErrors(String testClass, String declaration) {
+    return accessErrors(
+        "test/com/acme/" + testClass + ".java",
+        """
+        package com.acme;
+        import static com.acme.sdk.Store.Session.create;
+        import com.acme.sdk.Store;
+        import com.macstab.glassbox.api.Access;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        %s
+        class %s {
+        %s}
+        """
+            .formatted(declaration, testClass, SESSION_USES));
+  }
+
+  public void testAnOpenedTypeReachedWithoutItsNameIsOpenedForTheTestClassWithTheGrant() {
+    addStore();
+
+    assertEquals(
+        List.of(),
+        sessionErrors("StoreTest", "@GlassBoxFor(typeName = \"com.acme.sdk.Store$Session\")"));
+  }
+
+  public void testAnOpenedTypeReachedWithoutItsNameStaysClosedForATestClassWithoutTheGrant() {
+    addStore();
+    myFixture.addFileToProject(
+        "test/com/acme/StoreTest.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(typeName = "com.acme.sdk.Store$Session")
+        class StoreTest {}
+        """);
+
+    // The build: GB0201 for another test class, GB0206 for a grant without reference. IntelliJ
+    // marks a method reference up to the semicolon.
+    List<String> closed =
+        List.of(
+            "Session",
+            "close",
+            "store.session()::close;",
+            "close",
+            "length",
+            "Session",
+            "Session",
+            "Session",
+            "close");
+    assertEquals(closed, sessionErrors("OtherStoreTest", ""));
+    assertEquals(
+        closed,
+        sessionErrors(
+            "NewOnlyStoreTest",
+            "@GlassBoxFor(typeName = \"com.acme.sdk.Store$Session\", allow = Access.NEW)"));
+  }
+
+  public void testAMemberSelectedFromATypeThatWasAccessibleNeedsNoGrant() {
+    addStore();
+
+    List<String> errors =
+        accessErrors(
+            "test/com/acme/PublicStoreTest.java",
+            """
+            package com.acme;
+            import static com.acme.sdk.Store.PublicSession.create;
+            import com.acme.sdk.Store;
+            class PublicStoreTest {
+              interface Action { void run(); }
+              void use() {
+                create();
+                Store.publicSession().close();
+                Action reference = Store.publicSession()::close;
+              }
+            }
+            """);
+
+    assertEquals(List.of(), errors);
+  }
+
+  public void testAnAccessProblemWithoutAClassItIsSelectedFromOrAClassAroundItIsKept() {
+    PsiJavaFile file =
+        (PsiJavaFile)
+            myFixture.addFileToProject(
+                "test/com/acme/BareTest.java",
+                """
+                package com.acme;
+                class BareTest { void use() { run(); } void run() {} }
+                """);
+    PsiClass type = file.getClasses()[0];
+    PsiMethodCallExpression call = PsiTreeUtil.findChildOfType(file, PsiMethodCallExpression.class);
+    GlassBoxErrorFilter filter = new GlassBoxErrorFilter();
+
+    assertFalse(
+        filter.shouldSuppressError(
+            file,
+            JavaErrorKinds.ACCESS_GENERIC_PROBLEM.create(
+                call.getMethodExpression(), JavaResolveResult.EMPTY)));
+    assertFalse(
+        filter.shouldSuppressError(
+            file,
+            JavaErrorKinds.ACCESS_GENERIC_PROBLEM.create(
+                type.getNameIdentifier(), JavaResolveResult.EMPTY)));
+    assertFalse(OpenedMembers.allows(file.getPackageStatement().getPackageReference(), type));
   }
 
   public void testAccessKindsOfGlassBoxForAreRespected() {

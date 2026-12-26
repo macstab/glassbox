@@ -1,0 +1,1 @@
+@GlassBox(value = "", accept = GlassBox.FRAMEWORK) private int state;

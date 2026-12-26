@@ -11,16 +11,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -40,11 +42,15 @@ import com.macstab.glassbox.core.internal.ModuleExports;
 import com.macstab.glassbox.core.internal.Plan;
 import com.macstab.glassbox.rules.Declaration;
 import com.macstab.glassbox.rules.Diagnostics;
+import com.macstab.glassbox.rules.ElementInfo;
 import com.macstab.glassbox.rules.GlassBoxForSpec;
 import com.macstab.glassbox.rules.Names;
 import com.macstab.glassbox.rules.OpenedElement;
 import com.macstab.glassbox.rules.OpenedElements;
 import com.macstab.glassbox.rules.RuleId;
+import com.macstab.glassbox.rules.Severity;
+import com.macstab.glassbox.rules.SourceLocation;
+import com.macstab.glassbox.rules.TestCodeMessages;
 
 /**
  * Opens the classes that test code declares with {@code @GlassBoxFor}: classes of dependencies and
@@ -52,14 +58,24 @@ import com.macstab.glassbox.rules.RuleId;
  *
  * <p>Every classpath entry that contains a declared type is copied as a whole to {@code
  * <output>/entries/<position>/<file name>}: a jar to a jar, a class directory to a directory. In
- * the copy, only the access flags of the opened elements change; every other class and resource is
- * copied byte for byte. Jar signatures are removed from the copy ({@link RuleId#GB0304}), because a
- * changed class no longer matches them. The tests then use the copy instead of the original entry.
+ * the copy, only the access flags of the opened elements change (and an opened class gains the
+ * invisible marker annotation); every other class and resource is copied byte for byte. Jar
+ * signatures are removed from the copy ({@link RuleId#GB0304}), because a changed class no longer
+ * matches them. The tests then use the copy instead of the original entry.
  *
  * <p>For the leak verification, the opened class files and their originals are written to {@code
  * <output>/opened/} and {@code <output>/original/}.
+ *
+ * <p>The opened classes have no source: findings point at the {@code @GlassBoxFor} declaration in
+ * the test sources ({@link Options#sourceRoots()}) instead.
  */
 public final class LibraryTransformer {
+
+  /** The directory of the opened library classes in the output. */
+  static final String OPENED_DIRECTORY = "opened";
+
+  /** The directory of the original library classes in the output. */
+  static final String ORIGINAL_DIRECTORY = "original";
 
   private static final Pattern SIGNATURE =
       Pattern.compile("META-INF/[^/]+\\.(SF|RSA|DSA|EC)|META-INF/SIG-[^/]+");
@@ -79,7 +95,8 @@ public final class LibraryTransformer {
    * @param projectClasses the project's own compiled classes; they are analyzed for dispatch
    *     conflicts, but never opened here
    * @param outputDir the directory to write; it is emptied first
-   * @param options the policy; the classpath of the options is not used
+   * @param options the policy and the test source directories; the classpath of the options is not
+   *     used
    * @return the report; without output if it has errors
    */
   public static LibraryReport transform(
@@ -89,18 +106,22 @@ public final class LibraryTransformer {
       Path outputDir,
       Options options) {
     long start = System.nanoTime();
-    Diagnostics diagnostics = new Diagnostics(options.policy());
-    ClasspathEntries entries = new ClasspathEntries(classpath);
+    Diagnostics diagnostics =
+        new Diagnostics(options.policy(), locator(declarations, options.sourceRoots()));
+    Map<String, String> unreadable = new LinkedHashMap<>();
+    ClasspathEntries entries = new ClasspathEntries(classpath, unreadable);
     Map<Integer, List<ForPlanner.Request>> byEntry = new TreeMap<>();
     for (Declaration declaration : declarations) {
+      SourceLocation location = location(declaration, options.sourceRoots());
+      Diagnostics atDeclaration = diagnostics.at(location);
       GlassBoxForSpec spec =
-          GlassBoxForSpec.parse(declaration.attributes(), display(declaration), diagnostics);
+          GlassBoxForSpec.parse(declaration.attributes(), display(declaration), atDeclaration);
       // Every entry with the type is opened: compile and runtime classpath may hold different
       // copies of the same library, for example a class directory and a jar of another project.
-      for (int entry : locate(declaration, entries, projectClasses, diagnostics)) {
+      for (int entry : locate(declaration, entries, projectClasses, atDeclaration)) {
         byEntry
             .computeIfAbsent(entry, k -> new ArrayList<>())
-            .add(new ForPlanner.Request(declaration, spec));
+            .add(new ForPlanner.Request(declaration, spec, location));
       }
     }
     Map<String, ClassInfo> project = scanDirectories(projectClasses);
@@ -113,16 +134,29 @@ public final class LibraryTransformer {
       Path entry = classpath.get(group.getKey());
       Map<String, byte[]> files = entries.read(entry);
       Map<String, ClassInfo> library = new TreeMap<>();
+      Set<String> targets = targetResources(group.getValue());
       for (Map.Entry<String, byte[]> file : files.entrySet()) {
-        if (isAnalyzedClass(file.getKey())) {
+        if (!isAnalyzedClass(file.getKey()) && !ClassFiles.isVersionedClass(file.getKey())) {
+          continue;
+        }
+        String location = entry.getFileName() + "!/" + file.getKey();
+        try {
           Optional<String> unsupported = ClassFiles.unsupportedVersion(file.getValue());
           if (unsupported.isPresent()) {
-            diagnostics.report(
-                RuleId.GB0303, entry.getFileName() + "!/" + file.getKey(), unsupported.get());
+            reportSkipped(diagnostics, targets, file.getKey(), location, unsupported.get());
             continue;
           }
-          ClassInfo info = ClassScanner.scan(file.getValue(), true);
-          library.put(info.name(), info);
+          if (isAnalyzedClass(file.getKey())) {
+            ClassInfo info = ClassScanner.scan(file.getValue(), true);
+            library.put(info.name(), info);
+          }
+        } catch (RuntimeException e) {
+          reportSkipped(
+              diagnostics,
+              targets,
+              file.getKey(),
+              location,
+              "the class file is malformed (" + e.getMessage() + ")");
         }
       }
       Map<String, ClassInfo> analyzed = new TreeMap<>(project);
@@ -133,6 +167,7 @@ public final class LibraryTransformer {
       Plan plan = new ForPlanner(index, library.keySet(), diagnostics).plan(group.getValue());
       new DispatchAnalyzer(index, plan, diagnostics).analyze();
       new FrameworkAnalyzer(index, plan, diagnostics).analyze();
+      unreadable.putAll(index.unreadable());
       if (!plan.isEmpty() && isSigned(files)) {
         // Reported before the hasErrors gate below: a policy that raises GB0304 to error must stop
         // the write, not just warn after the copy was already produced.
@@ -145,29 +180,69 @@ public final class LibraryTransformer {
       prepared.add(new Prepared(group.getKey(), entry, files, library, plan));
     }
 
-    clean(outputDir);
+    ClassIndex.reportUnreadable(unreadable, diagnostics);
+
     if (diagnostics.hasErrors()) {
+      OutputFiles.clean(outputDir, Set.of());
       return new LibraryReport(
           List.of(), List.of(), diagnostics.all(), OpenedElements.EMPTY, System.nanoTime() - start);
     }
     List<LibraryReport.Replacement> replacements = new ArrayList<>();
     List<OpenedElement> opened = new ArrayList<>();
     List<Widening> widenings = new ArrayList<>();
+    List<Output> outputs = new ArrayList<>();
     for (Prepared entry : prepared) {
       if (entry.plan().isEmpty()) {
         continue;
       }
-      Path copy = write(entry, outputDir);
+      Path copy = outputsOf(entry, outputDir, outputs);
       replacements.add(new LibraryReport.Replacement(entry.path(), copy));
       opened.addAll(entry.plan().opened());
       widenings.addAll(entry.plan().widenings());
     }
+    // What the libraries still hold stays where it is until it changes, with the modification time
+    // of its input: the compiler of the tests then finds them up to date (see OutputFiles).
+    Path root = outputDir.toAbsolutePath().normalize();
+    OutputFiles.clean(
+        outputDir,
+        outputs.stream()
+            .map(output -> OutputFiles.relative(root, output.path().toAbsolutePath().normalize()))
+            .collect(Collectors.toSet()));
+    outputs.forEach(output -> OutputFiles.write(output.path(), output.content(), output.source()));
     return new LibraryReport(
         replacements,
         widenings,
         diagnostics.all(),
         OpenedElements.of(opened),
         System.nanoTime() - start);
+  }
+
+  /** The class files of the types the requests open, as the entry names them. */
+  private static Set<String> targetResources(List<ForPlanner.Request> requests) {
+    Set<String> resources = new HashSet<>();
+    for (ForPlanner.Request request : requests) {
+      resources.add(request.declaration().type().replace('.', '/') + ".class");
+    }
+    return resources;
+  }
+
+  /**
+   * A class file that cannot be processed, too new or malformed, is skipped with a warning, as the
+   * rest of the library does not depend on it; the class a declaration opens, also as a {@code
+   * META-INF/versions/<N>/} copy, stays an error, because the test cannot get what it asked for.
+   */
+  private static void reportSkipped(
+      Diagnostics diagnostics, Set<String> targets, String path, String location, String problem) {
+    Matcher versioned = VERSIONED_CLASS.matcher(path);
+    if (targets.contains(versioned.matches() ? versioned.group(1) : path)) {
+      diagnostics.report(RuleId.GB0303, location, problem);
+    } else {
+      diagnostics.reportAtMost(
+          RuleId.GB0303,
+          Severity.WARN,
+          location,
+          problem + "; the class is skipped and the test copy keeps it unchanged");
+    }
   }
 
   private record Prepared(
@@ -177,6 +252,41 @@ public final class LibraryTransformer {
       Map<String, ClassInfo> library,
       Plan plan) {}
 
+  /**
+   * Locates an element of an opened class at the first declaration of its type or of an enclosing
+   * type, for the findings of the analyses after planning; the elements of the project's own
+   * classes and of superclasses opened with {@code inherited} are not located.
+   */
+  private static Function<ElementInfo, Optional<SourceLocation>> locator(
+      List<Declaration> declarations, List<Path> sourceRoots) {
+    Map<String, SourceLocation> byType = new HashMap<>();
+    for (Declaration declaration : declarations) {
+      byType.computeIfAbsent(declaration.type(), type -> location(declaration, sourceRoots));
+    }
+    return element -> {
+      for (String type = element.ownerName(); ; type = type.substring(0, type.lastIndexOf('$'))) {
+        SourceLocation location = byType.get(type);
+        if (location != null || type.lastIndexOf('$') < 0) {
+          return Optional.ofNullable(location);
+        }
+      }
+    };
+  }
+
+  /**
+   * The file and line of a declaration: below the first source directory that has the file, else
+   * relative to its source directory, as the scan found it.
+   */
+  private static SourceLocation location(Declaration declaration, List<Path> sourceRoots) {
+    for (Path root : sourceRoots) {
+      Path file = root.resolve(declaration.source()).toAbsolutePath().normalize();
+      if (Files.isRegularFile(file)) {
+        return new SourceLocation(file.toString(), declaration.line());
+      }
+    }
+    return new SourceLocation(declaration.source(), declaration.line());
+  }
+
   private static List<Integer> locate(
       Declaration declaration,
       ClasspathEntries entries,
@@ -184,13 +294,11 @@ public final class LibraryTransformer {
       Diagnostics diagnostics) {
     String resource = declaration.type().replace('.', '/') + ".class";
     String type = Names.sourceName(declaration.type());
+    String element = Names.sourceName(declaration.testClass());
     for (Path dir : projectClasses) {
       if (Files.isRegularFile(dir.resolve(resource))) {
         diagnostics.report(
-            RuleId.GB0204,
-            type,
-            "belongs to this project; open it with @GlassBox in the main code"
-                + where(declaration));
+            RuleId.GB0204, element, TestCodeMessages.belongsToProject(type) + where(declaration));
         return List.of();
       }
     }
@@ -199,8 +307,8 @@ public final class LibraryTransformer {
       boolean jdk = ClassLoader.getPlatformClassLoader().getResource(resource) != null;
       diagnostics.report(
           RuleId.GB0204,
-          type,
-          (jdk ? "is a JDK class; JDK classes cannot be opened" : "is not on the test classpath")
+          element,
+          (jdk ? TestCodeMessages.jdkClass(type) : TestCodeMessages.notOnClasspath(type))
               + where(declaration));
     }
     return found;
@@ -223,7 +331,16 @@ public final class LibraryTransformer {
     return manifest != null && stripDigests(manifest) != manifest;
   }
 
-  private static Path write(Prepared entry, Path outputDir) {
+  /** A file to write: where, what and the input file it comes from. */
+  private record Output(Path path, OutputFiles.Content content, Path source) {}
+
+  /**
+   * Collects the files of the copy of an entry, and the opened and original class files for the
+   * leak verification.
+   *
+   * @return the path of the copy
+   */
+  private static Path outputsOf(Prepared entry, Path outputDir, List<Output> outputs) {
     // The copy keeps the file name: on the module path, the name of an automatic module comes from
     // it.
     Path target =
@@ -248,18 +365,31 @@ public final class LibraryTransformer {
         // Also for a multi-release copy under META-INF/versions/<N>/: the leak verification needs
         // its original and opened bytes too, under the same path as in the jar.
         byte[] rewritten = ClassRewriter.rewrite(bytes, entry.plan());
-        writeFile(inside(outputDir.resolve("opened"), path), rewritten);
-        writeFile(inside(outputDir.resolve("original"), path), bytes);
+        // A jar has one modification time; a class directory one per file.
+        Path source = jar ? entry.path() : entry.path().resolve(path);
+        byte[] original = bytes;
+        outputs.add(
+            new Output(
+                inside(outputDir.resolve(OPENED_DIRECTORY), path),
+                out -> out.write(rewritten),
+                source));
+        outputs.add(
+            new Output(
+                inside(outputDir.resolve(ORIGINAL_DIRECTORY), path),
+                out -> out.write(original),
+                source));
         bytes = rewritten;
       }
       output.put(path, bytes);
     }
     if (jar) {
-      writeJar(target, output);
+      outputs.add(new Output(target, out -> writeJar(out, output), entry.path()));
     } else {
       output.forEach((path, bytes) -> {
         if (!path.endsWith("/")) {
-          writeFile(inside(target, path), bytes);
+          outputs.add(
+              new Output(
+                  inside(target, path), out -> out.write(bytes), entry.path().resolve(path)));
         }
       });
     }
@@ -293,22 +423,16 @@ public final class LibraryTransformer {
     }
   }
 
-  private static void writeJar(Path target, Map<String, byte[]> files) {
-    try {
-      Files.createDirectories(target.getParent());
-      try (OutputStream file = Files.newOutputStream(target);
-          ZipOutputStream zip = new ZipOutputStream(file)) {
-        for (Map.Entry<String, byte[]> entry : files.entrySet()) {
-          ZipEntry zipEntry = new ZipEntry(entry.getKey());
-          zipEntry.setTimeLocal(ENTRY_TIME);
-          zip.putNextEntry(zipEntry);
-          zip.write(entry.getValue());
-          zip.closeEntry();
-        }
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot write " + target, e);
+  private static void writeJar(OutputStream out, Map<String, byte[]> files) throws IOException {
+    ZipOutputStream zip = new ZipOutputStream(out);
+    for (Map.Entry<String, byte[]> entry : files.entrySet()) {
+      ZipEntry zipEntry = new ZipEntry(entry.getKey());
+      zipEntry.setTimeLocal(ENTRY_TIME);
+      zip.putNextEntry(zipEntry);
+      zip.write(entry.getValue());
+      zip.closeEntry();
     }
+    zip.finish();
   }
 
   private static Map<String, ClassInfo> scanDirectories(List<Path> dirs) {
@@ -353,21 +477,6 @@ public final class LibraryTransformer {
         + ")";
   }
 
-  private static void clean(Path output) {
-    try {
-      Files.createDirectories(output);
-      try (Stream<Path> stream = Files.walk(output)) {
-        for (Path path : stream.sorted(Comparator.reverseOrder()).toList()) {
-          if (!path.equals(output)) {
-            Files.delete(path);
-          }
-        }
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot clean " + output, e);
-    }
-  }
-
   /**
    * {@code directory.resolve(name)} for the name of an entry of a library, refusing a name that
    * leaves the directory ({@code ../}, an absolute path): a jar is third-party input, and its entry
@@ -382,22 +491,15 @@ public final class LibraryTransformer {
     return target;
   }
 
-  private static void writeFile(Path target, byte[] bytes) {
-    try {
-      Files.createDirectories(target.getParent());
-      Files.write(target, bytes);
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot write " + target, e);
-    }
-  }
-
   /** Finds the classpath entries with a class; jar listings are read once. */
   private static final class ClasspathEntries {
     private final List<Path> classpath;
     private final Map<Path, Set<String>> jarEntries = new HashMap<>();
+    private final Map<String, String> unreadable;
 
-    ClasspathEntries(List<Path> classpath) {
+    ClasspathEntries(List<Path> classpath, Map<String, String> unreadable) {
       this.classpath = classpath;
+      this.unreadable = unreadable;
     }
 
     List<Integer> findAll(String resource) {
@@ -414,15 +516,7 @@ public final class LibraryTransformer {
     }
 
     private Set<String> names(Path jar) {
-      return jarEntries.computeIfAbsent(
-          jar,
-          path -> {
-            try (ZipFile zip = new ZipFile(path.toFile())) {
-              return zip.stream().map(ZipEntry::getName).collect(Collectors.toSet());
-            } catch (IOException e) {
-              throw new UncheckedIOException("Cannot read " + path, e);
-            }
-          });
+      return jarEntries.computeIfAbsent(jar, path -> ClassIndex.listEntries(path, unreadable));
     }
 
     /** Reads all files of an entry in their original order; directories end with {@code /}. */
