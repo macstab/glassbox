@@ -21,6 +21,8 @@ import org.eclipse.ui.PartInitException;
  */
 public class UsesSearchPage extends AbstractTextSearchViewPage {
 
+  private static final Match[] NONE = new Match[0];
+
   /** Creates the page; Eclipse instantiates it from {@code plugin.xml}. */
   public UsesSearchPage() {
     super(FLAG_LAYOUT_TREE);
@@ -50,6 +52,17 @@ public class UsesSearchPage extends AbstractTextSearchViewPage {
   @Override
   protected void configureTableViewer(TableViewer viewer) {
     throw new UnsupportedOperationException("the uses are shown as a tree of files");
+  }
+
+  /** A use is its own match; a test file row has none, as the Search view's file results do. */
+  @Override
+  public Match[] getDisplayedMatches(Object element) {
+    return element instanceof Match match ? new Match[] {match} : NONE;
+  }
+
+  @Override
+  public int getDisplayedMatchCount(Object element) {
+    return element instanceof Match ? 1 : 0;
   }
 
   @Override

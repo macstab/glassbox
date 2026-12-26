@@ -8,8 +8,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.verify;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -25,18 +28,25 @@ import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IMethod;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.search.SearchMatch;
+import org.eclipse.jface.text.Region;
+import org.eclipse.jface.viewers.OpenEvent;
 import org.eclipse.jface.viewers.StructuredViewer;
 import org.eclipse.jface.viewers.TableViewer;
+import org.eclipse.jface.viewers.TreePath;
+import org.eclipse.jface.viewers.TreeSelection;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.search.ui.NewSearchUI;
 import org.eclipse.search.ui.text.AbstractTextSearchResult;
+import org.eclipse.search.ui.text.AbstractTextSearchViewPage;
 import org.eclipse.search.ui.text.Match;
+import org.eclipse.search2.internal.ui.basic.views.TreeViewerNavigator;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IFileEditorInput;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.part.IPageSite;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedConstruction;
 
 /** The query a click on "N uses in tests" runs, its result and the page that shows it. */
 class UsesSearchTest {
@@ -323,6 +333,126 @@ class UsesSearchTest {
     verify(tree).setLabelProvider(org.mockito.ArgumentMatchers.isA(UsesSearchPage.Labels.class));
     assertThatThrownBy(() -> page.configureTableViewer(mock(TableViewer.class)))
         .isInstanceOf(UnsupportedOperationException.class);
+  }
+
+  /** A result of one file with one use, and the page showing it with that use selected. */
+  private static final class ShownUse implements AutoCloseable {
+
+    final IFile file = file("CalcTest.java");
+    final UsesMatch use = new UsesMatch(file, 12, 5, 2, "int a = x.state;");
+    final UsesSearchResult result = (UsesSearchResult) query(List.of()).getSearchResult();
+    final List<Object[]> opened = new ArrayList<>();
+    final TreeViewer viewer = mock(TreeViewer.class);
+    final UsesSearchPage page;
+    final IWorkbenchPage workbench = mock(IWorkbenchPage.class);
+    // The page moves on to the next item with a navigator that needs a display and SWT.
+    final MockedConstruction<TreeViewerNavigator> navigator =
+        mockConstruction(TreeViewerNavigator.class);
+
+    ShownUse(boolean selectTheFile) throws Exception {
+      result.addMatch(use);
+      IPageSite site = mock(IPageSite.class);
+      doReturn(workbench).when(site).getPage();
+      doReturn(
+              new TreeSelection(
+                  new TreePath(selectTheFile ? new Object[] {file} : new Object[] {file, use})))
+          .when(viewer)
+          .getStructuredSelection();
+      doReturn(new UsesSearchPage.Files(() -> result)).when(viewer).getContentProvider();
+      // The real constructor needs the running Search plugin and a display: the page is given
+      // the state the Search view would have set, and is asked what it would open.
+      page =
+          mock(
+              UsesSearchPage.class,
+              call ->
+                  switch (call.getMethod().getName()) {
+                    case "getSite" -> site;
+                    case "getCurrentMatchLocation" -> {
+                      Match match = call.getArgument(0);
+                      yield new Region(match.getOffset(), match.getLength());
+                    }
+                    case "openAndSelect" -> {
+                      opened.add(call.getArguments());
+                      yield null;
+                    }
+                    default -> call.callRealMethod();
+                  });
+      set("fViewer", viewer);
+      set("fInput", result);
+      set("fCurrentMatchIndex", -1);
+    }
+
+    @Override
+    public void close() {
+      navigator.close();
+    }
+
+    private void set(String field, Object value) throws Exception {
+      Field f = AbstractTextSearchViewPage.class.getDeclaredField(field);
+      f.setAccessible(true);
+      f.set(page, value);
+    }
+
+    void doubleClick() throws Exception {
+      Method handleOpen =
+          AbstractTextSearchViewPage.class.getDeclaredMethod("handleOpen", OpenEvent.class);
+      handleOpen.setAccessible(true);
+      handleOpen.invoke(page, new OpenEvent(viewer, viewer.getStructuredSelection()));
+    }
+
+    void assertOpenedTheUse() {
+      assertThat(opened).hasSize(1);
+      assertThat(opened.get(0)).startsWith(workbench, file, 12, 5);
+    }
+  }
+
+  @Test
+  void aDoubleClickOnAUseOpensItsTestFileAtTheUse() throws Exception {
+    try (ShownUse shown = new ShownUse(false)) {
+      shown.doubleClick();
+
+      shown.assertOpenedTheUse();
+    }
+  }
+
+  @Test
+  void nextMatchLandsOnTheSelectedUse() throws Exception {
+    try (ShownUse shown = new ShownUse(false)) {
+      shown.page.gotoNextMatch();
+
+      shown.assertOpenedTheUse();
+    }
+  }
+
+  @Test
+  void previousMatchLandsOnTheSelectedUse() throws Exception {
+    try (ShownUse shown = new ShownUse(false)) {
+      shown.page.gotoPreviousMatch();
+
+      shown.assertOpenedTheUse();
+    }
+  }
+
+  @Test
+  void removingTheSelectedUseRemovesThatUseFromTheResult() throws Exception {
+    try (ShownUse shown = new ShownUse(false)) {
+      shown.page.internalRemoveSelected();
+
+      assertThat(shown.result.hasMatches()).isFalse();
+    }
+  }
+
+  @Test
+  void aTestFileRowShowsNoMatchOfItsOwnButCountsItsUsesForTheView() throws Exception {
+    try (ShownUse shown = new ShownUse(true)) {
+      assertThat(shown.page.getDisplayedMatchCount(shown.file)).isZero();
+      assertThat(shown.page.getDisplayedMatches(shown.file)).isEmpty();
+      assertThat(shown.page.getDisplayedMatchCount(shown.use)).isEqualTo(1);
+      assertThat(shown.page.getDisplayedMatches(shown.use)).containsExactly(shown.use);
+      shown.doubleClick();
+      assertThat(shown.opened).isEmpty();
+      verify(shown.viewer).setExpandedState(shown.file, true);
+    }
   }
 
   @Test
