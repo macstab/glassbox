@@ -29,6 +29,10 @@ public final class NetbeansConfEditor {
           "[ ]*-J-javaagent:(?:\\\\?\"[^\"]*glassbox-javac-agent[^\"]*\\\\?\""
               + "|\\S*glassbox-javac-agent\\S*)[ ]*");
 
+  // What the shell of the launcher reads as syntax: the quotes (the active one ends the value
+  // early), substitutions, separators, redirections, globs, comments and line breaks.
+  private static final Pattern SHELL_SYNTAX = Pattern.compile("[\"'`$;&|<>()*?!#\\[\\]{}\\r\\n]");
+
   private NetbeansConfEditor() {}
 
   /**
@@ -50,7 +54,8 @@ public final class NetbeansConfEditor {
    * @return the new content
    * @throws IllegalArgumentException if the conf does not assign {@code netbeans_default_options}
    * @throws IllegalStateException if the assignment the launcher uses is in a form that cannot be
-   *     rewritten safely (a value built from other variables, say)
+   *     rewritten safely (a value built from other variables, say), or the path has a character
+   *     that the launcher would read as shell syntax, such as a quote
    */
   public static String withAgent(String conf, String agentJarPath) {
     Line line =
@@ -61,6 +66,11 @@ public final class NetbeansConfEditor {
                         "netbeans_default_options is set in a form that cannot be edited safely")
                     : new IllegalArgumentException(
                         "no netbeans_default_options line in netbeans.conf"));
+    if (SHELL_SYNTAX.matcher(agentJarPath).find()) {
+      throw new IllegalStateException(
+          "the agent path has a character the launcher would read as shell syntax: "
+              + agentJarPath);
+    }
     // Only the blanks next to a removed agent option are tidied; the others are the user's.
     String rest =
         AGENT_OPTION

@@ -244,6 +244,52 @@ class NetbeansConfEditorTest {
   }
 
   @Test
+  void aPathWithTheActiveQuoteIsRefusedInEveryFormOfTheValue() {
+    // The quote would end the value early: what follows would run as shell code.
+    String single = "netbeans_default_options='-J-Xmx4g'\n";
+    String double_ = "netbeans_default_options=\"-J-Xmx4g\"\n";
+    String unquoted = "netbeans_default_options=-J-Xmx4g\n";
+
+    assertThatThrownBy(() -> NetbeansConfEditor.withAgent(single, "/home/o'brien/agent.jar"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("/home/o'brien/agent.jar");
+    assertThatThrownBy(() -> NetbeansConfEditor.withAgent(double_, "/home/a\"b/agent.jar"))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> NetbeansConfEditor.withAgent(unquoted, "/home/a\"b/agent.jar"))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void aPathWithOtherShellSyntaxIsRefused() {
+    String conf = "netbeans_default_options=\"-J-Xmx4g\"\n";
+
+    for (char special : "'`$;&|<>()*?!#[]{}\n\r".toCharArray()) {
+      assertThatThrownBy(() -> NetbeansConfEditor.withAgent(conf, "/home/a" + special + "b.jar"))
+          .as("path with %s", special == '\n' || special == '\r' ? "a line break" : special)
+          .isInstanceOf(IllegalStateException.class);
+    }
+  }
+
+  @Test
+  void aPathWithoutShellSyntaxIsWrittenAsItIs() {
+    String conf = "netbeans_default_options=\"-J-Xmx4g\"\n";
+
+    assertThat(NetbeansConfEditor.withAgent(conf, "C:\\Users\\Zoë Müller\\.glassbox\\agent~1.jar"))
+        .isEqualTo(
+            "netbeans_default_options=\"-J-Xmx4g -J-javaagent:\\\"C:\\Users\\Zoë Müller"
+                + "\\.glassbox\\agent~1.jar\\\"\"\n");
+    assertThat(NetbeansConfEditor.withAgent(conf, "/home/dev/a_b-c.d+e,f=g@h%i:j.jar"))
+        .contains("-J-javaagent:/home/dev/a_b-c.d+e,f=g@h%i:j.jar");
+  }
+
+  @Test
+  void aPathWithShellSyntaxIsNotRefusedForAConfWithoutTheOptionsLine() {
+    // Nothing is written there, so there is nothing to refuse.
+    assertThatThrownBy(() -> NetbeansConfEditor.withAgent("# none\n", "/home/a'b/agent.jar"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void spacesInsideOtherOptionsStayAsTheyWere() {
     String conf = "netbeans_default_options=\"-J-Dmsg=\\\"a  b\\\"  -J-Xss2m\"\n";
 
