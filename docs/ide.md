@@ -21,8 +21,9 @@ The access decision belongs to the compiler the editor runs.
   Neither has such an extension point, and hiding a marker afterwards leaves completion and navigation broken. A
   Java agent wraps the compiler's own checks as its classes load: `ide/jdt` (`glassbox-jdt`) wraps `canBeSeenBy`
   of the ECJ bindings, `SourceTypeBinding.isNestmateOf` and `ProblemReporter.sealedSupertypeDoesNotPermit`;
-  `ide/javac-agent` (`glassbox-javac-agent`) wraps `Resolve.isAccessible` and `Log.report(JCDiagnostic)`. Both
-  share `HookLoader` from `ide/agent-core`. The fixes, reflection rewrite, completion, declaration checks and use
+  `ide/javac-agent` (`glassbox-javac-agent`) wraps `Resolve.isAccessible`, `Log.report(JCDiagnostic)` and
+  `Lower.needsProtectedAccess`, which keeps javac from failing on an opened protected member when it writes class
+  files. Both share `HookLoader` from `ide/agent-core`. The fixes, reflection rewrite, completion, declaration checks and use
   counts come from one engine on the JDT DOM, `ide/jdt-fixes`, used by `ide/eclipse`, by the jdt.ls bundle
   `ide/jdtls` and by `ide/netbeans`.
 
@@ -455,8 +456,12 @@ as in the build.
 javac reads the annotations of a class file only once it has completed the class, so in NetBeans three cases stay
 errors that the build accepts: a nested type opened by its outer class's `@GlassBox(all = true)` or `types = true`
 when the file names the outer class first by its qualified name (import the outer class instead); with
-`@GlassBoxFor(inherited = true)`, a private member of a superclass (protected and package-private members are
-opened); and a `typeName` in a package the compilation has not read yet (use `type = X.class`).
+`@GlassBoxFor(inherited = true)`, a private method of a superclass called through the subclass (`client.helper()`;
+javac does not take a private method for a member of the subclass, so call it on the superclass,
+`((Base) client).helper()`; a private field and protected and package-private members are opened); and a
+`typeName` in a package the compilation has not read yet (use `type = X.class`). `inherited = true` works below
+source 9 too: the declared type comes from `type` or from the annotated field, and only a `typeName` is looked up
+by name.
 
 ECJ replaces the sealed supertype of an anonymous class with `Object` after reporting it, so an anonymous subclass
 of an `unseal = true` type stays an error; use a named nested or local class. `ScopeGuardWeaver` guards
