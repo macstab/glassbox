@@ -1293,6 +1293,13 @@ public final class Scenario implements IApplication {
         "the label names the member: " + query.getLabel());
     check(result.getImageDescriptor() != null, "the result has an icon");
 
+    // What the editor asks for: a mining above each opened member, for a Java file only.
+    var document = new org.eclipse.jface.text.Document(read(calc));
+    var provided = minings(calc, document);
+    check(provided.size() == 1, "one mining above the opened field: " + provided);
+    check(minings(project.getFile("notes.txt"), document).isEmpty(), "none for another file");
+    check(minings(null, document).isEmpty(), "none without an editor");
+
     IFile idle =
         write(
             project,
@@ -1335,6 +1342,32 @@ public final class Scenario implements IApplication {
     check(
         UsesSearchPage.class.getName().equals(page.get().getAttribute("class")),
         "the page is the class of the bundle");
+  }
+
+  /** The code minings the provider offers for a file open in an editor, none without one. */
+  private static List<? extends org.eclipse.jface.text.codemining.ICodeMining> minings(
+      IFile file, org.eclipse.jface.text.IDocument document) throws Exception {
+    var editor =
+        file == null
+            ? null
+            : (org.eclipse.ui.texteditor.ITextEditor)
+                Proxy.newProxyInstance(
+                    Scenario.class.getClassLoader(),
+                    new Class<?>[] {org.eclipse.ui.texteditor.ITextEditor.class},
+                    (proxy, method, args) ->
+                        switch (method.getName()) {
+                          case "getEditorInput" -> new org.eclipse.ui.part.FileEditorInput(file);
+                          default -> throw new UnsupportedOperationException(method.getName());
+                        });
+    OpenedCodeMinings provider = new OpenedCodeMinings();
+    provider.setContext(
+        new org.eclipse.core.runtime.IAdaptable() {
+          @Override
+          public <T> T getAdapter(Class<T> type) {
+            return type == org.eclipse.ui.texteditor.ITextEditor.class ? type.cast(editor) : null;
+          }
+        });
+    return provider.provideCodeMinings(viewer(document), MONITOR).get();
   }
 
   private static void check(boolean condition, String what) {

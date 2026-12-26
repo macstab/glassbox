@@ -28,11 +28,14 @@ import org.eclipse.jdt.core.search.SearchMatch;
 import org.eclipse.jface.viewers.StructuredViewer;
 import org.eclipse.jface.viewers.TableViewer;
 import org.eclipse.jface.viewers.TreeViewer;
+import org.eclipse.search.ui.NewSearchUI;
 import org.eclipse.search.ui.text.AbstractTextSearchResult;
 import org.eclipse.search.ui.text.Match;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IFileEditorInput;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.part.IPageSite;
 import org.junit.jupiter.api.Test;
 
 /** The query a click on "N uses in tests" runs, its result and the page that shows it. */
@@ -320,5 +323,52 @@ class UsesSearchTest {
     verify(tree).setLabelProvider(org.mockito.ArgumentMatchers.isA(UsesSearchPage.Labels.class));
     assertThatThrownBy(() -> page.configureTableViewer(mock(TableViewer.class)))
         .isInstanceOf(UnsupportedOperationException.class);
+  }
+
+  @Test
+  void aMatchIsOpenedInTheEditorOfTheSearchViewsPage() throws Exception {
+    IFile file = file("CalcTest.java");
+    List<Object[]> opened = new ArrayList<>();
+    IWorkbenchPage workbench = mock(IWorkbenchPage.class);
+    IPageSite site = mock(IPageSite.class);
+    doReturn(workbench).when(site).getPage();
+    // The platform's editor opener needs a workbench window: the page is asked what it would open.
+    UsesSearchPage page =
+        mock(
+            UsesSearchPage.class,
+            call ->
+                switch (call.getMethod().getName()) {
+                  case "getSite" -> site;
+                  case "openAndSelect" -> {
+                    opened.add(call.getArguments());
+                    yield null;
+                  }
+                  default -> call.callRealMethod();
+                });
+
+    page.showMatch(new Match(file, 12, 5), 12, 5, true);
+
+    assertThat(opened).hasSize(1);
+    assertThat(opened.get(0)).containsExactly(workbench, file, 12, 5, true);
+  }
+
+  @Test
+  void aClickOnTheUsesLineStartsTheQueryOfItsMemberInTheBackground() throws Exception {
+    // The Search view's own start needs a workbench: the click is checked up to that call.
+    OpenedCodeMinings.Mining mining =
+        new OpenedCodeMinings.Mining(
+            0,
+            new org.eclipse.jface.text.Document("class A {}"),
+            new OpenedCodeMinings(),
+            "Opened for tests by @GlassBox · 0 uses in tests",
+            named("state", type("Calc")));
+    try (var search = org.mockito.Mockito.mockStatic(NewSearchUI.class)) {
+      mining.getAction().accept(null);
+
+      var started = org.mockito.ArgumentCaptor.forClass(org.eclipse.search.ui.ISearchQuery.class);
+      search.verify(() -> NewSearchUI.runQueryInBackground(started.capture()));
+      assertThat(started.getValue()).isInstanceOf(UsesSearchQuery.class);
+      assertThat(started.getValue().getLabel()).isEqualTo("'Calc.state' - 0 uses in tests");
+    }
   }
 }

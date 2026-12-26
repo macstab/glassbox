@@ -125,7 +125,8 @@ public final class OpenedCodeMinings extends AbstractCodeMiningProvider {
     return offset;
   }
 
-  private static final class Mining extends LineHeaderCodeMining {
+  /** The line above a member; a click on it runs {@link UsesSearchQuery}. */
+  static final class Mining extends LineHeaderCodeMining {
 
     Mining(
         int line,
