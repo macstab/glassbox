@@ -9,7 +9,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -585,6 +587,18 @@ class LeakVerifierTest {
                 .hasMessage(
                     "Cannot read the artifact " + truncated + ": " + e.getCause().getMessage())
                 .hasCauseInstanceOf(ZipException.class));
+  }
+
+  @Test
+  void theReasonOfAFailureNeitherRepeatsThePathNorReadsNull() {
+    assertThat(LeakVerifier.reasonOf(new ZipException("zip END header not found")))
+        .isEqualTo("zip END header not found");
+    assertThat(
+            LeakVerifier.reasonOf(new FileSystemException("/a/b.jar", null, "Permission denied")))
+        .isEqualTo("Permission denied");
+    assertThat(LeakVerifier.reasonOf(new NoSuchFileException("/a/b.jar")))
+        .isEqualTo("NoSuchFileException");
+    assertThat(LeakVerifier.reasonOf(new IOException())).isEqualTo("IOException");
   }
 
   @Test

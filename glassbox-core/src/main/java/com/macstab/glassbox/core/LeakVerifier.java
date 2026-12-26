@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -349,8 +350,21 @@ public final class LeakVerifier {
       scanEntries(zip, artifact.getFileName().toString(), main, catalog, diagnostics);
     } catch (IOException e) {
       throw new UncheckedIOException(
-          "Cannot read the artifact " + artifact + ": " + e.getMessage(), e);
+          "Cannot read the artifact " + artifact + ": " + reasonOf(e), e);
     }
+  }
+
+  /**
+   * Why an I/O operation failed, for a message that already names the file: the reason of a {@link
+   * FileSystemException}, whose message repeats the path, or else the message, and the exception's
+   * name if there is none.
+   *
+   * @param e the failure
+   * @return the reason, never {@code null}
+   */
+  static String reasonOf(IOException e) {
+    String reason = e instanceof FileSystemException f ? f.getReason() : e.getMessage();
+    return reason != null ? reason : e.getClass().getSimpleName();
   }
 
   /**
@@ -417,7 +431,7 @@ public final class LeakVerifier {
       scanEntries(opened, artifact.getFileName().toString(), main, catalog, diagnostics);
     } catch (IOException e) {
       throw new UncheckedIOException(
-          "Cannot read the artifact " + artifact + ": " + e.getMessage(), e);
+          "Cannot read the artifact " + artifact + ": " + reasonOf(e), e);
     }
   }
 

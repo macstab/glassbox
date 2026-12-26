@@ -72,10 +72,9 @@ public final class Planner {
   private boolean copiedToAccessor(ClassInfo info, ClassInfo.MethodInfo method) {
     return elements.method(info, method).has(ElementInfo.Flag.RECORD_ACCESSOR)
         && info.fields().stream()
-            .anyMatch(
-                field ->
-                    field.name().equals(method.name())
-                        && Objects.equals(field.glassBox(), method.glassBox()));
+            .anyMatch(field ->
+                field.name().equals(method.name())
+                    && Objects.equals(field.glassBox(), method.glassBox()));
   }
 
   private void planType(ClassInfo info, Plan plan) {
