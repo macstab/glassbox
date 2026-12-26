@@ -177,8 +177,13 @@ settings.
 The `glassbox:policy` and `glassbox:fingerprint` executions the extension adds for a POM that does not bind them take
 the plugin-level `<configuration>` and the policy settings of the POM's own executions (`requiredAudit`, `severities`,
 `testClasses`, ...), and run with `skip = false`: the project is active, so `-Dglassbox.skip=true` does not turn off the
-policy the compiler reads. All goals share one policy file: if two executions configure the policy differently, the
-build fails and names them. Set the policy settings once at plugin level, or alike in every execution.
+policy the compiler reads. All goals share one policy file, and the extension picks the settings of the policy it adds
+like this: an execution whose policy settings equal the plugin level is not compared with anything, and the policy
+takes the settings of the one execution that deviates from the plugin level (so a `transform` at plugin level and a
+`verify` that sets `denyTargets` is no conflict, and the policy file gets the `denyTargets` of `verify`). The build
+fails, and names both executions, only if two executions each deviate from the plugin level in different ways; the
+order of nested entries, for example of the `severities`, does not matter. Set the policy settings once at plugin
+level, or alike in every execution.
 
 Maven 4's concurrent builder (`-b concurrent`, 4.0.0-rc-7) does not reliably order a module's `clean` before its
 first default-lifecycle step in a multi-module build with an aggregator parent. A plugin that writes to `target`
