@@ -4,11 +4,8 @@ package com.macstab.glassbox.core;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -134,7 +131,7 @@ public final class GlassBoxTransformer {
     ClassIndex.reportUnreadable(index.unreadable(), diagnostics);
 
     if (diagnostics.hasErrors()) {
-      clean(output, Set.of());
+      OutputFiles.clean(output, Set.of());
       return new Report(
           List.of(),
           diagnostics.all(),
@@ -142,9 +139,10 @@ public final class GlassBoxTransformer {
           OpenedElements.EMPTY,
           System.nanoTime() - start);
     }
-    // What the input still holds stays where it is until it changes: a build tool that watches the
-    // output (the Maven compiler's change detection) then sees only the files that changed.
-    clean(output, files.keySet());
+    // What the input still holds stays where it is until it changes, and every output file carries
+    // the modification time of its input file: a build tool that watches the output (the Maven
+    // compiler's change detection) then sees a change exactly when the input changed.
+    OutputFiles.clean(output, files.keySet());
     Map<String, String> classByPath = new TreeMap<>();
     pathByClass.forEach((name, path) -> classByPath.put(path, name));
     List<Map.Entry<String, Path>> rewrite = new ArrayList<>();
@@ -159,13 +157,16 @@ public final class GlassBoxTransformer {
     }
     rewrite.parallelStream()
         .forEach(file ->
-            write(
+            OutputFiles.write(
                 output.resolve(file.getKey()),
-                ClassRewriter.rewrite(
-                    classBytes.containsKey(file.getKey())
-                        ? classBytes.get(file.getKey())
-                        : read(file.getValue()),
-                    plan)));
+                out ->
+                    out.write(
+                        ClassRewriter.rewrite(
+                            classBytes.containsKey(file.getKey())
+                                ? classBytes.get(file.getKey())
+                                : read(file.getValue()),
+                            plan)),
+                file.getValue()));
     // Blackbox test modules read the module like any other: the opened packages are exported.
     SortedSet<String> packages = plan.packages();
     List<Map.Entry<String, Path>> descriptors =
@@ -174,9 +175,13 @@ public final class GlassBoxTransformer {
             : copy.stream().filter(file -> ModuleExports.isDescriptor(file.getKey())).toList();
     copy.removeAll(descriptors);
     for (Map.Entry<String, Path> file : descriptors) {
-      write(output.resolve(file.getKey()), ModuleExports.export(read(file.getValue()), packages));
+      OutputFiles.write(
+          output.resolve(file.getKey()),
+          out -> out.write(ModuleExports.export(read(file.getValue()), packages)),
+          file.getValue());
     }
-    copy.parallelStream().forEach(file -> copy(file.getValue(), output.resolve(file.getKey())));
+    copy.parallelStream()
+        .forEach(file -> OutputFiles.copy(file.getValue(), output.resolve(file.getKey())));
     int rewritten = rewrite.size() + descriptors.size();
     int copied = copy.size();
     return new Report(
@@ -259,70 +264,11 @@ public final class GlassBoxTransformer {
     return files;
   }
 
-  /**
-   * Creates {@code output} and removes from it every file whose relative path is not in {@code
-   * keep}, then every directory left empty.
-   */
-  private static void clean(Path output, Set<String> keep) {
-    try {
-      Files.createDirectories(output);
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot create " + output, e);
-    }
-    try (Stream<Path> stream = Files.walk(output)) {
-      // Deepest first, so a directory is looked at after what it held.
-      for (Path path : stream.sorted(Comparator.reverseOrder()).toList()) {
-        if (path.equals(output)) {
-          continue;
-        }
-        if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-          deleteIfEmpty(path);
-        } else if (!keep.contains(output.relativize(path).toString().replace('\\', '/'))) {
-          Files.delete(path);
-        }
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot clean " + output, e);
-    }
-  }
-
-  private static void deleteIfEmpty(Path directory) throws IOException {
-    try (Stream<Path> children = Files.list(directory)) {
-      if (children.findAny().isEmpty()) {
-        Files.delete(directory);
-      }
-    }
-  }
-
   private static byte[] read(Path file) {
     try {
       return Files.readAllBytes(file);
     } catch (IOException e) {
       throw new UncheckedIOException("Cannot read " + file, e);
-    }
-  }
-
-  private static void write(Path target, byte[] bytes) {
-    try {
-      if (Files.isRegularFile(target) && Arrays.equals(Files.readAllBytes(target), bytes)) {
-        return;
-      }
-      Files.createDirectories(target.getParent());
-      Files.write(target, bytes);
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot write " + target, e);
-    }
-  }
-
-  private static void copy(Path source, Path target) {
-    try {
-      if (Files.isRegularFile(target) && Files.mismatch(source, target) == -1) {
-        return;
-      }
-      Files.createDirectories(target.getParent());
-      Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot copy " + source + " to " + target, e);
     }
   }
 }

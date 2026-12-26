@@ -304,22 +304,28 @@ class TransformerContractTest {
   }
 
   @Test
-  void aSecondTransformOfTheSameInputTouchesNoOutputFile(@TempDir Path dir) throws Exception {
+  void everyOutputFileCarriesTheModificationTimeOfItsInputFile(@TempDir Path dir) throws Exception {
     Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
     Files.writeString(classes.resolve("application.properties"), "a=1");
+    FileTime first = FileTime.fromMillis(1_000_000_000_000L);
+    FileTime second = FileTime.fromMillis(1_100_000_000_000L);
     Path out = dir.resolve("out");
+    setModified(classes, first);
+
     GlassBoxTransformer.transform(classes, out, Options.defaults());
-    FileTime old = FileTime.fromMillis(1_000_000_000_000L);
-    List<Path> written = outputFiles(out);
-    for (Path file : written) {
-      Files.setLastModifiedTime(file, old);
+
+    assertThat(outputFiles(out)).hasSize(2);
+    for (Path file : outputFiles(out)) {
+      assertThat(Files.getLastModifiedTime(file)).as("written " + file).isEqualTo(first);
     }
 
+    // Same bytes, newer input: the kept output follows, as a build tool that compares file times
+    // (the Maven compiler's change detection) must see the input change.
+    setModified(classes, second);
     GlassBoxTransformer.transform(classes, out, Options.defaults());
 
-    assertThat(written).hasSize(2);
-    for (Path file : written) {
-      assertThat(Files.getLastModifiedTime(file)).as(file.toString()).isEqualTo(old);
+    for (Path file : outputFiles(out)) {
+      assertThat(Files.getLastModifiedTime(file)).as("kept " + file).isEqualTo(second);
     }
   }
 
@@ -330,11 +336,9 @@ class TransformerContractTest {
     Files.writeString(classes.resolve("application.properties"), "a=1");
     Files.writeString(classes.resolve("gone.properties"), "x");
     Path out = dir.resolve("out");
-    GlassBoxTransformer.transform(classes, out, Options.defaults());
     FileTime old = FileTime.fromMillis(1_000_000_000_000L);
-    for (Path file : outputFiles(out)) {
-      Files.setLastModifiedTime(file, old);
-    }
+    setModified(classes, old);
+    GlassBoxTransformer.transform(classes, out, Options.defaults());
     Files.writeString(classes.resolve("application.properties"), "a=2");
     Files.delete(classes.resolve("gone.properties"));
     Files.createDirectories(out.resolve("stale/deep"));
@@ -347,6 +351,34 @@ class TransformerContractTest {
     assertThat(Files.readString(out.resolve("application.properties"))).isEqualTo("a=2");
     assertThat(Files.getLastModifiedTime(out.resolve("com/acme/Calc.class"))).isEqualTo(old);
     assertThat(out.resolve("stale")).doesNotExist();
+  }
+
+  @Test
+  void aSymbolicLinkLeftInTheOutputIsReplacedNotFollowed(@TempDir Path dir) throws Exception {
+    Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
+    Files.writeString(classes.resolve("application.properties"), "a=1");
+    Path elsewhere = Files.writeString(dir.resolve("elsewhere.txt"), "untouched");
+    Path out = Files.createDirectories(dir.resolve("out"));
+    Files.createSymbolicLink(out.resolve("application.properties"), elsewhere);
+    Files.createDirectories(out.resolve("com/acme"));
+    Files.createSymbolicLink(out.resolve("com/acme/Calc.class"), elsewhere);
+
+    GlassBoxTransformer.transform(classes, out, Options.defaults());
+
+    assertThat(Files.readString(elsewhere)).isEqualTo("untouched");
+    assertThat(out.resolve("application.properties"))
+        .isRegularFile()
+        .satisfies(file -> assertThat(Files.isSymbolicLink(file)).isFalse());
+    assertThat(Files.isSymbolicLink(out.resolve("com/acme/Calc.class"))).isFalse();
+    assertThat(Files.readString(out.resolve("application.properties"))).isEqualTo("a=1");
+  }
+
+  private static void setModified(Path directory, FileTime time) throws IOException {
+    try (var stream = Files.walk(directory)) {
+      for (Path file : stream.filter(Files::isRegularFile).toList()) {
+        Files.setLastModifiedTime(file, time);
+      }
+    }
   }
 
   @Test

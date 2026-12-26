@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -25,6 +24,7 @@ import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -182,23 +182,33 @@ public final class LibraryTransformer {
 
     ClassIndex.reportUnreadable(unreadable, diagnostics);
 
-    clean(outputDir);
     if (diagnostics.hasErrors()) {
+      OutputFiles.clean(outputDir, Set.of());
       return new LibraryReport(
           List.of(), List.of(), diagnostics.all(), OpenedElements.EMPTY, System.nanoTime() - start);
     }
     List<LibraryReport.Replacement> replacements = new ArrayList<>();
     List<OpenedElement> opened = new ArrayList<>();
     List<Widening> widenings = new ArrayList<>();
+    List<Output> outputs = new ArrayList<>();
     for (Prepared entry : prepared) {
       if (entry.plan().isEmpty()) {
         continue;
       }
-      Path copy = write(entry, outputDir);
+      Path copy = outputsOf(entry, outputDir, outputs);
       replacements.add(new LibraryReport.Replacement(entry.path(), copy));
       opened.addAll(entry.plan().opened());
       widenings.addAll(entry.plan().widenings());
     }
+    // What the libraries still hold stays where it is until it changes, with the modification time
+    // of its input: the compiler of the tests then finds them up to date (see OutputFiles).
+    Path root = outputDir.toAbsolutePath().normalize();
+    OutputFiles.clean(
+        outputDir,
+        outputs.stream()
+            .map(output -> OutputFiles.relative(root, output.path().toAbsolutePath().normalize()))
+            .collect(Collectors.toSet()));
+    outputs.forEach(output -> OutputFiles.write(output.path(), output.content(), output.source()));
     return new LibraryReport(
         replacements,
         widenings,
@@ -321,7 +331,16 @@ public final class LibraryTransformer {
     return manifest != null && stripDigests(manifest) != manifest;
   }
 
-  private static Path write(Prepared entry, Path outputDir) {
+  /** A file to write: where, what and the input file it comes from. */
+  private record Output(Path path, OutputFiles.Content content, Path source) {}
+
+  /**
+   * Collects the files of the copy of an entry, and the opened and original class files for the
+   * leak verification.
+   *
+   * @return the path of the copy
+   */
+  private static Path outputsOf(Prepared entry, Path outputDir, List<Output> outputs) {
     // The copy keeps the file name: on the module path, the name of an automatic module comes from
     // it.
     Path target =
@@ -346,18 +365,31 @@ public final class LibraryTransformer {
         // Also for a multi-release copy under META-INF/versions/<N>/: the leak verification needs
         // its original and opened bytes too, under the same path as in the jar.
         byte[] rewritten = ClassRewriter.rewrite(bytes, entry.plan());
-        writeFile(inside(outputDir.resolve(OPENED_DIRECTORY), path), rewritten);
-        writeFile(inside(outputDir.resolve(ORIGINAL_DIRECTORY), path), bytes);
+        // A jar has one modification time; a class directory one per file.
+        Path source = jar ? entry.path() : entry.path().resolve(path);
+        byte[] original = bytes;
+        outputs.add(
+            new Output(
+                inside(outputDir.resolve(OPENED_DIRECTORY), path),
+                out -> out.write(rewritten),
+                source));
+        outputs.add(
+            new Output(
+                inside(outputDir.resolve(ORIGINAL_DIRECTORY), path),
+                out -> out.write(original),
+                source));
         bytes = rewritten;
       }
       output.put(path, bytes);
     }
     if (jar) {
-      writeJar(target, output);
+      outputs.add(new Output(target, out -> writeJar(out, output), entry.path()));
     } else {
       output.forEach((path, bytes) -> {
         if (!path.endsWith("/")) {
-          writeFile(inside(target, path), bytes);
+          outputs.add(
+              new Output(
+                  inside(target, path), out -> out.write(bytes), entry.path().resolve(path)));
         }
       });
     }
@@ -391,22 +423,16 @@ public final class LibraryTransformer {
     }
   }
 
-  private static void writeJar(Path target, Map<String, byte[]> files) {
-    try {
-      Files.createDirectories(target.getParent());
-      try (OutputStream file = Files.newOutputStream(target);
-          ZipOutputStream zip = new ZipOutputStream(file)) {
-        for (Map.Entry<String, byte[]> entry : files.entrySet()) {
-          ZipEntry zipEntry = new ZipEntry(entry.getKey());
-          zipEntry.setTimeLocal(ENTRY_TIME);
-          zip.putNextEntry(zipEntry);
-          zip.write(entry.getValue());
-          zip.closeEntry();
-        }
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot write " + target, e);
+  private static void writeJar(OutputStream out, Map<String, byte[]> files) throws IOException {
+    ZipOutputStream zip = new ZipOutputStream(out);
+    for (Map.Entry<String, byte[]> entry : files.entrySet()) {
+      ZipEntry zipEntry = new ZipEntry(entry.getKey());
+      zipEntry.setTimeLocal(ENTRY_TIME);
+      zip.putNextEntry(zipEntry);
+      zip.write(entry.getValue());
+      zip.closeEntry();
     }
+    zip.finish();
   }
 
   private static Map<String, ClassInfo> scanDirectories(List<Path> dirs) {
@@ -451,21 +477,6 @@ public final class LibraryTransformer {
         + ")";
   }
 
-  private static void clean(Path output) {
-    try {
-      Files.createDirectories(output);
-      try (Stream<Path> stream = Files.walk(output)) {
-        for (Path path : stream.sorted(Comparator.reverseOrder()).toList()) {
-          if (!path.equals(output)) {
-            Files.delete(path);
-          }
-        }
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot clean " + output, e);
-    }
-  }
-
   /**
    * {@code directory.resolve(name)} for the name of an entry of a library, refusing a name that
    * leaves the directory ({@code ../}, an absolute path): a jar is third-party input, and its entry
@@ -478,15 +489,6 @@ public final class LibraryTransformer {
       throw new IllegalStateException("A library entry leaves its directory: " + name);
     }
     return target;
-  }
-
-  private static void writeFile(Path target, byte[] bytes) {
-    try {
-      Files.createDirectories(target.getParent());
-      Files.write(target, bytes);
-    } catch (IOException e) {
-      throw new UncheckedIOException("Cannot write " + target, e);
-    }
   }
 
   /** Finds the classpath entries with a class; jar listings are read once. */

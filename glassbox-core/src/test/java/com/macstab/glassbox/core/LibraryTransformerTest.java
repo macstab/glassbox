@@ -12,6 +12,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -839,6 +840,71 @@ class LibraryTransformerTest {
             .copy();
 
     assertThat(Files.readAllBytes(first)).isEqualTo(Files.readAllBytes(second));
+  }
+
+  @Test
+  void theCopyOfAJarCarriesTheModificationTimeOfTheJar() throws IOException {
+    Path jar = signedJar(Fixtures.compile(dir.resolve("lib"), 17, LIBRARY));
+    List<Declaration> declarations =
+        List.of(declaration("com.acme.ClientTest", Map.of("methods", List.of("reset"))));
+    FileTime first = FileTime.fromMillis(1_000_000_000_000L);
+    FileTime second = FileTime.fromMillis(1_100_000_000_000L);
+    Files.setLastModifiedTime(jar, first);
+
+    Path copy = transform(declarations, List.of(jar)).replacements().get(0).copy();
+
+    assertThat(Files.getLastModifiedTime(copy)).isEqualTo(first);
+    assertThat(Files.getLastModifiedTime(dir.resolve("out/opened/com/acme/sdk/Client.class")))
+        .isEqualTo(first);
+    assertThat(Files.getLastModifiedTime(dir.resolve("out/original/com/acme/sdk/Client.class")))
+        .isEqualTo(first);
+
+    // The same jar, newer: the kept copy follows it, so a build tool sees the change.
+    byte[] kept = Files.readAllBytes(copy);
+    Files.setLastModifiedTime(jar, second);
+    transform(declarations, List.of(jar));
+
+    assertThat(Files.readAllBytes(copy)).isEqualTo(kept);
+    assertThat(Files.getLastModifiedTime(copy)).isEqualTo(second);
+  }
+
+  @Test
+  void theCopyOfAClassDirectoryCarriesTheModificationTimeOfEachFile() throws IOException {
+    Path classes = Fixtures.compile(dir.resolve("lib"), 17, LIBRARY);
+    List<Declaration> declarations =
+        List.of(declaration("com.acme.ClientTest", Map.of("methods", List.of("reset"))));
+    FileTime client = FileTime.fromMillis(1_000_000_000_000L);
+    FileTime base = FileTime.fromMillis(1_100_000_000_000L);
+    Files.setLastModifiedTime(classes.resolve("com/acme/sdk/Client.class"), client);
+    Files.setLastModifiedTime(classes.resolve("com/acme/sdk/Base.class"), base);
+
+    Path copy = transform(declarations, List.of(classes)).replacements().get(0).copy();
+
+    assertThat(Files.getLastModifiedTime(copy.resolve("com/acme/sdk/Client.class")))
+        .isEqualTo(client);
+    assertThat(Files.getLastModifiedTime(copy.resolve("com/acme/sdk/Base.class"))).isEqualTo(base);
+    assertThat(Files.getLastModifiedTime(dir.resolve("out/opened/com/acme/sdk/Client.class")))
+        .isEqualTo(client);
+  }
+
+  @Test
+  void aSecondRunDropsWhatIsGoneAndReplacesASymbolicLink() throws IOException {
+    Path classes = Fixtures.compile(dir.resolve("lib"), 17, LIBRARY);
+    List<Declaration> declarations =
+        List.of(declaration("com.acme.ClientTest", Map.of("methods", List.of("reset"))));
+    Path copy = transform(declarations, List.of(classes)).replacements().get(0).copy();
+    Path elsewhere = Files.writeString(dir.resolve("elsewhere.txt"), "untouched");
+    Files.writeString(copy.resolve("stale.txt"), "stale");
+    Files.delete(copy.resolve("com/acme/sdk/Base.class"));
+    Files.createSymbolicLink(copy.resolve("com/acme/sdk/Base.class"), elsewhere);
+
+    transform(declarations, List.of(classes));
+
+    assertThat(copy.resolve("stale.txt")).doesNotExist();
+    assertThat(Files.isSymbolicLink(copy.resolve("com/acme/sdk/Base.class"))).isFalse();
+    assertThat(Files.readAllBytes(copy.resolve("com/acme/sdk/Base.class")))
+        .isEqualTo(Files.readAllBytes(classes.resolve("com/acme/sdk/Base.class")));
+    assertThat(Files.readString(elsewhere)).isEqualTo("untouched");
   }
 
   private LibraryReport transform(List<Declaration> declarations, List<Path> classpath) {
