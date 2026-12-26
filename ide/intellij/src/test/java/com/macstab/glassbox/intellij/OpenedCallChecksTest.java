@@ -149,6 +149,32 @@ public class OpenedCallChecksTest extends GlassBoxTestCase {
     assertTrue(errors.toString(), errors.get(0).contains("Cannot access"));
   }
 
+  public void testAClosedMethodOfAnOpenedClassKeepsOnlyItsAccessError() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Vault {
+          @GlassBox("why") static class Hidden {
+            private void shut(int x) throws java.io.IOException {}
+            private Hidden(int x) throws java.io.IOException {}
+          }
+          public static Hidden hidden() { return null; }
+        }
+        """);
+
+    List<String> errors =
+        testErrors(
+            """
+            void call() { com.acme.Vault.hidden().shut("x"); }
+            void reference() { Runnable r = com.acme.Vault.hidden()::shut; }
+            """);
+
+    assertEquals(errors.toString(), 2, errors.size());
+    assertTrue(errors.toString(), errors.get(0).contains("private access"));
+    assertTrue(errors.toString(), errors.get(1).contains("private access"));
+  }
+
   public void testAnUnhandledExceptionOfAnOpenedMethodReferenceIsReported() {
     assertEquals(
         List.of("load: Unhandled exception: java.io.IOException"),

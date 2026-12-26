@@ -19,6 +19,7 @@ import com.intellij.psi.PsiExpressionList;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiMethodCallExpression;
 import com.intellij.psi.PsiMethodReferenceExpression;
+import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.infos.MethodCandidateInfo;
 
@@ -87,8 +88,11 @@ public final class OpenedCallChecks implements Annotator {
         place instanceof PsiMethodCallExpression call
             ? call.getMethodExpression()
             : place instanceof PsiReferenceExpression reference ? reference : null;
+    // The class never opens a member that is closed by itself: that keeps its access error.
     return OpenedMembers.allows(place, method)
-        || selection != null && GlassBoxErrorFilter.opensQualifyingClass(selection);
+        || selection != null
+            && method.hasModifierProperty(PsiModifier.PUBLIC)
+            && GlassBoxErrorFilter.opensQualifyingClass(selection);
   }
 
   /** As IntelliJ does: on each mismatched argument, or on the whole list for a wrong count. */
