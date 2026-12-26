@@ -124,7 +124,7 @@ final class OutputDirectorySwitch implements ExecutionListener {
       return;
     }
     if (execution.getGoal().equals("testCompile")) {
-      requireCompilerThree(project, execution);
+      requireCompilerThree(event.getSession(), project, execution);
       markTestScope(execution);
       refreshOpenedClasses(project);
       refreshTestRoots(project);
@@ -162,11 +162,14 @@ final class OutputDirectorySwitch implements ExecutionListener {
    * project.getArtifacts()}, which version 3.x reads; 4.x resolves its test classpath itself,
    * through Maven 4's dependency resolver and the repository and reactor, and compiles against the
    * original libraries: every access to an opened member would then be reported as private. Better
-   * a clear message here, before anything is switched, than that. Like {@link #requireTransformed},
-   * it can only raise an internal error.
+   * a clear message here, before anything is switched, than that. A test compilation that is
+   * skipped ({@code maven.test.skip}) compiles nothing and needs no copies. Like {@link
+   * #requireTransformed}, it can only raise an internal error.
    */
-  private static void requireCompilerThree(MavenProject project, MojoExecution execution) {
+  private static void requireCompilerThree(
+      MavenSession session, MavenProject project, MojoExecution execution) {
     if (GlassBoxExtension.isMaven4(execution.getVersion())
+        && !isTestExecutionSkipped(session, project, execution)
         && project.getContextValue(ContextKeys.REPLACED_ENTRIES) instanceof Map<?, ?> replaced
         && !replaced.isEmpty()) {
       throw new IllegalStateException(

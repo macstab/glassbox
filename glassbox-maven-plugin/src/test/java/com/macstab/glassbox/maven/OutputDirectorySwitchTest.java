@@ -343,6 +343,16 @@ class OutputDirectorySwitchTest {
   }
 
   @Test
+  void compilerFourThatCompilesNothingNeedsNoCopies() {
+    replacedDependency();
+    session.getUserProperties().setProperty("maven.test.skip", "true");
+
+    listener.mojoStarted(event(testCompile("4.0.0-beta-4")));
+
+    assertEquals(opened.toString(), project.getBuild().getOutputDirectory());
+  }
+
+  @Test
   void compilerFourWithoutCopiesCompilesAgainstTheOpenedClasses() {
     project.setContextValue(ContextKeys.OPENED_CLASSES, opened.toString());
     MojoExecution execution = testCompile("4.0.0-beta-4");
