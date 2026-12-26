@@ -1,6 +1,8 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.eclipse;
 
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.function.Supplier;
 
 import org.eclipse.core.resources.IFile;
@@ -65,7 +67,7 @@ public class UsesSearchPage extends AbstractTextSearchViewPage {
     openAndSelect(getSite().getPage(), (IFile) match.getElement(), offset, length, activate);
   }
 
-  /** The test files at the top, the uses of a file below it. */
+  /** The test files at the top, sorted by path, the uses of a file below it. */
   static final class Files implements ITreeContentProvider {
 
     private final Supplier<AbstractTextSearchResult> result;
@@ -76,7 +78,10 @@ public class UsesSearchPage extends AbstractTextSearchViewPage {
 
     @Override
     public Object[] getElements(Object input) {
-      return ((AbstractTextSearchResult) input).getElements();
+      Object[] files = ((AbstractTextSearchResult) input).getElements();
+      // The result keeps its files in a hash map: the order would change as files are added.
+      Arrays.sort(files, Comparator.comparing(file -> ((IFile) file).getFullPath().toString()));
+      return files;
     }
 
     @Override

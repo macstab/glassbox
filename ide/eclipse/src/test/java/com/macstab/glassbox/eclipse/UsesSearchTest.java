@@ -59,6 +59,7 @@ class UsesSearchTest {
         (method, args) ->
             switch (method) {
               case "getName" -> name;
+              case "getFullPath" -> new Path("/demo/src/test/" + name);
               case "getParent" ->
                   fake(
                       org.eclipse.core.resources.IContainer.class,
@@ -313,6 +314,31 @@ class UsesSearchTest {
     assertThat(content.hasChildren(file)).isTrue();
     assertThat(content.hasChildren(match)).isFalse();
     content.inputChanged(null, null, result);
+  }
+
+  @Test
+  void theTestFilesAreListedByPathWhateverTheOrderTheyWereFoundIn() {
+    List<String> names =
+        List.of("HTest", "CTest", "ETest", "BTest", "GTest", "ATest", "FTest", "DTest");
+    List<SearchMatch> uses = new ArrayList<>();
+    for (String name : names) {
+      uses.add(use(file(name + ".java"), inUnit(SOURCE), 12));
+    }
+    UsesSearchQuery query = query(uses);
+    query.run(new NullProgressMonitor());
+    AbstractTextSearchResult result = (AbstractTextSearchResult) query.getSearchResult();
+
+    assertThat(new UsesSearchPage.Files(() -> result).getElements(result))
+        .extracting(file -> ((IFile) file).getName())
+        .containsExactly(
+            "ATest.java",
+            "BTest.java",
+            "CTest.java",
+            "DTest.java",
+            "ETest.java",
+            "FTest.java",
+            "GTest.java",
+            "HTest.java");
   }
 
   @Test
