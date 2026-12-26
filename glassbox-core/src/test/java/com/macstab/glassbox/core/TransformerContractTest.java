@@ -188,6 +188,33 @@ class TransformerContractTest {
   }
 
   @Test
+  void anExplicitRecordAccessorWithItsOwnAnnotationIsReportedEvenWhenTheComponentIsAnnotated(
+      @TempDir Path dir) {
+    Path classes =
+        Fixtures.compile(
+            dir.resolve("main"),
+            17,
+            Map.of(
+                "com/acme/R.java",
+                """
+                package com.acme;
+                import com.macstab.glassbox.GlassBox;
+                public record R(@GlassBox("exercised by the test") String token) {
+                  @GlassBox(value = "exercised by the test", until = "1.0.0")
+                  public String token() { return token; }
+                }
+                """));
+
+    Report report =
+        GlassBoxTransformer.transform(
+            classes,
+            dir.resolve("out"),
+            Options.defaults().withPolicy(Policy.builder().projectVersion("1.0.0").build()));
+
+    assertThat(report.diagnostics()).extracting(Diagnostic::element).contains("com.acme.R.token()");
+  }
+
+  @Test
   void rejectsOverlappingDirectories(@TempDir Path dir) {
     Path classes = Fixtures.compile(dir.resolve("main"), 17, SIMPLE);
 

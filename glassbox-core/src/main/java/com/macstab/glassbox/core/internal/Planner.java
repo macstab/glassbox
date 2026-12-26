@@ -2,6 +2,7 @@
 package com.macstab.glassbox.core.internal;
 
 import java.util.Map;
+import java.util.Objects;
 
 import com.macstab.glassbox.rules.DeclarationValidator;
 import com.macstab.glassbox.rules.Diagnostics;
@@ -64,11 +65,17 @@ public final class Planner {
     return plan;
   }
 
-  /** Whether the method is a record accessor of a component whose field carries the annotation. */
+  /**
+   * Whether the method is a record accessor carrying the very annotation of its component. An
+   * explicit accessor with an annotation of its own differs from the component's and is planned.
+   */
   private boolean copiedToAccessor(ClassInfo info, ClassInfo.MethodInfo method) {
     return elements.method(info, method).has(ElementInfo.Flag.RECORD_ACCESSOR)
         && info.fields().stream()
-            .anyMatch(field -> field.name().equals(method.name()) && field.glassBox() != null);
+            .anyMatch(
+                field ->
+                    field.name().equals(method.name())
+                        && Objects.equals(field.glassBox(), method.glassBox()));
   }
 
   private void planType(ClassInfo info, Plan plan) {
