@@ -355,14 +355,14 @@ public final class LeakVerifier {
   }
 
   /**
-   * Why an I/O operation failed, for a message that already names the file: the reason of a {@link
+   * Why an operation failed, for a message that already names the file: the reason of a {@link
    * FileSystemException}, whose message repeats the path, or else the message, and the exception's
    * name if there is none.
    *
    * @param e the failure
    * @return the reason, never {@code null}
    */
-  static String reasonOf(IOException e) {
+  static String reasonOf(Exception e) {
     String reason = e instanceof FileSystemException f ? f.getReason() : e.getMessage();
     return reason != null ? reason : e.getClass().getSimpleName();
   }
@@ -549,7 +549,7 @@ public final class LeakVerifier {
             RuleId.GB0603,
             location,
             "the nested archive cannot be read ("
-                + e.getMessage()
+                + reasonOf(e)
                 + "); it was not checked for"
                 + " opened classes");
       }
@@ -594,7 +594,7 @@ public final class LeakVerifier {
           RuleId.GB0603,
           location,
           "the class file cannot be read ("
-              + e.getMessage()
+              + reasonOf(e)
               + "); it was not checked for opened classes");
     }
   }

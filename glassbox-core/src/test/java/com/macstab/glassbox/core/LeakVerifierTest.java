@@ -599,6 +599,8 @@ class LeakVerifierTest {
     assertThat(LeakVerifier.reasonOf(new NoSuchFileException("/a/b.jar")))
         .isEqualTo("NoSuchFileException");
     assertThat(LeakVerifier.reasonOf(new IOException())).isEqualTo("IOException");
+    assertThat(LeakVerifier.reasonOf(new IllegalStateException()))
+        .isEqualTo("IllegalStateException");
   }
 
   @Test
@@ -643,6 +645,11 @@ class LeakVerifierTest {
             Tuple.tuple(RuleId.GB0603, "main.jar!/com/acme/TooNew.class"),
             Tuple.tuple(RuleId.GB0603, "main.jar!/com/acme/Truncated.class"),
             Tuple.tuple(RuleId.GB0601, "main.jar!/com/acme/Calc.class"));
+
+    assertThat(verify(List.of(main), null))
+        .filteredOn(d -> d.rule() == RuleId.GB0603)
+        .extracting(Diagnostic::message)
+        .noneMatch(message -> message.contains("(null)"));
   }
 
   @Test
