@@ -67,6 +67,10 @@ public final class OpenedCallChecks implements Annotator {
   /** A method reference has no arguments to check, only exceptions the target must declare. */
   private static void annotate(PsiMethodReferenceExpression reference, AnnotationHolder holder) {
     JavaResolveResult resolved = reference.advancedResolve(false);
+    if (!(resolved instanceof MethodCandidateInfo info) || !info.isApplicable()) {
+      annotateUnresolved(reference, holder);
+      return;
+    }
     if (!(resolved.getElement() instanceof PsiMethod method)
         || resolved.isAccessible()
         || !GlassBoxErrorFilter.isTestCode(reference.getContainingFile())
@@ -74,6 +78,23 @@ public final class OpenedCallChecks implements Annotator {
       return;
     }
     List<PsiClassType> unhandled = ExceptionUtil.getOwnUnhandledExceptions(reference);
+    if (!unhandled.isEmpty()) {
+      report(JavaErrorKinds.EXCEPTION_UNHANDLED.create(reference, unhandled), holder);
+    }
+  }
+
+  /**
+   * A reference IntelliJ cannot resolve because it dropped the inaccessible overloads: the opened
+   * one that the build picks keeps the exceptions it declares, as for a resolved reference.
+   */
+  private static void annotateUnresolved(
+      PsiMethodReferenceExpression reference, AnnotationHolder holder) {
+    PsiMethod opened =
+        GlassBoxErrorFilter.isTestCode(reference.getContainingFile())
+            ? OpenedReferences.opened(reference)
+            : null;
+    List<PsiClassType> unhandled =
+        opened == null ? List.of() : OpenedReferences.unhandled(reference, opened);
     if (!unhandled.isEmpty()) {
       report(JavaErrorKinds.EXCEPTION_UNHANDLED.create(reference, unhandled), holder);
     }

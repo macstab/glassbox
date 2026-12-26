@@ -97,21 +97,100 @@ public class ConstructorReferenceTest extends GlassBoxTestCase {
         List.of(), testErrors("java.util.function.Consumer<String> consumer = Maker::new;"));
   }
 
-  public void testAReferenceToAMethodIsNotTouched() {
+  public void testAnOpenedVarargsConstructorTakesNoneOrManyArguments() {
     myFixture.addClass(
         """
         package com.acme;
         import com.macstab.glassbox.GlassBox;
-        public class Factory {
-          public static Object make(int size) { return null; }
-          @GlassBox("why") private static Object make(String name) { return null; }
+        public class Spread {
+          public Spread(int size) {}
+          @GlassBox("why") private Spread(String first, String... more) {}
+        }
+        """);
+
+    assertEquals(
+        List.of(),
+        testErrors(
+            """
+            interface Two { Object make(String a, String b); }
+            interface Three { Object make(String a, String b, String c); }
+            java.util.function.Function<String, com.acme.Spread> one = com.acme.Spread::new;
+            Two two = com.acme.Spread::new;
+            Three three = com.acme.Spread::new;
+            """));
+  }
+
+  public void testAVarargsConstructorThatTheArgumentsDoNotFitKeepsItsError() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Spread {
+          public Spread(int size) {}
+          @GlassBox("why") private Spread(String first, String... more) {}
         }
         """);
 
     List<String> errors =
-        testErrors("java.util.function.Function<String, Object> one = com.acme.Factory::make;");
+        testErrors(
+            """
+            interface None { Object make(); }
+            interface Mixed { Object make(String a, Long b); }
+            None none = com.acme.Spread::new;
+            Mixed mixed = com.acme.Spread::new;
+            """);
 
-    assertFalse(errors.toString(), errors.isEmpty());
+    assertEquals(errors.toString(), 2, errors.size());
+  }
+
+  private void addThrower() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Thrower {
+          public Thrower() {}
+          @GlassBox("why") private Thrower(String path) throws java.io.IOException {}
+        }
+        """);
+  }
+
+  public void testAnExceptionOfAnOpenedConstructorTheInterfaceDeclaresIsClean() {
+    addThrower();
+
+    assertEquals(
+        List.of(),
+        testErrors(
+            """
+            interface Task { Object make(String path) throws java.io.IOException; }
+            interface Wide { Object make(String path) throws Exception; }
+            Task task = com.acme.Thrower::new;
+            Wide wide = com.acme.Thrower::new;
+            """));
+  }
+
+  public void testAnExceptionOfAnOpenedConstructorTheInterfaceDoesNotDeclareIsReported() {
+    addThrower();
+
+    assertEquals(
+        List.of("new: Unhandled exception: java.io.IOException"),
+        testErrors("java.util.function.Function<String, Object> make = com.acme.Thrower::new;"));
+  }
+
+  public void testAnUncheckedExceptionOfAnOpenedConstructorIsNotReported() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Quiet {
+          public Quiet() {}
+          @GlassBox("why") private Quiet(String path) throws IllegalStateException {}
+        }
+        """);
+
+    assertEquals(
+        List.of(),
+        testErrors("java.util.function.Function<String, Object> make = com.acme.Quiet::new;"));
   }
 
   public void testMainCodeKeepsTheErrorOfAReferenceToAnOpenedConstructor() {

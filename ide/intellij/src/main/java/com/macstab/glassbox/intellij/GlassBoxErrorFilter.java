@@ -2,20 +2,18 @@
 package com.macstab.glassbox.intellij;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
 
 import com.intellij.java.codeserver.highlighting.JavaErrorFilter;
 import com.intellij.java.codeserver.highlighting.errors.JavaCompilationError;
+import com.intellij.java.codeserver.highlighting.errors.JavaErrorKind;
 import com.intellij.java.codeserver.highlighting.errors.JavaErrorKinds;
-import com.intellij.java.codeserver.highlighting.errors.JavaIncompatibleTypeErrorContext;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.vfs.VirtualFile;
-import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.JavaResolveResult;
-import com.intellij.psi.LambdaUtil;
 import com.intellij.psi.PsiAnonymousClass;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiElement;
@@ -23,17 +21,10 @@ import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiJavaCodeReferenceElement;
 import com.intellij.psi.PsiMember;
-import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiMethodReferenceExpression;
-import com.intellij.psi.PsiMethodReferenceUtil;
 import com.intellij.psi.PsiModifier;
-import com.intellij.psi.PsiParameter;
-import com.intellij.psi.PsiSubstitutor;
-import com.intellij.psi.PsiType;
-import com.intellij.psi.PsiTypes;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.PsiUtil;
-import com.intellij.psi.util.TypeConversionUtil;
 import com.macstab.glassbox.rules.TestSources;
 
 /**
@@ -71,71 +62,24 @@ public final class GlassBoxErrorFilter implements JavaErrorFilter {
     if (type.isPresent()) {
       return OpenedMembers.allows(type.get().psi(), type.get().context());
     }
-    Optional<JavaCompilationError<PsiMethodReferenceExpression, PsiClass>> unresolved =
-        error.forKind(JavaErrorKinds.METHOD_REFERENCE_UNRESOLVED_CONSTRUCTOR);
-    if (unresolved.isPresent()) {
-      return opensReferencedConstructor(unresolved.get().psi());
-    }
-    Optional<JavaCompilationError<PsiElement, JavaIncompatibleTypeErrorContext>> incompatible =
-        error.forKind(JavaErrorKinds.TYPE_INCOMPATIBLE);
-    return incompatible.isPresent()
-            && incompatible.get().psi() instanceof PsiMethodReferenceExpression reference
-        ? opensReferencedConstructor(reference)
+    return error.psi() instanceof PsiMethodReferenceExpression reference
+            && REFERENCE_FAILURES.contains(error.kind())
+        ? OpenedReferences.opened(reference) != null
         : extendsUnsealedType(error);
   }
 
   /**
-   * Whether a constructor reference fails only because IntelliJ drops the constructors it finds
-   * inaccessible first (it reports the reference as unresolved, and the target as incompatible): an
-   * opened constructor takes the parameters of the functional interface and its class is the
-   * interface's result, as the build resolves it. A constructor counts when it has as many
-   * parameters, each assignable from the interface's.
-   *
-   * @param reference the reference, such as {@code Client::new}
-   * @return {@code true} if it is a constructor reference the build allows
+   * What IntelliJ reports for a method or constructor reference whose accessible overloads do not
+   * fit: unresolved, the failed inference, an instance method taken for a static one, and the
+   * target that cannot take it.
    */
-  private static boolean opensReferencedConstructor(PsiMethodReferenceExpression reference) {
-    if (!reference.isConstructor()) {
-      return false;
-    }
-    // A constructor reference that is reported at all has its class and functional interface.
-    PsiClass type =
-        Objects.requireNonNull(
-            PsiMethodReferenceUtil.getQualifierResolveResult(reference).getContainingClass());
-    PsiType interfaceType = reference.getFunctionalInterfaceType();
-    PsiMethod function =
-        Objects.requireNonNull(LambdaUtil.getFunctionalInterfaceMethod(interfaceType));
-    PsiSubstitutor substitutor = PsiUtil.resolveGenericsClassInType(interfaceType).getSubstitutor();
-    PsiType result = substitutor.substitute(function.getReturnType());
-    if (!PsiTypes.voidType().equals(result)
-        && !TypeConversionUtil.isAssignable(
-            TypeConversionUtil.erasure(result),
-            JavaPsiFacade.getElementFactory(reference.getProject()).createType(type))) {
-      return false;
-    }
-    PsiParameter[] given = function.getParameterList().getParameters();
-    for (PsiMethod constructor : type.getConstructors()) {
-      PsiParameter[] taken = constructor.getParameterList().getParameters();
-      if (taken.length == given.length
-          && fits(taken, given, substitutor)
-          && OpenedMembers.allows(reference, constructor)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private static boolean fits(
-      PsiParameter[] taken, PsiParameter[] given, PsiSubstitutor substitutor) {
-    for (int i = 0; i < taken.length; i++) {
-      PsiType offered = TypeConversionUtil.erasure(substitutor.substitute(given[i].getType()));
-      if (!TypeConversionUtil.isAssignable(
-          TypeConversionUtil.erasure(taken[i].getType()), offered)) {
-        return false;
-      }
-    }
-    return true;
-  }
+  private static final Set<JavaErrorKind<?, ?>> REFERENCE_FAILURES =
+      Set.of(
+          JavaErrorKinds.METHOD_REFERENCE_UNRESOLVED_CONSTRUCTOR,
+          JavaErrorKinds.METHOD_REFERENCE_UNRESOLVED_METHOD,
+          JavaErrorKinds.METHOD_REFERENCE_INFERENCE_ERROR,
+          JavaErrorKinds.METHOD_REFERENCE_NON_STATIC_METHOD_IN_STATIC_CONTEXT,
+          JavaErrorKinds.TYPE_INCOMPATIBLE);
 
   /**
    * Whether the build opens the class a member that is accessible by itself is selected from, which
