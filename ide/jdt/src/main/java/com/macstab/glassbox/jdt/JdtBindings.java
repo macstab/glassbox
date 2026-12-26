@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
@@ -29,6 +30,9 @@ final class JdtBindings {
   private static final int ACC_PUBLIC = 0x0001;
   private static final int ACC_PRIVATE = 0x0002;
   private static final int ACC_PROTECTED = 0x0004;
+
+  /** The start of a path on a Windows drive. */
+  private static final Pattern DRIVE = Pattern.compile("[A-Za-z]:");
 
   /** {@code LookupEnvironment.getType(char[][])} per class, found once; a miss is cached too. */
   private static final ClassValue<Optional<Method>> GET_TYPE =
@@ -156,8 +160,44 @@ final class JdtBindings {
     }
     // A class in a jar: "lib.jar|com/acme/Calc.class".
     int entry = name.indexOf('|');
-    Path file = Path.of(entry < 0 ? name : name.substring(0, entry));
-    return Files.exists(file) ? file : rebased(file.toString(), accessingName, accessingFile);
+    String path = entry < 0 ? name : jarPath(name.substring(0, entry));
+    Path file = Path.of(path);
+    // A drive is the disk's: a workspace path starts with a separator.
+    return Files.exists(file) || DRIVE.matcher(path).lookingAt()
+        ? file
+        : rebased(path, accessingName, accessingFile);
+  }
+
+  /**
+   * The jar of a class file the IDE names. The IDE puts the memento of the jar's package fragment
+   * root before the entry: {@code =project/path}, the path escaped by a backslash before each of
+   * its special characters, a path of the project relative to it, then, for a jar with attributes
+   * or in a runtime image, more behind {@code =} or {@code `}. Any other name is the jar's path.
+   *
+   * @param jar the part of the name before the entry
+   * @return the path of the jar: on the disk, or in the workspace, which is told by the caller
+   */
+  private static String jarPath(String jar) {
+    if (!jar.startsWith("=")) {
+      return jar;
+    }
+    StringBuilder project = new StringBuilder();
+    StringBuilder path = new StringBuilder();
+    StringBuilder current = project;
+    for (int i = 1; i < jar.length(); i++) {
+      char c = jar.charAt(i);
+      if (c == '\\') {
+        current.append(jar.charAt(++i));
+      } else if (c == '/') {
+        current = path;
+      } else if (current == path && (c == '=' || c == '`')) {
+        break;
+      } else {
+        current.append(c);
+      }
+    }
+    boolean absolute = path.charAt(0) == '/' || DRIVE.matcher(path).lookingAt();
+    return absolute ? path.toString() : "/" + project + "/" + path;
   }
 
   /**

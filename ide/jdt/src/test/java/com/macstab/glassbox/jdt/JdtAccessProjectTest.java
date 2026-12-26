@@ -215,6 +215,48 @@ class JdtAccessProjectTest {
     assertThat(locationOf(null, null)).isNull();
   }
 
+  /** The handle identifier of a package fragment root, as the IDE gives it: "=project/path". */
+  private static String memento(String project, String path) {
+    return "=" + project + "/" + path.replace("/", "\\/");
+  }
+
+  @Test
+  void aJarOfTheIdeIsNamedByTheMementoOfItsRootAndEntry() throws Exception {
+    Path jar = Files.writeString(dir.resolve("calc.jar"), "");
+    String entry = "|com/acme/Calc.class";
+
+    // An external jar: its path on the disk, with the separators escaped.
+    assertThat(locationOf(null, memento("checkout", jar.toString().replace('\\', '/')) + entry))
+        .isEqualTo(jar);
+    // A jar of the project: the path relative to the project, which is a workspace path.
+    assertThat(locationOf(null, memento("checkout", "lib/calc.jar") + entry))
+        .isEqualTo(dir.resolve("ws/checkout/lib/calc.jar"));
+    // A jar of another project: its workspace path.
+    assertThat(locationOf(null, memento("checkout", "/pricing/lib/calc.jar") + entry))
+        .isEqualTo(dir.resolve("ws/pricing/lib/calc.jar"));
+  }
+
+  @Test
+  void aMementoNamesTheProjectAndThePathEscapedAndStopsAtTheAttributesOfTheClasspathEntry() {
+    String entry = "|com/acme/Calc.class";
+
+    assertThat(locationOf(null, "=my\\/app/lib\\/a\\=b.jar" + entry))
+        .isEqualTo(dir.resolve("ws/my/app/lib/a=b.jar"));
+    assertThat(locationOf(null, "=checkout/lib\\/calc.jar=/source=/src.zip=/" + entry))
+        .isEqualTo(dir.resolve("ws/checkout/lib/calc.jar"));
+    assertThat(locationOf(null, "=checkout/\\/jdk\\/lib\\/jrt-fs.jar`java.base" + entry))
+        .isEqualTo(dir.resolve("ws/jdk/lib/jrt-fs.jar"));
+  }
+
+  @Test
+  void aJarOnAWindowsDriveIsNeverMistakenForAWorkspacePath() {
+    // Not on this disk, and not a path that may be put behind the workspace's prefix.
+    assertThat(locationOf(null, memento("checkout", "C:/Users/dev/lib/calc.jar") + "|A.class"))
+        .isEqualTo(Path.of("C:/Users/dev/lib/calc.jar"));
+    assertThat(locationOf(null, "C:/Users/dev/lib/calc.jar|A.class"))
+        .isEqualTo(Path.of("C:/Users/dev/lib/calc.jar"));
+  }
+
   @Test
   void aNameIsRebasedOnlyWhereItSharesTheWorkspacesPrefix() {
     Path disk = Path.of("/disk/checkout/src/test/java/X.java");
