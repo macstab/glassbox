@@ -105,16 +105,18 @@ final class JavacElements {
   }
 
   /**
-   * The type a qualified name denotes, looked up in the packages of the module of a known type that
-   * the compilation has entered: javac's symbol table is not reachable from the symbols, their
-   * module is.
+   * The type a qualified name denotes, looked up in the packages the compilation has entered:
+   * javac's symbol table is not reachable from the symbols, their module is. A compilation below
+   * source 9 has no modules, but its packages still belong to the one module javac gives it, which
+   * {@link PackageElement#getEnclosingElement()} does not return for it.
    *
    * @param known a type of the same compilation
    * @param name the qualified name, nested types separated by dots
    * @return the type, {@code null} if none of the entered packages has it
    */
   static @Nullable TypeElement typeNamed(TypeElement known, String name) {
-    for (Element pkg : packageOf(known).getEnclosingElement().getEnclosedElements()) {
+    Element module = (Element) field(packageOf(known), "modle");
+    for (Element pkg : module.getEnclosedElements()) {
       String prefix = ((PackageElement) pkg).getQualifiedName() + ".";
       if (name.startsWith(prefix)) {
         Element current = pkg;
@@ -179,9 +181,25 @@ final class JavacElements {
     return "";
   }
 
+  /** The element of a class type, {@code null} for any other type. */
+  static @Nullable TypeElement declared(TypeMirror type) {
+    return type instanceof DeclaredType declared ? (TypeElement) declared.asElement() : null;
+  }
+
+  /** The element of the class a member of an annotation holds, {@code null} if it is not set. */
+  static @Nullable TypeElement typeElement(AnnotationMirror annotation, String member) {
+    for (Map.Entry<? extends ExecutableElement, ? extends AnnotationValue> entry :
+        annotation.getElementValues().entrySet()) {
+      if (entry.getKey().getSimpleName().contentEquals(member)) {
+        return declared((TypeMirror) entry.getValue().getValue());
+      }
+    }
+    return null;
+  }
+
   static @Nullable String typeName(TypeMirror type) {
-    if (type instanceof DeclaredType declared
-        && declared.asElement() instanceof TypeElement element) {
+    TypeElement element = declared(type);
+    if (element != null) {
       return element.getQualifiedName().toString();
     }
     if (type.getKind().isPrimitive() || type.getKind() == TypeKind.VOID) {

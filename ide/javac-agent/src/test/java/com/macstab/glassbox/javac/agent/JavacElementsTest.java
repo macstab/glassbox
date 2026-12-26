@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
+import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.ElementFilter;
@@ -92,6 +95,35 @@ class JavacElementsTest {
     assertThat(JavacElements.location(new Symbol(null, file("jar:http://host/lib.jar!/A.class"))))
         .isNull();
     assertThat(JavacElements.location(new Symbol(null, file("jar:file:/work/lib.jar")))).isNull();
+  }
+
+  // ---- the class a member of an annotation holds
+
+  @Test
+  void theClassAMemberOfAnAnnotationHoldsIsItsElementElseNone() throws Exception {
+    TypeElement first =
+        analyze(
+            "com.acme.WithString",
+            """
+            package com.acme;
+            @interface Mark { Class<?> type() default void.class; String name() default ""; }
+            @Mark(type = String.class) class WithString {}
+            @Mark(type = void.class) class WithVoid {}
+            @Mark(name = "x") class WithoutType {}
+            """);
+    Map<String, AnnotationMirror> marks = new HashMap<>();
+    for (TypeElement type :
+        ElementFilter.typesIn(first.getEnclosingElement().getEnclosedElements())) {
+      if (!type.getAnnotationMirrors().isEmpty()) {
+        marks.put(type.getSimpleName().toString(), type.getAnnotationMirrors().get(0));
+      }
+    }
+
+    assertThat(JavacElements.typeElement(marks.get("WithString"), "type"))
+        .extracting(type -> type.getQualifiedName().toString())
+        .isEqualTo("java.lang.String");
+    assertThat(JavacElements.typeElement(marks.get("WithVoid"), "type")).isNull();
+    assertThat(JavacElements.typeElement(marks.get("WithoutType"), "type")).isNull();
   }
 
   private static TypeElement analyze(String name, String source) throws Exception {

@@ -279,6 +279,96 @@ class JavacAgentTest {
   }
 
   @Test
+  void inheritedOpensTheSuperclassMembersBelowSource9AsWell() throws Exception {
+    // Below source 9 there are no modules: the declared type is read from the annotation or the
+    // field, and a type name is looked up without them.
+    Path library = dir.resolve("library");
+    Files.createDirectories(library);
+    write(
+        "lib/com/acme/sdk/Base.java",
+        "package com.acme.sdk; public class Base { protected void reset() {} protected int secret; }\n");
+    write(
+        "lib/com/acme/sdk/Client.java",
+        "package com.acme.sdk; public class Client extends Base { private int retries; }\n");
+    write(
+        "lib/com/acme/sdk/Holder.java",
+        "package com.acme.sdk; public class Holder { public static class Inner extends Base {} }\n");
+    write(
+        "lib/com/acme/sdk/Other.java",
+        "package com.acme.sdk; public class Other { protected void reset() {} }\n");
+    assertThat(compileSources(false, List.of(dir.resolve("lib")), library, List.of())).isEmpty();
+    write(
+        "src/test/java/com/acme/ClientTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.acme.sdk.Other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = Client.class, inherited = true)
+        class ClientTest {
+          void use(Client client, Other other) {
+            client.reset();
+            other.reset();
+          }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/NamedTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.acme.sdk.Other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(typeName = "com.acme.sdk.Client", inherited = true)
+        class NamedTest {
+          void use(Client client, Other other) {
+            client.reset();
+            other.reset();
+          }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/NestedTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Holder;
+        import com.acme.sdk.Other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(typeName = "com.acme.sdk.Holder$Inner", inherited = true)
+        class NestedTest {
+          void use(Holder.Inner inner, Other other) {
+            inner.reset();
+            other.reset();
+          }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/FieldTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.acme.sdk.Other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        class FieldTest {
+          @GlassBoxFor(inherited = true) Client declared;
+          void use(Client client, Other other) {
+            client.reset();
+            other.reset();
+          }
+        }
+        """);
+
+    List<String> options = List.of("-source", "8");
+    List<String> without = compile(false, List.of(library), options);
+    List<String> with = compile(true, List.of(library), options);
+
+    assertThat(without).hasSizeGreaterThanOrEqualTo(8);
+    assertThat(with)
+        .containsExactlyInAnyOrder(
+            "ClientTest.java:9", "NamedTest.java:9", "NestedTest.java:9", "FieldTest.java:9");
+  }
+
+  @Test
   void aTypeNestedInAnOpenedTypeIsOpenedAsTheBuildDoesAndNoDeeper() throws Exception {
     // @GlassBox(all = true) and types = true open the direct nested types of the class, and only
     // for the tests of its own module.
@@ -900,8 +990,13 @@ class JavacAgentTest {
   }
 
   private List<String> compile(boolean agent, List<Path> classpath) throws Exception {
+    return compile(agent, classpath, List.of());
+  }
+
+  private List<String> compile(boolean agent, List<Path> classpath, List<String> options)
+      throws Exception {
     Path out = Files.createDirectories(dir.resolve(agent ? "with" : "without"));
-    return compileSources(agent, false, List.of(dir.resolve("src")), out, classpath);
+    return compileSources(agent, false, List.of(dir.resolve("src")), out, classpath, options);
   }
 
   private List<String> compileSources(
@@ -911,6 +1006,17 @@ class JavacAgentTest {
 
   private List<String> compileSources(
       boolean agent, boolean removeHooks, List<Path> roots, Path out, List<Path> classpath)
+      throws Exception {
+    return compileSources(agent, removeHooks, roots, out, classpath, List.of());
+  }
+
+  private List<String> compileSources(
+      boolean agent,
+      boolean removeHooks,
+      List<Path> roots,
+      Path out,
+      List<Path> classpath,
+      List<String> options)
       throws Exception {
     List<String> sources = new ArrayList<>();
     for (Path root : roots) {
@@ -930,6 +1036,7 @@ class JavacAgentTest {
       command.add("-javaagent:" + hookRemoverAgent());
     }
     compiler(command);
+    command.addAll(options);
     command.addAll(
         List.of(
             "-proc:none",

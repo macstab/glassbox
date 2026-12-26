@@ -223,7 +223,7 @@ final class JavacAccess {
         for (Declaration declaration : declarations(declaring)) {
           GlassBoxForSpec spec =
               GlassBoxForSpec.parse(declaration.values(), "", new Diagnostics(policy));
-          if (covers(declaration.type(), spec, element, owner)
+          if (covers(declaration, spec, element, owner)
               && reachable(spec.visibility(), element, owner, accessing)) {
             return AccessDecider.checkTestClass(testClass, info, new Diagnostics(policy));
           }
@@ -233,7 +233,12 @@ final class JavacAccess {
     return false;
   }
 
-  private record Declaration(String type, Map<String, Object> values) {}
+  /**
+   * A declared type: its qualified name and, if the declaration holds the type itself rather than a
+   * name, its element. A name is looked up only where no element is at hand.
+   */
+  private record Declaration(
+      String type, @Nullable TypeElement element, Map<String, Object> values) {}
 
   private static List<Declaration> declarations(TypeElement type) {
     List<Declaration> result = new ArrayList<>();
@@ -243,13 +248,15 @@ final class JavacAccess {
         continue;
       }
       String target = null;
+      TypeElement element = null;
       if (values.get("typeName") instanceof String binary && !binary.isBlank()) {
         target = binary.replace('$', '.');
       } else if (values.get("type") instanceof String name && !name.equals("void")) {
         target = name;
+        element = JavacElements.typeElement(annotation, "type");
       }
       if (target != null) {
-        result.add(new Declaration(target, values));
+        result.add(new Declaration(target, element, values));
       }
     }
     for (Element member : type.getEnclosedElements()) {
@@ -260,7 +267,7 @@ final class JavacAccess {
         Map<String, Object> values = JavacElements.values(annotation);
         String fieldType = JavacElements.typeName(member.asType());
         if (values != null && fieldType != null) {
-          result.add(new Declaration(fieldType, values));
+          result.add(new Declaration(fieldType, JavacElements.declared(member.asType()), values));
         }
       }
     }
@@ -293,7 +300,8 @@ final class JavacAccess {
 
   /** Mirrors the selection of the build: the type, its members, nested types, superclasses. */
   private static boolean covers(
-      String declared, GlassBoxForSpec spec, Element element, TypeElement owner) {
+      Declaration declaration, GlassBoxForSpec spec, Element element, TypeElement owner) {
+    String declared = declaration.type();
     String ownerName = owner.getQualifiedName().toString();
     if (element instanceof TypeElement type) {
       String name = type.getQualifiedName().toString();
@@ -306,7 +314,7 @@ final class JavacAccess {
           && (spec.selectsAll()
               || AccessShape.matches(spec.types(), type.getSimpleName().toString()));
     }
-    if (!declared.equals(ownerName) && !(spec.inherited() && isInherited(declared, owner))) {
+    if (!declared.equals(ownerName) && !(spec.inherited() && isInherited(declaration, owner))) {
       return false;
     }
     boolean all = spec.selectsAll();
@@ -325,8 +333,11 @@ final class JavacAccess {
   }
 
   /** The build opens the superclasses of the declared type that lie in its library. */
-  private static boolean isInherited(String declared, TypeElement owner) {
-    TypeElement type = JavacElements.typeNamed(owner, declared);
+  private static boolean isInherited(Declaration declaration, TypeElement owner) {
+    TypeElement type =
+        declaration.element() != null
+            ? declaration.element()
+            : JavacElements.typeNamed(owner, declaration.type());
     return type != null
         && AccessShape.isSuperclassInLibrary(
             type,
