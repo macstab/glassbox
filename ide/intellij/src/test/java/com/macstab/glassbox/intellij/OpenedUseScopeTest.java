@@ -143,6 +143,57 @@ public class OpenedUseScopeTest extends GlassBoxTestCase {
         getProject(), () -> assertNull(new OpenedUseScope().getAdditionalUseScope(secret)));
   }
 
+  public void testAPublicMemberOfAPublicClassIsNotWidenedForItIsOpenToEveryUse() {
+    myFixture.addClass(
+        """
+        package com.acme;
+        public class Open {
+          public int shown() { return 1; }
+          int shy() { return 1; }
+          public static class Nested { public int deep() { return 1; } }
+          static class Hidden { public int buried() { return 1; } }
+        }
+        """);
+    myFixture.addFileToProject(
+        "test/com/acme/other/OpenTest.java",
+        """
+        package com.acme.other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = com.acme.Open.class, methods = {"shown", "shy"}, reason = "why")
+        @GlassBoxFor(type = com.acme.Open.Nested.class, methods = "deep", reason = "why")
+        @GlassBoxFor(type = com.acme.Open.Hidden.class, methods = "buried", reason = "why")
+        class OpenTest {}
+        """);
+    PsiClass open = myFixture.findClass("com.acme.Open");
+
+    assertNull(
+        new OpenedUseScope().getAdditionalUseScope(open.findMethodsByName("shown", false)[0]));
+    assertNotNull(
+        new OpenedUseScope().getAdditionalUseScope(open.findMethodsByName("shy", false)[0]));
+    assertNull(
+        new OpenedUseScope()
+            .getAdditionalUseScope(open.findInnerClassByName("Nested", false).getMethods()[0]));
+    assertNotNull(
+        new OpenedUseScope()
+            .getAdditionalUseScope(open.findInnerClassByName("Hidden", false).getMethods()[0]));
+  }
+
+  public void testADeclarationAddedLaterWidensTheMemberItNames() {
+    PsiMember secret = myFixture.findClass("com.acme.Calc").findMethodsByName("secret", false)[0];
+    assertNull(new OpenedUseScope().getAdditionalUseScope(secret));
+
+    myFixture.addFileToProject(
+        "test/com/acme/other/LateTest.java",
+        """
+        package com.acme.other;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = com.acme.Calc.class, methods = "secret", reason = "why")
+        class LateTest {}
+        """);
+
+    assertNotNull(new OpenedUseScope().getAdditionalUseScope(secret));
+  }
+
   public void testTheTestScopesOfAProjectAreEqual() {
     assertEquals(OpenedUseScope.testScope(getProject()), OpenedUseScope.testScope(getProject()));
   }

@@ -4,6 +4,7 @@ package com.macstab.glassbox.intellij;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,6 +19,7 @@ import org.jetbrains.annotations.Nullable;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.vfs.VirtualFileManager;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
@@ -250,47 +252,65 @@ final class OpenedMembers {
 
   /**
    * Whether a {@code @GlassBoxFor} in the project's test code names the element, wherever the test
-   * is: the use scope of a member of a sibling module reaches those tests.
+   * is: the use scope of a member of a sibling module reaches those tests. A public member of a
+   * public class is open to every use already, so nothing is asked of the declarations for it.
    */
   static boolean openedByGlassBoxFor(PsiMember target) {
     Project project = target.getProject();
-    if (DumbService.isDumb(project)) {
+    if (DumbService.isDumb(project) || isPublicApi(target)) {
       return false;
     }
-    Policy policy = policy(target);
-    return declarationsInProject(project).entrySet().stream()
-        .anyMatch(entry ->
-            entry.getValue().stream()
-                    .anyMatch(declaration ->
-                        covers(
-                            declaration.type(),
-                            GlassBoxForSpec.parse(
-                                declaration.values(), "", new Diagnostics(policy)),
-                            target))
-                && GlassBoxErrorFilter.isTestCode(entry.getKey().getContainingFile()));
+    return openingsInProject(project).stream()
+        .anyMatch(opening -> opening.testCode() && covers(opening.type(), opening.spec(), target));
   }
 
+  /** Whether the member and every class around it are public: any code can use it. */
+  private static boolean isPublicApi(PsiMember member) {
+    for (PsiMember current = member; current != null; current = current.getContainingClass()) {
+      if (!current.hasModifierProperty(PsiModifier.PUBLIC)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** A {@code @GlassBoxFor} of the project, parsed once, with what it selects and where it is. */
+  private record Opening(PsiClass type, GlassBoxForSpec spec, boolean testCode) {}
+
   /**
-   * The {@code @GlassBoxFor} declarations of the project's classes by declaring class, found
-   * through the annotation index. Kept until the next change, as every use scope asks for them.
+   * The {@code @GlassBoxFor} declarations of the project's classes, found through the annotation
+   * index. Kept, parsed and judged as test code, until the next change, as every use scope asks for
+   * them: parsing a declaration compiles its patterns.
    */
-  private static Map<PsiClass, List<Declaration>> declarationsInProject(Project project) {
+  private static List<Opening> openingsInProject(Project project) {
     return CachedValuesManager.getManager(project)
         .getCachedValue(
             project,
             () -> {
-              Map<PsiClass, List<Declaration>> result = new LinkedHashMap<>();
+              // Selecting reads only the patterns, which the policy does not touch.
+              Diagnostics diagnostics = new Diagnostics(Policy.defaults());
+              Set<PsiClass> seen = new HashSet<>();
+              List<Opening> result = new ArrayList<>();
               for (PsiAnnotation annotation :
                   JavaAnnotationIndex.getInstance()
                       .getAnnotations(
                           "GlassBoxFor", project, GlobalSearchScope.projectScope(project))) {
                 PsiClass declaring = PsiTreeUtil.getParentOfType(annotation, PsiClass.class);
-                if (declaring != null) {
-                  result.computeIfAbsent(declaring, OpenedMembers::declarations);
+                if (declaring != null && seen.add(declaring)) {
+                  boolean testCode = GlassBoxErrorFilter.isTestCode(declaring.getContainingFile());
+                  for (Declaration declaration : declarations(declaring)) {
+                    result.add(
+                        new Opening(
+                            declaration.type(),
+                            GlassBoxForSpec.parse(declaration.values(), "", diagnostics),
+                            testCode));
+                  }
                 }
               }
               return CachedValueProvider.Result.create(
-                  result, PsiModificationTracker.MODIFICATION_COUNT);
+                  result,
+                  PsiModificationTracker.MODIFICATION_COUNT,
+                  VirtualFileManager.getInstance());
             });
   }
 
