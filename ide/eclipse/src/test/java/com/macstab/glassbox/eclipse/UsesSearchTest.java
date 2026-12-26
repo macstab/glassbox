@@ -23,10 +23,12 @@ import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.core.runtime.Path;
 import org.eclipse.core.runtime.Status;
+import org.eclipse.jdt.core.Flags;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IMethod;
 import org.eclipse.jdt.core.IType;
+import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.search.SearchMatch;
 import org.eclipse.jface.text.Region;
 import org.eclipse.jface.viewers.OpenEvent;
@@ -145,6 +147,62 @@ class UsesSearchTest {
     assertThat(match.line()).isEqualTo(2);
   }
 
+  private static UsesMatch only(UsesSearchQuery query, IFile file) {
+    return (UsesMatch) ((AbstractTextSearchResult) query.getSearchResult()).getMatches(file)[0];
+  }
+
+  @Test
+  void linesEndAtEveryLineDelimiter() {
+    String source = "int a;\rint b = x.state;\r\nint c;\nint d = x.state;\r";
+    IFile file = file("T.java");
+    UsesSearchQuery query =
+        query(
+            List.of(
+                use(file, inUnit(source), source.indexOf("state")),
+                use(file, inUnit(source), source.lastIndexOf("state"))));
+
+    query.run(new NullProgressMonitor());
+
+    assertThat(
+            java.util.Arrays.stream(
+                    ((AbstractTextSearchResult) query.getSearchResult()).getMatches(file))
+                .map(UsesMatch.class::cast))
+        .extracting(UsesMatch::line, UsesMatch::text)
+        .containsExactlyInAnyOrder(
+            org.assertj.core.groups.Tuple.tuple(2, "int b = x.state;"),
+            org.assertj.core.groups.Tuple.tuple(4, "int d = x.state;"));
+  }
+
+  @Test
+  void aUseWithoutAnOffsetIsOnTheFirstLine() {
+    IFile file = file("T.java");
+    UsesSearchQuery query = query(List.of(use(file, inUnit(SOURCE), -1)));
+
+    query.run(new NullProgressMonitor());
+
+    assertThat(only(query, file).line()).isEqualTo(1);
+    assertThat(only(query, file).text()).isEqualTo("class A {");
+  }
+
+  @Test
+  void theSourceOfACompilationUnitIsReadOnceForAllItsUses() {
+    List<String> calls = new ArrayList<>();
+    ICompilationUnit unit =
+        fake(
+            ICompilationUnit.class,
+            calls,
+            (method, args) -> method.equals("getSource") ? SOURCE : unexpected(method));
+    IJavaElement user =
+        fake(
+            IJavaElement.class,
+            (method, args) -> method.equals("getAncestor") ? unit : unexpected(method));
+    IFile file = file("T.java");
+
+    query(List.of(use(file, user, 12), use(file, user, 30))).run(new NullProgressMonitor());
+
+    assertThat(calls).containsExactly("getSource");
+  }
+
   @Test
   void aUseWhoseSourceIsUnknownStillHasItsOffset() {
     IFile file = file("T.java");
@@ -178,33 +236,66 @@ class UsesSearchTest {
     assertThat(query.getLabel()).isEqualTo("'Calc.state' - 0 uses in tests");
   }
 
+  /** Throws a checked exception from an answer of a fake, as the interface declares it. */
+  @SuppressWarnings("unchecked")
+  private static <E extends Throwable> Object sneakyThrow(Throwable error) throws E {
+    throw (E) error;
+  }
+
+  private static IMethod method(
+      String name, IJavaElement parent, int flags, boolean constructor, String... parameters) {
+    return fake(
+        IMethod.class,
+        (call, args) ->
+            switch (call) {
+              case "getElementName" -> name;
+              case "getParent" -> parent;
+              case "getParameterTypes" -> parameters;
+              case "getFlags" -> flags;
+              case "isConstructor" -> constructor;
+              default -> unexpected(call);
+            });
+  }
+
   @Test
   void theLabelNamesAMethodWithItsParameterTypes() {
     IMethod method =
-        fake(
-            IMethod.class,
-            (name, args) ->
-                switch (name) {
-                  case "getElementName" -> "reset";
-                  case "getParent" -> type("Client");
-                  case "getParameterTypes" ->
-                      new String[] {"QString;", "I", "[Qjava.util.List<QString;>;"};
-                  default -> unexpected(name);
-                });
-    IMethod noParameters =
-        fake(
-            IMethod.class,
-            (name, args) ->
-                switch (name) {
-                  case "getElementName" -> "close";
-                  case "getParent" -> named("p", null);
-                  case "getParameterTypes" -> new String[0];
-                  default -> unexpected(name);
-                });
+        method("reset", type("Client"), 0, false, "QString;", "I", "[Qjava.util.List<QString;>;");
+    IMethod noParameters = method("close", named("p", null), 0, false);
 
     assertThat(UsesSearchQuery.nameOf(method))
         .isEqualTo("Client.reset(String, int, List<String>[])");
     assertThat(UsesSearchQuery.nameOf(noParameters)).isEqualTo("close()");
+  }
+
+  @Test
+  void theLabelNamesAConstructorAsJdtDoesAndAVarargsParameterWithDots() {
+    IMethod constructor = method("Calc", type("Calc"), 0, true, "I");
+    IMethod varargs =
+        method("log", type("Client"), Flags.AccVarargs, false, "QString;", "[QObject;");
+    IMethod array = method("log", type("Client"), 0, false, "[QObject;");
+
+    assertThat(UsesSearchQuery.nameOf(constructor)).isEqualTo("Calc(int)");
+    assertThat(UsesSearchQuery.nameOf(varargs)).isEqualTo("Client.log(String, Object...)");
+    assertThat(UsesSearchQuery.nameOf(array)).isEqualTo("Client.log(Object[])");
+  }
+
+  @Test
+  void aMethodWhoseFlagsOrKindCannotBeReadIsLabelledAsAPlainMethod() {
+    IMethod unreadable =
+        fake(
+            IMethod.class,
+            (call, args) ->
+                switch (call) {
+                  case "getElementName" -> "log";
+                  case "getParent" -> type("Client");
+                  case "getParameterTypes" -> new String[] {"[QObject;"};
+                  case "getFlags", "isConstructor" ->
+                      sneakyThrow(new JavaModelException(new CoreException(Status.error("x"))));
+                  default -> unexpected(call);
+                });
+
+    assertThat(UsesSearchQuery.nameOf(unreadable)).isEqualTo("Client.log(Object[])");
   }
 
   @Test

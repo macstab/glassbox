@@ -1,9 +1,10 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.eclipse;
 
-import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Map;
+import java.util.StringJoiner;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.runtime.CoreException;
@@ -11,10 +12,12 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.core.runtime.Status;
+import org.eclipse.jdt.core.Flags;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IMethod;
 import org.eclipse.jdt.core.IType;
+import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.Signature;
 import org.eclipse.jdt.core.search.SearchMatch;
 import org.eclipse.search.ui.ISearchQuery;
@@ -63,9 +66,10 @@ final class UsesSearchQuery implements ISearchQuery {
   public IStatus run(IProgressMonitor monitor) {
     result.removeAll();
     canceled = false;
+    Map<ICompilationUnit, SourceLines> lines = new HashMap<>();
     try {
       for (SearchMatch use : finder.find(element, monitor)) {
-        result.addMatch(matchOf(use));
+        result.addMatch(matchOf(use, lines));
       }
     } catch (CoreException e) {
       return e.getStatus();
@@ -77,22 +81,20 @@ final class UsesSearchQuery implements ISearchQuery {
   }
 
   /** A match of {@link TestUses#of}: its element lies in a compilation unit. */
-  private static UsesMatch matchOf(SearchMatch use) throws CoreException {
-    String source =
-        ((ICompilationUnit)
-                ((IJavaElement) use.getElement()).getAncestor(IJavaElement.COMPILATION_UNIT))
-            .getSource();
-    source = source == null ? "" : source;
-    int offset = use.getOffset();
-    int start = source.lastIndexOf('\n', offset - 1) + 1;
-    int end = source.indexOf('\n', offset);
-    int line = 1 + (int) source.substring(0, start).chars().filter(c -> c == '\n').count();
+  private static UsesMatch matchOf(SearchMatch use, Map<ICompilationUnit, SourceLines> lines)
+      throws CoreException {
+    ICompilationUnit unit =
+        (ICompilationUnit)
+            ((IJavaElement) use.getElement()).getAncestor(IJavaElement.COMPILATION_UNIT);
+    SourceLines source = lines.get(unit);
+    if (source == null) {
+      String text = unit.getSource();
+      source = new SourceLines(text == null ? "" : text);
+      lines.put(unit, source);
+    }
+    int line = source.lineAt(use.getOffset());
     return new UsesMatch(
-        (IFile) use.getResource(),
-        offset,
-        use.getLength(),
-        line,
-        source.substring(start, end < 0 ? source.length() : end).strip());
+        (IFile) use.getResource(), use.getOffset(), use.getLength(), line, source.text(line));
   }
 
   @Override
@@ -106,19 +108,49 @@ final class UsesSearchQuery implements ISearchQuery {
         + (canceled ? " (canceled)" : "");
   }
 
-  /** The element as a developer writes it: {@code Calc.state}, {@code Client.reset(String)}. */
+  /**
+   * The element as a developer writes it: {@code Calc.state}, {@code Client.reset(String)}, and a
+   * constructor as JDT labels it, {@code Calc(int)}.
+   */
   static String nameOf(IJavaElement element) {
     String name = element.getElementName();
+    boolean constructor = false;
     if (element instanceof IMethod method) {
       name += parameters(method);
+      constructor = isConstructor(method);
     }
-    return element.getParent() instanceof IType type ? type.getElementName() + "." + name : name;
+    return !constructor && element.getParent() instanceof IType type
+        ? type.getElementName() + "." + name
+        : name;
   }
 
   private static String parameters(IMethod method) {
-    return Arrays.stream(method.getParameterTypes())
-        .map(type -> Signature.getSimpleName(Signature.toString(type)))
-        .collect(Collectors.joining(", ", "(", ")"));
+    String[] types = method.getParameterTypes();
+    boolean varargs = isVarargs(method);
+    StringJoiner list = new StringJoiner(", ", "(", ")");
+    for (int i = 0; i < types.length; i++) {
+      String name = Signature.getSimpleName(Signature.toString(types[i]));
+      list.add(
+          varargs && i == types.length - 1 ? name.substring(0, name.length() - 2) + "..." : name);
+    }
+    return list.toString();
+  }
+
+  // A method the model cannot read is labelled as a plain method rather than failing the label.
+  private static boolean isConstructor(IMethod method) {
+    try {
+      return method.isConstructor();
+    } catch (JavaModelException e) {
+      return false;
+    }
+  }
+
+  private static boolean isVarargs(IMethod method) {
+    try {
+      return Flags.isVarargs(method.getFlags());
+    } catch (JavaModelException e) {
+      return false;
+    }
   }
 
   @Override
