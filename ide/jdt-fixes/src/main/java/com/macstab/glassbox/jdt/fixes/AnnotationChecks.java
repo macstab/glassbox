@@ -406,6 +406,9 @@ final class AnnotationChecks {
       Set<String> inherited,
       List<DeclarationChecks.Problem> problems) {
     for (Pattern pattern : patterns) {
+      if (GlassBoxForSpec.isInvalid(pattern)) {
+        continue; // GB0105 already reported it
+      }
       if (own.stream().anyMatch(name -> pattern.matcher(name).matches())) {
         continue;
       }
@@ -453,9 +456,15 @@ final class AnnotationChecks {
     return names;
   }
 
-  /** The parameter lists a constructors pattern is matched against, as the build writes them. */
+  /**
+   * The parameter lists a constructors pattern is matched against, as the build writes them; none
+   * for an enum, whose constructors are not selectable.
+   */
   private static Set<String> constructors(ITypeBinding type) {
     Set<String> lists = new LinkedHashSet<>();
+    if (type.isEnum()) {
+      return lists; // the build cannot open an enum constructor
+    }
     for (IMethodBinding method : type.getDeclaredMethods()) {
       if (method.isConstructor()) {
         List<String> types = new ArrayList<>();

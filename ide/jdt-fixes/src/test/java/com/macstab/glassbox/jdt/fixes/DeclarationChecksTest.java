@@ -206,6 +206,58 @@ class DeclarationChecksTest {
   }
 
   @Test
+  void anInvalidPatternIsReportedOnceAsInvalidAndNotAsMatchingNothing() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(
+                Map.of(
+                    "com/acme/sdk/Client.java",
+                    "package com.acme.sdk; public class Client { private void reset() {} }"))
+            .test(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+                import com.acme.sdk.Client;
+                import com.macstab.glassbox.api.GlassBoxFor;
+                class ClientTest {
+                  @GlassBoxFor(reason = "why", methods = "[") Client broken;
+                }
+                """)
+            .parse("com.acme.sdk.Client");
+
+    assertThat(messages(workspace, "test/com/acme/ClientTest.java", true))
+        .singleElement()
+        .asString()
+        .startsWith("ERROR [GB0105]");
+  }
+
+  @Test
+  void anEnumHasNoConstructorToOpen() {
+    Workspace workspace =
+        new Workspace(dir)
+            .library(
+                Map.of(
+                    "com/acme/sdk/Mode.java",
+                    "package com.acme.sdk; public enum Mode { FAST(1); Mode(int speed) {} }"))
+            .test(
+                "com/acme/ClientTest.java",
+                """
+                package com.acme;
+                import com.acme.sdk.Mode;
+                import com.macstab.glassbox.api.GlassBoxFor;
+                class ClientTest {
+                  @GlassBoxFor(reason = "why", constructors = ".*") Mode mode;
+                }
+                """)
+            .parse("com.acme.sdk.Mode");
+
+    assertThat(messages(workspace, "test/com/acme/ClientTest.java", true))
+        .containsExactly(
+            "ERROR [GB0203] com.acme.ClientTest.mode: constructors pattern \".*\" matches nothing in"
+                + " Mode");
+  }
+
+  @Test
   void glassBoxInTestCodeAndGlassBoxForInTestCodeAreNotMainCodeProblems() {
     Workspace workspace =
         new Workspace(dir)
