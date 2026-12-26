@@ -1,10 +1,14 @@
 /* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
 package com.macstab.glassbox.intellij;
 
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.intellij.openapi.module.Module;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -30,27 +34,33 @@ public final class OpenedUseScope extends UseScopeEnlarger {
   public @Nullable SearchScope getAdditionalUseScope(PsiElement element) {
     return element instanceof PsiMember member
             && (OpenedMembers.openedByGlassBox(member) || OpenedMembers.openedByGlassBoxFor(member))
-        ? testScope(member)
+        ? testScope(member.getProject())
         : null;
   }
 
   /**
-   * The project's test code as the build decides it: below the policy's test source roots, else
-   * IntelliJ's own test sources. The roots may be directories the IDE knows as main code.
+   * The project's test code as the build decides it, file by file with the policy of the file's own
+   * module: below the policy's test source roots, else IntelliJ's own test sources. The roots may
+   * be directories the IDE knows as main code. Two scopes of a project are equal, as they decide
+   * the same.
    *
-   * @param place an element of the project, for its policy
+   * @param project the project to search
    * @return the scope of the test files
    */
-  static GlobalSearchScope testScope(PsiElement place) {
-    Project project = place.getProject();
-    List<String> roots = OpenedMembers.policy(place).testSourceRoots();
+  static GlobalSearchScope testScope(Project project) {
     ProjectFileIndex index = ProjectFileIndex.getInstance(project);
+    // Looked up once per module: a search asks for every file. A file may have no module.
+    Map<@Nullable Module, List<String>> roots = Collections.synchronizedMap(new HashMap<>());
     return new DelegatingGlobalSearchScope(GlobalSearchScope.projectScope(project)) {
       @Override
       public boolean contains(VirtualFile file) {
         return super.contains(file)
             && GlassBoxErrorFilter.isTestCode(
-                roots, file.getPath(), index.isInTestSourceContent(file));
+                roots.computeIfAbsent(
+                    index.getModuleForFile(file, false),
+                    module -> PolicyLookup.of(module).testSourceRoots()),
+                file.getPath(),
+                index.isInTestSourceContent(file));
       }
     };
   }

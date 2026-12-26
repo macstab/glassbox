@@ -69,7 +69,11 @@ final class PolicyLookup {
    * virtual file system), cached per content root until the virtual file system changes.
    */
   static Policy of(PsiElement place) {
-    Module module = ModuleUtilCore.findModuleForPsiElement(place);
+    return of(ModuleUtilCore.findModuleForPsiElement(place));
+  }
+
+  /** The policy of a module, see {@link #of(PsiElement)}; the defaults for none. */
+  static Policy of(@Nullable Module module) {
     if (module == null) {
       return Policy.defaults();
     }

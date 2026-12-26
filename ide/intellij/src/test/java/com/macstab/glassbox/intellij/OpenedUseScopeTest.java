@@ -143,6 +143,10 @@ public class OpenedUseScopeTest extends GlassBoxTestCase {
         getProject(), () -> assertNull(new OpenedUseScope().getAdditionalUseScope(secret)));
   }
 
+  public void testTheTestScopesOfAProjectAreEqual() {
+    assertEquals(OpenedUseScope.testScope(getProject()), OpenedUseScope.testScope(getProject()));
+  }
+
   public void testTheTestSourcesOfThePolicyAreSearchedThoughTheIdeKnowsThemAsMainCode()
       throws Exception {
     policy("{\"testSourceRoots\": [\"test\", \"it\"]}");

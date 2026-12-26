@@ -70,7 +70,7 @@ public final class GlassBoxLineMarkers extends RelatedItemLineMarkerProvider {
     NotNullLazyValue<Collection<? extends PsiElement>> usages =
         NotNullLazyValue.lazy(() -> {
           List<PsiElement> found = new ArrayList<>();
-          ReferencesSearch.search(member, OpenedUseScope.testScope(member))
+          ReferencesSearch.search(member, OpenedUseScope.testScope(member.getProject()))
               .forEach(reference -> {
                 found.add(reference.getElement());
                 return true;
