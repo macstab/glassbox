@@ -1258,7 +1258,9 @@ public final class Scenario implements IApplication {
    */
   private static void opensTheCountedUsesInTheSearchView(
       IProject project, IFile calc, OpenedCodeMinings.Entry entry) throws Exception {
-    UsesSearchQuery query = new UsesSearchQuery(entry.element());
+    // The Search view's listeners need a workbench, which this headless run does not have.
+    UsesSearchQuery query =
+        new UsesSearchQuery(entry.element(), com.macstab.glassbox.jdt.fixes.TestUses::of);
     check(query.run(MONITOR).isOK(), "the query runs");
     UsesSearchResult result = (UsesSearchResult) query.getSearchResult();
     int counted = Integer.parseInt(entry.label().replaceAll(".* · (\\d+) uses? in tests", "$1"));
@@ -1320,7 +1322,9 @@ public final class Scenario implements IApplication {
     check(
         idleMinings.size() == 1 && idleMinings.get(0).label().endsWith("· 0 uses in tests"),
         "the line says no uses: " + idleMinings);
-    UsesSearchQuery none = new UsesSearchQuery(idleMinings.get(0).element());
+    UsesSearchQuery none =
+        new UsesSearchQuery(
+            idleMinings.get(0).element(), com.macstab.glassbox.jdt.fixes.TestUses::of);
     check(none.run(MONITOR).isOK(), "the query of an unused member runs");
     check(
         !((UsesSearchResult) none.getSearchResult()).hasMatches()

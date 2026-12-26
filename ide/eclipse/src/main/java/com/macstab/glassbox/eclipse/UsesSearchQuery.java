@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
+import java.util.function.Consumer;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.runtime.CoreException;
@@ -39,8 +40,10 @@ final class UsesSearchQuery implements ISearchQuery {
 
   private final IJavaElement element;
   private final Finder finder;
+  private final Consumer<UsesSearchResult> watch;
   private final UsesSearchResult result = new UsesSearchResult(this);
   private volatile boolean canceled;
+  private boolean watched;
 
   /**
    * Creates the query.
@@ -48,7 +51,7 @@ final class UsesSearchQuery implements ISearchQuery {
    * @param element the opened member or type
    */
   UsesSearchQuery(IJavaElement element) {
-    this(element, TestUses::of);
+    this(element, TestUses::of, UsesSearchUpdater::watch);
   }
 
   /**
@@ -58,12 +61,28 @@ final class UsesSearchQuery implements ISearchQuery {
    * @param finder finds the uses of the element
    */
   UsesSearchQuery(IJavaElement element, Finder finder) {
+    this(element, finder, result -> {});
+  }
+
+  /**
+   * Creates the query with its own way to find the uses and to keep them up to date.
+   *
+   * @param element the opened member or type
+   * @param finder finds the uses of the element
+   * @param watch starts keeping the result up to date, when the query runs for the first time
+   */
+  UsesSearchQuery(IJavaElement element, Finder finder, Consumer<UsesSearchResult> watch) {
     this.element = element;
     this.finder = finder;
+    this.watch = watch;
   }
 
   @Override
   public IStatus run(IProgressMonitor monitor) {
+    if (!watched) {
+      watched = true;
+      watch.accept(result);
+    }
     result.removeAll();
     canceled = false;
     Map<ICompilationUnit, SourceLines> lines = new HashMap<>();

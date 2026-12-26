@@ -299,6 +299,20 @@ class UsesSearchTest {
   }
 
   @Test
+  void theResultIsWatchedForDeletedFilesOnceHoweverOftenTheQueryRuns() {
+    List<UsesSearchResult> watched = new ArrayList<>();
+    UsesSearchQuery query =
+        new UsesSearchQuery(
+            named("state", type("Calc")), (element, monitor) -> List.of(), watched::add);
+    assertThat(watched).isEmpty();
+
+    query.run(new NullProgressMonitor());
+    query.run(new NullProgressMonitor());
+
+    assertThat(watched).containsExactly((UsesSearchResult) query.getSearchResult());
+  }
+
+  @Test
   void theQueryCanBeRunAgainAndInTheBackground() {
     UsesSearchQuery query = query(List.of());
 
