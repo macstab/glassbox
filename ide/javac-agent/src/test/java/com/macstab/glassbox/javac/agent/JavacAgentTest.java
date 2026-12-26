@@ -369,6 +369,73 @@ class JavacAgentTest {
   }
 
   @Test
+  void cleanCodeThatUsesOpenedProtectedMembersOfAnotherPackageIsCompiledToClassFiles()
+      throws Exception {
+    // Without errors javac goes on to Lower, which routes a protected access of another package
+    // through an accessor in an enclosing subclass: the test class has none.
+    Path library = dir.resolve("library");
+    Files.createDirectories(library);
+    write(
+        "lib/com/acme/sdk/Base.java",
+        "package com.acme.sdk; public class Base { protected int secret; protected int reset() { return 0; } protected static int shared() { return 0; } }\n");
+    write(
+        "lib/com/acme/sdk/Client.java",
+        "package com.acme.sdk; public class Client extends Base {}\n");
+    assertThat(compileSources(false, List.of(dir.resolve("lib")), library, List.of())).isEmpty();
+    write(
+        "src/main/java/com/acme/Calc.java",
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        public class Calc {
+          @GlassBox protected int prot;
+          @GlassBox protected int step() { return 1; }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/other/CalcTest.java",
+        """
+        package com.acme.other;
+        class CalcTest {
+          int use(com.acme.Calc calc) { return calc.prot + calc.step(); }
+        }
+        """);
+    write(
+        "src/test/java/com/acme/ClientTest.java",
+        """
+        package com.acme;
+        import com.acme.sdk.Client;
+        import com.macstab.glassbox.api.GlassBoxFor;
+        @GlassBoxFor(type = Client.class, inherited = true)
+        class ClientTest {
+          int use(Client client) { return client.secret + client.reset() + Client.shared(); }
+          class Nested { int nested(Client client) { return client.secret; } }
+        }
+        """);
+
+    // Javac's own accessor stays where an enclosing subclass can route the access.
+    write(
+        "src/test/java/com/acme/SubTest.java",
+        """
+        package com.acme;
+        class SubTest extends com.acme.sdk.Base {
+          class Inner { int read() { return secret; } }
+        }
+        """);
+
+    assertThat(compile(true, List.of(library))).isEmpty();
+
+    try (Stream<Path> classes = Files.walk(dir.resolve("with"))) {
+      assertThat(classes.map(file -> file.getFileName().toString()))
+          .contains("Calc.class", "CalcTest.class", "ClientTest.class", "ClientTest$Nested.class");
+    }
+    assertThat(
+            Files.readString(
+                dir.resolve("with/com/acme/SubTest.class"), StandardCharsets.ISO_8859_1))
+        .contains("access$000");
+  }
+
+  @Test
   void aTypeNestedInAnOpenedTypeIsOpenedAsTheBuildDoesAndNoDeeper() throws Exception {
     // @GlassBox(all = true) and types = true open the direct nested types of the class, and only
     // for the tests of its own module.
