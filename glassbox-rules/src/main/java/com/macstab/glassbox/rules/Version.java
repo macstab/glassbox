@@ -10,18 +10,21 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * A project version compared with semantic-versioning rules.
+ * A project version compared with semantic-versioning rules, except for the position of {@code
+ * SNAPSHOT} among the pre-release words.
  *
  * <p>Accepted form: numeric segments separated by dots, an optional pre-release after {@code -} and
  * optional build metadata after {@code +}, for example {@code 2.0}, {@code 2.0.0-SNAPSHOT} or
  * {@code 1.4.2-rc.1+build.7}. Missing segments count as zero, a pre-release is lower than the
- * release, build metadata is ignored. Pre-release identifiers are compared without regard to case.
- * {@link #parse} accepts only this form; {@link #parseProject} also reads the usual non-semantic
- * project versions.
+ * release, build metadata is ignored. Pre-release identifiers are compared without regard to case:
+ * numbers are lowest, then {@code SNAPSHOT}, then any other word, so {@code 2.0.0-SNAPSHOT} is
+ * lower than {@code 2.0.0-alpha} and {@code 2.0.0-RC2} (unlike Maven and Gradle, which put a
+ * snapshot above a release candidate). {@link #parse} accepts only this form; {@link #parseProject}
+ * also reads the usual non-semantic project versions.
  *
- * <p>{@link #compareTo}, {@link #equals} and {@link #hashCode} are one total order, plain semantic
- * versioning, for every instance however it was parsed. Whether a project version has reached an
- * {@code until} is decided by {@link #reaches}, which reads release-stage markers by their stage
+ * <p>{@link #compareTo}, {@link #equals} and {@link #hashCode} are one total order, the one
+ * described above, for every instance however it was parsed. Whether a project version has reached
+ * an {@code until} is decided by {@link #reaches}, which reads release-stage markers by their stage
  * and number.
  */
 public final class Version implements Comparable<Version> {
@@ -37,7 +40,7 @@ public final class Version implements Comparable<Version> {
       Pattern.compile(
           "[.-]?(?:CR|M|ALPHA|BETA|RC|SNAPSHOT|BUILD-SNAPSHOT)", Pattern.CASE_INSENSITIVE);
 
-  /** The names of the markers in Maven's order; {@code cr} counts as {@code rc}. */
+  /** The names of the markers in release-stage order; {@code cr} counts as {@code rc}. */
   private static final List<String> MARKER_ORDER = List.of("alpha", "beta", "m", "rc", "snapshot");
 
   /** The rank of {@code snapshot}: a marker of this rank is no release stage. */
@@ -107,11 +110,11 @@ public final class Version implements Comparable<Version> {
    * the same three words as the only pre-release part of a semantic version ({@code 6.4.0-Final})
    * also count as the release.
    *
-   * <p>The result is ordered like any other version, by the semantic-versioning rules: a marker
-   * becomes the pre-release {@code name.number} in lower case with {@code cr} as {@code rc} (for
-   * example {@code 6.4.0.RC2} is {@code 6.4.0-rc.2}) and the number without leading zeros; {@code
-   * SNAPSHOT} and {@code BUILD-SNAPSHOT} become {@code SNAPSHOT}, so {@code 6.4.0.SNAPSHOT} equals
-   * {@code 6.4.0-SNAPSHOT}. The stage order of the markers is applied only by {@link #reaches}.
+   * <p>The result is ordered like any other version, by the order described above: a marker becomes
+   * the pre-release {@code name.number} in lower case with {@code cr} as {@code rc} (for example
+   * {@code 6.4.0.RC2} is {@code 6.4.0-rc.2}) and the number without leading zeros; {@code SNAPSHOT}
+   * and {@code BUILD-SNAPSHOT} become {@code SNAPSHOT}, so {@code 6.4.0.SNAPSHOT} equals {@code
+   * 6.4.0-SNAPSHOT}. The stage order of the markers is applied only by {@link #reaches}.
    *
    * @param text the version text
    * @return the version, or empty if the text does not start with a number
@@ -230,7 +233,7 @@ public final class Version implements Comparable<Version> {
    * most one number, separated by {@code .} or {@code -}): then the stage decides and the same
    * stage is ordered by number, so {@code 6.4.0.RC9} is below {@code 6.4.0-RC10}. A {@code
    * SNAPSHOT}, a marker with more than one number ({@code rc.1.5}) or any other pre-release on
-   * either side is compared by the semantic-versioning rules.
+   * either side is compared by the order of {@link #compareTo}.
    *
    * @param until the {@code until} version
    * @return true if the project version is at or above {@code until}

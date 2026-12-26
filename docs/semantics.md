@@ -78,7 +78,8 @@ warnings about missing enum or `Class` types; constants such as `GlassBox.PACKAG
   stage is ordered by number. Project `6.4.0.RC2` is therefore below `until = "6.4.0-RC3"`, `6.4.0.RC9` is below
   `6.4.0-RC10`, and `6.4.0.RC3` reaches `6.4.0-RC3`. `SNAPSHOT`, a marker with more than one number (`rc.1.5`) and any other pre-release on either side are
   compared by the semantic-versioning rules, except that pre-release identifiers are compared without regard to case
-  and `SNAPSHOT` is below every other word (project `2.0.0-SNAPSHOT` does not reach `until = "2.0.0-RC2"` or `"2.0.0-rc2"`). A project version that does not start with a number cannot be
+  and that numbers are lowest, then `SNAPSHOT`, then any other word, whereas Maven and Gradle put a snapshot above a release
+  candidate (project `2.0.0-SNAPSHOT` does not reach `until = "2.0.0-RC2"` or `"2.0.0-rc2"`). A project version that does not start with a number cannot be
   compared: `GB0502` is then a warning that says `until` is not checked.
 
   | Version | Counts as | Compared |
