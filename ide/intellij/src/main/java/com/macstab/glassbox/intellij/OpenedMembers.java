@@ -158,6 +158,19 @@ final class OpenedMembers {
 
   // ---------------------------------------------------------------- @GlassBox
 
+  /**
+   * Whether the {@code @GlassBox} on the member's class selects it and the build takes it, as the
+   * core's {@code Planner} does: a member annotation of its own is not looked at.
+   */
+  static boolean selectedByGlassBoxOnType(PsiMember target) {
+    GlassBoxDeclaration declaration = glassBoxDeclaration(target);
+    ElementInfo element = describe(target);
+    return declaration != null
+        && declaration.selectingType() != null
+        && element != null
+        && opens(declaration, target, element, new Diagnostics(policy(target)));
+  }
+
   /** Whether {@code @GlassBox} opens the element, by its own annotation or one on its class. */
   static boolean openedByGlassBox(PsiMember target) {
     return glassBoxDeclaration(target) != null;

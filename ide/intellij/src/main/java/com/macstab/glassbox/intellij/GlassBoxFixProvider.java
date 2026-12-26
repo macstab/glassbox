@@ -50,7 +50,7 @@ public final class GlassBoxFixProvider implements JavaErrorFixProvider {
       return;
     }
     Openers.Way way = Openers.way(target, place);
-    if (way == Openers.Way.GLASSBOX && target.hasAnnotation(Openers.GLASSBOX)) {
+    if (way == Openers.Way.GLASSBOX && Openers.hasGlassBox(target)) {
       // Opened already; the access rules of the declaration forbid this test class.
       return;
     }

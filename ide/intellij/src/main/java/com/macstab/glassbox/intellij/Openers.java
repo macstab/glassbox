@@ -103,12 +103,17 @@ final class Openers {
     return name.startsWith("java.") || name.startsWith("jdk.");
   }
 
+  /** Whether the member has a {@code @GlassBox} or the one on its class selects it. */
+  static boolean hasGlassBox(PsiMember member) {
+    return member.hasAnnotation(GLASSBOX) || OpenedMembers.selectedByGlassBoxOnType(member);
+  }
+
   /**
-   * Puts {@code @GlassBox} on an element of the main code, unless it has one: an empty reason
-   * placeholder always, an {@code until} placeholder where the policy requires one, and {@code
-   * accept = FRAMEWORK} for a framework annotation ({@link OpeningSuggestions#glassBox}). If {@code
-   * onlyThisTestClass}, it is restricted to the test class at {@code place} with {@code
-   * testClasses}.
+   * Puts {@code @GlassBox} on an element of the main code, unless it has one or its class selects
+   * it: an empty reason placeholder always, an {@code until} placeholder where the policy requires
+   * one, and {@code accept = FRAMEWORK} for a framework annotation ({@link
+   * OpeningSuggestions#glassBox}). If {@code onlyThisTestClass}, it is restricted to the test class
+   * at {@code place} with {@code testClasses}.
    *
    * @param target the element, as it is in the project, for the policy and the conflicts
    * @param writable where to write: {@code target} itself, or its copy in a modification command
@@ -120,7 +125,7 @@ final class Openers {
       @Nullable PsiElement place,
       boolean onlyThisTestClass) {
     PsiModifierList modifiers = writable.getModifierList();
-    if (modifiers == null || modifiers.hasAnnotation(GLASSBOX)) {
+    if (modifiers == null || hasGlassBox(target)) {
       return null;
     }
     Policy policy = OpenedMembers.policy(target);

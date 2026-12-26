@@ -120,7 +120,7 @@ public final class OpenedMemberCompletion extends CompletionContributor {
     Openers.Way way = Openers.way(member, place);
     // Annotated already but not for this test class: its rules decide, no offer to open it.
     return way == Openers.Way.GLASSBOX_FOR
-        || way == Openers.Way.GLASSBOX && !member.hasAnnotation(Openers.GLASSBOX);
+        || way == Openers.Way.GLASSBOX && !Openers.hasGlassBox(member);
   }
 
   private static LookupElement notOpened(

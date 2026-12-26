@@ -370,4 +370,59 @@ public class OpenFixTest extends GlassBoxTestCase {
 
     assertTrue(myFixture.getAvailableIntentions().toString(), hasIntention("Open "));
   }
+
+  private void typeLevel(String annotation) {
+    myFixture.addClass(
+        """
+        package com.acme;
+        import com.macstab.glassbox.GlassBox;
+        %s
+        public class Typed {
+          private int state;
+          private void step() {}
+        }
+        """
+            .formatted(annotation));
+    myFixture.addFileToProject(
+        "test/com/acme/TypedTest.java",
+        """
+        package com.acme;
+        class TypedTest {
+          void use(Typed typed) { typed.step(); }
+          int read(Typed typed) { return typed.state; }
+        }
+        """);
+    myFixture.configureFromTempProjectFile("test/com/acme/TypedTest.java");
+  }
+
+  public void testAMemberThatTheClassLevelGlassBoxSelectsGetsNoSecondGlassBox() {
+    typeLevel("@GlassBox(value = \"why\", methods = true, testClasses = \"Other\")");
+    moveCaretTo("step()");
+
+    assertFalse(myFixture.getAvailableIntentions().toString(), hasIntention("Open "));
+  }
+
+  public void testAMemberThatTheClassLevelGlassBoxDoesNotSelectStillGetsTheFix() {
+    typeLevel("@GlassBox(value = \"why\", fields = true, testClasses = \"Other\")");
+    moveCaretTo("step()");
+
+    assertTrue(myFixture.getAvailableIntentions().toString(), hasIntention("Open "));
+  }
+
+  public void testAllSelectsEveryKindOfMember() {
+    typeLevel("@GlassBox(value = \"why\", all = true, testClasses = \"Other\")");
+    moveCaretTo("state;");
+
+    assertFalse(myFixture.getAvailableIntentions().toString(), hasIntention("Open "));
+  }
+
+  public void testTheOpeningDoesNotWriteAGlassBoxOnAMemberTheClassOpensAlready() {
+    typeLevel("@GlassBox(value = \"why\", methods = true)");
+    var step = myFixture.findClass("com.acme.Typed").findMethodsByName("step", false)[0];
+
+    String before = text("com/acme/Typed.java");
+
+    assertNull(Openers.openWithGlassBox(step, step, null, false));
+    assertEquals(before, text("com/acme/Typed.java"));
+  }
 }
