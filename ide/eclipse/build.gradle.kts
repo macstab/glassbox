@@ -31,6 +31,7 @@ dependencies {
         "org.eclipse.jdt:org.eclipse.jdt.ui:3.39.0",
         "org.eclipse.jdt:org.eclipse.jdt.junit.core:3.15.0",
         "org.eclipse.platform:org.eclipse.ltk.core.refactoring:3.16.0",
+        "org.eclipse.platform:org.eclipse.search:3.19.0",
         "org.eclipse.platform:org.eclipse.jface.text:3.31.100",
         "org.eclipse.platform:org.eclipse.jface:3.40.0",
         "org.eclipse.platform:org.eclipse.text:3.14.800",
@@ -51,6 +52,7 @@ dependencies {
     bundled(project(":glassbox-rules"))
     bundled(project(path = ":glassbox-jdt", configuration = "shadowRuntimeElements"))
     testImplementation(libs.jdt.core)
+    testImplementation(libs.mockito.core)
 }
 
 tasks.withType<JavaCompile>().configureEach {
@@ -105,6 +107,7 @@ val bundle = tasks.register<Jar>("bundle") {
                 "org.eclipse.jface;bundle-version=\"3.40.0\"",
                 "org.eclipse.jface.text;bundle-version=\"3.31.100\"",
                 "org.eclipse.ltk.core.refactoring;bundle-version=\"3.16.0\"",
+                "org.eclipse.search;bundle-version=\"3.19.0\"",
                 "org.eclipse.text;bundle-version=\"3.14.800\"",
                 "org.eclipse.ui",
                 "org.eclipse.ui.ide;bundle-version=\"3.23.200\"",

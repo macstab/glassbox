@@ -56,7 +56,7 @@ every access error.
 | Find reflection usages in test code | *Tools* menu | *Search* menu | Command Palette | *Source* menu |
 | Completion of opened members | yes | yes | yes | yes |
 | Completion of members not opened yet, opened when chosen | yes | no | yes | yes |
-| Opened members marked | gutter icon, click lists tests | code mining `N uses in tests`, info marker | CodeLens `N uses in tests` | glyph, `N uses in tests` as tooltip |
+| Opened members marked | gutter icon, click lists tests | code mining `N uses in tests` (click: those uses in the Search view), info marker | CodeLens `N uses in tests` | glyph, `N uses in tests` as tooltip |
 | Declaration checks with rule ids (GB0101 to GB0212, including GB0108 when the policy lists `requiredAudit`) | inspections | problem markers | diagnostics | hints |
 
 The features apply only in a project that uses GlassBox: `glassbox-annotation` (`@GlassBox`) or `glassbox-api`

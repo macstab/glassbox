@@ -17,6 +17,7 @@ import org.eclipse.jdt.ui.text.java.IJavaCompletionProposalComputer;
 import org.eclipse.jdt.ui.text.java.IQuickAssistProcessor;
 import org.eclipse.jdt.ui.text.java.IQuickFixProcessor;
 import org.eclipse.jface.text.codemining.ICodeMiningProvider;
+import org.eclipse.search.ui.ISearchResultPage;
 import org.eclipse.ui.IMarkerResolutionGenerator2;
 import org.eclipse.ui.IStartup;
 import org.junit.jupiter.api.Test;
@@ -35,7 +36,8 @@ class PluginDescriptorTest {
           "codeMiningProvider", ICodeMiningProvider.class,
           "handler", IHandler.class,
           "markerResolutionGenerator", IMarkerResolutionGenerator2.class,
-          "testRunListener", TestRunListener.class);
+          "testRunListener", TestRunListener.class,
+          "viewPage", ISearchResultPage.class);
 
   @Test
   void everyExtensionNamesAClassOfItsKind() throws Exception {
@@ -53,7 +55,7 @@ class PluginDescriptorTest {
       assertThat(type.getConstructor()).isNotNull();
       found.add(name);
     }
-    assertThat(found).hasSize(8);
+    assertThat(found).hasSize(9);
   }
 
   @Test
@@ -87,6 +89,21 @@ class PluginDescriptorTest {
       }
     }
     assertThat(markerTypes).containsExactly(ReflectionMarkers.TYPE);
+  }
+
+  @Test
+  void theUsesPageIsRegisteredForTheResultOfTheUsesSearch() throws Exception {
+    var document =
+        DocumentBuilderFactory.newInstance()
+            .newDocumentBuilder()
+            .parse(Path.of("plugin.xml").toFile());
+    Element page = (Element) document.getElementsByTagName("viewPage").item(0);
+    Element extension = (Element) page.getParentNode();
+
+    assertThat(extension.getAttribute("point"))
+        .isEqualTo("org.eclipse.search.searchResultViewPages");
+    assertThat(page.getAttribute("searchResultClass")).isEqualTo(UsesSearchResult.class.getName());
+    assertThat(page.getAttribute("class")).isEqualTo(UsesSearchPage.class.getName());
   }
 
   @Test

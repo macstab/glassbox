@@ -13,7 +13,6 @@ import org.eclipse.jdt.core.IMember;
 import org.eclipse.jdt.core.ISourceRange;
 import org.eclipse.jdt.core.ISourceReference;
 import org.eclipse.jdt.ui.JavaUI;
-import org.eclipse.jdt.ui.actions.FindReferencesAction;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.ITextViewer;
@@ -21,6 +20,7 @@ import org.eclipse.jface.text.codemining.AbstractCodeMiningProvider;
 import org.eclipse.jface.text.codemining.ICodeMining;
 import org.eclipse.jface.text.codemining.ICodeMiningProvider;
 import org.eclipse.jface.text.codemining.LineHeaderCodeMining;
+import org.eclipse.search.ui.NewSearchUI;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 import com.macstab.glassbox.jdt.fixes.DeclarationChecks;
@@ -29,8 +29,9 @@ import com.macstab.glassbox.jdt.fixes.TestUses;
 
 /**
  * A line above every member {@code @GlassBox} opens, like JDT's "N references": <i>Opened for tests
- * by @GlassBox · N uses in tests</i>; a click shows the references. Shown when JDT's code minings
- * are on ({@code plugin.xml} asks the same preference as JDT's own providers).
+ * by @GlassBox · N uses in tests</i>; a click shows exactly those uses in the Search view. Shown
+ * when JDT's code minings are on ({@code plugin.xml} asks the same preference as JDT's own
+ * providers).
  */
 public final class OpenedCodeMinings extends AbstractCodeMiningProvider {
 
@@ -52,8 +53,7 @@ public final class OpenedCodeMinings extends AbstractCodeMiningProvider {
         }
         List<ICodeMining> result = new ArrayList<>();
         for (Entry entry : minings(unit, document, monitor)) {
-          result.add(
-              new Mining(entry.line(), document, this, entry.label(), editor, entry.element()));
+          result.add(new Mining(entry.line(), document, this, entry.label(), entry.element()));
         }
         return result;
       } catch (CoreException | BadLocationException e) {
@@ -132,14 +132,13 @@ public final class OpenedCodeMinings extends AbstractCodeMiningProvider {
         IDocument document,
         ICodeMiningProvider provider,
         String label,
-        ITextEditor editor,
         IJavaElement element)
         throws BadLocationException {
       super(
           line,
           document,
           provider,
-          event -> new FindReferencesAction(editor.getSite()).run(element));
+          event -> NewSearchUI.runQueryInBackground(new UsesSearchQuery(element)));
       setLabel(label);
     }
   }

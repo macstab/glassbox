@@ -1,0 +1,324 @@
+/* (C)2026 Christian Schnapka / Macstab GmbH, SPDX-License-Identifier: Apache-2.0 */
+package com.macstab.glassbox.eclipse;
+
+import static com.macstab.glassbox.eclipse.Fakes.fake;
+import static com.macstab.glassbox.eclipse.Fakes.unexpected;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
+import org.eclipse.core.runtime.Path;
+import org.eclipse.core.runtime.Status;
+import org.eclipse.jdt.core.ICompilationUnit;
+import org.eclipse.jdt.core.IJavaElement;
+import org.eclipse.jdt.core.IMethod;
+import org.eclipse.jdt.core.IType;
+import org.eclipse.jdt.core.search.SearchMatch;
+import org.eclipse.jface.viewers.StructuredViewer;
+import org.eclipse.jface.viewers.TableViewer;
+import org.eclipse.jface.viewers.TreeViewer;
+import org.eclipse.search.ui.text.AbstractTextSearchResult;
+import org.eclipse.search.ui.text.Match;
+import org.eclipse.ui.IEditorInput;
+import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IFileEditorInput;
+import org.junit.jupiter.api.Test;
+
+/** The query a click on "N uses in tests" runs, its result and the page that shows it. */
+class UsesSearchTest {
+
+  private static final String SOURCE = "class A {\n  int a = x.state;\n  int b = x.state;\n}\n";
+
+  private static IFile file(String name) {
+    return fake(
+        IFile.class,
+        (method, args) ->
+            switch (method) {
+              case "getName" -> name;
+              case "getParent" ->
+                  fake(
+                      org.eclipse.core.resources.IContainer.class,
+                      (m, a) ->
+                          m.equals("getFullPath") ? new Path("/demo/src/test") : unexpected(m));
+              default -> unexpected(method);
+            });
+  }
+
+  private static IJavaElement inUnit(String source) {
+    ICompilationUnit unit =
+        fake(
+            ICompilationUnit.class,
+            (method, args) -> method.equals("getSource") ? source : unexpected(method));
+    return fake(
+        IJavaElement.class,
+        (method, args) -> method.equals("getAncestor") ? unit : unexpected(method));
+  }
+
+  private static SearchMatch use(IFile file, IJavaElement user, int offset) {
+    return new SearchMatch(user, SearchMatch.A_ACCURATE, offset, 5, null, file);
+  }
+
+  private static IJavaElement named(String name, IJavaElement parent) {
+    return fake(
+        IJavaElement.class,
+        (method, args) ->
+            switch (method) {
+              case "getElementName" -> name;
+              case "getParent" -> parent;
+              default -> unexpected(method);
+            });
+  }
+
+  private static IType type(String name) {
+    return fake(
+        IType.class, (method, args) -> method.equals("getElementName") ? name : unexpected(method));
+  }
+
+  private static UsesSearchQuery query(List<SearchMatch> uses) {
+    return new UsesSearchQuery(named("state", type("Calc")), (element, monitor) -> uses);
+  }
+
+  @Test
+  void theResultHoldsExactlyTheUsesTheFinderReturnsWithTheirLines() {
+    IFile first = file("CalcTest.java");
+    IFile second = file("OtherTest.java");
+    IJavaElement user = inUnit(SOURCE);
+    UsesSearchQuery query =
+        query(
+            List.of(
+                use(first, user, SOURCE.indexOf("state")),
+                use(first, user, SOURCE.lastIndexOf("state")),
+                use(second, user, SOURCE.lastIndexOf("}"))));
+
+    IStatus status = query.run(new NullProgressMonitor());
+
+    assertThat(status.isOK()).isTrue();
+    AbstractTextSearchResult result = (AbstractTextSearchResult) query.getSearchResult();
+    assertThat(result.getElementsCount()).isEqualTo(2);
+    assertThat(result.getMatchCount()).isEqualTo(3);
+    UsesMatch[] inFirst = java.util.Arrays.copyOf(result.getMatches(first), 2, UsesMatch[].class);
+    assertThat(inFirst)
+        .extracting(UsesMatch::line, UsesMatch::text, Match::getOffset, Match::getLength)
+        .containsExactlyInAnyOrder(
+            org.assertj.core.groups.Tuple.tuple(2, "int a = x.state;", SOURCE.indexOf("state"), 5),
+            org.assertj.core.groups.Tuple.tuple(
+                3, "int b = x.state;", SOURCE.lastIndexOf("state"), 5));
+    assertThat(((UsesMatch) result.getMatches(second)[0]).text()).isEqualTo("}");
+  }
+
+  @Test
+  void aUseOnTheLastLineWithoutANewlineKeepsTheWholeLine() {
+    String source = "int a;\nint b = x.state";
+    IFile file = file("T.java");
+    UsesSearchQuery query = query(List.of(use(file, inUnit(source), source.indexOf("state"))));
+
+    query.run(new NullProgressMonitor());
+
+    UsesMatch match =
+        (UsesMatch) ((AbstractTextSearchResult) query.getSearchResult()).getMatches(file)[0];
+    assertThat(match.text()).isEqualTo("int b = x.state");
+    assertThat(match.line()).isEqualTo(2);
+  }
+
+  @Test
+  void aUseWhoseSourceIsUnknownStillHasItsOffset() {
+    IFile file = file("T.java");
+    UsesSearchQuery query = query(List.of(use(file, inUnit(null), 7)));
+
+    query.run(new NullProgressMonitor());
+
+    UsesMatch match =
+        (UsesMatch) ((AbstractTextSearchResult) query.getSearchResult()).getMatches(file)[0];
+    assertThat(match.getOffset()).isEqualTo(7);
+    assertThat(match.text()).isEmpty();
+    assertThat(match.line()).isEqualTo(1);
+  }
+
+  @Test
+  void aMemberWithoutUsesGivesAnEmptyResultAndRunningAgainReplacesTheEarlierOne() {
+    List<SearchMatch> uses = new ArrayList<>();
+    IFile file = file("T.java");
+    uses.add(use(file, inUnit(SOURCE), 12));
+    UsesSearchQuery query = query(uses);
+    query.run(new NullProgressMonitor());
+    AbstractTextSearchResult result = (AbstractTextSearchResult) query.getSearchResult();
+    assertThat(result.getMatchCount()).isEqualTo(1);
+    assertThat(query.getLabel()).isEqualTo("'Calc.state' - 1 use in tests");
+
+    uses.clear();
+    query.run(new NullProgressMonitor());
+
+    assertThat(query.getSearchResult()).isSameAs(result);
+    assertThat(result.hasMatches()).isFalse();
+    assertThat(query.getLabel()).isEqualTo("'Calc.state' - 0 uses in tests");
+  }
+
+  @Test
+  void theLabelNamesAMethodWithItsParameterTypes() {
+    IMethod method =
+        fake(
+            IMethod.class,
+            (name, args) ->
+                switch (name) {
+                  case "getElementName" -> "reset";
+                  case "getParent" -> type("Client");
+                  case "getParameterTypes" ->
+                      new String[] {"QString;", "I", "[Qjava.util.List<QString;>;"};
+                  default -> unexpected(name);
+                });
+    IMethod noParameters =
+        fake(
+            IMethod.class,
+            (name, args) ->
+                switch (name) {
+                  case "getElementName" -> "close";
+                  case "getParent" -> named("p", null);
+                  case "getParameterTypes" -> new String[0];
+                  default -> unexpected(name);
+                });
+
+    assertThat(UsesSearchQuery.nameOf(method))
+        .isEqualTo("Client.reset(String, int, List<String>[])");
+    assertThat(UsesSearchQuery.nameOf(noParameters)).isEqualTo("close()");
+  }
+
+  @Test
+  void theQueryCanBeRunAgainAndInTheBackground() {
+    UsesSearchQuery query = query(List.of());
+
+    assertThat(query.canRerun()).isTrue();
+    assertThat(query.canRunInBackground()).isTrue();
+  }
+
+  @Test
+  void aSearchThatFailsOrIsCancelledEndsWithThatStatus() {
+    IStatus failure = new Status(IStatus.ERROR, "x", "search broke");
+    UsesSearchQuery broken =
+        new UsesSearchQuery(
+            named("state", null),
+            (element, monitor) -> {
+              throw new CoreException(failure);
+            });
+    UsesSearchQuery cancelled =
+        new UsesSearchQuery(
+            named("state", null),
+            (element, monitor) -> {
+              throw new OperationCanceledException();
+            });
+
+    assertThat(broken.run(new NullProgressMonitor())).isSameAs(failure);
+    assertThat(cancelled.run(new NullProgressMonitor()).matches(IStatus.CANCEL)).isTrue();
+  }
+
+  @Test
+  void theResultIsDescribedByItsQueryAndAnswersForItsFilesAndEditors() {
+    IFile file = file("T.java");
+    UsesSearchQuery query = query(List.of(use(file, inUnit(SOURCE), 12)));
+    query.run(new NullProgressMonitor());
+    UsesSearchResult result = (UsesSearchResult) query.getSearchResult();
+    IFileEditorInput input =
+        fake(IFileEditorInput.class, (m, a) -> m.equals("getFile") ? file : unexpected(m));
+    IEditorPart shown =
+        fake(IEditorPart.class, (m, a) -> m.equals("getEditorInput") ? input : unexpected(m));
+    IEditorPart other =
+        fake(
+            IEditorPart.class,
+            (m, a) ->
+                m.equals("getEditorInput")
+                    ? fake(IEditorInput.class, (n, b) -> unexpected(n))
+                    : unexpected(m));
+    Match match = result.getMatches(file)[0];
+
+    assertThat(result.getLabel()).isEqualTo("'Calc.state' - 1 use in tests");
+    assertThat(result.getTooltip()).isEqualTo(result.getLabel());
+    assertThat(result.getQuery()).isSameAs(query);
+    assertThat(result.getFileMatchAdapter()).isSameAs(result);
+    assertThat(result.getEditorMatchAdapter()).isSameAs(result);
+    assertThat(result.getFile(file)).isSameAs(file);
+    assertThat(result.getFile("not a file")).isNull();
+    assertThat(result.computeContainedMatches(result, file)).containsExactly(match);
+    assertThat(result.isShownInEditor(match, shown)).isTrue();
+    assertThat(result.isShownInEditor(match, other)).isFalse();
+    IFileEditorInput elsewhere =
+        fake(
+            IFileEditorInput.class,
+            (m, a) -> m.equals("getFile") ? file("Else.java") : unexpected(m));
+    assertThat(
+            result.isShownInEditor(
+                match,
+                fake(
+                    IEditorPart.class,
+                    (m, a) -> m.equals("getEditorInput") ? elsewhere : unexpected(m))))
+        .isFalse();
+    assertThat(result.computeContainedMatches(result, shown)).containsExactly(match);
+    assertThat(result.computeContainedMatches(result, other)).isEmpty();
+  }
+
+  @Test
+  void aFileIsLabelledWithItsFolderAndUsesAndAUseWithItsLine() {
+    IFile file = file("CalcTest.java");
+    UsesSearchQuery query =
+        query(List.of(use(file, inUnit(SOURCE), 12), use(file, inUnit(SOURCE), 30)));
+    query.run(new NullProgressMonitor());
+    AbstractTextSearchResult result = (AbstractTextSearchResult) query.getSearchResult();
+    var labels = new UsesSearchPage.Labels(() -> result);
+    IFile single = file("OneTest.java");
+    UsesSearchQuery oneUse = query(List.of(use(single, inUnit(SOURCE), 12)));
+    oneUse.run(new NullProgressMonitor());
+    var oneLabels =
+        new UsesSearchPage.Labels(() -> (AbstractTextSearchResult) oneUse.getSearchResult());
+
+    assertThat(labels.getText(file)).isEqualTo("CalcTest.java - /demo/src/test (2 uses)");
+    assertThat(oneLabels.getText(single)).isEqualTo("OneTest.java - /demo/src/test (1 use)");
+    assertThat(labels.getText(result.getMatches(file)[0])).isEqualTo("2: int a = x.state;");
+  }
+
+  @Test
+  void theTreeHasTheTestFilesAtTheTopAndTheirUsesBelow() {
+    IFile file = file("CalcTest.java");
+    UsesSearchQuery query = query(List.of(use(file, inUnit(SOURCE), 12)));
+    query.run(new NullProgressMonitor());
+    AbstractTextSearchResult result = (AbstractTextSearchResult) query.getSearchResult();
+    var content = new UsesSearchPage.Files(() -> result);
+    Match match = result.getMatches(file)[0];
+
+    assertThat(content.getElements(result)).containsExactly(file);
+    assertThat(content.getChildren(file)).containsExactly(match);
+    assertThat(content.getParent(match)).isSameAs(file);
+    assertThat(content.getParent(file)).isNull();
+    assertThat(content.hasChildren(file)).isTrue();
+    assertThat(content.hasChildren(match)).isFalse();
+    content.inputChanged(null, null, result);
+  }
+
+  @Test
+  void thePageSetsUpItsTreeAndRefreshesItOnChanges() {
+    StructuredViewer viewer = mock(StructuredViewer.class);
+    // The constructor of the page needs the running Search plugin: the integration test has it.
+    UsesSearchPage page = mock(UsesSearchPage.class, CALLS_REAL_METHODS);
+    doReturn(viewer).when(page).viewer();
+    TreeViewer tree = mock(TreeViewer.class);
+
+    assertThat(mock(UsesSearchPage.class, CALLS_REAL_METHODS).viewer()).isNull();
+    page.elementsChanged(new Object[0]);
+    page.clear();
+    page.configureTreeViewer(tree);
+
+    verify(viewer, org.mockito.Mockito.times(2)).refresh();
+    verify(tree).setContentProvider(org.mockito.ArgumentMatchers.isA(UsesSearchPage.Files.class));
+    verify(tree).setLabelProvider(org.mockito.ArgumentMatchers.isA(UsesSearchPage.Labels.class));
+    assertThatThrownBy(() -> page.configureTableViewer(mock(TableViewer.class)))
+        .isInstanceOf(UnsupportedOperationException.class);
+  }
+}

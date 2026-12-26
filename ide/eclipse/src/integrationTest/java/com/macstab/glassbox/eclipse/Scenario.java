@@ -410,6 +410,8 @@ public final class Scenario implements IApplication {
             instanceof org.eclipse.jface.text.codemining.ICodeMiningProvider,
         "the code mining provider is created by the platform");
 
+    opensTheCountedUsesInTheSearchView(project, calc, minings.get(0));
+
     // GlassBox: Find Reflection Usages: a marker on each reflective access in test code, whose
     // resolution is the rewrite; the quick assist leaves the place to it.
     IFile again =
@@ -1247,6 +1249,92 @@ public final class Scenario implements IApplication {
                   case "getProblemArguments" -> new String[0];
                   default -> throw new UnsupportedOperationException(method.getName());
                 });
+  }
+
+  /**
+   * The click on the line "N uses in tests": the query's result holds exactly the uses the line
+   * counts, none of the main code's, each at its offset; a member nobody uses gives an empty
+   * result; and the page that shows it is registered.
+   */
+  private static void opensTheCountedUsesInTheSearchView(
+      IProject project, IFile calc, OpenedCodeMinings.Entry entry) throws Exception {
+    UsesSearchQuery query = new UsesSearchQuery(entry.element());
+    check(query.run(MONITOR).isOK(), "the query runs");
+    UsesSearchResult result = (UsesSearchResult) query.getSearchResult();
+    int counted = Integer.parseInt(entry.label().replaceAll(".* · (\\d+) uses? in tests", "$1"));
+    check(counted == 2, "the line counts two uses: " + entry.label());
+    check(
+        result.getMatchCount() == counted,
+        "the result holds the counted uses: " + result.getMatchCount());
+    List<String> files =
+        Arrays.stream(result.getElements()).map(e -> ((IFile) e).getName()).sorted().toList();
+    check(
+        files.equals(List.of("CalcTest.java", "ReflectionTest.java")),
+        "the uses are in the test files, not in the main code: " + files);
+    for (Object element : result.getElements()) {
+      IFile file = (IFile) element;
+      String source = read(file);
+      for (org.eclipse.search.ui.text.Match match : result.getMatches(file)) {
+        check(
+            source.startsWith("state", match.getOffset()) && match.getLength() == "state".length(),
+            "the match points at the use: " + file.getName() + "@" + match.getOffset());
+        check(
+            source
+                .lines()
+                .toList()
+                .get(((UsesMatch) match).line() - 1)
+                .strip()
+                .equals(((UsesMatch) match).text()),
+            "the match carries its line: " + ((UsesMatch) match).text());
+      }
+    }
+    check(
+        query.getLabel().equals("'Calc.state' - 2 uses in tests"),
+        "the label names the member: " + query.getLabel());
+    check(result.getImageDescriptor() != null, "the result has an icon");
+
+    IFile idle =
+        write(
+            project,
+            "src/main/java/com/acme/Idle.java",
+            """
+            package com.acme;
+
+            import com.macstab.glassbox.GlassBox;
+
+            public class Idle {
+              @GlassBox("") private int unused;
+            }
+            """);
+    ICompilationUnit idleUnit = JavaCore.createCompilationUnitFrom(idle);
+    List<OpenedCodeMinings.Entry> idleMinings =
+        OpenedCodeMinings.minings(
+            idleUnit, new org.eclipse.jface.text.Document(idleUnit.getSource()), MONITOR);
+    check(
+        idleMinings.size() == 1 && idleMinings.get(0).label().endsWith("· 0 uses in tests"),
+        "the line says no uses: " + idleMinings);
+    UsesSearchQuery none = new UsesSearchQuery(idleMinings.get(0).element());
+    check(none.run(MONITOR).isOK(), "the query of an unused member runs");
+    check(
+        !((UsesSearchResult) none.getSearchResult()).hasMatches()
+            && none.getLabel().equals("'Idle.unused' - 0 uses in tests"),
+        "an unused member gives an empty result: " + none.getLabel());
+    idle.delete(true, MONITOR);
+
+    var page =
+        Arrays.stream(
+                org.eclipse.core.runtime.Platform.getExtensionRegistry()
+                    .getConfigurationElementsFor("org.eclipse.search.searchResultViewPages"))
+            .filter(e -> "com.macstab.glassbox.eclipse.usesPage".equals(e.getAttribute("id")))
+            .findFirst();
+    check(page.isPresent(), "the Search view page is registered");
+    check(
+        UsesSearchResult.class.getName().equals(page.get().getAttribute("searchResultClass")),
+        "the page is registered for the result of the query");
+    // Its constructor needs the workbench's display, which this headless run does not have.
+    check(
+        UsesSearchPage.class.getName().equals(page.get().getAttribute("class")),
+        "the page is the class of the bundle");
   }
 
   private static void check(boolean condition, String what) {

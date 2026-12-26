@@ -70,6 +70,13 @@
             class="com.macstab.glassbox.jdt.fixes.GlassBoxParticipant"
             requiredSourceLevel="1.8"/>
    </extension>
+   <!-- The uses a click on the line "N uses in tests" shows, in the Search view. -->
+   <extension point="org.eclipse.search.searchResultViewPages">
+      <viewPage
+            id="com.macstab.glassbox.eclipse.usesPage"
+            searchResultClass="com.macstab.glassbox.eclipse.UsesSearchResult"
+            class="com.macstab.glassbox.eclipse.UsesSearchPage"/>
+   </extension>
    <!-- The same conditions as JDT's own code minings: a Java editor with code minings on. -->
    <extension point="org.eclipse.ui.workbench.texteditor.codeMiningProviders">
       <codeMiningProvider
