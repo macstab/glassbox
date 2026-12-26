@@ -316,14 +316,13 @@ class UsesSearchTest {
   }
 
   @Test
-  void thePageSetsUpItsTreeAndRefreshesItOnChanges() {
+  void thePageSetsUpItsTreeAndRefreshesItOnChanges() throws Exception {
     StructuredViewer viewer = mock(StructuredViewer.class);
     // The constructor of the page needs the running Search plugin: the integration test has it.
     UsesSearchPage page = mock(UsesSearchPage.class, CALLS_REAL_METHODS);
-    doReturn(viewer).when(page).viewer();
+    set(page, "fViewer", viewer);
     TreeViewer tree = mock(TreeViewer.class);
 
-    assertThat(mock(UsesSearchPage.class, CALLS_REAL_METHODS).viewer()).isNull();
     page.elementsChanged(new Object[0]);
     page.clear();
     page.configureTreeViewer(tree);
@@ -333,6 +332,13 @@ class UsesSearchTest {
     verify(tree).setLabelProvider(org.mockito.ArgumentMatchers.isA(UsesSearchPage.Labels.class));
     assertThatThrownBy(() -> page.configureTableViewer(mock(TableViewer.class)))
         .isInstanceOf(UnsupportedOperationException.class);
+  }
+
+  /** Sets a field of the Search view's page, which only its constructor and display fill. */
+  private static void set(UsesSearchPage page, String field, Object value) throws Exception {
+    Field f = AbstractTextSearchViewPage.class.getDeclaredField(field);
+    f.setAccessible(true);
+    f.set(page, value);
   }
 
   /** A result of one file with one use, and the page showing it with that use selected. */
@@ -377,20 +383,14 @@ class UsesSearchTest {
                     }
                     default -> call.callRealMethod();
                   });
-      set("fViewer", viewer);
-      set("fInput", result);
-      set("fCurrentMatchIndex", -1);
+      set(page, "fViewer", viewer);
+      set(page, "fInput", result);
+      set(page, "fCurrentMatchIndex", -1);
     }
 
     @Override
     public void close() {
       navigator.close();
-    }
-
-    private void set(String field, Object value) throws Exception {
-      Field f = AbstractTextSearchViewPage.class.getDeclaredField(field);
-      f.setAccessible(true);
-      f.set(page, value);
     }
 
     void doubleClick() throws Exception {

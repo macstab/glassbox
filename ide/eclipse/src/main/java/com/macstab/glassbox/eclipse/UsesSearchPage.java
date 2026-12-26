@@ -6,7 +6,6 @@ import java.util.function.Supplier;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.jface.viewers.ITreeContentProvider;
 import org.eclipse.jface.viewers.LabelProvider;
-import org.eclipse.jface.viewers.StructuredViewer;
 import org.eclipse.jface.viewers.TableViewer;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.jface.viewers.Viewer;
@@ -28,19 +27,14 @@ public class UsesSearchPage extends AbstractTextSearchViewPage {
     super(FLAG_LAYOUT_TREE);
   }
 
-  /** The viewer of the page; the one place a test replaces, as it needs a display. */
-  StructuredViewer viewer() {
-    return getViewer();
-  }
-
   @Override
   protected void elementsChanged(Object[] objects) {
-    viewer().refresh();
+    getViewer().refresh();
   }
 
   @Override
   protected void clear() {
-    viewer().refresh();
+    getViewer().refresh();
   }
 
   @Override
