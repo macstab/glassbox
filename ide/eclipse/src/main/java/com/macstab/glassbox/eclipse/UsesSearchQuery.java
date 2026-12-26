@@ -37,6 +37,7 @@ final class UsesSearchQuery implements ISearchQuery {
   private final IJavaElement element;
   private final Finder finder;
   private final UsesSearchResult result = new UsesSearchResult(this);
+  private volatile boolean canceled;
 
   /**
    * Creates the query.
@@ -61,6 +62,7 @@ final class UsesSearchQuery implements ISearchQuery {
   @Override
   public IStatus run(IProgressMonitor monitor) {
     result.removeAll();
+    canceled = false;
     try {
       for (SearchMatch use : finder.find(element, monitor)) {
         result.addMatch(matchOf(use));
@@ -68,6 +70,7 @@ final class UsesSearchQuery implements ISearchQuery {
     } catch (CoreException e) {
       return e.getStatus();
     } catch (OperationCanceledException e) {
+      canceled = true;
       return Status.CANCEL_STATUS;
     }
     return Status.OK_STATUS;
@@ -95,7 +98,12 @@ final class UsesSearchQuery implements ISearchQuery {
   @Override
   public String getLabel() {
     int uses = result.getMatchCount();
-    return "'" + nameOf(element) + "' - " + (uses == 1 ? "1 use" : uses + " uses") + " in tests";
+    return "'"
+        + nameOf(element)
+        + "' - "
+        + (uses == 1 ? "1 use" : uses + " uses")
+        + " in tests"
+        + (canceled ? " (canceled)" : "");
   }
 
   /** The element as a developer writes it: {@code Calc.state}, {@code Client.reset(String)}. */

@@ -236,6 +236,29 @@ class UsesSearchTest {
   }
 
   @Test
+  void theLabelOfACancelledSearchSaysSoUntilItRunsToTheEnd() {
+    IFile file = file("T.java");
+    List<SearchMatch> uses = List.of(use(file, inUnit(SOURCE), 12));
+    boolean[] cancel = {true};
+    UsesSearchQuery query =
+        new UsesSearchQuery(
+            named("state", type("Calc")),
+            (element, monitor) -> {
+              if (cancel[0]) {
+                throw new OperationCanceledException();
+              }
+              return uses;
+            });
+
+    query.run(new NullProgressMonitor());
+    assertThat(query.getLabel()).isEqualTo("'Calc.state' - 0 uses in tests (canceled)");
+
+    cancel[0] = false;
+    query.run(new NullProgressMonitor());
+    assertThat(query.getLabel()).isEqualTo("'Calc.state' - 1 use in tests");
+  }
+
+  @Test
   void theResultIsDescribedByItsQueryAndAnswersForItsFilesAndEditors() {
     IFile file = file("T.java");
     UsesSearchQuery query = query(List.of(use(file, inUnit(SOURCE), 12)));
