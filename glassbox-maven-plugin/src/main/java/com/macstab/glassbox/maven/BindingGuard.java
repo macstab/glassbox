@@ -2,7 +2,9 @@
 package com.macstab.glassbox.maven;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import org.apache.maven.MavenExecutionException;
@@ -375,10 +377,10 @@ final class BindingGuard {
     PluginExecution first = null;
     for (PluginExecution execution : plugin.getExecutions()) {
       Xpp3Dom settings = policySettings(execution.getConfiguration());
-      if (settings.equals(pluginLevel)) {
+      if (sameSettings(settings, pluginLevel)) {
         continue;
       }
-      if (first != null && !settings.equals(own)) {
+      if (first != null && !sameSettings(settings, own)) {
         throw new MavenExecutionException(
             "GlassBox: the executions "
                 + first.getId()
@@ -397,6 +399,37 @@ final class BindingGuard {
       own = settings;
     }
     return own;
+  }
+
+  /**
+   * Whether two settings say the same: equal names and values, and nested children that match one
+   * to one in any order. {@link Xpp3Dom#equals} is order-sensitive, so the same {@code severities}
+   * or the same pattern list written in another order would count as a conflict.
+   */
+  private static boolean sameSettings(Xpp3Dom first, Xpp3Dom second) {
+    if (!first.getName().equals(second.getName())
+        || !Objects.equals(first.getValue(), second.getValue())
+        || first.getChildCount() != second.getChildCount()) {
+      return false;
+    }
+    List<Xpp3Dom> unmatched = new ArrayList<>(List.of(second.getChildren()));
+    for (Xpp3Dom child : first.getChildren()) {
+      if (!removeSame(unmatched, child)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Removes the first of {@code candidates} that says the same as {@code child}, if any. */
+  private static boolean removeSame(List<Xpp3Dom> candidates, Xpp3Dom child) {
+    for (Iterator<Xpp3Dom> it = candidates.iterator(); it.hasNext(); ) {
+      if (sameSettings(child, it.next())) {
+        it.remove();
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The children of {@code configuration} that are policy settings, in the order of the list. */

@@ -338,6 +338,68 @@ class GlassBoxExtensionTest {
   }
 
   @Test
+  void theSameSeveritiesInAnotherOrderAreNoConflict() throws Exception {
+    PluginExecution transform = execution("transform", null);
+    transform.setConfiguration(severities("GB0301", "warn", "GB0302", "info"));
+    PluginExecution verify = execution("verify", null);
+    verify.setConfiguration(severities("GB0302", "info", "GB0301", "warn"));
+    Plugin plugin = plugin(transform, verify);
+
+    maven("3.9.16").afterProjectsRead(session(project(plugin), "compile"));
+
+    Xpp3Dom added = addedConfiguration(plugin, "policy").getChild("severities");
+    assertEquals("warn", added.getChild("GB0301").getValue());
+    assertEquals("info", added.getChild("GB0302").getValue());
+  }
+
+  @Test
+  void aSeverityWithAnotherLevelIsAConflict() {
+    assertSeveritiesConflict(
+        severities("GB0301", "warn", "GB0302", "info"),
+        severities("GB0302", "info", "GB0301", "error"));
+  }
+
+  @Test
+  void aSeverityOfAnotherRuleIsAConflict() {
+    assertSeveritiesConflict(
+        severities("GB0301", "warn", "GB0302", "info"),
+        severities("GB0301", "warn", "GB0303", "info"));
+  }
+
+  @Test
+  void anAdditionalSeverityIsAConflict() {
+    assertSeveritiesConflict(
+        severities("GB0301", "warn"), severities("GB0301", "warn", "GB0302", "info"));
+  }
+
+  private void assertSeveritiesConflict(Xpp3Dom first, Xpp3Dom second) {
+    PluginExecution transform = execution("transform", null);
+    transform.setConfiguration(first);
+    PluginExecution verify = execution("verify", null);
+    verify.setConfiguration(second);
+    MavenProject project = project(plugin(transform, verify));
+
+    MavenExecutionException e =
+        assertThrows(
+            MavenExecutionException.class,
+            () -> maven("3.9.16").afterProjectsRead(session(project, "compile")));
+
+    assertTrue(e.getMessage().contains("configure the policy of shop differently"), e.getMessage());
+  }
+
+  private static Xpp3Dom severities(String... ruleAndLevel) {
+    Xpp3Dom severities = new Xpp3Dom("severities");
+    for (int i = 0; i < ruleAndLevel.length; i += 2) {
+      Xpp3Dom severity = new Xpp3Dom(ruleAndLevel[i]);
+      severity.setValue(ruleAndLevel[i + 1]);
+      severities.addChild(severity);
+    }
+    Xpp3Dom configuration = new Xpp3Dom("configuration");
+    configuration.addChild(severities);
+    return configuration;
+  }
+
+  @Test
   void everyMojoParameterIsEitherPassedToTheAddedExecutionsOrKnownNotToBeAPolicySetting() {
     Set<String> notPolicy =
         Set.of("project", "openedClasses", "workDirectory", "skip", "javacPlugin");
