@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -35,6 +36,9 @@ class OutputFilesTest {
   void anUnreadableOutputDirectoryCannotBeCleaned() throws IOException {
     Path out = Files.createDirectories(dir.resolve("out"));
     Files.createDirectories(out.resolve("sub"));
+    assumeThat(FileSystems.getDefault().supportedFileAttributeViews())
+        .as("POSIX permissions on this file system")
+        .contains("posix");
     Files.setPosixFilePermissions(out, PosixFilePermissions.fromString("---------"));
     try {
       assumeThat(Files.isReadable(out)).as("permissions are enforced").isFalse();
