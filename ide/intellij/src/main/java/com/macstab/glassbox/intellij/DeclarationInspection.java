@@ -444,10 +444,11 @@ public final class DeclarationInspection extends LocalInspectionTool {
 
   /**
    * The parameter lists the build matches a {@code constructors} pattern against; a class without a
-   * constructor of its own has the default one, an interface none.
+   * constructor of its own has the default one, an interface or an enum none: the build selects no
+   * enum constructor.
    */
   private static List<String> constructorSignatures(PsiClass type) {
-    if (type.isInterface()) {
+    if (type.isInterface() || type.isEnum()) {
       return List.of();
     }
     PsiMethod[] constructors = type.getConstructors();

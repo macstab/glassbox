@@ -350,6 +350,7 @@ public class EditorSupportTest extends GlassBoxTestCase {
             "[GB0203] com.acme.CtorTest.client: constructors pattern \"[(]int[)]\" matches nothing in Client",
             "[GB0203] com.acme.CtorTest.wrong: constructors pattern \"[(]int[)]\" matches nothing in Plain",
             "[GB0203] com.acme.CtorTest.shape: constructors pattern \"[(][)]\" matches nothing in Shape",
+            "[GB0203] com.acme.CtorTest.mode: constructors pattern \"[(][)]\" matches nothing in Mode",
             "[GB0203] com.acme.CtorTest.special: constructors pattern \"[(][)]\" matches nothing in Special"),
         problems);
   }
